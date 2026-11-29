@@ -1,3 +1,7 @@
+## v0.8.0
+
+- Add a workout timer with component and routine section timing
+
 ## v0.7.5
 
 - Fix remove superfluous messages

@@ -5545,3 +5545,95 @@ routerAdd("POST", "/api/test/prune-nutrition-rate", (event) => {
     },
   );
 });
+
+test("workout timer persists sections and drives actual duration and session load", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "workout-timing");
+    const request = (path, method = "GET", body) => client.send(path, { method, body });
+    const date = "2026-01-05";
+    const root = "/api/paideuo/calendar";
+    const { id } = await request(root + "/sessions", "POST", {
+      scheduledDate: date,
+      timezone: "UTC",
+      operationId: crypto.randomUUID(),
+      prescription: {
+        title: "Timed workout",
+        sessionType: "strength",
+        components: [1, 2].map((round) => ({
+          key: `squat-${round}`,
+          name: "Squat",
+          classification: "strength",
+          routine: { id: "circuit", name: "Circuit", round },
+        })),
+      },
+    });
+    const calendarSession = async () =>
+      (await request(`${root}?start=${date}&end=${date}`)).find((session) => session.id === id);
+    const initial = await calendarSession();
+    const start = Date.parse(date + "T12:00:00Z");
+    const component = { kind: "component", key: "squat-1" };
+    const routine = (round) => ({ kind: "routine", id: "circuit", round });
+    const interval = (target, from, to) => ({
+      target,
+      startedAt: start + from * 1000,
+      stoppedAt: start + to * 1000,
+    });
+    const timing = {
+      startedAt: start,
+      stoppedAt: start + 92000,
+      sections: [
+        interval(component, 5, 15),
+        interval(routine(1), 15, 30),
+        interval(component, 35, 40),
+        interval(routine(2), 45, 92),
+      ],
+    };
+    const path = `${root}/sessions/${id}/execution`;
+    const completion = { completedDate: date, actualDurationMin: 99, sessionRpe: 5 };
+    const complete = (timer, revision = initial.revision) =>
+      request(path, "PATCH", {
+        action: "complete",
+        revision,
+        completion: { ...completion, timing: timer },
+      });
+    for (const invalid of [
+      { ...timing, startedAt: String(start) },
+      { ...timing, stoppedAt: start - 1 },
+      { ...timing, sections: [interval(component, 5, 15), interval(component, 14, 20)] },
+      { ...timing, sections: [interval(component, 45, 93)] },
+      { ...timing, sections: [interval(routine(3), 5, 10)] },
+    ]) {
+      await assert.rejects(
+        () => complete(invalid),
+        (error) => error.status === 400,
+      );
+    }
+    assert.deepEqual(await calendarSession(), initial);
+    await assert.rejects(
+      () => complete(timing, "stale"),
+      (error) => error.status === 409,
+    );
+    const saved = await complete(timing);
+    assert.equal(saved.completion.actualDurationMin, 2);
+    assert.equal(saved.sessionLoad, 10);
+    assert.deepEqual(
+      saved.completion.timing.sections.map(({ label }) => label),
+      [
+        "Squat · Circuit, round 1",
+        "Circuit · Round 1",
+        "Squat · Circuit, round 1",
+        "Circuit · Round 2",
+      ],
+    );
+    assert.deepEqual(await complete(timing), saved);
+    assert.deepEqual((await calendarSession()).completion, saved.completion);
+
+    const edited = await request(path, "PATCH", {
+      action: "edit-completion",
+      revision: saved.revision,
+      completion: { ...completion, notes: "Review complete" },
+    });
+    assert.equal(edited.completion.actualDurationMin, 2);
+    assert.deepEqual(edited.completion.timing, saved.completion.timing);
+  });
+});

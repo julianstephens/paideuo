@@ -313,7 +313,7 @@ routerAdd(
       if (to === "completed") {
         const {
           completedDate,
-          actualDurationMin = null,
+          actualDurationMin: manualDuration = null,
           sessionRpe = null,
           notes = "",
         } = completion ?? {};
@@ -322,6 +322,22 @@ routerAdd(
             "Choose a valid completion date through today in the session’s timezone.",
           );
         }
+        const snapshot = JSON.parse(row.getString("prescription_snapshot"));
+        const { parseTiming, timingData } = require(__hooks + "/workout-timing.js");
+        let timing = current.completion?.timing;
+        if (completion?.timing !== undefined) {
+          try {
+            timing = timingData(parseTiming(completion.timing, snapshot.components ?? []));
+          } catch (error) {
+            if (current.revision !== revision) {
+              throw new ApiError(409, "This session changed. Reload it before saving.");
+            }
+            throw error;
+          }
+        }
+        const actualDurationMin = timing
+          ? Math.round((timing.stoppedAt - timing.startedAt) / 60000)
+          : manualDuration;
         if (
           actualDurationMin !== null &&
           (!Number.isSafeInteger(actualDurationMin) || actualDurationMin < 0)
@@ -339,11 +355,14 @@ routerAdd(
         if (typeof notes !== "string" || notes.length > 10000) {
           throw new BadRequestError("Completion notes must be 10,000 characters or fewer.");
         }
-        details = { completedDate, actualDurationMin, sessionRpe, notes: notes.trim() };
-        const parsed = parseResults(
-          componentResults,
-          JSON.parse(row.getString("prescription_snapshot")),
-        );
+        details = {
+          completedDate,
+          actualDurationMin,
+          sessionRpe,
+          notes: notes.trim(),
+          ...(timing ? { timing } : {}),
+        };
+        const parsed = parseResults(componentResults, snapshot);
         if (parsed !== undefined) savedResults = parsed;
       }
       if (
@@ -370,6 +389,7 @@ routerAdd(
         saved.set("actual_duration_min", details.actualDurationMin);
         saved.set("session_rpe", details.sessionRpe);
         saved.set("notes", details.notes);
+        saved.set("timing", details.timing ?? null);
         tx.save(saved);
         if (componentResults !== undefined) {
           const desired = new Map(savedResults.map((result) => [result.componentKey, result]));

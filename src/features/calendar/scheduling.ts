@@ -1,3 +1,4 @@
+import type { WorkoutTiming } from "./WorkoutTimer";
 import type { ComplianceTotals } from "../compliance/compliance";
 import { apiRequest } from "../../lib/api/request";
 import type { PrescriptionComponent } from "../prescriptions/components";
@@ -29,6 +30,7 @@ export type SchedulePreview = {
 export type SessionCompletion = {
   completedDate: string;
   actualDurationMin: number | null;
+  timing?: WorkoutTiming;
   sessionRpe: number | null;
   notes: string;
 };

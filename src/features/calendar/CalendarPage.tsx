@@ -72,6 +72,7 @@ import {
   completionDraftKey,
   hasCompletionDraft,
 } from "./SessionCompletion";
+import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
 import { WorkoutDialog } from "./WorkoutDialog";
 
 type View = "month" | "week";
@@ -104,7 +105,8 @@ const displayStatus = (
   if (session.status !== "planned") return session.status;
   if (
     session.id === loggingId ||
-    hasCompletionDraft(completionDraftKey(ownerId, session.id, session.revision))
+    hasTimerDraft(timerDraftKey(ownerId, session.id)) ||
+    hasCompletionDraft(completionDraftKey(ownerId, session.id, session.revision), session)
   ) {
     return "active";
   }
@@ -854,6 +856,7 @@ const SessionDetail = ({
   reload: () => Promise<CalendarSession | undefined>;
 }) => {
   const { prescription } = session;
+  const timerKey = timerDraftKey(ownerId, session.id);
   const [moveDate, setMoveDate] = useState<string>();
   const [editing, setEditing] = useState<CalendarSession>();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -875,7 +878,10 @@ const SessionDetail = ({
   const execute = useMutation({
     mutationFn: ({ revision, execution }: { revision: string; execution: SessionExecution }) =>
       schedulingApi.execute(session.id, revision, execution),
-    onSuccess: async (state, { revision }) => {
+    onSuccess: async (state, { revision, execution }) => {
+      if (execution.action === "complete" || execution.action === "edit-completion") {
+        clearTimerDraft(timerKey);
+      }
       clearCompletionDraft(completionDraftKey(ownerId, session.id, completionRevision ?? revision));
       await queryClient.cancelQueries({ queryKey: calendarKey(ownerId) });
       onExecuted(state);
@@ -894,6 +900,7 @@ const SessionDetail = ({
     execute.error instanceof ClientResponseError && execute.error.status === 409;
   const toggleStatus = (action: "skip" | "restore") => {
     reloadSession.reset();
+    if (action === "skip" && hasTimerDraft(timerKey)) return;
     execute.mutate({ revision: session.revision, execution: { action } });
   };
   const openCompletion = () => {
@@ -1108,6 +1115,7 @@ const SessionDetail = ({
                       key={completionRevision}
                       session={session}
                       draftKey={completionDraftKey(ownerId, session.id, completionRevision)}
+                      timerKey={timerKey}
                       pending={busy}
                       canSave={!executionConflict}
                       save={({ componentResults, ...completion }) => {
@@ -1188,7 +1196,9 @@ const SessionDetail = ({
                 {session.status !== "rest" &&
                   (session.status === "planned" || session.status === "skipped") && (
                     <Button disabled={busy || executionConflict} onClick={openCompletion}>
-                      {status === "active" ? "Resume log" : "Log workout"}
+                      {status === "active" || hasTimerDraft(timerKey)
+                        ? "Resume log"
+                        : "Log workout"}
                     </Button>
                   )}
                 {session.status === "skipped" && !past && (
@@ -1237,7 +1247,7 @@ const SessionDetail = ({
                           </Menu.Item>
                           <Menu.Item
                             value="skip"
-                            disabled={executionConflict}
+                            disabled={executionConflict || hasTimerDraft(timerKey)}
                             onSelect={() => toggleStatus("skip")}
                           >
                             Mark skipped

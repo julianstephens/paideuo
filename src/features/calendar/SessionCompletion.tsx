@@ -12,6 +12,7 @@ import {
 } from "./movement-observations";
 import type { CalendarSession, ComponentResult, SessionCompletion } from "./scheduling";
 import type { ComponentObservation } from "./scheduling";
+import { SavedWorkoutTiming, WorkoutTimer, useWorkoutTimer } from "./WorkoutTimer";
 
 type ComponentResultDraft = {
   componentKey: string;
@@ -79,11 +80,37 @@ const readDraft = (key: string): CompletionDraft | undefined => {
   }
 };
 
-export const hasCompletionDraft = (key: string) => Boolean(readDraft(key));
+const completionDefaults = (session: CalendarSession): CompletionDraft => {
+  const today = todayInTimezone(session.timezone);
+  return {
+    completedDate:
+      session.completion?.completedDate ??
+      (session.scheduledDate < today ? session.scheduledDate : today),
+    duration: String(session.completion?.actualDurationMin ?? ""),
+    rpe: String(session.completion?.sessionRpe ?? ""),
+    notes: session.completion?.notes ?? "",
+    componentResults: session.prescription.components.flatMap((component) =>
+      component.key
+        ? [
+            resultDraft(
+              component.key,
+              session.componentResults.find((result) => result.componentKey === component.key),
+            ),
+          ]
+        : [],
+    ),
+  };
+};
+
+export const hasCompletionDraft = (key: string, session: CalendarSession) => {
+  const draft = readDraft(key);
+  return !!draft && JSON.stringify(draft) !== JSON.stringify(completionDefaults(session));
+};
 
 export const CompletionForm = ({
   session,
   draftKey,
+  timerKey,
   pending,
   canSave,
   save,
@@ -92,46 +119,37 @@ export const CompletionForm = ({
 }: {
   session: CalendarSession;
   draftKey: string;
+  timerKey: string;
   pending: boolean;
   canSave: boolean;
   save: (values: SessionCompletion & { componentResults: ComponentResult[] }) => void;
   skip?: () => void;
   cancel: () => void;
 }) => {
+  const timer = useWorkoutTimer(timerKey);
+  const running = timer.draft?.stoppedAt === null;
+  const timing = timer.timing ?? session.completion?.timing;
   const today = todayInTimezone(session.timezone);
-  const initialDate = session.scheduledDate < today ? session.scheduledDate : today;
-  const [draft] = useState(() => readDraft(draftKey));
-  const [completedDate, setDate] = useState(
-    draft?.completedDate ?? session.completion?.completedDate ?? initialDate,
-  );
-  const [duration, setDuration] = useState(
-    draft?.duration ?? String(session.completion?.actualDurationMin ?? ""),
-  );
-  const [rpe, setRpe] = useState(draft?.rpe ?? String(session.completion?.sessionRpe ?? ""));
-  const [notes, setNotes] = useState(draft?.notes ?? session.completion?.notes ?? "");
-  const [componentResults, setComponentResults] = useState<ComponentResultDraft[]>(
-    () =>
-      draft?.componentResults ??
-      session.prescription.components.flatMap((component) => {
-        if (!component.key) return [];
-        return [
-          resultDraft(
-            component.key,
-            session.componentResults.find((result) => result.componentKey === component.key),
-          ),
-        ];
-      }),
-  );
+  const [defaults] = useState(() => completionDefaults(session));
+  const [draft] = useState(() => readDraft(draftKey) ?? defaults);
+  const [completedDate, setDate] = useState(draft.completedDate);
+  const [duration, setDuration] = useState(draft.duration);
+  const [rpe, setRpe] = useState(draft.rpe);
+  const [notes, setNotes] = useState(draft.notes);
+  const [componentResults, setComponentResults] = useState(draft.componentResults);
+  const draftValue = JSON.stringify({ completedDate, duration, rpe, notes, componentResults });
+  const hasChanges = draftValue !== JSON.stringify(defaults);
   useEffect(() => {
+    if (!hasChanges) {
+      clearCompletionDraft(draftKey);
+      return;
+    }
     try {
-      sessionStorage.setItem(
-        draftKey,
-        JSON.stringify({ completedDate, duration, rpe, notes, componentResults }),
-      );
+      sessionStorage.setItem(draftKey, draftValue);
     } catch {
       // The form remains usable when browser storage is disabled.
     }
-  }, [draftKey, completedDate, duration, rpe, notes, componentResults]);
+  }, [draftKey, draftValue, hasChanges]);
   const { prescription } = session;
   const timeTarget = formatPlannedDuration(
     prescription.plannedDurationMin,
@@ -155,10 +173,11 @@ export const CompletionForm = ({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || !canSave || invalidLoads) return;
+        if (pending || !canSave || invalidLoads || running) return;
         save({
           completedDate,
-          actualDurationMin: duration === "" ? null : Number(duration),
+          actualDurationMin: timing ? null : duration === "" ? null : Number(duration),
+          ...(timer.timing ? { timing: timer.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
           componentResults: componentResults.flatMap((result) =>
@@ -189,9 +208,24 @@ export const CompletionForm = ({
       }}
     >
       <Stack gap="3">
-        <Flex gap="3" wrap="wrap">
-          <FormField>
-            Completion date
+        {(timer.draft || session.status !== "completed") && (
+          <WorkoutTimer
+            timer={timer}
+            components={prescription.components}
+            disabled={pending}
+            onDiscard={() => {
+              if (!hasChanges) cancel();
+            }}
+          />
+        )}
+        {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
+        <Grid
+          templateColumns="repeat(auto-fit, minmax(min(100%, 10rem), 1fr))"
+          columnGap="3"
+          rowGap="1.5"
+        >
+          <FormField gridRow="span 3" gridTemplateRows="subgrid" minW="0">
+            <span>Completion date</span>
             <Input
               type="date"
               required
@@ -201,29 +235,31 @@ export const CompletionForm = ({
               onChange={(event) => setDate(event.target.value)}
             />
           </FormField>
-          <FormField>
-            Training duration (minutes)
+          <FormField gridRow="span 3" gridTemplateRows="subgrid" minW="0">
+            <span>Training duration (minutes)</span>
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              value={
+                timing
+                  ? Math.round((timing.stoppedAt - timing.startedAt) / 60000)
+                  : running
+                    ? ""
+                    : duration
+              }
+              readOnly={Boolean(timing) || running}
+              disabled={pending}
+              onChange={(event) => setDuration(event.target.value)}
+            />
             {timeTarget && (
               <Text as="span" color="fg.muted" fontSize="sm">
                 Target: {timeTarget}
               </Text>
             )}
-            <Input
-              type="number"
-              min={0}
-              step={1}
-              value={duration}
-              disabled={pending}
-              onChange={(event) => setDuration(event.target.value)}
-            />
           </FormField>
-          <FormField>
-            Session RPE (1–10)
-            {effortTarget && (
-              <Text as="span" color="fg.muted" fontSize="sm">
-                Target: {effortTarget}
-              </Text>
-            )}
+          <FormField gridRow="span 3" gridTemplateRows="subgrid" minW="0">
+            <span>Session RPE (1–10)</span>
             <Input
               type="number"
               min={1}
@@ -233,11 +269,18 @@ export const CompletionForm = ({
               disabled={pending}
               onChange={(event) => setRpe(event.target.value)}
             />
+            {effortTarget && (
+              <Text as="span" color="fg.muted" fontSize="sm">
+                Target: {effortTarget}
+              </Text>
+            )}
           </FormField>
-        </Flex>
-        <Text fontSize="sm" color="fg.muted">
-          Exclude optional recovery from training duration.
-        </Text>
+        </Grid>
+        {!timer.draft && !timing && (
+          <Text fontSize="sm" color="fg.muted">
+            Exclude optional recovery from training duration.
+          </Text>
+        )}
         {session.prescription.components.length > 0 && (
           <Disclosure
             label={`Component results (${componentResults.filter(({ active }) => active).length})`}
@@ -248,7 +291,9 @@ export const CompletionForm = ({
                   ? componentResults.find(({ componentKey }) => componentKey === component.key)
                   : undefined;
                 if (!result) return null;
-                const targets = component.routine ? undefined : componentDraft(0, component).targets;
+                const targets = component.routine
+                  ? undefined
+                  : componentDraft(0, component).targets;
                 return (
                   <Box key={result.componentKey} borderWidth="1px" borderRadius="md" p="3">
                     <Stack gap="3">
@@ -569,14 +614,19 @@ export const CompletionForm = ({
           {invalidLoads && (
             <Notice role="alert">Enter both load and unit, or clear both fields.</Notice>
           )}
-          <Button type="submit" loading={pending} disabled={!canSave || invalidLoads}>
+          <Button type="submit" loading={pending} disabled={!canSave || invalidLoads || running}>
             {session.status === "completed" ? "Save completion details" : "Save completion"}
           </Button>
           <Button type="button" variant="outline" disabled={pending} onClick={cancel}>
             Workout details
           </Button>
           {skip && (
-            <Button type="button" variant="ghost" disabled={pending || !canSave} onClick={skip}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending || !canSave || Boolean(timer.draft)}
+              onClick={skip}
+            >
               Mark skipped
             </Button>
           )}
@@ -665,6 +715,7 @@ export const CompletionResults = ({
           <PrescriptionDifferences completion={completion} prescription={prescription} />
         )}
         {sessionLoad !== null && <Text>Session load {loadPoints(sessionLoad)}</Text>}
+        {completion.timing && <SavedWorkoutTiming timing={completion.timing} />}
         {completion.notes && <Text whiteSpace="pre-wrap">{completion.notes}</Text>}
         {componentResults.length > 0 && (
           <Disclosure label={`Component results (${componentResults.length})`}>

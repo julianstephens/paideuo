@@ -1204,6 +1204,7 @@ const commitWorkout = (db, owner, data, plan, options = {}) => {
   completion.set("actual_duration_min", data.actualDurationMin);
   completion.set("session_rpe", data.sessionRpe);
   completion.set("notes", data.notes);
+  completion.set("timing", null);
   db.save(completion);
   for (const old of find(db, "paideuo_workout_component_results", "session = {:session}", {
     session: state.sessionId,
