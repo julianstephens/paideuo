@@ -16,38 +16,71 @@ export const PrescriptionSnapshot = ({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const componentListId = useId();
   const hasDetails = prescription.components.some(
-    ({ instructions, targets }) => instructions.trim() || Object.keys(targets ?? {}).length > 0,
+    ({ instructions, targets }) =>
+      instructions.trim() ||
+      Object.keys(targets ?? {}).some((key) => key !== "sets" && key !== "reps"),
   );
   const showDetails = !compact || detailsOpen;
 
-  const renderComponent = (component: SessionSnapshot["components"][number], index: number) => {
+  const renderComponent = (component: SessionSnapshot["components"][number]) => {
     const duration = formatPlannedDuration(component.durationMin, component.durationMax);
-    const targets = showDetails ? componentDraft(index, component).targets : undefined;
+    const targets = showDetails ? componentDraft(0, component).targets : undefined;
+    const sets = component.targets?.sets;
+    const reps = component.targets?.reps?.trim();
+    const dosage = [
+      sets != null && reps
+        ? `${sets} × ${reps}`
+        : sets != null
+          ? `${sets} sets`
+          : reps && `${reps} reps`,
+      duration,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const fontSize = compact || component.routine ? "sm" : undefined;
     return (
-      <Box as="li" key={component.key ?? prescription.components.indexOf(component)}>
-        <Flex gapX="2" wrap="wrap" align="baseline">
-          <Text fontWeight="medium">{component.name}</Text>
-          {compact && duration && (
-            <Text fontSize="xs" color="fg.muted">
-              {duration}
+      <Box
+        as="li"
+        key={component.key ?? prescription.components.indexOf(component)}
+        px="3"
+        py="1.5"
+      >
+        <Flex gapX="3" gapY="0" wrap="wrap" align="baseline" justify="space-between">
+          <Text
+            fontSize={fontSize}
+            fontWeight={component.routine ? "normal" : "medium"}
+            overflowWrap="anywhere"
+          >
+            {component.name}
+          </Text>
+          {dosage && (
+            <Text fontSize="xs" color="fg.muted" fontVariantNumeric="tabular-nums">
+              {dosage}
             </Text>
           )}
         </Flex>
-        {showDetails && component.instructions && (
-          <Text whiteSpace="pre-wrap">{component.instructions}</Text>
+        {showDetails && component.instructions.trim() && (
+          <Text fontSize="sm" color="fg.muted" whiteSpace="pre-wrap" mt="1">
+            {component.instructions}
+          </Text>
         )}
-        <Flex gap="2" wrap="wrap">
+        <Flex
+          gap="1"
+          wrap="wrap"
+          css={{ "&:not(:empty)": { marginTop: "var(--chakra-spacing-1)" } }}
+        >
           {targetDefinitions.map(
             ({ key, label }) =>
               targets?.[key] &&
-              (!compact || key !== "duration") && (
+              key !== "duration" &&
+              key !== "sets" &&
+              key !== "reps" && (
                 <Badge key={key} whiteSpace="normal">
                   {label}{" "}
-                  {key === "duration"
-                    ? duration
-                    : key === "intensity" && targets.intensity?.[1]
-                      ? `RPE ${targets.intensity[0] || targets.intensity[1]}–${targets.intensity[1]}`
-                      : targets[key]?.filter(Boolean).join(key === "grade" ? " – " : " ")}
+                  {key === "intensity" && targets.intensity?.[1]
+                    ? `RPE ${targets.intensity[0] || targets.intensity[1]}–${targets.intensity[1]}`
+                    : targets[key]?.filter(Boolean).join(key === "grade" ? " – " : " ")}
+                  {(key === "rest_seconds" || key === "work_seconds") && " s"}
                 </Badge>
               ),
           )}
@@ -80,7 +113,7 @@ export const PrescriptionSnapshot = ({
         </Stack>
       )}
       {prescription.components.length > 0 && (
-        <Stack gap="2">
+        <Stack gap="1">
           <Flex align="center" justify="space-between" gap="2" wrap="wrap">
             <Heading as="h3" size="sm">
               Components
@@ -89,7 +122,7 @@ export const PrescriptionSnapshot = ({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="xs"
                 color="teal.fg"
                 aria-expanded={detailsOpen}
                 aria-controls={componentListId}
@@ -109,54 +142,122 @@ export const PrescriptionSnapshot = ({
               </Button>
             )}
           </Flex>
-          <Stack id={componentListId} as="ol" gap="2" ps="5">
+          <Stack
+            id={componentListId}
+            as="ol"
+            role="list"
+            gap="0"
+            ps="0"
+            listStyleType="none"
+            borderWidth="1px"
+            borderColor="border.subtle"
+            borderRadius="md"
+            divideY="1px"
+            divideColor="border.subtle"
+          >
             {groupComponents(prescription.components).map(({ routine, entries }) => {
-              if (!routine) return renderComponent(entries[0], 0);
+              if (!routine) return renderComponent(entries[0]);
               const rounds = new Map<number, typeof entries>();
               for (const entry of entries) {
                 const round = entry.routine?.round ?? 1;
                 if (!rounds.has(round)) rounds.set(round, []);
                 rounds.get(round)?.push(entry);
               }
+              const roundEntries = [...rounds];
+              const roundSignature = (components: typeof entries) =>
+                JSON.stringify(
+                  components.map(
+                    ({
+                      name,
+                      instructions,
+                      durationMin,
+                      durationMax,
+                      targets,
+                      optional,
+                      classification,
+                    }) => [
+                      name,
+                      instructions,
+                      durationMin,
+                      durationMax,
+                      targets,
+                      optional,
+                      classification,
+                    ],
+                  ),
+                );
+              const firstRoundSignature = roundSignature(roundEntries[0][1]);
+              const sameExercises = roundEntries.every(
+                ([, components]) => roundSignature(components) === firstRoundSignature,
+              );
               return (
                 <Box
                   as="li"
                   key={entries[0].key ?? prescription.components.indexOf(entries[0])}
                   listStyleType="none"
-                  borderWidth="1px"
-                  borderInlineStartWidth="3px"
-                  borderColor="teal.muted"
-                  borderInlineStartColor="teal.solid"
-                  borderRadius="md"
-                  bg="teal.subtle"
+                  css={{
+                    "& > details[open] > summary > [data-chevron]": { transform: "rotate(45deg)" },
+                  }}
                 >
-                  <details open={rounds.size === 1}>
-                    <Box
+                  <details open={compact || rounds.size === 1}>
+                    <Flex
                       as="summary"
+                      align="center"
+                      gap="2"
                       cursor="pointer"
                       px="3"
-                      py="2"
-                      color="teal.fg"
+                      py="1.5"
+                      bg="bg.subtle"
+                      fontSize="sm"
                       fontWeight="semibold"
+                      css={{ "&::-webkit-details-marker": { display: "none" } }}
                     >
-                      {routine.name}{" "}
-                      <Badge colorPalette="teal" ms="1" whiteSpace="normal">
-                        Routine · {rounds.size} {rounds.size === 1 ? "round" : "rounds"}
-                      </Badge>
-                    </Box>
-                    <Stack gap="3" px="3" pb="3">
-                      {[...rounds].map(([round, components]) => (
-                        <Stack key={round} gap="1">
-                          {rounds.size > 1 && (
-                            <Text fontSize="sm" fontWeight="medium" color="teal.fg">
-                              Round {round}
-                            </Text>
-                          )}
-                          <Stack as="ol" ps="5" gap="2">
-                            {components.map(renderComponent)}
-                          </Stack>
-                        </Stack>
-                      ))}
+                      <Box
+                        as="span"
+                        aria-hidden="true"
+                        data-chevron=""
+                        alignSelf="center"
+                        boxSize="1.5"
+                        flexShrink={0}
+                        borderBottomWidth="1px"
+                        borderRightWidth="1px"
+                        borderColor="fg.muted"
+                        transform="rotate(-45deg)"
+                      />
+                      <Text as="span" flex="1" overflowWrap="anywhere">
+                        {routine.name}
+                      </Text>
+                      <Text
+                        as="span"
+                        fontSize="xs"
+                        fontWeight="normal"
+                        color="fg.muted"
+                        whiteSpace="nowrap"
+                      >
+                        {rounds.size} {rounds.size === 1 ? "round" : "rounds"}
+                      </Text>
+                    </Flex>
+                    <Stack gap="0" divideY="1px" divideColor="border.subtle">
+                      {(sameExercises ? roundEntries.slice(0, 1) : roundEntries).map(
+                        ([round, components]) => (
+                          <Box key={round} ps="3">
+                            {!sameExercises && (
+                              <Text
+                                px="3"
+                                pt="1.5"
+                                fontSize="xs"
+                                fontWeight="medium"
+                                color="fg.muted"
+                              >
+                                Round {round}
+                              </Text>
+                            )}
+                            <Stack as="ol" role="list" listStyleType="none" ps="0" gap="0">
+                              {components.map(renderComponent)}
+                            </Stack>
+                          </Box>
+                        ),
+                      )}
                     </Stack>
                   </details>
                 </Box>

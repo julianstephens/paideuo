@@ -248,7 +248,7 @@ export const CompletionForm = ({
                   ? componentResults.find(({ componentKey }) => componentKey === component.key)
                   : undefined;
                 if (!result) return null;
-                const targets = componentDraft(0, component).targets;
+                const targets = component.routine ? undefined : componentDraft(0, component).targets;
                 return (
                   <Box key={result.componentKey} borderWidth="1px" borderRadius="md" p="3">
                     <Stack gap="3">
@@ -278,11 +278,11 @@ export const CompletionForm = ({
                       </Flex>
                       <Flex wrap="wrap" gapX="3" gapY="1" fontSize="sm" color="fg.muted">
                         {targetDefinitions
-                          .filter(({ key }) => key !== "segments" && targets[key])
+                          .filter(({ key }) => key !== "segments" && targets?.[key])
                           .map(({ key, label }) => (
                             <Text key={key}>
                               {label}:{" "}
-                              {targets[key]
+                              {targets?.[key]
                                 ?.filter(Boolean)
                                 .join(
                                   key === "duration" || key === "intensity" || key === "grade"

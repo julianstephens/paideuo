@@ -1,3 +1,7 @@
+## v0.7.5
+
+- Fix remove superfluous messages
+
 ## v0.7.4
 
 - Improve calendar UI

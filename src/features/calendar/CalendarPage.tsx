@@ -769,6 +769,25 @@ const SessionButtons = ({
     const status = statusFor(session);
     const { palette } = sessionStatuses[status];
     const summary = status === "completed" ? actualSummary(session, compact).join(" · ") : planned;
+    const icon = (
+      <Box as="span" display="inline-flex" flexShrink="0" title={type.label}>
+        <AppIcon name={sessionTypeIcons[sessionType]} size={compact ? 14 : 17} />
+        <VisuallyHidden as="span">{type.label}</VisuallyHidden>
+      </Box>
+    );
+    const workoutTitle = (
+      <Text
+        as="span"
+        minW="0"
+        truncate={compact}
+        overflowWrap="anywhere"
+        whiteSpace={compact ? undefined : "normal"}
+        fontSize={compact ? "xs" : "sm"}
+        fontWeight="semibold"
+      >
+        {title}
+      </Text>
+    );
     return (
       <Button
         key={session.id}
@@ -792,21 +811,17 @@ const SessionButtons = ({
         title={compact ? `${title} · ${type.label}` : undefined}
       >
         <Flex as="span" align="center" gap="1.5" minW="0">
-          <Box as="span" display="inline-flex" flexShrink="0" title={type.label}>
-            <AppIcon name={sessionTypeIcons[sessionType]} size={compact ? 14 : 17} />
-            <VisuallyHidden as="span">{type.label}</VisuallyHidden>
-          </Box>
-          <StatusBadge status={status} onCard />
+          {icon}
+          {status === "upcoming" ? (
+            <>
+              {workoutTitle}
+              <VisuallyHidden as="span">{sessionStatuses.upcoming.label}</VisuallyHidden>
+            </>
+          ) : (
+            <StatusBadge status={status} onCard />
+          )}
         </Flex>
-        <Text
-          as="span"
-          truncate={compact}
-          overflowWrap="anywhere"
-          fontSize={compact ? "xs" : "sm"}
-          fontWeight="semibold"
-        >
-          {title}
-        </Text>
+        {status !== "upcoming" && workoutTitle}
         <OptionalLabel session={session} />
         {summary && (!compact || status === "completed") && (
           <Text as="span" whiteSpace="normal" fontWeight="normal" fontSize="xs" color="fg.muted">
@@ -1156,11 +1171,6 @@ const SessionDetail = ({
                       </Text>
                       <PrescriptionSnapshot prescription={prescription} compact />
                     </Stack>
-                    {(session.manuallyMoved || session.originalDate !== session.scheduledDate) && (
-                      <Text fontSize="xs" color="fg.muted">
-                        Originally scheduled for {fullDate(session.originalDate)}
-                      </Text>
-                    )}
                   </>
                 )}
               </Stack>
