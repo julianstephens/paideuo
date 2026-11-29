@@ -2,9 +2,10 @@ import { Button, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
-import { FormField, Notice, PageHeader, Panel } from "../../components/ui";
+import { Disclosure, FormField, Notice, PageHeader, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
+import { routineKey, routinesApi } from "../prescriptions/routines";
 import { programKeys } from "../programs/programs";
 import { TemplateForm } from "./TemplateForm";
 import { templateKey, templatesApi } from "./templates";
@@ -98,9 +99,13 @@ const Library = ({ ownerId }: { ownerId: string }) => {
         />
       )}
       <FormField maxW="sm">
-        Search templates
+        Search library
         <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </FormField>
+      <RoutineLibrary ownerId={ownerId} search={search} />
+      <Heading as="h2" size="md">
+        Session templates
+      </Heading>
       {templates.isPending && <Notice role="status">Loading templates…</Notice>}
       {templates.isError && (
         <Stack align="start">
@@ -193,6 +198,109 @@ const Library = ({ ownerId }: { ownerId: string }) => {
               Delete
             </Button>
           </Flex>
+        </Panel>
+      ))}
+    </Stack>
+  );
+};
+
+const RoutineLibrary = ({ ownerId, search }: { ownerId: string; search: string }) => {
+  const [removing, setRemoving] = useState<string>();
+  const queryClient = useQueryClient();
+  const queryKey = routineKey(ownerId);
+  const routines = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => routinesApi.list(signal),
+    retry: false,
+  });
+  const remove = useMutation({
+    mutationFn: routinesApi.remove,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey });
+      setRemoving(undefined);
+    },
+  });
+  const visible = routines.data?.filter(({ name }) =>
+    name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  return (
+    <Stack gap="3">
+      <Heading as="h2" size="md">
+        Routines
+      </Heading>
+      {routines.isPending && <Notice role="status">Loading routines…</Notice>}
+      {routines.isError && (
+        <Stack align="start">
+          <Notice role="alert">{errorMessage(routines.error, "Unable to load routines.")}</Notice>
+          <Button onClick={() => void routines.refetch()}>Retry</Button>
+        </Stack>
+      )}
+      {visible?.length === 0 && (
+        <Notice>
+          {search.trim()
+            ? "No matching routines."
+            : "Create a routine by selecting components in a workout editor."}
+        </Notice>
+      )}
+      {visible?.map((routine) => (
+        <Panel key={routine.id}>
+          <Heading as="h3" size="sm">
+            {routine.name}
+          </Heading>
+          <Disclosure
+            label={`${routine.components.length} ${routine.components.length === 1 ? "component" : "components"}`}
+          >
+            <Stack as="ol" ps="5" gap="2">
+              {routine.components.map((component) => (
+                <Text as="li" key={component.key}>
+                  {component.name}
+                </Text>
+              ))}
+            </Stack>
+          </Disclosure>
+          {removing === routine.id ? (
+            <Stack align="start">
+              <Text>Delete {routine.name} from the Library?</Text>
+              {remove.isError && (
+                <Notice role="alert">
+                  {errorMessage(remove.error, "Unable to delete the routine.")}
+                </Notice>
+              )}
+              <Flex gap="2" wrap="wrap">
+                <Button
+                  size="sm"
+                  colorPalette="red"
+                  loading={remove.isPending}
+                  onClick={() => remove.mutate(routine.id)}
+                >
+                  Confirm deletion
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={remove.isPending}
+                  onClick={() => setRemoving(undefined)}
+                >
+                  Cancel
+                </Button>
+              </Flex>
+            </Stack>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              alignSelf="start"
+              disabled={remove.isPending}
+              aria-label={`Delete routine ${routine.name}`}
+              onClick={() => {
+                remove.reset();
+                setRemoving(routine.id);
+              }}
+            >
+              Delete
+            </Button>
+          )}
         </Panel>
       ))}
     </Stack>

@@ -12,6 +12,7 @@ import {
   Portal,
   Stack,
   Text,
+  VisuallyHidden,
   chakra,
   useBreakpointValue,
 } from "@chakra-ui/react";
@@ -19,19 +20,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router";
+import { AppIcon } from "../../app/AppIcon";
 import { ConfirmationDialog } from "../../components/ConfirmationDialog";
 import { Disclosure, FormField, Notice, PageHeader, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
-import { CalendarCompliance } from "../compliance/CalendarCompliance";
-import { formatPlannedDuration, formatPlannedRpe } from "../prescriptions/format";
-import { metricsKey } from "../compliance/metrics";
 import { useSession } from "../auth/session";
-import { programKeys, programsApi } from "../programs/programs";
+import { CalendarCompliance } from "../compliance/CalendarCompliance";
+import { metricsKey } from "../compliance/metrics";
 import { consumedApi, consumedKey } from "../nutrition/consumed";
-import { CalendarAction } from "./CalendarAction";
-import { CalendarNutrition, CalendarNutritionDialog } from "./CalendarNutrition";
-import { useCheckInPreferences } from "../recovery/checkInPreferences";
+import { formatPlannedDuration, formatPlannedRpe } from "../prescriptions/format";
+import { workoutTypes } from "../prescriptions/workoutTypes";
+import { programKeys, programsApi } from "../programs/programs";
 import { CheckInDialog } from "../recovery/CheckInDialog";
+import { useCheckInPreferences } from "../recovery/checkInPreferences";
+import type { CheckInSection } from "../recovery/recovery";
 import {
   checkInApi,
   checkInKey,
@@ -39,18 +41,10 @@ import {
   defaultCalendarMacroTolerance,
   hasCheckInResponse,
 } from "../recovery/recovery";
-import type { CheckInSection } from "../recovery/recovery";
 import { reviewKey } from "../reviews/reviews";
-import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
-import {
-  CompletionForm,
-  CompletionResults,
-  clearCompletionDraft,
-  completionDraftKey,
-} from "./SessionCompletion";
-import { WorkoutDialog } from "./WorkoutDialog";
-import { workoutTypes } from "../prescriptions/workoutTypes";
-import type { SessionType } from "../templates/templates";
+import { CalendarAction } from "./CalendarAction";
+import { CalendarDayTotals } from "./CalendarDayTotals";
+import { CalendarNutrition, CalendarNutritionDialog } from "./CalendarNutrition";
 import {
   addDays,
   dateKey,
@@ -62,22 +56,83 @@ import {
   parseDate,
   todayInTimezone,
 } from "./dates";
-import { selectedCalendarSession } from "./session-links";
-import { calendarKey, schedulingApi } from "./scheduling";
+import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
 import type {
   CalendarReport,
   CalendarSession,
   SessionExecution,
   SessionExecutionState,
 } from "./scheduling";
+import { calendarKey, schedulingApi } from "./scheduling";
+import { selectedCalendarSession } from "./session-links";
+import {
+  CompletionForm,
+  CompletionResults,
+  clearCompletionDraft,
+  completionDraftKey,
+  hasCompletionDraft,
+} from "./SessionCompletion";
+import { WorkoutDialog } from "./WorkoutDialog";
 
 type View = "month" | "week";
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const monthSessionLimit = 2;
 const dayOptions = { month: "short", day: "numeric" } as const;
-const palettes = { completed: "green", skipped: "orange", rest: "blue" };
-const sessionPalette = (type: SessionType, status: CalendarSession["status"]) =>
-  status === "completed" ? palettes.completed : workoutTypes[type].palette;
+const sessionStatuses = {
+  upcoming: { label: "Upcoming", palette: "gray" },
+  overdue: { label: "Overdue", palette: "red" },
+  active: { label: "In progress", palette: "teal" },
+  completed: { label: "Completed", palette: "green" },
+  skipped: { label: "Skipped", palette: "orange" },
+  rest: { label: "Rest", palette: "blue" },
+};
+type DisplayStatus = keyof typeof sessionStatuses;
+const sessionTypeIcons = {
+  climbing: "climbing",
+  strength: "programs",
+  conditioning: "conditioning",
+  mobility: "mobility",
+  other: "workout",
+  rest: "rest",
+} as const satisfies Record<keyof typeof workoutTypes, Parameters<typeof AppIcon>[0]["name"]>;
+
+const displayStatus = (
+  session: CalendarSession,
+  ownerId: string,
+  loggingId?: string,
+): DisplayStatus => {
+  if (session.status !== "planned") return session.status;
+  if (
+    session.id === loggingId ||
+    hasCompletionDraft(completionDraftKey(ownerId, session.id, session.revision))
+  ) {
+    return "active";
+  }
+  return session.scheduledDate < todayInTimezone(session.timezone) ? "overdue" : "upcoming";
+};
+
+const OptionalLabel = ({ session }: { session: CalendarSession }) =>
+  session.status !== "rest" && session.prescription.optional ? (
+    <Text as="span" fontSize="xs" fontWeight="medium" color="fg.muted">
+      Optional
+    </Text>
+  ) : null;
+
+const PlannedRestLabel = ({ sessions }: { sessions: CalendarSession[] }) =>
+  sessions.length > 0 && sessions.every(({ status }) => status === "rest") ? (
+    <Text fontSize="xs" fontWeight="medium" color="fg.muted" px="1">
+      Planned rest
+    </Text>
+  ) : null;
+
+const actualSummary = (session: CalendarSession, compact = false) => {
+  const duration = session.completion?.actualDurationMin;
+  const rpe = session.completion?.sessionRpe;
+  return [
+    duration == null ? (compact ? "— min" : "Duration unlogged") : `${duration} min`,
+    rpe == null ? (compact ? "— RPE" : "RPE unlogged") : `${rpe} RPE`,
+  ];
+};
 
 const calendarRange = (date: Date, view: View) => {
   const first = monday(view === "month" ? monthStart(date) : date);
@@ -87,12 +142,24 @@ const calendarRange = (date: Date, view: View) => {
   return { first, last: addDays(monday(lastInMonth), 6) };
 };
 
-const StatusBadge = ({ status }: { status: CalendarSession["status"] }) =>
-  status === "planned" ? null : (
-    <Badge colorPalette={palettes[status]} variant="subtle" textTransform="capitalize">
-      {status}
+const StatusBadge = ({ status, onCard = false }: { status: DisplayStatus; onCard?: boolean }) => {
+  const { label, palette } = sessionStatuses[status];
+  return (
+    <Badge
+      colorPalette={palette}
+      variant={onCard ? "plain" : status === "active" ? "solid" : "subtle"}
+      color={onCard ? "fg" : undefined}
+      px={onCard ? "0" : undefined}
+      my={onCard ? undefined : "auto"}
+      alignSelf="start"
+      maxW="full"
+      whiteSpace="normal"
+      overflowWrap="anywhere"
+    >
+      {label}
     </Badge>
   );
+};
 
 export const CalendarPage = () => {
   const session = useSession();
@@ -223,13 +290,18 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     today: todayKey,
     tolerance: preferences.data?.calendarMacroTolerance ?? defaultCalendarMacroTolerance,
   };
+  const selected = selectedCalendarSession(query.data?.sessions, params);
+  const loggingId = params.get("log") === "true" ? selected?.id : undefined;
+  const statusFor = (session: CalendarSession) => displayStatus(session, ownerId, loggingId);
   const todaySessions = byDay.get(todayKey) ?? [];
-  const leadSession = todaySessions.find(({ status }) => status === "planned") ?? todaySessions[0];
+  const leadSession =
+    todaySessions.find((session) => statusFor(session) === "active") ??
+    todaySessions.find(({ status }) => status === "planned") ??
+    todaySessions[0];
   const unresolved = (query.data?.sessions ?? []).filter(
     ({ status, scheduledDate, timezone }) =>
       status === "planned" && scheduledDate < todayInTimezone(timezone),
   );
-  const selected = selectedCalendarSession(query.data?.sessions, params);
   const navigate = (nextDate: Date, nextView: View) => {
     setCheckIn(undefined);
     setWorkoutDate(undefined);
@@ -280,6 +352,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               {fullDate(todayKey)}
             </Text>
           </Flex>
+          <PlannedRestLabel sessions={todaySessions} />
+          <CalendarDayTotals sessions={todaySessions} />
           {leadSession ? (
             <Flex
               justify="space-between"
@@ -288,23 +362,28 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               wrap="wrap"
             >
               <Stack gap="1">
-                <Flex align="baseline" gap="2" wrap="wrap">
+                <Flex align="center" gap="2" wrap="wrap">
                   <Heading as="h3" size="lg">
                     {leadSession.prescription.title}
                   </Heading>
-                  <StatusBadge status={leadSession.status} />
+                  <StatusBadge status={statusFor(leadSession)} />
+                  <OptionalLabel session={leadSession} />
                 </Flex>
                 <Text fontSize="sm" color="fg.muted">
                   {[
                     workoutTypes[leadSession.prescription.sessionType].label,
-                    formatPlannedDuration(
-                      leadSession.prescription.plannedDurationMin,
-                      leadSession.prescription.plannedDurationMax,
-                    ),
-                    formatPlannedRpe(
-                      leadSession.prescription.plannedRpeMin,
-                      leadSession.prescription.plannedRpeMax,
-                    ) ?? leadSession.prescription.plannedIntensity,
+                    ...(leadSession.status === "completed"
+                      ? actualSummary(leadSession)
+                      : [
+                          formatPlannedDuration(
+                            leadSession.prescription.plannedDurationMin,
+                            leadSession.prescription.plannedDurationMax,
+                          ),
+                          formatPlannedRpe(
+                            leadSession.prescription.plannedRpeMin,
+                            leadSession.prescription.plannedRpeMax,
+                          ) ?? leadSession.prescription.plannedIntensity,
+                        ]),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -313,7 +392,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               <Flex gap="2" wrap="wrap">
                 {leadSession.status === "planned" && (
                   <Button size="sm" onClick={() => selectSession(leadSession.id, true)}>
-                    Log workout
+                    {statusFor(leadSession) === "active" ? "Resume log" : "Log workout"}
                   </Button>
                 )}
                 <Button size="sm" variant="outline" onClick={() => selectSession(leadSession.id)}>
@@ -329,6 +408,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               <SessionButtons
                 sessions={todaySessions.filter(({ id }) => id !== leadSession?.id)}
                 select={selectSession}
+                statusFor={statusFor}
               />
             </Disclosure>
           )}
@@ -336,7 +416,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             id="calendar-nutrition-today"
             day={nutritionByDate.get(todayKey)}
             onOpen={openNutrition}
-            {...nutritionDisplay}
           />
           <Flex gap="2" wrap="wrap">
             {checkInButtons(todayKey)}
@@ -351,7 +430,11 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               {unresolved.map((session) => (
                 <Flex key={session.id} gap="2" justify="space-between" align="center" wrap="wrap">
                   <Stack gap="0">
-                    <Text fontWeight="semibold">{session.prescription.title}</Text>
+                    <Flex align="baseline" gap="2" wrap="wrap">
+                      <Text fontWeight="semibold">{session.prescription.title}</Text>
+                      <StatusBadge status={statusFor(session)} />
+                      <OptionalLabel session={session} />
+                    </Flex>
                     <Text fontSize="sm" color="fg.muted">
                       {fullDate(session.scheduledDate)}
                     </Text>
@@ -361,7 +444,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     variant="outline"
                     onClick={() => selectSession(session.id, true)}
                   >
-                    Log workout
+                    {statusFor(session) === "active" ? "Resume log" : "Log workout"}
                   </Button>
                 </Flex>
               ))}
@@ -371,9 +454,24 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       )}
       <Panel as="section" aria-label="Calendar controls" py={{ base: "3", md: "4" }}>
         <Flex justify="space-between" wrap="wrap" gap="3" align="center">
-          <Heading as="h2" size="lg" aria-live="polite" me="auto">
-            {period}
-          </Heading>
+          <Stack gap="1" me="auto" minW="0" aria-live="polite">
+            <Heading as="h2" size="lg">
+              {period}
+            </Heading>
+            {view === "week" &&
+              query.data?.trainingWeeks?.map(
+                ({ programId, programName, blockName, week, durationWeeks, startDate }) => (
+                  <Text key={programId + "/" + startDate} fontSize="sm" color="fg.muted">
+                    <Link asChild variant="underline">
+                      <RouterLink to={`/programs/${programId}`}>{programName}</RouterLink>
+                    </Link>
+                    {" · "}
+                    {blockName}
+                    {" · "}Week {week} of {durationWeeks}
+                  </Text>
+                ),
+              )}
+          </Stack>
           <Flex gap="2" wrap="wrap" aria-label="Calendar navigation" role="group">
             <Button size="sm" variant="outline" onClick={() => move(-1)}>
               Previous
@@ -501,7 +599,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 overflow="clip"
                 minH={isMonth ? "20" : undefined}
                 bg={outside ? "bg.inset" : "bg.panel"}
-                css={isMonth ? { container: "calendar-day / inline-size" } : undefined}
               >
                 <Flex
                   align="center"
@@ -529,6 +626,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   )}
                 </Flex>
                 <Stack gap="2" px={isMonth ? "0.5" : "3"} py={isMonth ? "1.5" : "3"} flex="1">
+                  <PlannedRestLabel sessions={sessions} />
+                  <CalendarDayTotals sessions={sessions} compact={isMonth} />
                   {!isMonth && query.isSuccess && sessions.length === 0 && (
                     <Text color="fg.muted" fontSize="sm" px="1">
                       No sessions scheduled
@@ -537,6 +636,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   <SessionButtons
                     sessions={isMonth ? sessions.slice(0, monthSessionLimit) : sessions}
                     select={selectSession}
+                    statusFor={statusFor}
                     compact={isMonth}
                   />
                   {isMonth && extraSessions > 0 && (
@@ -558,7 +658,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                       id={`calendar-nutrition-${key}`}
                       day={nutritionByDate.get(key)}
                       onOpen={openNutrition}
-                      {...nutritionDisplay}
                       compact={isMonth}
                     />
                     <Flex gap={isMonth ? "0" : "1"} wrap="wrap">
@@ -622,7 +721,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
         <SessionDetail
           key={selected.id}
           session={selected}
-          startLogging={params.get("log") === "true"}
+          startLogging={loggingId === selected.id}
+          status={statusFor(selected)}
+          onLoggingChange={(logging) => selectSession(selected.id, logging)}
           ownerId={ownerId}
           close={() => selectSession(undefined)}
           onMoved={(date) => navigate(new Date(date + "T00:00:00Z"), view)}
@@ -653,19 +754,21 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
 const SessionButtons = ({
   sessions,
   select,
+  statusFor,
   compact = false,
 }: {
   sessions: CalendarSession[];
   select: (id: string) => void;
+  statusFor: (session: CalendarSession) => DisplayStatus;
   compact?: boolean;
 }) =>
   sessions.map((session) => {
     const { title, sessionType, plannedDurationMin, plannedDurationMax } = session.prescription;
     const planned = formatPlannedDuration(plannedDurationMin, plannedDurationMax);
-    const actual = session.completion?.actualDurationMin;
     const type = workoutTypes[sessionType];
-    const palette = sessionPalette(sessionType, session.status);
-    const status = session.status === "planned" ? null : session.status;
+    const status = statusFor(session);
+    const { palette } = sessionStatuses[status];
+    const summary = status === "completed" ? actualSummary(session, compact).join(" · ") : planned;
     return (
       <Button
         key={session.id}
@@ -673,8 +776,8 @@ const SessionButtons = ({
         variant="subtle"
         colorPalette={palette}
         color="fg"
-        borderInlineStartWidth="2px"
-        borderInlineStartColor={`${palette}.solid`}
+        borderWidth="1px"
+        borderColor="colorPalette.border"
         display="flex"
         flexDir="column"
         alignItems="stretch"
@@ -686,16 +789,15 @@ const SessionButtons = ({
         px={compact ? "1.5" : "3"}
         py={compact ? "1" : "2.5"}
         onClick={() => select(session.id)}
-        aria-label={
-          compact ? [`${type.label}: ${title}`, status].filter(Boolean).join(", ") : undefined
-        }
-        title={compact ? [type.label, title, status].filter(Boolean).join(" · ") : undefined}
+        title={compact ? `${title} · ${type.label}` : undefined}
       >
-        {compact && (
-          <Text as="span" fontSize="xs" color="colorPalette.fg" lineHeight="short">
-            {type.label}
-          </Text>
-        )}
+        <Flex as="span" align="center" gap="1.5" minW="0">
+          <Box as="span" display="inline-flex" flexShrink="0" title={type.label}>
+            <AppIcon name={sessionTypeIcons[sessionType]} size={compact ? 14 : 17} />
+            <VisuallyHidden as="span">{type.label}</VisuallyHidden>
+          </Box>
+          <StatusBadge status={status} onCard />
+        </Flex>
         <Text
           as="span"
           truncate={compact}
@@ -705,22 +807,11 @@ const SessionButtons = ({
         >
           {title}
         </Text>
-        {!compact && (
-          <>
-            <Text as="span" fontWeight="normal" fontSize="xs" textTransform="capitalize">
-              {status ? `${type.label} · ${status}` : type.label}
-            </Text>
-            {(planned !== null || actual != null) && (
-              <Text as="span" fontWeight="normal" fontSize="xs" color="fg.muted">
-                {[
-                  planned && (status === "completed" ? `${planned} target` : planned),
-                  actual != null && `${actual} min actual`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            )}
-          </>
+        <OptionalLabel session={session} />
+        {summary && (!compact || status === "completed") && (
+          <Text as="span" whiteSpace="normal" fontWeight="normal" fontSize="xs" color="fg.muted">
+            {summary}
+          </Text>
         )}
       </Button>
     );
@@ -729,6 +820,8 @@ const SessionButtons = ({
 const SessionDetail = ({
   session,
   startLogging,
+  status,
+  onLoggingChange,
   ownerId,
   close,
   onMoved,
@@ -737,6 +830,8 @@ const SessionDetail = ({
 }: {
   session: CalendarSession;
   startLogging: boolean;
+  status: DisplayStatus;
+  onLoggingChange: (logging: boolean) => void;
   ownerId: string;
   close: () => void;
   onMoved: (date: string) => void;
@@ -790,6 +885,7 @@ const SessionDetail = ({
     execute.reset();
     reloadSession.reset();
     setCompletionRevision(session.revision);
+    onLoggingChange(true);
   };
   const move = useMutation({
     mutationFn: (date: string) => schedulingApi.reschedule(session, date),
@@ -899,7 +995,8 @@ const SessionDetail = ({
                   <Text color="fg.muted" fontSize="sm">
                     {fullDate(session.scheduledDate)}
                   </Text>
-                  {screen === "overview" && <StatusBadge status={session.status} />}
+                  {screen === "overview" && <StatusBadge status={status} />}
+                  <OptionalLabel session={session} />
                 </Flex>
               </Stack>
               <Dialog.CloseTrigger asChild position="static">
@@ -1014,6 +1111,7 @@ const SessionDetail = ({
                         execute.reset();
                         reloadSession.reset();
                         setCompletionRevision(undefined);
+                        onLoggingChange(false);
                       }}
                     />
                   </>
@@ -1080,7 +1178,7 @@ const SessionDetail = ({
                 {session.status !== "rest" &&
                   (session.status === "planned" || session.status === "skipped") && (
                     <Button disabled={busy || executionConflict} onClick={openCompletion}>
-                      Log workout
+                      {status === "active" ? "Resume log" : "Log workout"}
                     </Button>
                   )}
                 {session.status === "skipped" && !past && (

@@ -165,6 +165,7 @@ const handlePrograms = (event) => {
       "planned_intensity",
       "notes",
       "session_type",
+      "optional",
     ]);
 
   const prescriptionComponents = (db, id) =>
@@ -189,6 +190,7 @@ const handlePrograms = (event) => {
     ]),
     optional: component.getBool("optional"),
     targets: JSON.parse(component.getString("targets") || "null"),
+    routine: JSON.parse(component.getString("routine") || "null"),
   });
 
   const componentValues = require(__hooks + "/prescription-components.js");
@@ -217,6 +219,7 @@ const handlePrograms = (event) => {
     slotId: record.getString("slot"),
     title: record.getString("title"),
     sessionType: record.getString("session_type"),
+    optional: record.getBool("optional"),
     plannedDurationMin:
       record.getBool("duration_specified") || record.getInt("planned_duration_min") > 0
         ? record.getInt("planned_duration_min")
@@ -284,6 +287,7 @@ const handlePrograms = (event) => {
           day.setUTCDate(day.getUTCDate() + weekOffset + slot.getInt("weekday") - 1);
           const {
             title,
+            optional,
             plannedDurationMin,
             plannedDurationMax,
             plannedRpeMin,
@@ -307,6 +311,7 @@ const handlePrograms = (event) => {
             prescription: {
               title,
               sessionType: row.getString("session_type"),
+              ...(optional ? { optional: true } : {}),
               description: row.getString("description"),
               notes: row.getString("notes"),
               plannedDurationMin,
@@ -768,6 +773,7 @@ const handlePrograms = (event) => {
               planned_rpe_min: data.plannedRpeMin,
               planned_rpe_max: data.plannedRpeMax,
               planned_intensity: data.plannedIntensity ?? "",
+              optional: data.optional,
               components: prescriptionComponents(tx, record.id)
                 .map(componentFields)
                 .map(presentComponent),
@@ -808,6 +814,7 @@ const handlePrograms = (event) => {
               notes: record?.getString("notes") ?? "",
               plannedDurationMin: null,
               plannedIntensity: null,
+              optional: false,
               ...prior,
               ...body,
               plannedRpeMin:
@@ -857,11 +864,15 @@ const handlePrograms = (event) => {
             if (!sessionTypes.includes(input.sessionType)) {
               throw new BadRequestError("Choose a session type.");
             }
+            if (typeof input.optional !== "boolean") {
+              throw new BadRequestError("Choose a valid optional setting for the session.");
+            }
             const values = sessionFields({
               title: text("title", 200, true, input),
               description: text("description", 10000, false, input),
               notes: text("notes", 10000, false, input),
               sessionType: input.sessionType,
+              optional: input.optional,
               plannedDurationMin: duration,
               plannedDurationMax: durationMax,
               plannedRpeMin: rpeMin,

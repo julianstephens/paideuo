@@ -37,6 +37,19 @@ test("planned rest is excluded from adherence and training totals", () => {
   assert.equal(total.plannedMinutes, null);
 });
 
+test("optional-only weeks have activity without a required adherence rate", () => {
+  const prescription = { optional: true };
+  const total = calculate([
+    { status: "completed", planned: 30, actual: 25, prescription },
+    { status: "skipped", planned: 30, actual: null, prescription },
+  ]);
+
+  assert.deepEqual(total.required, { scheduled: 0, completed: 0, skipped: 0 });
+  assert.equal(total.adherence, null);
+  assert.equal(total.completed, 1);
+  assert.equal(total.actualMinutes, 25);
+});
+
 test("optional sauna is excluded from aerobic minutes and session load", () => {
   const prescription = {
     plannedDurationMin: 75,

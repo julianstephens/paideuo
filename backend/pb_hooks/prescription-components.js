@@ -51,9 +51,23 @@ module.exports = (components) => {
     if (component.optional != null && typeof component.optional !== "boolean") {
       throw new BadRequestError(`Choose a valid optional setting for component ${position}.`);
     }
+    const routine = component.routine;
+    if (
+      routine != null &&
+      (!nonempty(routine.id, 200) ||
+        !nonempty(routine.name, 200) ||
+        !whole(routine.round) ||
+        routine.round < 1 ||
+        routine.round > 99)
+    ) {
+      throw new BadRequestError(`Enter a valid routine for component ${position}.`);
+    }
     return componentFields(
       {
         key,
+        routine: routine
+          ? { id: routine.id.trim(), name: routine.name.trim(), round: routine.round }
+          : null,
         name: component.name.trim(),
         instructions: instructions.trim(),
         classification,

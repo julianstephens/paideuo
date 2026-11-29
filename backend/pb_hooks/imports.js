@@ -154,6 +154,7 @@ const templatePlan = (db, owner, template) => {
       name: workout.title,
       description: workout.description,
       session_type: workout.sessionType,
+      optional: workout.optional === true,
       planned_duration_min_json: workout.plannedDurationMin,
       planned_duration_max_json: workout.plannedDurationMax ?? null,
       planned_rpe_min_json: workout.plannedRpeMin ?? null,
@@ -443,6 +444,7 @@ const programPlan = (db, owner, data) => {
                   "classification",
                   "optional",
                   "targets_json",
+                  "routine_json",
                 ]),
               )
             : [],

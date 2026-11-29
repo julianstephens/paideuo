@@ -2,6 +2,7 @@ const sessionFields = (workout) => ({
   title: workout.title,
   description: workout.description,
   session_type: workout.sessionType,
+  optional: workout.optional === true,
   notes: workout.notes ?? "",
   planned_duration_min: workout.plannedDurationMin ?? 0,
   duration_specified: workout.plannedDurationMin != null,
@@ -14,6 +15,7 @@ const sessionFields = (workout) => ({
 
 const componentFields = (component, index) => ({
   position: index + 1,
+  routine: component.routine ?? null,
   key: component.key,
   name: component.name,
   instructions: component.instructions,
@@ -27,6 +29,7 @@ const componentFields = (component, index) => ({
 });
 
 const presentComponent = (component) => ({
+  ...(component.routine ? { routine: component.routine } : {}),
   key: component.key,
   name: component.name,
   instructions: component.instructions,
@@ -42,6 +45,7 @@ const templateSnapshot = (record) => ({
   name: record.getString("name"),
   description: record.getString("description"),
   sessionType: record.getString("session_type"),
+  ...(record.getBool("optional") ? { optional: true } : {}),
   plannedDurationMin: JSON.parse(record.getString("planned_duration_min") || "null"),
   plannedDurationMax: JSON.parse(record.getString("planned_duration_max") || "null"),
   plannedRpeMin: JSON.parse(record.getString("planned_rpe_min") || "null"),

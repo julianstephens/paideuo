@@ -22,6 +22,7 @@ const confirmation = {
 const prescription = {
   description: text,
   sessionType: text,
+  optional: { type: "boolean" },
   plannedDurationMin: { type: ["integer", "null"], minimum: 0 },
   plannedDurationMax: { type: ["integer", "null"], minimum: 0 },
   plannedRpeMin: { type: ["number", "null"], minimum: 1, maximum: 10 },
@@ -40,6 +41,18 @@ const prescription = {
         classification: { enum: ["aerobic", "strength", "movement", "mobility", "other", null] },
         optional: { type: "boolean" },
         targets: { type: ["object", "null"] },
+        routine: {
+          description:
+            "Workout routine placement. Give all components in the placement the same id and name. List components in round order with a unique component key per occurrence.",
+          type: ["object", "null"],
+          properties: {
+            id: text,
+            name: text,
+            round: { type: "integer", minimum: 1, maximum: 99 },
+          },
+          required: ["id", "name", "round"],
+          additionalProperties: false,
+        },
         sourceIndex: { type: "integer", minimum: 0 },
       },
       required: ["name"],
@@ -80,7 +93,7 @@ const add = (name, description, method, path, properties = {}, required = [], op
     pathKeys,
     properties,
     readOnly,
-    templates: options.templates === true,
+    handler: options.handler ?? (options.templates ? "templates" : "programs"),
   });
 };
 
@@ -320,6 +333,47 @@ add(
   { templates: true },
 );
 
+const routine = ":routineId";
+const routineOptions = { handler: "routines" };
+const routineFields = { name: text, components: { ...prescription.components, minItems: 1 } };
+add("list_routines", "List owned routines in the Library.", "GET", "", {}, [], routineOptions);
+add(
+  "get_routine",
+  "Get an owned Library routine and its ordered components.",
+  "GET",
+  routine,
+  {},
+  [],
+  routineOptions,
+);
+add(
+  "create_routine",
+  "Create a reusable Library routine from an ordered list of components.",
+  "POST",
+  "",
+  routineFields,
+  ["name", "components"],
+  routineOptions,
+);
+add(
+  "edit_routine",
+  "Edit the name or components of a Library routine. Workouts use their saved copies.",
+  "PATCH",
+  routine,
+  routineFields,
+  [],
+  routineOptions,
+);
+add(
+  "delete_routine",
+  "Delete an owned Library routine. Workouts keep their saved copies.",
+  "DELETE",
+  routine,
+  {},
+  [],
+  routineOptions,
+);
+
 const run = (event, principal, operation, args) => {
   const path = operation.path.replace(/:([a-zA-Z]+)(?=\/|$)/g, (_, key) => {
     if (typeof args[key] !== "string" || !/^[a-zA-Z0-9]{15}$/.test(args[key])) {
@@ -332,13 +386,14 @@ const run = (event, principal, operation, args) => {
       .filter((key) => !operation.pathKeys.includes(key) && args[key] !== undefined)
       .map((key) => [key, args[key]]),
   );
-  const handler = require(__hooks + (operation.templates ? "/templates.js" : "/programs.js"));
+  const handler = require(__hooks + "/" + operation.handler + ".js");
   return handler({
     app: event.app,
     auth: { id: principal.ownerId },
     request: { method: operation.method, pathValue: () => path },
     requestInfo: () => ({ body }),
     json: (status, value) => ({ status, value }),
+    noContent: (status) => ({ status, value: { id: path, deleted: true } }),
   });
 };
 

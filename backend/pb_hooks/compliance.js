@@ -28,6 +28,7 @@ const calculate = (sessions, today) => {
   let actualWalkingMinutes = null;
   let actualContinuousBoutMinutes = null;
   let scheduledCount = 0;
+  const required = { scheduled: 0, completed: 0, skipped: 0 };
 
   for (const {
     status,
@@ -45,6 +46,10 @@ const calculate = (sessions, today) => {
       continue;
     }
     scheduledCount++;
+    if (!isOptional(prescription)) {
+      required.scheduled++;
+      if (status === "completed" || status === "skipped") required[status]++;
+    }
     if (status === "planned")
       counts[scheduledDate < (sessionToday ?? today) ? "unresolved" : "pending"]++;
     else counts[status]++;
@@ -101,11 +106,12 @@ const calculate = (sessions, today) => {
     }
   }
 
-  const resolved = counts.completed + counts.skipped;
+  const resolved = required.completed + required.skipped;
   return {
     ...counts,
     scheduled: scheduledCount,
-    adherence: resolved ? counts.completed / resolved : null,
+    required,
+    adherence: resolved ? required.completed / resolved : null,
     plannedMinutes,
     actualMinutes,
     resolvedPlannedMinutes,

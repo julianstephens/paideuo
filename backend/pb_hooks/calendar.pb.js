@@ -44,6 +44,7 @@ routerAdd(
       state,
       statusFor,
       todayIn,
+      trainingWeeks,
     } = require(__hooks + "/calendar-sessions.js");
     const query = event.request.url.query();
     const start = query.get("start");
@@ -123,6 +124,7 @@ routerAdd(
       result = includeSummary
         ? {
             sessions,
+            trainingWeeks: trainingWeeks(tx, params, dates),
             summary: calculate(
               sessions.map((session) => ({
                 today: todayByTimezone.get(session.timezone),

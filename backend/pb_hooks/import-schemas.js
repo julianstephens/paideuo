@@ -343,6 +343,7 @@ const prescription = (value, index) => {
       "plannedRpeMax",
       "plannedRpe",
       "plannedIntensity",
+      "optional",
       "components",
       "kind",
       "rest",
@@ -415,6 +416,9 @@ const prescription = (value, index) => {
       "planned intensity",
       true,
     ),
+    ...(fields.optional !== undefined && choice(fields.optional, [true, false], `${label} optional`)
+      ? { optional: true }
+      : {}),
     components: normalizedComponents,
     kind:
       fields.kind != null
@@ -443,6 +447,7 @@ const normalizeTemplates = (value, context) => {
         "plannedRpeMax",
         "plannedRpe",
         "plannedIntensity",
+        "optional",
         "components",
       ],
       ["externalId", "name", "sessionType"],

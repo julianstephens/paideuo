@@ -64,6 +64,53 @@ const state = (row, completion, status = row.getString("status"), componentResul
   ),
 });
 
+const weekMs = 7 * 86_400_000;
+
+const trainingWeeks = (db, { owner, start, end }, dates) => {
+  const first = dates.parse(start).getTime();
+  const last = dates.parse(end).getTime();
+  const schedules = db.findRecordsByFilter(
+    "paideuo_program_schedules",
+    "program.owner = {:owner} && program.status = 'active' && status = 'active' && start_date <= {:end}",
+    "start_date,id",
+    0,
+    0,
+    { owner, end },
+  );
+  db.expandRecords(schedules, ["program"], null);
+  return schedules.flatMap((schedule) => {
+    const program = schedule.expandedOne("program");
+    const blocks = db.findRecordsByFilter(
+      "paideuo_blocks",
+      "program = {:program}",
+      "position,id",
+      0,
+      0,
+      { program: program.id },
+    );
+    let blockStart = dates.parse(schedule.getString("start_date")).getTime();
+    const weeks = [];
+    for (const block of blocks) {
+      if (blockStart > last) break;
+      const durationWeeks = block.getInt("duration_weeks");
+      const firstIndex = Math.max(0, Math.floor((first - blockStart) / weekMs));
+      const lastIndex = Math.min(durationWeeks - 1, Math.floor((last - blockStart) / weekMs));
+      for (let index = firstIndex; index <= lastIndex; index++) {
+        weeks.push({
+          programId: program.id,
+          programName: program.getString("name"),
+          blockName: block.getString("name"),
+          week: index + 1,
+          durationWeeks,
+          startDate: dates.format(new Date(blockStart + index * weekMs)),
+        });
+      }
+      blockStart += durationWeeks * weekMs;
+    }
+    return weeks;
+  });
+};
+
 // oxlint-disable-next-line import/no-commonjs
 module.exports = {
   completionCollection,
@@ -74,5 +121,6 @@ module.exports = {
   sessionSchedule,
   state,
   statusFor,
+  trainingWeeks,
   todayIn,
 };

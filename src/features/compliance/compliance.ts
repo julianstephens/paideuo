@@ -5,6 +5,7 @@ import type { PlannedIntensity } from "../programs/programs";
 
 export type ComplianceTotals = {
   scheduled: number;
+  required: { scheduled: number; completed: number; skipped: number };
   completed: number;
   skipped: number;
   pending: number;

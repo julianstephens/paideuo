@@ -2263,6 +2263,167 @@ test("prescription ranges survive import, editing, templates, block duplication 
   });
 });
 
+test("Library routines survive programming and scheduling with separate results for each round", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "routine-owner");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "routine-other");
+    const request = (path, method = "GET", body) => client.send(path, { method, body });
+    const library = "/api/paideuo/routines";
+    const issue = async (account, scopes) =>
+      (
+        await account.send("/api/paideuo/v1/service-credentials/issue", {
+          method: "POST",
+          body: { label: "Routine CRUD", scopes },
+        })
+      ).plaintextToken;
+    const reader = await issue(client, ["programs:read"]);
+    const writer = await issue(client, ["programs:read", "programs:write"]);
+    const otherWriter = await issue(other, ["programs:read", "programs:write"]);
+    const call = async (name, args = {}, token = writer) =>
+      (
+        await serviceImportRequest(baseUrl, "/api/paideuo/v1/service/mcp", token, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        })
+      ).result;
+    const mcp = async (name, args, token) => {
+      const result = await call(name, args, token);
+      assert.equal(result.isError, false, JSON.stringify(result));
+      return result.structuredContent;
+    };
+
+    const routine = await mcp("create_routine", {
+      name: "Technique circuit",
+      components: [
+        { name: "Easy traverses", targets: { sets: 2 } },
+        { name: "Rest", durationMin: 2 },
+      ],
+    });
+    assert.deepEqual(await request(library), [routine]);
+    assert.deepEqual(await other.send(library), []);
+    assert.deepEqual(await mcp("list_routines", {}, reader), { items: [routine] });
+    assert.deepEqual(await mcp("list_routines", {}, otherWriter), { items: [] });
+    const routineId = routine.id;
+    assert.deepEqual(await mcp("get_routine", { routineId }, reader), routine);
+    assert.equal(
+      (await call("get_routine", { routineId }, otherWriter)).structuredContent.status,
+      404,
+    );
+    assert.equal(
+      (await call("edit_routine", { routineId, name: "Blocked" }, reader)).structuredContent.status,
+      403,
+    );
+    assert.equal(
+      (await call("edit_routine", { routineId, name: "Blocked" }, otherWriter)).structuredContent
+        .status,
+      404,
+    );
+    assert.equal(
+      (await call("edit_routine", { routineId, components: [] })).structuredContent.status,
+      400,
+    );
+    const renamed = await mcp("edit_routine", { routineId, name: "Renamed circuit" });
+    assert.deepEqual(renamed, { ...routine, name: "Renamed circuit" });
+    const replaced = await mcp("edit_routine", {
+      routineId,
+      components: [...routine.components].reverse(),
+    });
+    assert.deepEqual(replaced, { ...renamed, components: [...routine.components].reverse() });
+    assert.deepEqual(await request(`${library}/${routineId}`), replaced);
+    await assert.rejects(() => other.send(`${library}/${routine.id}`, { method: "DELETE" }), {
+      status: 404,
+    });
+
+    const components = [1, 2].flatMap((round) =>
+      routine.components.map((component, index) => ({
+        ...component,
+        key: `round-${round}-component-${index}`,
+        routine: { id: "workout-placement", name: routine.name, round },
+      })),
+    );
+    const templatePath = "/api/paideuo/templates";
+    const { id: templateId } = await request(templatePath, "POST", {
+      name: "Circuit session",
+      sessionType: "climbing",
+      components,
+    });
+    assert.deepEqual((await request(`${templatePath}/${templateId}`)).components, components);
+
+    const document = makeProgramDocument();
+    const preview = await previewImport(client, document);
+    const {
+      rows: { programId },
+    } = await commitImport(client, document, preview.previewToken);
+    const root = `/api/paideuo/programs/${programId}`;
+    const block = await admin
+      .collection("paideuo_blocks")
+      .getFirstListItem(admin.filter("program = {:programId} && position = 1", { programId }));
+    const filter = admin.filter("block = {:id}", { id: block.id });
+    const [week, slot] = await Promise.all([
+      admin.collection("paideuo_program_weeks").getFirstListItem(filter),
+      admin.collection("paideuo_session_slots").getFirstListItem(filter),
+    ]);
+    const cellPath = `${root}/blocks/${block.id}/weeks/${week.id}/cells/${slot.id}`;
+    const cell = await request(cellPath);
+    await mcp("edit_program_workout", {
+      programId,
+      blockId: block.id,
+      weekId: week.id,
+      slotId: slot.id,
+      revision: cell.revision,
+      components,
+    });
+    assert.deepEqual(
+      (await request(cellPath)).prescription.components,
+      components.map((component, index) => ({ ...component, position: index + 1 })),
+    );
+    const program = await mcp("get_program", { id: programId });
+    assert.deepEqual(
+      program.blocks[0].weeks[0].prescriptions[0].workout.components.map(({ key, routine }) => ({
+        key,
+        routine,
+      })),
+      components.map(({ key, routine }) => ({ key, routine })),
+    );
+    const date = "2026-01-05";
+    const schedule = { startDate: date, timezone: "UTC" };
+    const { revision } = await request(root + "/schedule/preview", "POST", schedule);
+    await request(root + "/schedule", "POST", { ...schedule, revision });
+
+    const { id: oneOffId } = await request("/api/paideuo/calendar/sessions", "POST", {
+      scheduledDate: date,
+      timezone: "UTC",
+      operationId: crypto.randomUUID(),
+      prescription: { ...cell.prescription, title: "One-off circuit", components },
+    });
+    assert.deepEqual(await mcp("delete_routine", { routineId }), { id: routineId, deleted: true });
+    assert.deepEqual(await request(library), []);
+    const sessions = await request(`/api/paideuo/calendar?start=${date}&end=${date}`);
+    assert.equal(sessions.length, 2);
+    for (const { prescription } of sessions) assert.deepEqual(prescription.components, components);
+
+    const oneOff = sessions.find(({ id }) => id === oneOffId);
+    const result = await request(`/api/paideuo/calendar/sessions/${oneOffId}/execution`, "PATCH", {
+      action: "complete",
+      revision: oneOff.revision,
+      completion: { completedDate: date, actualDurationMin: 15, sessionRpe: 5 },
+      componentResults: [
+        { componentKey: components[0].key, sets: 2 },
+        { componentKey: components[2].key, sets: 3 },
+      ],
+    });
+    assert.deepEqual(
+      result.componentResults.map(({ componentKey, sets }) => ({ componentKey, sets })),
+      [
+        { componentKey: components[0].key, sets: 2 },
+        { componentKey: components[2].key, sets: 3 },
+      ],
+    );
+  });
+});
+
 test("component RPE requires a minimum when a maximum is provided", async () => {
   const { componentPayload, targetRangeError } =
     await import("../../src/features/prescriptions/components.ts");
@@ -2737,6 +2898,112 @@ test("movement observations survive completion edits, import reconciliation and 
     assert.equal(after.observation, null);
     assert.equal(after.sets, 3);
     assert.equal(after.notes, "Imported component notes");
+  });
+});
+
+test("calendar training context follows scheduled block weeks even without workouts", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "calendar-context");
+    const request = (path, method = "GET", body) => client.send(path, { method, body });
+    const document = makeProgramDocument();
+    const [block] = document.data.blocks;
+    document.data.blocks = [block];
+    block.durationWeeks = 3;
+    for (const position of [2, 3]) {
+      block.weeks.push({
+        externalId: `integration-base-week-${position}`,
+        position,
+        weekType: "normal",
+        prescriptions: [],
+      });
+    }
+    const { previewToken } = await previewImport(client, document);
+    const {
+      rows: { programId },
+    } = await commitImport(client, document, previewToken);
+    const path = `/api/paideuo/programs/${programId}/schedule`;
+    const schedule = { startDate: "2026-01-05", timezone: "UTC" };
+    const { revision } = await request(path + "/preview", "POST", schedule);
+    await request(path, "POST", { ...schedule, revision });
+
+    const calendar = (start, end) =>
+      request(`/api/paideuo/calendar?start=${start}&end=${end}&summary=true`);
+    const { sessions, trainingWeeks } = await calendar("2026-01-12", "2026-01-18");
+    assert.deepEqual(sessions, []);
+    assert.deepEqual(trainingWeeks, [
+      {
+        programId,
+        programName: "Integration Program",
+        blockName: "Base",
+        week: 2,
+        durationWeeks: 3,
+        startDate: "2026-01-12",
+      },
+    ]);
+    const outside = await calendar("2026-01-26", "2026-02-01");
+    assert.deepEqual(outside.trainingWeeks, []);
+  });
+});
+
+test("optional sessions stay out of required completion totals and retain logged activity", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "optional-sessions");
+    const request = (path, method = "GET", body) => client.send(path, { method, body });
+    const document = makeProgramDocument();
+    const [block] = document.data.blocks;
+    document.data.blocks = [block];
+    block.slots.push({ externalId: "bonus", weekday: 2, position: 2, label: "Bonus" });
+    block.weeks[0].prescriptions.push({
+      slotExternalId: "bonus",
+      workout: {
+        title: "Bonus conditioning",
+        sessionType: "conditioning",
+        optional: true,
+        plannedDurationMin: 30,
+        components: [],
+      },
+    });
+    const { previewToken } = await previewImport(client, document);
+    const {
+      rows: { programId },
+    } = await commitImport(client, document, previewToken);
+    const root = `/api/paideuo/programs/${programId}`;
+    const date = "2026-01-05";
+    const schedule = { startDate: date, timezone: "UTC" };
+    const { revision } = await request(root + "/schedule/preview", "POST", schedule);
+    await request(root + "/schedule", "POST", { ...schedule, revision });
+
+    const calendar = () =>
+      request(`/api/paideuo/calendar?start=${date}&end=2026-01-11&summary=true`);
+    const { sessions, summary } = await calendar();
+    const optional = sessions.find(({ prescription }) => prescription.optional);
+    assert.equal(optional.prescription.title, "Bonus conditioning");
+    assert.deepEqual(summary.required, { scheduled: 1, skipped: 1, completed: 0 });
+
+    const outcome = await request(
+      `/api/paideuo/calendar/sessions/${optional.id}/execution`,
+      "PATCH",
+      {
+        action: "complete",
+        revision: optional.revision,
+        completion: { completedDate: optional.scheduledDate, actualDurationMin: 30, sessionRpe: 5 },
+        componentResults: [],
+      },
+    );
+    assert.equal(outcome.sessionLoad, 150);
+    const totals = (await calendar()).summary;
+    assert.deepEqual(totals.required, summary.required);
+    assert.equal(totals.adherence, 0);
+    assert.equal(totals.completed, 1);
+    assert.equal(totals.actualMinutes, 30);
+    const { program } = await request(root + "/compliance");
+    assert.deepEqual(program.required, totals.required);
+    assert.equal(program.adherence, 0);
+    const { total } = await request(
+      `/api/paideuo/metrics?view=weekly&program=${programId}&start=${date}`,
+    );
+    assert.deepEqual(total.compliance.required, totals.required);
+    assert.equal(total.load, 150);
   });
 });
 

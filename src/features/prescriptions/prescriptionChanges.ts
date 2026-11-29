@@ -22,6 +22,9 @@ const componentFields = (component: PrescriptionComponent) => {
   return {
     Name: component.name,
     Classification: component.classification ?? null,
+    Routine: component.routine
+      ? `${component.routine.name} · Round ${component.routine.round}`
+      : null,
     Requirement: component.optional ? "Optional" : "Required",
     Duration: formatPlannedDuration(component.durationMin, component.durationMax),
     Sets: targets?.sets?.toString() ?? null,
@@ -116,6 +119,11 @@ export const prescriptionChanges = (first: SessionSnapshot, second: SessionSnaps
   fields: changedFields([
     { label: "Workout title", before: first.title, after: second.title },
     { label: "Workout type", before: first.sessionType, after: second.sessionType },
+    {
+      label: "Session requirement",
+      before: first.optional ? "Optional" : "Required",
+      after: second.optional ? "Optional" : "Required",
+    },
     {
       label: "Duration",
       before: formatPlannedDuration(first.plannedDurationMin, first.plannedDurationMax),

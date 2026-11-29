@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import PocketBase, { ClientResponseError } from "pocketbase";
 
@@ -269,6 +270,56 @@ const hybridTemplateName = "Project Cycle · Technique and Conditioning";
 
 const rpe = (value) => ({ value, scale: "RPE" });
 
+const stabilityRoutine = {
+  id: "seed-project-cycle-stability",
+  name: "Project Cycle · Shoulder and Trunk Stability",
+  components: [
+    {
+      name: "Band external rotations",
+      instructions: "Use a light band and keep your upper arm by your side.",
+      durationMin: 3,
+    },
+    {
+      name: "Side planks",
+      instructions: "Hold a steady position on each side and stop before your hips drop.",
+      durationMin: 2,
+    },
+  ],
+};
+
+const conditioningRoutine = {
+  id: "seed-project-cycle-conditioning",
+  name: "Project Cycle · Rows and Bike",
+};
+
+const conditioningComponents = (recovery) => [
+  {
+    name: "Dumbbell rows",
+    instructions:
+      "Use a load you can control without rotating. Adjust the example load to leave three reps in reserve.",
+    durationMin: 5,
+    targets: {
+      sets: recovery ? 1 : 2,
+      reps: "8 per side",
+      load: { value: recovery ? 6 : 10, unit: "kg" },
+    },
+  },
+  {
+    name: "Easy bike intervals",
+    instructions: "Pedal easily between steady efforts. Keep the pace conversational.",
+    durationMin: 10,
+    targets: { sets: recovery ? 3 : 5, work_seconds: 60, rest_seconds: 60 },
+  },
+];
+
+const routineRounds = (routine, components, rounds) =>
+  Array.from({ length: rounds }, (_, index) =>
+    components.map((component) => ({
+      ...component,
+      routine: { id: routine.id, name: routine.name, round: index + 1 },
+    })),
+  ).flat();
+
 const hybridComponents = (index, template, recovery, easy) => {
   const [warmUp, main, finish] = template.components;
   if (index === 0) {
@@ -283,23 +334,7 @@ const hybridComponents = (index, template, recovery, easy) => {
           intensity: rpe(recovery ? 4 : 6),
         },
       },
-      {
-        name: "Dumbbell rows",
-        instructions:
-          "Use a load you can control without rotating. Adjust the example load to leave three reps in reserve.",
-        durationMin: 5,
-        targets: {
-          sets: recovery ? 1 : 2,
-          reps: "8 per side",
-          load: { value: recovery ? 6 : 10, unit: "kg" },
-        },
-      },
-      {
-        name: "Easy bike intervals",
-        instructions: "Pedal easily between steady efforts. Keep the pace conversational.",
-        durationMin: 10,
-        targets: { sets: recovery ? 3 : 5, work_seconds: 60, rest_seconds: 60 },
-      },
+      ...routineRounds(conditioningRoutine, conditioningComponents(recovery), 1),
       { name: finish.name, instructions: finish.instructions, durationMin: null },
     ];
   }
@@ -311,7 +346,7 @@ const hybridComponents = (index, template, recovery, easy) => {
         durationMin: recovery ? 15 : 25,
         targets: { intensity: rpe(recovery ? 4 : 7), rest_seconds: 90 },
       },
-      finish,
+      ...routineRounds(stabilityRoutine, stabilityRoutine.components, recovery ? 1 : 2),
     ];
   }
   return [
@@ -333,11 +368,12 @@ const hybridComponents = (index, template, recovery, easy) => {
 };
 
 const componentFields = (components) =>
-  components.map(({ name, instructions, durationMin, targets }) => ({
+  components.map(({ name, instructions, durationMin, targets, routine }) => ({
     name,
     instructions,
     durationMin,
     targets: targets ?? null,
+    ...(routine ? { routine } : {}),
   }));
 
 const templateDefaults = (template, index) => {
@@ -349,6 +385,19 @@ const templateDefaults = (template, index) => {
       position === 1 ? { ...component, targets: main.targets } : component,
     ),
   };
+};
+
+const seedRoutines = async (pb) => {
+  const path = "/api/paideuo/routines";
+  const existing = await pb.send(path);
+  for (const { name, components } of [
+    stabilityRoutine,
+    { ...conditioningRoutine, components: conditioningComponents(false) },
+  ]) {
+    if (!existing.some((routine) => routine.name === name)) {
+      await pb.send(path, { method: "POST", body: { name, components } });
+    }
+  }
 };
 
 const matchesTemplate = (record, template) =>
@@ -488,6 +537,64 @@ const seedCheckIns = async (pb, start, end, sessions) => {
   return created;
 };
 
+const backfillScheduledRoutines = async (pb, program, planBlocks) => {
+  const calendarPath = "/api/paideuo/calendar";
+  const { startDate, timezone } = program.schedule;
+  const days = planBlocks.reduce((total, block) => total + block.weeks.length * 7, 0);
+  const today = localDate(timezone);
+  const end = shiftDate(startDate, days - 1);
+  if (end < today) return;
+  const sessions = await rangeQuery(
+    pb,
+    calendarPath,
+    startDate < today ? today : startDate,
+    end,
+    42,
+  );
+  for (const { id, programId, status, prescription, revision } of sessions) {
+    if (programId !== program.id || status !== "planned") continue;
+    const index = slots.findIndex(({ label }) => label === prescription.title);
+    if (index !== 0 && index !== 1) continue;
+    const template = templates[index];
+    if (
+      prescription.description !== template.description ||
+      prescription.sessionType !== template.sessionType ||
+      prescription.components.some(({ routine }) => routine)
+    )
+      continue;
+
+    for (const recovery of [false, true]) {
+      const updated = hybridComponents(index, template, recovery, recovery);
+      const legacy =
+        index === 0
+          ? updated.map(({ routine, ...component }) => component)
+          : [...updated.slice(0, 2), template.components[2]];
+      if (!isDeepStrictEqual(componentFields(prescription.components), componentFields(legacy))) {
+        continue;
+      }
+
+      const current = prescription.components;
+      const finish = current.at(-1);
+      // Preserve custom targets and settings on an edited stability component.
+      if (index === 1 && (finish.optional || finish.classification || finish.durationMax != null)) {
+        break;
+      }
+      const components =
+        index === 0
+          ? current.map((component, position) => ({
+              ...component,
+              ...(updated[position].routine ? { routine: updated[position].routine } : {}),
+            }))
+          : [...current.slice(0, 2), ...updated.slice(2)];
+      await pb.send(`${calendarPath}/sessions/${id}/prescription`, {
+        method: "PATCH",
+        body: { revision, prescription: { ...prescription, components } },
+      });
+      break;
+    }
+  }
+};
+
 const seedProgram = async (pb, fields, planBlocks, startDate, timezone) => {
   const programsPath = "/api/paideuo/programs";
   const templatesPath = "/api/paideuo/templates";
@@ -499,11 +606,25 @@ const seedProgram = async (pb, fields, planBlocks, startDate, timezone) => {
     programs.find(({ name }) => name === fields.name) ?? (await post(programsPath, fields));
   const programPath = `${programsPath}/${seeded.id}`;
   const currentProgram = await pb.send(programPath);
-  if (currentProgram.schedule) return currentProgram;
+  if (currentProgram.schedule) {
+    await backfillScheduledRoutines(pb, currentProgram, planBlocks);
+    return currentProgram;
+  }
 
   const library = await pb.send(templatesPath);
   let hybridTemplate = library.find(({ name }) => name === hybridTemplateName);
-  const defaults = templates.map(templateDefaults);
+  const legacyDefaults = templates.map(templateDefaults);
+  const defaults = legacyDefaults.map((template, index) =>
+    index === 1
+      ? {
+          ...template,
+          components: [
+            ...template.components.slice(0, -1),
+            ...routineRounds(stabilityRoutine, stabilityRoutine.components, 2),
+          ],
+        }
+      : template,
+  );
   const baselines = [];
   for (const [index, fields] of defaults.entries()) {
     const existing = library.find(({ name }) => name === fields.name);
@@ -511,7 +632,10 @@ const seedProgram = async (pb, fields, planBlocks, startDate, timezone) => {
       baselines.push(await post(templatesPath, fields));
       continue;
     }
-    if (matchesTemplate(existing, templates[index])) {
+    if (
+      matchesTemplate(existing, templates[index]) ||
+      (index === 1 && matchesTemplate(existing, legacyDefaults[index]))
+    ) {
       await patch(`${templatesPath}/${existing.id}`, { ...fields, updated: existing.updated });
     }
     baselines.push(existing);
@@ -557,6 +681,7 @@ const seedProgram = async (pb, fields, planBlocks, startDate, timezone) => {
           ((prescription.title === template.name &&
             !prescription.notes &&
             (matchesTemplate(prescription, template) ||
+              matchesTemplate(prescription, legacyDefaults[index]) ||
               matchesTemplate(prescription, defaults[index]))) ||
             (prescription.title === slot.label &&
               prescription.notes === notes[index] &&
@@ -613,8 +738,25 @@ const seedProgram = async (pb, fields, planBlocks, startDate, timezone) => {
   return pb.send(programPath);
 };
 
-const nutritionPost = (pb, operation, body) =>
-  pb.send(`/api/paideuo/v1/nutrition/${operation}`, { method: "POST", body });
+const nutritionPost = async (pb, operation, body) => {
+  const path = `/api/paideuo/v1/nutrition/${operation}`;
+  const maxRetries = 3;
+  for (let retries = 0; ; retries++) {
+    try {
+      return await pb.send(path, { method: "POST", body });
+    } catch (error) {
+      if (
+        !(error instanceof ClientResponseError) ||
+        error.status !== 429 ||
+        retries === maxRetries
+      ) {
+        throw error;
+      }
+      console.log("Nutrition rate limit reached. Retrying in 60 seconds.");
+      await setTimeout(60_000);
+    }
+  }
+};
 
 const seedMacroTargets = async (pb, program, macros, { includeOverrides = false } = {}) => {
   const post = (operation, body) => nutritionPost(pb, operation, body);
@@ -751,6 +893,22 @@ const eatenMeal = (data, quantity, substitute) => ({
 });
 
 const seedMeals = async (pb, program, dates, today, { varyPortions = false } = {}) => {
+  if (!dates.length) return;
+  const range = { startDate: dates[0], endDate: dates.at(-1), limit: 100 };
+  const listByExternalId = async (kind) => {
+    const byExternalId = new Map();
+    let after;
+    do {
+      const page = await nutritionPost(pb, `${kind}/list`, { ...range, after });
+      for (const item of page.items) byExternalId.set(item.externalId, item);
+      after = page.next;
+    } while (after);
+    return byExternalId;
+  };
+  const plannedByKey = await listByExternalId("planned");
+  const mealsToLog = [];
+  let createdOrReplayedPlan = false;
+
   for (const date of dates) {
     const day = dateValue(date);
     const weekday = day.getUTCDay();
@@ -767,41 +925,52 @@ const seedMeals = async (pb, program, dates, today, { varyPortions = false } = {
         quantity: 1,
         source: { kind: "inline", food },
       };
-      const planned = await createSeedMeal(
-        pb,
-        "planned/create",
-        key + ":plan",
-        { ...originalPlan, quantity: profile?.planned[order] ?? originalPlan.quantity },
-        originalPlan,
-      );
-      if (date > today || (date === today && meal === "Dinner")) continue;
-
-      // A create receipt can refer to an entry the user later changed or removed.
-      let current;
-      try {
-        current = await nutritionPost(pb, "planned/get", { id: planned.id });
-      } catch (error) {
-        if (error instanceof ClientResponseError && error.status === 404) continue;
-        throw error;
+      const planKey = key + ":plan";
+      if (!plannedByKey.has(planKey)) {
+        await createSeedMeal(
+          pb,
+          "planned/create",
+          planKey,
+          { ...originalPlan, quantity: profile?.planned[order] ?? originalPlan.quantity },
+          originalPlan,
+        );
+        createdOrReplayedPlan = true;
       }
-      if (current.data.canceled || current.data.date !== date) continue;
-
-      const entry = { plannedId: planned.id, date, meal };
-      const originalLog = eatenMeal(
-        entry,
-        meal === "Breakfast" && weekday === 1 ? 0.75 : 1,
-        meal === "Dinner" && weekday === 3,
-      );
-      await createSeedMeal(
-        pb,
-        "consumed/create",
-        key + ":eaten",
-        profile
-          ? eatenMeal(entry, profile.eaten[order], meal === "Dinner" && profile.substituteDinner)
-          : originalLog,
-        originalLog,
-      );
+      if (date > today || (date === today && meal === "Dinner")) continue;
+      mealsToLog.push({ date, meal, key, planKey, order, profile, weekday });
     }
+  }
+
+  if (!mealsToLog.length) return;
+  // Read after creation so old receipts for deleted or moved plans cannot trigger new logs.
+  const currentPlans = createdOrReplayedPlan ? await listByExternalId("planned") : plannedByKey;
+  const consumedByKey = await listByExternalId("consumed");
+  for (const { date, meal, key, planKey, order, profile, weekday } of mealsToLog) {
+    const current = currentPlans.get(planKey);
+    const logKey = key + ":eaten";
+    if (
+      !current ||
+      current.data.canceled ||
+      current.data.date !== date ||
+      consumedByKey.has(logKey)
+    )
+      continue;
+
+    const entry = { plannedId: current.id, date, meal };
+    const originalLog = eatenMeal(
+      entry,
+      meal === "Breakfast" && weekday === 1 ? 0.75 : 1,
+      meal === "Dinner" && weekday === 3,
+    );
+    await createSeedMeal(
+      pb,
+      "consumed/create",
+      logKey,
+      profile
+        ? eatenMeal(entry, profile.eaten[order], meal === "Dinner" && profile.substituteDinner)
+        : originalLog,
+      originalLog,
+    );
   }
 };
 
@@ -813,6 +982,7 @@ const seed = async () => {
 
   const pb = new PocketBase(POCKETBASE_URL);
   await pb.collection("paideuo_users").authWithPassword(TEST_EMAIL, TEST_PASSWORD);
+  await seedRoutines(pb);
   const timezone = process.env.SEED_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const currentWeek = mondayOf(localDate(timezone));
   const active = await seedProgram(

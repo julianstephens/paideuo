@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import {
   Button,
   Flex,
@@ -9,8 +10,17 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { FormField } from "../../components/ui";
-import { segmentError, targetDefinitions, targetRangeError } from "./components";
+import { Disclosure, FormField, Notice } from "../../components/ui";
+import { errorMessage } from "../../lib/api/request";
+import { useSession } from "../auth/session";
+import { createRoutineKey, groupComponents, routineKey, routinesApi } from "./routines";
+import {
+  componentDraft,
+  componentPayload,
+  segmentError,
+  targetDefinitions,
+  targetRangeError,
+} from "./components";
 import type { ComponentDraft } from "./components";
 
 type Props = {
@@ -20,12 +30,63 @@ type Props = {
   disabled: boolean;
 };
 
+const moveEntry = <T,>(entries: T[], index: number, offset: -1 | 1) => {
+  const updated = [...entries];
+  [updated[index], updated[index + offset]] = [updated[index + offset], updated[index]];
+  return updated;
+};
+
 export const PrescriptionComponents = ({ components, change, nextKey, disabled }: Props) => {
-  const move = (index: number, offset: -1 | 1) => {
-    const updated = [...components];
-    [updated[index], updated[index + offset]] = [updated[index + offset], updated[index]];
-    change(updated);
+  const session = useSession();
+  const queryClient = useQueryClient();
+  const queryKey = routineKey(session.status === "signed-in" ? session.ownerId : "");
+  const [selected, setSelected] = useState<number[]>([]);
+  const [name, setName] = useState("");
+  const [showLibrary, setShowLibrary] = useState(false);
+  const routines = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => routinesApi.list(signal),
+    enabled: showLibrary && session.status === "signed-in",
+    retry: false,
+  });
+  const create = useMutation({
+    mutationKey: createRoutineKey,
+    mutationFn: ({ entries, name }: { entries: ComponentDraft[]; name: string }) =>
+      routinesApi.create(name, entries.map(componentPayload)),
+    onSuccess: (routine, { entries }) => {
+      const keys = new Set(entries.map(({ key }) => key));
+      const placement = { id: crypto.randomUUID(), name: routine.name, round: 1 };
+      change(
+        components.map((entry) => (keys.has(entry.key) ? { ...entry, routine: placement } : entry)),
+      );
+      setSelected([]);
+      setName("");
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+  const locked = disabled || create.isPending;
+  const groups = groupComponents(components);
+  const picked = components.filter(({ key, routine }) => !routine && selected.includes(key));
+  const firstPicked = picked[0];
+  const contiguous =
+    firstPicked &&
+    components
+      .slice(components.indexOf(firstPicked), components.indexOf(firstPicked) + picked.length)
+      .every(({ key }, index) => key === picked[index].key);
+  const canCreate =
+    !locked && contiguous && !!name.trim() && picked.every((entry) => entry.name.trim());
+  const saveRoutine = () => {
+    if (canCreate) create.mutate({ entries: picked, name });
   };
+  const newComponent = (): ComponentDraft => ({
+    key: nextKey(),
+    snapshotKey: crypto.randomUUID(),
+    name: "",
+    instructions: "",
+    targets: {},
+  });
+  const replaceGroup = (index: number, entries: ComponentDraft[]) =>
+    change(groups.flatMap((group, i) => (i === index ? entries : group.entries)));
 
   return (
     <Stack gap="3">
@@ -33,83 +94,350 @@ export const PrescriptionComponents = ({ components, change, nextKey, disabled }
         Components
       </Heading>
       <Stack as="ol" listStyleType="none" gap="3">
-        {components.map((component, index) => (
-          <Stack as="li" key={component.key} bg="bg.inset" borderRadius="md" p="3" gap="3">
-            <Stack role="group" aria-label={`Component ${index + 1}`} gap="3">
-              <ComponentFields
-                component={component}
-                disabled={disabled}
-                change={(value) =>
-                  change(components.map((entry) => (entry.key === component.key ? value : entry)))
-                }
-              />
+        {groups.map(({ routine, entries }, index) => {
+          const [first] = entries;
+          const rounds = routine
+            ? Math.max(...entries.map((entry) => entry.routine?.round ?? 1))
+            : 1;
+          const firstRound = routine
+            ? entries.filter((entry) => entry.routine?.round === routine.round)
+            : entries;
+          const updateRoutine = (base: ComponentDraft[], count: number) => {
+            if (!routine) return;
+            const positions = new Map(firstRound.map(({ key }, position) => [key, position]));
+            replaceGroup(
+              index,
+              Array.from({ length: count }, (_, roundIndex) => {
+                const round = roundIndex + 1;
+                const previous = entries.filter((entry) => entry.routine?.round === round);
+                return base.map((entry) => {
+                  const position = positions.get(entry.key);
+                  const prior = position === undefined ? undefined : previous[position];
+                  return {
+                    ...entry,
+                    key: prior?.key ?? (round === 1 ? entry.key : nextKey()),
+                    snapshotKey:
+                      prior?.snapshotKey ?? (round === 1 ? entry.snapshotKey : crypto.randomUUID()),
+                    routine: { ...routine, round },
+                  };
+                });
+              }).flat(),
+            );
+          };
+
+          return (
+            <Stack
+              as="li"
+              key={routine?.id ?? first.key}
+              onInvalidCapture={(event) => {
+                const details = (event.target as HTMLElement).closest("details");
+                if (details) details.open = true;
+              }}
+              bg="bg.inset"
+              borderRadius="md"
+              p="3"
+              gap="3"
+            >
+              {routine ? (
+                <>
+                  <Disclosure
+                    label={`${routine.name} · ${rounds} ${rounds === 1 ? "round" : "rounds"}`}
+                  >
+                    <Stack gap="3" pt="2">
+                      {firstRound.map((component, componentIndex) => (
+                        <Stack key={component.key} borderWidth="1px" borderRadius="md" p="2">
+                          <ComponentFields
+                            component={component}
+                            disabled={locked}
+                            change={(value) =>
+                              updateRoutine(
+                                firstRound.map((entry) =>
+                                  entry.key === value.key ? value : entry,
+                                ),
+                                rounds,
+                              )
+                            }
+                          />
+                          <Flex gap="2" wrap="wrap">
+                            <MoveButtons
+                              index={componentIndex}
+                              length={firstRound.length}
+                              disabled={locked}
+                              move={(offset) =>
+                                updateRoutine(moveEntry(firstRound, componentIndex, offset), rounds)
+                              }
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={locked || firstRound.length === 1}
+                              onClick={() =>
+                                updateRoutine(
+                                  firstRound.filter(({ key }) => key !== component.key),
+                                  rounds,
+                                )
+                              }
+                            >
+                              Remove from routine
+                            </Button>
+                          </Flex>
+                        </Stack>
+                      ))}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        alignSelf="start"
+                        disabled={locked}
+                        onClick={() => updateRoutine([...firstRound, newComponent()], rounds)}
+                      >
+                        Add component to routine
+                      </Button>
+                    </Stack>
+                  </Disclosure>
+                  <Flex gap="2" wrap="wrap">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={locked || rounds <= 1}
+                      onClick={() => updateRoutine(firstRound, rounds - 1)}
+                    >
+                      Remove round
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={locked || rounds >= 99}
+                      onClick={() => updateRoutine(firstRound, rounds + 1)}
+                    >
+                      Add round
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={locked}
+                      onClick={() =>
+                        replaceGroup(
+                          index,
+                          entries.map((entry) => ({ ...entry, routine: undefined })),
+                        )
+                      }
+                    >
+                      Ungroup routine
+                    </Button>
+                  </Flex>
+                </>
+              ) : (
+                <Stack role="group" aria-label={`Component ${index + 1}`} gap="3">
+                  <ComponentFields
+                    component={first}
+                    disabled={locked}
+                    change={(value) => replaceGroup(index, [value])}
+                  />
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(first.key)}
+                      disabled={locked}
+                      onChange={(event) =>
+                        setSelected(
+                          event.target.checked
+                            ? [...selected, first.key]
+                            : selected.filter((key) => key !== first.key),
+                        )
+                      }
+                    />{" "}
+                    Select for routine
+                  </label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    alignSelf="start"
+                    disabled={locked}
+                    onClick={() =>
+                      replaceGroup(index, [
+                        first,
+                        { ...first, key: nextKey(), snapshotKey: crypto.randomUUID() },
+                      ])
+                    }
+                  >
+                    Duplicate component
+                  </Button>
+                </Stack>
+              )}
               <Flex gap="2" wrap="wrap">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled || index === 0}
-                  onClick={() => move(index, -1)}
-                >
-                  Move up
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled || index === components.length - 1}
-                  onClick={() => move(index, 1)}
-                >
-                  Move down
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled}
-                  onClick={() =>
-                    change([
-                      ...components.slice(0, index + 1),
-                      { ...component, key: nextKey(), snapshotKey: crypto.randomUUID() },
-                      ...components.slice(index + 1),
-                    ])
+                <MoveButtons
+                  index={index}
+                  length={groups.length}
+                  disabled={locked}
+                  move={(offset) =>
+                    change(moveEntry(groups, index, offset).flatMap((group) => group.entries))
                   }
-                >
-                  Duplicate component
-                </Button>
+                />
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
-                  disabled={disabled}
-                  onClick={() => change(components.filter((entry) => entry.key !== component.key))}
+                  disabled={locked}
+                  onClick={() => replaceGroup(index, [])}
                 >
-                  Remove component
+                  {routine ? "Remove routine" : "Remove component"}
                 </Button>
               </Flex>
             </Stack>
-          </Stack>
-        ))}
+          );
+        })}
       </Stack>
-      <Button
-        size="sm"
-        alignSelf="start"
-        variant="outline"
-        disabled={disabled}
-        onClick={() =>
-          change([
-            ...components,
-            {
-              key: nextKey(),
-              snapshotKey: crypto.randomUUID(),
-              name: "",
-              instructions: "",
-              targets: {},
-            },
-          ])
-        }
-      >
-        Add component
-      </Button>
+      {picked.length > 0 && (
+        <Stack bg="bg.inset" borderRadius="md" p="3" gap="2">
+          <FormField>
+            Routine name
+            <Input
+              value={name}
+              maxLength={200}
+              disabled={locked}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                saveRoutine();
+              }}
+              onChange={(event) => {
+                setName(event.target.value);
+                create.reset();
+              }}
+            />
+          </FormField>
+          {!contiguous && <Text>Select adjacent components to create a routine.</Text>}
+          {create.isError && (
+            <Notice role="alert">
+              {errorMessage(
+                create.error,
+                "Unable to save the routine. Check its components and try again.",
+              )}
+            </Notice>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            alignSelf="start"
+            loading={create.isPending}
+            disabled={!canCreate}
+            onClick={saveRoutine}
+          >
+            Create routine and save to Library
+          </Button>
+        </Stack>
+      )}
+      <Flex gap="2" wrap="wrap">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={locked}
+          onClick={() => change([...components, newComponent()])}
+        >
+          Add component
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={locked}
+          aria-expanded={showLibrary}
+          onClick={() => setShowLibrary((visible) => !visible)}
+        >
+          Add routine from Library
+        </Button>
+      </Flex>
+      {showLibrary && (
+        <>
+          {routines.isPending && <Notice role="status">Loading routines…</Notice>}
+          {routines.isError && (
+            <Button
+              type="button"
+              size="sm"
+              alignSelf="start"
+              onClick={() => void routines.refetch()}
+            >
+              Retry loading routines
+            </Button>
+          )}
+          {routines.data?.length === 0 && <Notice>No routines in the Library yet.</Notice>}
+          {!!routines.data?.length && (
+            <NativeSelect.Root disabled={locked} size="sm">
+              <NativeSelect.Field
+                aria-label="Choose a routine"
+                value=""
+                onChange={(event) => {
+                  const routine = routines.data.find(({ id }) => id === event.target.value);
+                  if (!routine) return;
+                  const placement = { id: crypto.randomUUID(), name: routine.name, round: 1 };
+                  change([
+                    ...components,
+                    ...routine.components.map((component) =>
+                      componentDraft(nextKey(), {
+                        ...component,
+                        key: undefined,
+                        routine: placement,
+                      }),
+                    ),
+                  ]);
+                  setShowLibrary(false);
+                }}
+              >
+                <option value="">Choose a routine</option>
+                {routines.data.map((routine) => (
+                  <option key={routine.id} value={routine.id}>
+                    {routine.name}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
+          )}
+        </>
+      )}
     </Stack>
   );
 };
+
+const MoveButtons = ({
+  index,
+  length,
+  disabled,
+  move,
+}: {
+  index: number;
+  length: number;
+  disabled: boolean;
+  move: (offset: -1 | 1) => void;
+}) => (
+  <>
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      disabled={disabled || index === 0}
+      onClick={() => move(-1)}
+    >
+      Move up
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      disabled={disabled || index === length - 1}
+      onClick={() => move(1)}
+    >
+      Move down
+    </Button>
+  </>
+);
 
 const ComponentFields = ({
   component,

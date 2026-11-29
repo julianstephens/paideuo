@@ -14,7 +14,10 @@ export const CalendarCompliance = ({
   ComponentProps<typeof Panel>,
   "gridColumn" | "gridRow"
 >) => {
+  const { required } = total;
+  const optionalCompleted = total.completed - required.completed;
   const statuses = [
+    { label: "optional completed", count: optionalCompleted, palette: "green" },
     { label: "upcoming", count: total.pending, palette: "gray" },
     { label: "skipped", count: total.skipped, palette: "orange" },
     { label: "need logging", count: total.unresolved, palette: "orange" },
@@ -34,16 +37,22 @@ export const CalendarCompliance = ({
       </Heading>
       {total.scheduled > 0 ? (
         <>
-          <Stack gap="1.5">
-            <Text fontSize="sm" color="fg.muted">
-              <Text as="span" fontSize="xl" fontWeight="bold" color="fg">
-                {total.completed}
+          {required.scheduled > 0 ? (
+            <Stack gap="1.5">
+              <Text fontSize="sm" color="fg.muted">
+                <Text as="span" fontSize="xl" fontWeight="bold" color="fg">
+                  {required.completed}
+                </Text>
+                {" of "}
+                {required.scheduled} required sessions completed
               </Text>
-              {" of "}
-              {total.scheduled} completed
+              <MetricBar value={required.completed} max={required.scheduled} />
+            </Stack>
+          ) : (
+            <Text fontSize="sm" color="fg.muted">
+              No required sessions this week.
             </Text>
-            <MetricBar value={total.completed} max={total.scheduled} />
-          </Stack>
+          )}
           {statuses.some(({ count }) => count > 0) && (
             <Flex gap="1.5" wrap="wrap">
               {statuses

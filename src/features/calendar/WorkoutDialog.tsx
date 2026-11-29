@@ -10,10 +10,11 @@ import {
   Textarea,
   chakra,
 } from "@chakra-ui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
+import { createRoutineKey } from "../prescriptions/routines";
 import { PrescriptionComponents } from "../prescriptions/PrescriptionComponents";
 import { PrescriptionTemplatePicker } from "../prescriptions/PrescriptionTemplatePicker";
 import { componentDraft, componentPayload } from "../prescriptions/components";
@@ -85,6 +86,9 @@ export const WorkoutDialog = ({
     },
   });
 
+  const creatingRoutine = useIsMutating({ mutationKey: createRoutineKey }) > 0;
+  const pending = save.isPending || creatingRoutine;
+
   const field = <K extends keyof PrescriptionFields>(name: K, value: PrescriptionFields[K]) =>
     setFields((current) => ({ ...current, [name]: value }));
   const nextKey = () => componentKey.current++;
@@ -98,6 +102,7 @@ export const WorkoutDialog = ({
       plannedRpeMin,
       plannedRpeMax,
       plannedIntensity,
+      optional,
     } = template;
     setFields((current) => ({
       ...current,
@@ -109,6 +114,7 @@ export const WorkoutDialog = ({
       plannedRpeMin: plannedRpeMin ?? null,
       plannedRpeMax: plannedRpeMax ?? null,
       plannedIntensity,
+      optional: optional === true,
     }));
     setComponents(template.components.map((component) => componentDraft(nextKey(), component)));
     setShowTemplates(false);
@@ -118,10 +124,10 @@ export const WorkoutDialog = ({
     <Dialog.Root
       open
       onOpenChange={({ open }) => {
-        if (!open && !save.isPending) close();
+        if (!open && !pending) close();
       }}
-      closeOnEscape={!save.isPending}
-      closeOnInteractOutside={!save.isPending}
+      closeOnEscape={!pending}
+      closeOnInteractOutside={!pending}
       initialFocusEl={() => titleInput.current}
       finalFocusEl={trigger}
       placement="center"
@@ -148,10 +154,10 @@ export const WorkoutDialog = ({
                 id={formId}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!save.isPending && !showTemplates && fields.title.trim()) save.mutate();
+                  if (!pending && !showTemplates && fields.title.trim()) save.mutate();
                 }}
               >
-                <chakra.fieldset disabled={save.isPending} display="grid" gap="4" minW="0">
+                <chakra.fieldset disabled={pending} display="grid" gap="4" minW="0">
                   {showTemplates ? (
                     <PrescriptionTemplatePicker
                       ownerId={ownerId}
@@ -161,6 +167,7 @@ export const WorkoutDialog = ({
                         fields.sessionType !== "other" ||
                         fields.plannedDurationMin !== null ||
                         fields.plannedIntensity ||
+                        fields.optional ||
                         components.length,
                       )}
                       insert={insert}
@@ -207,6 +214,16 @@ export const WorkoutDialog = ({
                       <NativeSelect.Indicator />
                     </NativeSelect.Root>
                   </FormField>
+                  {fields.sessionType !== "rest" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={fields.optional === true}
+                        onChange={(event) => field("optional", event.target.checked)}
+                      />{" "}
+                      Optional session
+                    </label>
+                  )}
                   <FormField>
                     Description
                     <Textarea
@@ -313,7 +330,7 @@ export const WorkoutDialog = ({
                     components={components}
                     change={setComponents}
                     nextKey={nextKey}
-                    disabled={save.isPending || showTemplates}
+                    disabled={pending || showTemplates}
                   />
                 </chakra.fieldset>
               </form>
@@ -331,14 +348,14 @@ export const WorkoutDialog = ({
                 </Notice>
               )}
               <Stack direction="row" justify="end" wrap="wrap">
-                <Button variant="outline" onClick={close} disabled={save.isPending}>
+                <Button variant="outline" onClick={close} disabled={pending}>
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   form={formId}
                   loading={save.isPending}
-                  disabled={showTemplates || !fields.title.trim()}
+                  disabled={pending || showTemplates || !fields.title.trim()}
                 >
                   Save workout
                 </Button>

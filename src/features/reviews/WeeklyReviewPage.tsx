@@ -364,7 +364,9 @@ const GppProgression = ({ review, unit }: { review: WeeklyReview; unit: Duration
             Data coverage
           </Heading>
           <Text mt="3" fontSize="sm">
-            {dataCoverage.completedSessions}/{dataCoverage.scheduledSessions} sessions completed
+            {dataCoverage.scheduledSessions > 0
+              ? `${dataCoverage.completedSessions}/${dataCoverage.scheduledSessions} required sessions completed`
+              : "No required sessions this week."}
           </Text>
           <Text fontSize="sm">
             {dataCoverage.recoveryDays} recovery check-in entries in this week

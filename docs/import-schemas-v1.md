@@ -368,6 +368,13 @@ and Library. Service credentials need `programs:read` for reads and previews and
 `programs:write` for direct writes. Import mutations still require `imports:commit`
 and the matching domain write scope.
 
+Library routines use `list_routines`, `get_routine`, `create_routine`, `edit_routine`, and
+`delete_routine` with the same program scopes. To use a routine in a workout, copy its ordered
+components into the prescription. Give each occurrence its own component key and add a
+`routine` object with the same placement `id` and `name` on every occurrence. Set `round`
+to 1 for the first pass and increase it for each repeat. Library edits and deletions preserve
+the copies saved in workouts.
+
 Draft and active programs support edits. Completed and archived programs are
 read-only. Assigning a Library template as a slot baseline links the baseline
 and workouts subsequently initialized from it to the template. Use **Link and save

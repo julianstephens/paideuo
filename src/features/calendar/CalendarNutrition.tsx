@@ -1,18 +1,18 @@
 import { Box, Button, Dialog, Flex, Grid, Link, Portal, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { metricsKey } from "../compliance/metrics";
 import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { AppIcon } from "../../app/AppIcon";
 import { Notice } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
-import { consumedApi, consumedKey } from "../nutrition/consumed";
+import { metricsKey } from "../compliance/metrics";
 import type { ConsumedChange, ConsumedEntry, NutritionDaySummary } from "../nutrition/consumed";
+import { consumedApi, consumedKey } from "../nutrition/consumed";
 import { FoodEntryForm } from "../nutrition/FoodEntryForm";
 import { macroFields } from "../nutrition/foods";
 import { nutritionOperation } from "../nutrition/operation";
-import { plannedApi, plannedKey } from "../nutrition/planned";
 import type { Change, NutritionTotals, PlannedEntry } from "../nutrition/planned";
+import { plannedApi, plannedKey } from "../nutrition/planned";
 import type { CalendarMacroTolerance } from "../recovery/recovery";
 import { fullDate } from "./dates";
 
@@ -39,10 +39,16 @@ const estimate = (totals: NutritionTotals, macro: keyof NutritionTotals["macros"
 const completeAmount = ({ partial, available, subtotal }: ReturnType<typeof estimate>) =>
   available && !partial ? subtotal : null;
 
-const formatAmount = ({ subtotal, available, partial }: ReturnType<typeof estimate>) => {
+const nutritionNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+
+const formatAmount = (
+  { subtotal, available, partial }: ReturnType<typeof estimate>,
+  unit?: string,
+) => {
   if (!available) return "—";
   if (subtotal === null) return "Unknown";
-  return partial ? `${subtotal} (partial)` : String(subtotal);
+  const value = nutritionNumber.format(subtotal) + (unit ? ` ${unit}` : "");
+  return partial ? `${value} (partial)` : value;
 };
 
 const adherenceColors = {
@@ -77,13 +83,6 @@ const adherence = (
 
 const isAbovePlan = (planned: number | null, actual: number | null) =>
   planned !== null && actual !== null && actual > planned;
-
-const previewLabels = {
-  calories: "kcal",
-  protein: "Protein",
-  carbohydrate: "Carbs",
-  fat: "Fat",
-} satisfies Record<(typeof macroFields)[number]["key"], string>;
 
 const NutritionBar = ({
   planned,
@@ -165,140 +164,108 @@ export const CalendarNutrition = ({
   id,
   day,
   compact,
-  today,
-  tolerance,
   onOpen,
 }: {
   id: string;
   day?: NutritionDaySummary;
   compact?: boolean;
-  today: string;
-  tolerance: CalendarMacroTolerance;
   onOpen: (date: string, trigger: HTMLButtonElement) => void;
 }) => {
   if (!day) return null;
-  if (!hasCalendarNutrition(day)) {
-    return compact ? null : (
-      <Button
-        id={id}
-        size="xs"
-        variant="ghost"
-        minH="44px"
-        alignSelf="start"
-        aria-label={`Add food for ${fullDate(day.date)}`}
-        aria-haspopup="dialog"
-        onClick={(event) => onOpen(day.date, event.currentTarget)}
-      >
-        Add food
-      </Button>
-    );
-  }
-  const showPlan = day.target.active || day.planned.entryCount > 0;
-  const pastTolerance = day.date < today ? tolerance : undefined;
-  const values = nutritionValues(day).map(({ key, label, unit, planned, eaten, target }) => {
-    const plan = completeAmount(planned);
-    const actual = completeAmount(eaten);
-    return {
-      key,
-      label,
-      plan,
-      actual,
-      target,
-      summary: `${label} (${unit}): Eaten ${formatAmount(eaten)} · Planned ${formatAmount(planned)} · Target ${target ?? "—"}`,
-      status: adherence(plan, actual, pastTolerance),
-      abovePlan: !!pastTolerance && isAbovePlan(plan, actual),
-    };
-  });
-  const comparisons = values.flatMap(({ label, status, abovePlan }) =>
-    status ? [`${label}: ${abovePlan ? "above plan, " : ""}${status.label}`] : [],
-  );
-  const hasChart = values.some(
-    ({ plan, actual, target }) => plan !== null || actual !== null || target != null,
-  );
-  const summaries = values.map(({ summary }) => summary);
-
-  return (
+  const hasSummary = hasCalendarNutrition(day);
+  if (compact && !hasSummary) return null;
+  const openButton = (
     <Button
       id={id}
       type="button"
-      variant={compact ? "ghost" : "outline"}
-      size="xs"
+      size={compact ? "xs" : "sm"}
+      variant="ghost"
       minH={compact ? "32px" : "44px"}
-      h="auto"
-      px={compact ? "1" : "2"}
-      py="1"
-      gap="2"
-      alignSelf={compact && hasChart ? "stretch" : "start"}
-      w={!compact && hasChart ? "min(100%, 14rem)" : undefined}
+      px={compact ? "1.5" : "2"}
       maxW="full"
-      css={!compact && hasChart ? { container: "nutrition-preview / inline-size" } : undefined}
-      focusVisibleRing={compact ? "inside" : "outside"}
-      aria-label={`Nutrition details for ${fullDate(day.date)}. ${showPlan ? `${day.planned.entryCount} planned, ` : ""}${day.consumed.entryCount} eaten. ${[...summaries, ...comparisons].join(". ")}`}
+      alignSelf="start"
+      aria-label={`${hasSummary ? "View meals" : "Add food"} for ${fullDate(day.date)}`}
       aria-haspopup="dialog"
-      title={summaries.join("\n")}
       onClick={(event) => onOpen(day.date, event.currentTarget)}
     >
-      {(!compact || !hasChart) && <AppIcon name="nutrition" size={16} />}
-      {hasChart && (
-        <Grid
-          as="span"
-          aria-hidden="true"
-          templateColumns="repeat(2, minmax(0, 1fr))"
-          gapX={compact ? "1" : "2"}
-          gapY="1"
-          w="full"
-          minW="0"
-          css={{
-            [compact
-              ? "@container calendar-day (min-width: 11rem)"
-              : "@container nutrition-preview (min-width: 12.75rem)"]: {
-              gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            },
-          }}
-        >
-          {values.map(({ key, plan, actual, target, status, abovePlan }) => (
-            <Stack as="span" key={key} gap="1" textAlign="start">
-              <Text
-                as="span"
-                fontSize="2xs"
-                lineHeight="shorter"
-                color="fg.muted"
-                whiteSpace="nowrap"
-              >
-                {previewLabels[key]}
-                {plan === null && actual === null && target != null && ` ${target}`}
-              </Text>
-              <Grid
-                as="span"
-                templateColumns={abovePlan ? "minmax(0, 1fr) auto" : "minmax(0, 1fr)"}
-                columnGap="0.5"
-                alignItems="center"
-                h="3"
-              >
-                <NutritionBar
-                  planned={plan}
-                  eaten={actual}
-                  target={target}
-                  status={status}
-                  tolerance={pastTolerance}
-                />
-                {abovePlan && (
-                  <Text
-                    as="span"
-                    color={status?.text}
-                    fontSize="xs"
-                    fontWeight="bold"
-                    lineHeight="1"
-                  >
-                    ↑
-                  </Text>
-                )}
-              </Grid>
-            </Stack>
-          ))}
-        </Grid>
-      )}
+      {compact && <AppIcon name="nutrition" size={15} />}
+      {compact ? "Nutrition" : hasSummary ? "View meals" : "Add food"}
     </Button>
+  );
+  if (compact || !hasSummary) return openButton;
+
+  const logged = day.consumed.entryCount;
+  return (
+    <Stack
+      as="section"
+      aria-label={`Nutrition for ${fullDate(day.date)}`}
+      gap="3"
+      borderWidth="1px"
+      borderRadius="md"
+      px="3"
+      pt="3"
+      pb="1"
+      minW="0"
+      css={{ containerType: "inline-size" }}
+    >
+      <Flex align="baseline" justify="space-between" gapX="3" gapY="1" wrap="wrap">
+        <Text as="h3" fontSize="sm" fontWeight="semibold">
+          Nutrition
+        </Text>
+        <Text fontSize="xs" color="fg.muted">
+          {logged === 0
+            ? "No food logged"
+            : `${logged} ${logged === 1 ? "entry" : "entries"} logged`}
+        </Text>
+      </Flex>
+      <Grid
+        templateColumns="repeat(2, minmax(0, 1fr))"
+        gap="3"
+        css={{
+          "@container (min-width: 32rem)": {
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+          },
+        }}
+      >
+        {nutritionValues(day).map(({ key, label, unit, planned: _planned, eaten, target }) => {
+          const actual = completeAmount(eaten);
+          const showProgress = target != null && target > 0 && (!eaten.available || actual != null);
+          return (
+            <Stack key={key} gap="1" minW="0" overflowWrap="anywhere">
+              <Text fontSize="xs">{key === "carbohydrate" ? "Carbs" : label}</Text>
+              <Text as="span" color="fg" fontSize="sm" fontWeight="semibold">
+                {formatAmount(eaten, unit)}
+              </Text>
+              <Box
+                aria-hidden="true"
+                h="2"
+                my="0.5"
+                bg={showProgress ? "bg.emphasized" : undefined}
+                borderRadius="full"
+              >
+                {showProgress && (
+                  <Box
+                    h="full"
+                    w={`${Math.min(100, ((actual ?? 0) / target) * 100)}%`}
+                    bg="teal.solid"
+                    borderRadius="full"
+                  />
+                )}
+              </Box>
+              <Text fontSize="sm" color="fg.muted">
+                of {target == null ? "—" : `${nutritionNumber.format(target)} ${unit}`}
+              </Text>
+              {/* <Text fontSize="sm" color="fg.muted">
+                Planned {formatAmount(planned, unit)}
+              </Text> */}
+            </Stack>
+          );
+        })}
+      </Grid>
+      <Flex justify="end" borderTopWidth="1px">
+        {openButton}
+      </Flex>
+    </Stack>
   );
 };
 
@@ -434,11 +401,11 @@ export const CalendarNutritionDialog = ({
               <Stack gap="4">
                 <Text fontSize="sm" color="fg.muted">
                   {showPlan && `${day.planned.entryCount} planned · `}
-                  {day.consumed.entryCount} eaten
+                  {day.consumed.entryCount} consumed
                 </Text>
                 {hasCalendarNutrition(day) && (
                   <Text fontSize="xs" color="fg.muted">
-                    Fill shows eaten.
+                    Fill shows consumed.
                     {day.planned.entryCount > 0 && " Short ticks mark planned food."}
                     {day.target.active && " Tall ticks mark program targets."}
                   </Text>
@@ -464,7 +431,7 @@ export const CalendarNutritionDialog = ({
                         <Flex gapX="4" gapY="1" wrap="wrap" fontSize="sm">
                           {showPlan && <Text>Planned {formatAmount(planned)}</Text>}
                           <Text>
-                            Eaten{" "}
+                            Consumed{" "}
                             <Text as="span" color={status?.text}>
                               {formatAmount(eaten)}
                             </Text>

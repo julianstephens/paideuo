@@ -1,3 +1,4 @@
+import { useIsMutating } from "@tanstack/react-query";
 import { Button, Flex, Heading, Input, NativeSelect, Stack, Textarea } from "@chakra-ui/react";
 import { useRef, useState } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
@@ -5,6 +6,7 @@ import { sessionTypes } from "./templates";
 import type { SessionTemplate, SessionType, TemplateFields } from "./templates";
 import { plannedIntensities } from "../programs/programs";
 import type { PlannedIntensity } from "../programs/programs";
+import { createRoutineKey } from "../prescriptions/routines";
 import { PrescriptionComponents } from "../prescriptions/PrescriptionComponents";
 import { componentDraft, componentPayload } from "../prescriptions/components";
 
@@ -18,7 +20,9 @@ type Props = {
 
 const minutes = (value: string) => (value === "" ? null : Number(value));
 
-export const TemplateForm = ({ template, pending, error, onSave, onCancel }: Props) => {
+export const TemplateForm = ({ template, pending: saving, error, onSave, onCancel }: Props) => {
+  const creatingRoutine = useIsMutating({ mutationKey: createRoutineKey }) > 0;
+  const pending = saving || creatingRoutine;
   const [name, setName] = useState(template?.name ?? "");
   const [description, setDescription] = useState(template?.description ?? "");
   const [sessionType, setSessionType] = useState<SessionType>(template?.sessionType ?? "climbing");
@@ -26,6 +30,7 @@ export const TemplateForm = ({ template, pending, error, onSave, onCancel }: Pro
   const [plannedDurationMax, setDurationMax] = useState(template?.plannedDurationMax ?? null);
   const [plannedRpeMin, setRpeMin] = useState(template?.plannedRpeMin ?? null);
   const [plannedRpeMax, setRpeMax] = useState(template?.plannedRpeMax ?? null);
+  const [optional, setOptional] = useState(template?.optional === true);
   const [plannedIntensity, setIntensity] = useState(template?.plannedIntensity ?? null);
   const [components, setComponents] = useState(
     () => template?.components.map((component, index) => componentDraft(index, component)) ?? [],
@@ -50,6 +55,7 @@ export const TemplateForm = ({ template, pending, error, onSave, onCancel }: Pro
             plannedRpeMin,
             plannedRpeMax,
             plannedIntensity,
+            optional,
             components: components.map(componentPayload),
           });
         }}
@@ -89,6 +95,16 @@ export const TemplateForm = ({ template, pending, error, onSave, onCancel }: Pro
               <NativeSelect.Indicator />
             </NativeSelect.Root>
           </FormField>
+          {sessionType !== "rest" && (
+            <label>
+              <input
+                type="checkbox"
+                checked={optional}
+                onChange={(event) => setOptional(event.target.checked)}
+              />{" "}
+              Optional session
+            </label>
+          )}
           <FormField>
             Planned duration in minutes
             <Flex gap="2">
@@ -161,7 +177,7 @@ export const TemplateForm = ({ template, pending, error, onSave, onCancel }: Pro
           />
           {error && <Notice role="alert">{error}</Notice>}
           <Flex gap="2" wrap="wrap">
-            <Button type="submit" loading={pending}>
+            <Button type="submit" loading={saving} disabled={pending}>
               Save template
             </Button>
             <Button variant="outline" disabled={pending} onClick={onCancel}>

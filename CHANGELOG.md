@@ -1,3 +1,8 @@
+## v0.7.4
+
+- Improve calendar UI
+- Add component routines
+
 ## v0.7.3
 
 - Improve macro tracking display

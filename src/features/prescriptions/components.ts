@@ -15,7 +15,10 @@ export type ComponentTargets = {
   rest_seconds?: number;
 };
 
+export type RoutinePlacement = { id: string; name: string; round: number };
+
 export type PrescriptionComponent = {
+  routine?: RoutinePlacement;
   key?: string;
   name: string;
   instructions: string;
@@ -31,6 +34,7 @@ type TargetDrafts = Partial<Record<TargetName, string[]>>;
 export type ComponentDraft = {
   key: number;
   snapshotKey?: string;
+  routine?: RoutinePlacement;
   name: string;
   instructions: string;
   classification?: "aerobic" | "strength" | "movement" | "mobility" | "other";
@@ -42,6 +46,7 @@ export const componentDraft = (
   key: number,
   {
     key: snapshotKey = crypto.randomUUID(),
+    routine,
     name,
     instructions,
     classification,
@@ -53,6 +58,7 @@ export const componentDraft = (
 ): ComponentDraft => ({
   key,
   snapshotKey,
+  routine,
   name,
   instructions,
   classification,
@@ -143,6 +149,7 @@ export const targetRangeError = (key: TargetName, values: string[]) => {
 
 export const componentPayload = ({
   snapshotKey,
+  routine,
   name,
   instructions,
   classification,
@@ -170,6 +177,7 @@ export const componentPayload = ({
   if (intensityError) throw new Error(intensityError);
   return {
     ...(snapshotKey ? { key: snapshotKey } : {}),
+    ...(routine ? { routine } : {}),
     name,
     instructions,
     ...(classification ? { classification } : {}),

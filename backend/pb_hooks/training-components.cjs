@@ -11,6 +11,8 @@ const sameTrainingComponent = (record, values) =>
   record.getBool("duration_specified") === values.duration_specified &&
   record.getBool("optional") === (values.optional ?? false) &&
   record.getString("classification") === (values.classification ?? "") &&
+  JSON.stringify(JSON.parse(record.getString("routine") || "null")) ===
+    JSON.stringify(values.routine ?? null) &&
   JSON.stringify(JSON.parse(record.getString("targets") || "null")) ===
     JSON.stringify(values.targets);
 

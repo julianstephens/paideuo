@@ -21,6 +21,7 @@ export type TemplateFields = {
   plannedRpeMin?: number | null;
   plannedRpeMax?: number | null;
   plannedIntensity: PlannedIntensity | null;
+  optional?: boolean;
   components: PrescriptionComponent[];
 };
 

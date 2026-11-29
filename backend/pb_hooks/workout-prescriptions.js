@@ -23,7 +23,11 @@ const parsePrescription = (prescription) => {
     components = [],
     kind = null,
     rest = false,
+    optional = false,
   } = prescription;
+  if (typeof optional !== "boolean") {
+    throw new BadRequestError("Choose a valid optional setting for the session.");
+  }
   const { sessionTypes } = require(__hooks + "/training-prescription.cjs");
   if (!sessionTypes.includes(sessionType)) {
     throw new BadRequestError("Choose a session type.");
@@ -71,6 +75,7 @@ const parsePrescription = (prescription) => {
   return {
     title: text(title, "title", 200, true),
     sessionType,
+    ...(optional ? { optional: true } : {}),
     description: text(description, "description", 10000),
     notes: text(notes, "notes", 10000),
     plannedDurationMin,

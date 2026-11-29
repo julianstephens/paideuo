@@ -40,6 +40,7 @@ export type PrescriptionFields = {
   plannedRpeMin?: number | null;
   plannedRpeMax?: number | null;
   plannedIntensity: PlannedIntensity | null;
+  optional?: boolean;
 };
 export type PrescriptionSummary = Pick<
   PrescriptionFields,
@@ -49,6 +50,7 @@ export type PrescriptionSummary = Pick<
   | "plannedRpeMin"
   | "plannedRpeMax"
   | "plannedIntensity"
+  | "optional"
 > & {
   weekId: string;
   slotId: string;

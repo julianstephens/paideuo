@@ -15,6 +15,11 @@ const paths = {
   check: "M5 12l4 4L19 6",
   nutrition: "M3 13h18a8 8 0 0 1-8 7h-2a8 8 0 0 1-8-7Zm7-3 5-6m-1 6 5-6",
   checkIn: "M3 12h5l3-7 3 14 3-7h4",
+  climbing: "M2 20 11 4l6 10 2-4 3 10H2Zm6-10 3 2 3-2",
+  conditioning: "M13 2 4 14h7l-1 8 10-12h-7l1-8Z",
+  mobility: "M14 5a2 2 0 1 0 0 .01ZM4 15l5-5 4 3 4-3m-8 0 2 6-4 5m4-5h6l3 5",
+  rest: "M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z",
+  workout: "M5 4h14v16H5zm4 5h6m-6 4h6m-6 4h3",
 };
 
 export const AppIcon = ({ name, size = 20 }: { name: keyof typeof paths; size?: number }) => (

@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { Disclosure } from "../../components/ui";
 import { componentDraft, targetDefinitions } from "../prescriptions/components";
 import { formatPlannedDuration, formatPlannedRpe } from "../prescriptions/format";
+import { groupComponents } from "../prescriptions/routines";
 import type { SessionSnapshot } from "./scheduling";
 
 export const PrescriptionSnapshot = ({
@@ -18,6 +19,42 @@ export const PrescriptionSnapshot = ({
     ({ instructions, targets }) => instructions.trim() || Object.keys(targets ?? {}).length > 0,
   );
   const showDetails = !compact || detailsOpen;
+
+  const renderComponent = (component: SessionSnapshot["components"][number], index: number) => {
+    const duration = formatPlannedDuration(component.durationMin, component.durationMax);
+    const targets = showDetails ? componentDraft(index, component).targets : undefined;
+    return (
+      <Box as="li" key={component.key ?? prescription.components.indexOf(component)}>
+        <Flex gapX="2" wrap="wrap" align="baseline">
+          <Text fontWeight="medium">{component.name}</Text>
+          {compact && duration && (
+            <Text fontSize="xs" color="fg.muted">
+              {duration}
+            </Text>
+          )}
+        </Flex>
+        {showDetails && component.instructions && (
+          <Text whiteSpace="pre-wrap">{component.instructions}</Text>
+        )}
+        <Flex gap="2" wrap="wrap">
+          {targetDefinitions.map(
+            ({ key, label }) =>
+              targets?.[key] &&
+              (!compact || key !== "duration") && (
+                <Badge key={key} whiteSpace="normal">
+                  {label}{" "}
+                  {key === "duration"
+                    ? duration
+                    : key === "intensity" && targets.intensity?.[1]
+                      ? `RPE ${targets.intensity[0] || targets.intensity[1]}–${targets.intensity[1]}`
+                      : targets[key]?.filter(Boolean).join(key === "grade" ? " – " : " ")}
+                </Badge>
+              ),
+          )}
+        </Flex>
+      </Box>
+    );
+  };
 
   return (
     <Stack gap="3">
@@ -73,38 +110,55 @@ export const PrescriptionSnapshot = ({
             )}
           </Flex>
           <Stack id={componentListId} as="ol" gap="2" ps="5">
-            {prescription.components.map((component, index) => {
-              const duration = formatPlannedDuration(component.durationMin, component.durationMax);
-              const targets = showDetails ? componentDraft(index, component).targets : undefined;
+            {groupComponents(prescription.components).map(({ routine, entries }) => {
+              if (!routine) return renderComponent(entries[0], 0);
+              const rounds = new Map<number, typeof entries>();
+              for (const entry of entries) {
+                const round = entry.routine?.round ?? 1;
+                if (!rounds.has(round)) rounds.set(round, []);
+                rounds.get(round)?.push(entry);
+              }
               return (
-                <Box as="li" key={index}>
-                  <Flex gapX="2" wrap="wrap" align="baseline">
-                    <Text fontWeight="medium">{component.name}</Text>
-                    {compact && duration && (
-                      <Text fontSize="xs" color="fg.muted">
-                        {duration}
-                      </Text>
-                    )}
-                  </Flex>
-                  {showDetails && component.instructions && (
-                    <Text whiteSpace="pre-wrap">{component.instructions}</Text>
-                  )}
-                  <Flex gap="2" wrap="wrap">
-                    {targetDefinitions.map(
-                      ({ key, label }) =>
-                        targets?.[key] &&
-                        (!compact || key !== "duration") && (
-                          <Badge key={key} whiteSpace="normal">
-                            {label}{" "}
-                            {key === "duration"
-                              ? duration
-                              : key === "intensity" && targets.intensity?.[1]
-                                ? `RPE ${targets.intensity[0] || targets.intensity[1]}–${targets.intensity[1]}`
-                                : targets[key]?.filter(Boolean).join(key === "grade" ? " – " : " ")}
-                          </Badge>
-                        ),
-                    )}
-                  </Flex>
+                <Box
+                  as="li"
+                  key={entries[0].key ?? prescription.components.indexOf(entries[0])}
+                  listStyleType="none"
+                  borderWidth="1px"
+                  borderInlineStartWidth="3px"
+                  borderColor="teal.muted"
+                  borderInlineStartColor="teal.solid"
+                  borderRadius="md"
+                  bg="teal.subtle"
+                >
+                  <details open={rounds.size === 1}>
+                    <Box
+                      as="summary"
+                      cursor="pointer"
+                      px="3"
+                      py="2"
+                      color="teal.fg"
+                      fontWeight="semibold"
+                    >
+                      {routine.name}{" "}
+                      <Badge colorPalette="teal" ms="1" whiteSpace="normal">
+                        Routine · {rounds.size} {rounds.size === 1 ? "round" : "rounds"}
+                      </Badge>
+                    </Box>
+                    <Stack gap="3" px="3" pb="3">
+                      {[...rounds].map(([round, components]) => (
+                        <Stack key={round} gap="1">
+                          {rounds.size > 1 && (
+                            <Text fontSize="sm" fontWeight="medium" color="teal.fg">
+                              Round {round}
+                            </Text>
+                          )}
+                          <Stack as="ol" ps="5" gap="2">
+                            {components.map(renderComponent)}
+                          </Stack>
+                        </Stack>
+                      ))}
+                    </Stack>
+                  </details>
                 </Box>
               );
             })}

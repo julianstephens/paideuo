@@ -77,7 +77,20 @@ export type CalendarSession = DatedPrescription &
     manuallyMoved: boolean;
   };
 
-export type CalendarReport = { sessions: CalendarSession[]; summary: ComplianceTotals };
+type CalendarTrainingWeek = {
+  programId: string;
+  programName: string;
+  blockName: string;
+  week: number;
+  durationWeeks: number;
+  startDate: string;
+};
+
+export type CalendarReport = {
+  sessions: CalendarSession[];
+  summary: ComplianceTotals;
+  trainingWeeks?: CalendarTrainingWeek[];
+};
 
 const schedulePath = (programId: string) =>
   `/api/paideuo/programs/${encodeURIComponent(programId)}/schedule`;

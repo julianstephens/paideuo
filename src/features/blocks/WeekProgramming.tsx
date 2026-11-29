@@ -11,7 +11,7 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
@@ -29,6 +29,7 @@ import type {
 } from "../programs/programs";
 import { useSession } from "../auth/session";
 import { PrescriptionSnapshot } from "../calendar/PrescriptionSnapshot";
+import { createRoutineKey } from "../prescriptions/routines";
 import { PrescriptionComponents } from "../prescriptions/PrescriptionComponents";
 import { PrescriptionTemplatePicker } from "../prescriptions/PrescriptionTemplatePicker";
 import { componentDraft, componentPayload } from "../prescriptions/components";
@@ -299,6 +300,7 @@ const CellForm = ({
       plannedRpeMin: session?.plannedRpeMin ?? null,
       plannedRpeMax: session?.plannedRpeMax ?? null,
       plannedIntensity: session?.plannedIntensity ?? null,
+      optional: session?.optional === true,
     };
   });
   const field = <K extends keyof PrescriptionFields>(key: K, value: PrescriptionFields[K]) =>
@@ -350,9 +352,14 @@ const CellForm = ({
   const dirty =
     components !== originalComponents ||
     Object.entries(fields).some(
-      ([key, value]) => cell.prescription?.[key as keyof PrescriptionFields] !== value,
+      ([key, value]) =>
+        (key === "optional"
+          ? cell.prescription?.optional === true
+          : cell.prescription?.[key as keyof PrescriptionFields]) !== value,
     );
-  const pending = save.isPending || libraryOrDelete.isPending || linkTemplate.isPending;
+  const creatingRoutine = useIsMutating({ mutationKey: createRoutineKey }) > 0;
+  const pending =
+    save.isPending || libraryOrDelete.isPending || linkTemplate.isPending || creatingRoutine;
   const setPanel = (mode?: typeof action) => {
     libraryOrDelete.reset();
     linkTemplate.reset();
@@ -370,6 +377,7 @@ const CellForm = ({
       plannedRpeMin: template.plannedRpeMin ?? null,
       plannedRpeMax: template.plannedRpeMax ?? null,
       plannedIntensity: template.plannedIntensity,
+      optional: template.optional === true,
     }));
     setComponents(template.components.map((component) => componentDraft(nextKey(), component)));
     setPanel(undefined);
@@ -414,6 +422,16 @@ const CellForm = ({
               <NativeSelect.Indicator />
             </NativeSelect.Root>
           </FormField>
+          {fields.sessionType !== "rest" && (
+            <label>
+              <input
+                type="checkbox"
+                checked={fields.optional === true}
+                onChange={(event) => field("optional", event.target.checked)}
+              />{" "}
+              Optional session
+            </label>
+          )}
           <Stack gap="1.5">
             <FormField htmlFor={`${fieldId}-description`}>Description</FormField>
             <Textarea
@@ -532,6 +550,7 @@ const CellForm = ({
                 fields.description !== "" ||
                 fields.plannedDurationMin !== null ||
                 fields.plannedIntensity !== null ||
+                fields.optional ||
                 fields.sessionType !== "climbing"
               }
               insert={insert}

@@ -15,7 +15,7 @@ import type { Metric, MetricsPeriod, MetricsReport, MetricsTotal } from "./metri
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const noData = "No measurement";
-const noResolvedSessions = "No resolved sessions";
+const noResolvedSessions = "No resolved required sessions";
 const duration = (value: number | null, unit: DurationUnit) =>
   value === null ? noData : unit === "hours" ? hours(value) : `${number.format(value)} min`;
 const count = (value: number | null) => (value === null ? noData : number.format(value));
@@ -81,7 +81,7 @@ const descriptions: Record<Exclude<Metric, keyof typeof nutritionDetails>, strin
     "Training duration sums planned session durations and actual durations from completed sessions. Aerobic plans use classified components across scheduled sessions. Recorded aerobic duration and coverage use completed sessions.",
   load: "Sum of actual minutes × session RPE for completed sessions with both measurements.",
   completion:
-    "Adherence is completed ÷ (completed + skipped). Pending and unresolved sessions are shown separately.",
+    "Adherence is completed ÷ (completed + skipped) for required sessions. Status counts include optional sessions.",
   sleep: "Average recorded sleep duration per day.",
   fatigue: "Average recorded fatigue rating on a 1–5 scale.",
   soreness: "Average recorded soreness rating on a 1–5 scale.",

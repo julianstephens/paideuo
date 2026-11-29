@@ -330,17 +330,28 @@ const getProgram = (event, principal, args) => {
                 title: prescription.getString("title"),
                 description: prescription.getString("description"),
                 sessionType: prescription.getString("session_type"),
+                optional: prescription.getBool("optional"),
                 notes: prescription.getString("notes"),
                 plannedDurationMin: duration(prescription, "planned_duration_min"),
                 plannedIntensity: prescription.getString("planned_intensity") || null,
-                components: (components.get(prescription.id) ?? []).map((component) => ({
-                  id: component.id,
-                  position: component.getInt("position"),
-                  name: component.getString("name"),
-                  instructions: component.getString("instructions"),
-                  durationMin: duration(component, "duration_min"),
-                  targets: JSON.parse(component.getString("targets") || "null"),
-                })),
+                components: (components.get(prescription.id) ?? []).map((component) => {
+                  const routine = JSON.parse(component.getString("routine") || "null");
+                  return {
+                    id: component.id,
+                    key: component.getString("external_key") || component.id,
+                    position: component.getInt("position"),
+                    name: component.getString("name"),
+                    instructions: component.getString("instructions"),
+                    durationMin: duration(component, "duration_min"),
+                    durationMax: component.getBool("duration_max_specified")
+                      ? component.getInt("duration_max")
+                      : null,
+                    classification: component.getString("classification") || null,
+                    optional: component.getBool("optional"),
+                    targets: JSON.parse(component.getString("targets") || "null"),
+                    ...(routine ? { routine } : {}),
+                  };
+                }),
               },
             })),
           })),
@@ -390,6 +401,7 @@ const presentWorkout = (row) => {
     prescription: {
       title: snapshot.title || "",
       sessionType: snapshot.sessionType || "other",
+      optional: snapshot.optional === true,
       description: snapshot.description || "",
       notes: snapshot.notes || "",
       plannedDurationMin: snapshot.plannedDurationMin,

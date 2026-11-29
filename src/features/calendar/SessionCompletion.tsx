@@ -79,6 +79,8 @@ const readDraft = (key: string): CompletionDraft | undefined => {
   }
 };
 
+export const hasCompletionDraft = (key: string) => Boolean(readDraft(key));
+
 export const CompletionForm = ({
   session,
   draftKey,
@@ -253,6 +255,11 @@ export const CompletionForm = ({
                       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
                         <Heading as="h3" size="sm">
                           {component.name}
+                          {component.routine && (
+                            <Text as="span" display="block" fontSize="xs" color="fg.muted">
+                              {component.routine.name} · Round {component.routine.round}
+                            </Text>
+                          )}
                         </Heading>
                         <Button
                           type="button"
@@ -579,6 +586,52 @@ export const CompletionForm = ({
   );
 };
 
+const targetDifference = (
+  actual: number | null,
+  min: number | null | undefined,
+  max: number | null | undefined,
+): string | null => {
+  if (actual == null) return null;
+  if (min != null && actual < min) return "below target";
+  const upper = max ?? min;
+  return upper != null && actual > upper ? "above target" : null;
+};
+
+const PrescriptionDifferences = ({
+  completion,
+  prescription,
+}: {
+  completion: SessionCompletion;
+  prescription: CalendarSession["prescription"];
+}) => {
+  const { plannedDurationMin, plannedDurationMax, plannedRpeMin, plannedRpeMax } = prescription;
+  const durationDifference = targetDifference(
+    completion.actualDurationMin,
+    plannedDurationMin,
+    plannedDurationMax,
+  );
+  const rpeDifference = targetDifference(completion.sessionRpe, plannedRpeMin, plannedRpeMax);
+  if (!durationDifference && !rpeDifference) return null;
+  return (
+    <Disclosure label="Differences from prescription">
+      <Stack gap="1" fontSize="sm">
+        {durationDifference && (
+          <Text>
+            Duration was {durationDifference} ({completion.actualDurationMin} min logged,{" "}
+            {formatPlannedDuration(plannedDurationMin, plannedDurationMax)} prescribed).
+          </Text>
+        )}
+        {rpeDifference && (
+          <Text>
+            Effort was {rpeDifference} ({completion.sessionRpe} RPE logged,{" "}
+            {formatPlannedRpe(plannedRpeMin, plannedRpeMax)} prescribed).
+          </Text>
+        )}
+      </Stack>
+    </Disclosure>
+  );
+};
+
 export const CompletionResults = ({
   completion,
   sessionLoad,
@@ -608,6 +661,9 @@ export const CompletionResults = ({
             ? "Session RPE unspecified"
             : `Session RPE ${completion.sessionRpe}`}
         </Text>
+        {prescription && (
+          <PrescriptionDifferences completion={completion} prescription={prescription} />
+        )}
         {sessionLoad !== null && <Text>Session load {loadPoints(sessionLoad)}</Text>}
         {completion.notes && <Text whiteSpace="pre-wrap">{completion.notes}</Text>}
         {componentResults.length > 0 && (

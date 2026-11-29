@@ -181,8 +181,8 @@ const detail = (event) => {
       movementObservations,
       progression: progression(weekSessions),
       dataCoverage: {
-        scheduledSessions: total.compliance.scheduled,
-        completedSessions: total.compliance.completed,
+        scheduledSessions: total.compliance.required.scheduled,
+        completedSessions: total.compliance.required.completed,
         recoveryDays: weekSessions.length
           ? entries.filter(
               ({ date }) =>

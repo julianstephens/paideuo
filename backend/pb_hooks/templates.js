@@ -13,6 +13,7 @@ const handleTemplates = (event) => {
     name: record.getString("name"),
     description: record.getString("description"),
     session_type: record.getString("session_type"),
+    optional: record.getBool("optional"),
     planned_duration_min: readJSON(record, "planned_duration_min", "null"),
     planned_duration_max: readJSON(record, "planned_duration_max", "null"),
     planned_rpe_min: readJSON(record, "planned_rpe_min", "null"),
@@ -56,6 +57,9 @@ const handleTemplates = (event) => {
     }
     if (!Array.isArray(body.components)) throw new BadRequestError("Enter a valid component list.");
     const intensity = body.plannedIntensity;
+    if (body.optional !== undefined && typeof body.optional !== "boolean") {
+      throw new BadRequestError("Choose a valid optional setting for the session.");
+    }
     const durationMax = duration(body.plannedDurationMax);
     const rpeMin = body.plannedRpeMin ?? body.plannedRpe?.min ?? null;
     const rpeMax = body.plannedRpeMax ?? body.plannedRpe?.max ?? null;
@@ -96,6 +100,7 @@ const handleTemplates = (event) => {
       name: text(body.name, "name", 200, true),
       description: text(body.description ?? "", "description", 10000),
       session_type: body.sessionType,
+      optional: body.optional === true,
       planned_duration_min: duration(body.plannedDurationMin),
       planned_duration_max: durationMax,
       planned_rpe_min: rpeMin,
@@ -113,6 +118,7 @@ const handleTemplates = (event) => {
       name: data.name,
       description: data.description,
       sessionType: data.session_type,
+      optional: data.optional,
       plannedDurationMin: data.planned_duration_min,
       plannedDurationMax: data.planned_duration_max,
       plannedRpeMin: data.planned_rpe_min,
