@@ -168,7 +168,9 @@ export const FoodForm = ({
     setEstimate(undefined);
     setPredictionError("");
     try {
-      const { macros } = await foodsApi.predictMacros(result.input, controller.signal);
+      const input =
+        editor.action === "update" ? { ...result.input, foodId: editor.food.id } : result.input;
+      const { macros } = await foodsApi.predictMacros(input, controller.signal);
       if (!controller.signal.aborted) setEstimate(macros);
     } catch (cause) {
       if (!controller.signal.aborted) {

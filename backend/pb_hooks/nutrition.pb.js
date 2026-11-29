@@ -11,7 +11,10 @@ for (const [path, { contract }] of publishedRestOperations) {
       let input = event.requestInfo().body;
       if (event.request.url.path.endsWith("/predict-macros")) {
         event.response.header().set("Cache-Control", "no-store");
-        input = require(__hooks + "/openai.cjs").foodInput(input);
+        input = {
+          ...require(__hooks + "/openai.cjs").foodInput(input),
+          ...(input.foodId === undefined ? {} : { foodId: input.foodId }),
+        };
       }
       return event.json(
         200,

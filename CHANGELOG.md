@@ -1,3 +1,7 @@
+## v0.8.1
+
+- Fix send recipe data with openai macro prediction
+
 ## v0.8.0
 
 - Add a workout timer with component and routine section timing

@@ -457,7 +457,7 @@ const predictionFields = {
 define(
   "foods.predict-macros",
   "estimate",
-  object({ ...predictionFields, description: notes }, Object.keys(predictionFields)),
+  object({ ...predictionFields, description: notes, foodId: id }, Object.keys(predictionFields)),
   object({ macros: { ...estimates, required: macroKeys } }, ["macros"]),
 );
 
@@ -470,7 +470,7 @@ const publishedDescriptions = {
   "categories.remove":
     "Remove a category from new selections while preserving existing assignments.",
   "foods.predict-macros":
-    "Estimate macros for one serving using the owner's configured OpenAI key. This may incur a provider charge and returns editable values.",
+    "Estimate macros for one serving using the owner's configured OpenAI key. Provide foodId to include the owned food's attached recipe if available. This may incur a provider charge and returns editable values.",
   "consumed.get": "Get an owned consumed-food entry.",
   "consumed.list": "List owned consumed-food entries by civil date or linked planned entry.",
   "consumed.create":

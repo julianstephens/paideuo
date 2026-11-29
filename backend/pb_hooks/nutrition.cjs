@@ -686,16 +686,19 @@ const commitPlanned = (db, principal, { previewToken, batch }) => {
   return { items };
 };
 
+const attachedRecipe = (db, owner, foodId) =>
+  first(db, collection("recipes"), "owner = {:owner} && food = {:food}", {
+    owner,
+    food: foodId,
+  });
+
 const recipeForEntry = (db, owner, { entryKind, entryId }) => {
   let { source, plannedId } = dataOf(entryRecord(db, entryKind, owner, entryId));
   if (source.kind === "planned" && plannedId) {
     source = dataOf(entryRecord(db, "planned", owner, plannedId, true)).source;
   }
   if (source.kind !== "bank") return { recipe: null };
-  const record = first(db, collection("recipes"), "owner = {:owner} && food = {:food}", {
-    owner,
-    food: source.foodId,
-  });
+  const record = attachedRecipe(db, owner, source.foodId);
   return { recipe: record ? resultOf(record) : null };
 };
 
@@ -723,8 +726,19 @@ const execute = (app, principal, operation, input) => {
   if (!matches(contract.inputSchema, input)) {
     throw new BadRequestError("Input does not match the nutrition operation schema.");
   }
-  const estimate = contract.scope === "nutrition:estimate";
-  if (estimate) return require("./openai.cjs").predictMacros(app, principal.ownerId, input);
+  if (contract.scope === "nutrition:estimate") {
+    const owner = principal.ownerId;
+    let recipe;
+    if (input.foodId !== undefined) {
+      owned(app, collection("foods"), owner, input.foodId);
+      const record = attachedRecipe(app, owner, input.foodId);
+      if (record) {
+        const { ingredients, instructions, portions } = dataOf(record);
+        recipe = { ingredients, instructions, portions };
+      }
+    }
+    return require("./openai.cjs").predictMacros(app, owner, input, recipe);
+  }
   reserve(app, principal.ownerId);
 
   const [kind, action] = operation.split(".");

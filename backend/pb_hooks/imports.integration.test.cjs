@@ -4415,6 +4415,11 @@ test("OpenAI macro estimates use encrypted owner credentials and validate provid
     servingUnit: "g",
     description: "Firm tofu",
   };
+  const recipe = {
+    ingredients: [{ name: "Firm tofu", quantity: 450, unit: "g" }],
+    instructions: "Bake until golden.",
+    portions: 3,
+  };
 
   await withPocketBase(
     async ({ admin, baseUrl }) => {
@@ -4455,13 +4460,33 @@ test("OpenAI macro estimates use encrypted owner credentials and validate provid
         });
       assert.deepEqual(await inspect("owner-key"), { encrypted: true });
       const estimate = { macros: { calories: 145.125, protein: 16, carbohydrate: 4, fat: 8 } };
+      const savedFood = await nutritionRequest(client, "foods.create", {
+        externalId: "tofu",
+        operationId: "create-tofu",
+        data: {
+          title: food.title,
+          category: food.category,
+          serving: { description: food.servingDescription, size: 150, unit: "g" },
+          macros: {},
+        },
+      });
       assert.deepEqual(
-        await predict(client, { ...food, title: " Tofu ", notes: "private" }),
+        await predict(client, { ...food, foodId: savedFood.id, title: " Tofu ", notes: "private" }),
         estimate,
       );
       assert.deepEqual(await predict(client, foodWithoutDescription), estimate);
-      assert.deepEqual(await predict(client, { ...food, description: "   " }), estimate);
+      await nutritionRequest(client, "recipes.create", {
+        externalId: "tofu-recipe",
+        operationId: "attach-tofu-recipe",
+        foodId: savedFood.id,
+        data: recipe,
+      });
+      assert.deepEqual(
+        await predict(client, { ...food, foodId: savedFood.id, description: "   " }),
+        { macros: { ...estimate.macros, protein: 20 } },
+      );
       await other.send(endpoint, { method: "PUT", body: { model, apiKey: "owner-key" } });
+      await assert.rejects(predict(other, { ...food, foodId: savedFood.id }), { status: 404 });
       const issue = async (scopes) =>
         (
           await domainRequest(other, "service-credentials/issue", {
@@ -4550,6 +4575,8 @@ test("OpenAI macro estimates use encrypted owner credentials and validate provid
 const mockOpenAI = (request) => {
   const body = JSON.parse(request.body);
   const input = JSON.parse(body.input);
+  const recipe = input.recipe;
+  delete input.recipe;
   const expected = ${JSON.stringify(food)};
   if (input.description === undefined) delete expected.description;
   if (request.url !== "https://api.openai.com/v1/responses" ||
@@ -4565,12 +4592,15 @@ const mockOpenAI = (request) => {
   if (input.description === "rejected") return { statusCode: 401 };
   if (input.description === "quota") return { statusCode: 429 };
   if (input.description === "timeout") throw new Error("Timed out");
+  if (recipe && JSON.stringify(recipe) !== JSON.stringify(${JSON.stringify(recipe)})) {
+    return { statusCode: 500 };
+  }
   if (![undefined, "Firm tofu", "refusal", "incomplete", "bad-json", "bad-value"].includes(input.description)) {
     return { statusCode: 500 };
   }
   const text = JSON.stringify({
     calories: input.description === "bad-value" ? -1 : 145.1251,
-    protein: 16, carbohydrate: 4, fat: 8,
+    protein: recipe ? 20 : 16, carbohydrate: 4, fat: 8,
   });
   const content = input.description === "refusal"
     ? { type: "refusal", refusal: "Declined" }

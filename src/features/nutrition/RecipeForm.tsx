@@ -1,6 +1,7 @@
 import { Button, Flex, Heading, Input, SimpleGrid, Stack, Textarea } from "@chakra-ui/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
+import { FieldHelp } from "../../components/FieldHelp";
 import { FormField, Notice, Panel } from "../../components/ui";
 import type { Ingredient, RecipeFields } from "./recipes";
 
@@ -26,6 +27,7 @@ export const RecipeForm = ({
   close: () => void;
   save: (data: RecipeFields) => void;
 }) => {
+  const portionsId = useId();
   const [rows, setRows] = useState(() => recipe?.ingredients.map(draft) ?? [draft()]);
   const [validation, setValidation] = useState("");
   const edit = (key: string, change: Partial<IngredientDraft>) => {
@@ -169,9 +171,18 @@ export const RecipeForm = ({
               disabled={pending}
             />
           </FormField>
-          <FormField maxW="48">
-            Recipe portions
+          <Stack gap="1.5" maxW="48" fontSize="sm" fontWeight="medium">
+            <Flex align="center" gap="1">
+              <label htmlFor={portionsId}>Recipe portions</label>
+              <FieldHelp
+                label="Recipe portions"
+                description="Optional. Enter how many portions the full recipe makes. Nutrition estimates per serving are calculated separately."
+                id={portionsId + "-help"}
+              />
+            </Flex>
             <Input
+              id={portionsId}
+              aria-describedby={portionsId + "-help"}
               name="portions"
               type="number"
               min={0}
@@ -180,7 +191,7 @@ export const RecipeForm = ({
               defaultValue={recipe?.portions}
               disabled={pending}
             />
-          </FormField>
+          </Stack>
           {(validation || error) && <Notice role="alert">{validation || error}</Notice>}
           <Flex gap="2">
             <Button type="submit" loading={pending}>

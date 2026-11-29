@@ -16,6 +16,7 @@ export type FoodFields = {
   macros: Partial<Record<(typeof macroFields)[number]["key"], number>>;
 };
 export type FoodPredictionInput = {
+  foodId?: string;
   title: string;
   category: string;
   servingDescription: string;
