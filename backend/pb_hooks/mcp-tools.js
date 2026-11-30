@@ -557,9 +557,9 @@ const deleteOneOffWorkout = (event, principal, args) => {
   return { id: args.id, deleted: true };
 };
 
-const callTool = (event, principal, name, args = {}, oauthPrincipal) => {
+const callTool = (event, principal, name, args = {}) => {
   const nutrition = publishedMcpOperations.get(name);
-  if (nutrition) return nutrition.invoke(event.app, oauthPrincipal ?? principal, args);
+  if (nutrition) return nutrition.invoke(event.app, principal, args);
   const operation = programEdits.operations.get(name);
   if (operation) {
     requireScope(principal, operation.readOnly ? "programs:read" : "programs:write");
@@ -638,9 +638,7 @@ const callTool = (event, principal, name, args = {}, oauthPrincipal) => {
     };
     const result = require(__hooks + "/metrics.js").report(metricEvent, {
       owner: principal.ownerId,
-      includeFoodNutrition: oauthPrincipal
-        ? oauthPrincipal.scopes.has("nutrition:read")
-        : principal.type === "user" || principal.scopes.has("nutrition:read"),
+      includeFoodNutrition: principal.type === "user" || principal.scopes.has("nutrition:read"),
     });
     return result.status ? serviceResult(result) : result;
   }
@@ -657,7 +655,7 @@ const oauthScopesForTool = (oauthScope, name) => {
   return toolScope ? [oauthScope, toolScope] : [oauthScope];
 };
 
-const jsonRpc = (event, principal, request, { oauthScope, oauthPrincipal, oauthChallenge }) => {
+const jsonRpc = (event, principal, request, { oauthScope }) => {
   if (!request || request.jsonrpc !== "2.0") {
     throw rpcError(-32600, "Invalid JSON-RPC request.");
   }
@@ -700,18 +698,8 @@ const jsonRpc = (event, principal, request, { oauthScope, oauthPrincipal, oauthC
         isError,
       };
     };
-    const requiredScope = publishedToolScopes.get(params.name);
-    if (oauthPrincipal && requiredScope && !oauthPrincipal.scopes.has(requiredScope)) {
-      const scopes = oauthScopesForTool(oauthScope, params.name).join(" ");
-      return {
-        ...toolResult({ status: 403, message: `Missing required scope: ${requiredScope}.` }, true),
-        _meta: {
-          "mcp/www_authenticate": oauthChallenge(scopes, "insufficient_scope"),
-        },
-      };
-    }
     try {
-      return toolResult(callTool(event, principal, params.name, args, oauthPrincipal), false);
+      return toolResult(callTool(event, principal, params.name, args), false);
     } catch (error) {
       if (error.rpcCode === -32601) throw error;
       const status = error.status ?? (error.name === "ImportValidationError" ? 400 : 500);

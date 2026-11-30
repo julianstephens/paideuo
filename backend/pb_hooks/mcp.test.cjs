@@ -74,7 +74,18 @@ source.require = (id) => {
       publishedMcpOperations: new Map(
         publishedOperations.map((operation) => {
           const contract = mcpContract(operation);
-          return [contract.name, { contract }];
+          return [
+            contract.name,
+            {
+              contract,
+              invoke: (_app, principal, input) => ({
+                ok: true,
+                scope: contract.scope,
+                principalType: principal.type,
+                input,
+              }),
+            },
+          ];
         }),
       ),
     };
@@ -189,6 +200,28 @@ test("read-only service cannot create or commit", () => {
       }),
     /Missing required scope/,
   );
+});
+
+test("OAuth user principals are not scope-gated on nutrition tools", () => {
+  const res = handle(
+    event({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "nutrition_foods_create", arguments: { name: "Apple" } },
+    }),
+  );
+  assert.equal(res.status, 200);
+  const result = res.value.result;
+  assert.equal(result.isError, false);
+  assert.equal(result._meta?.["mcp/www_authenticate"], undefined);
+  assert.equal(result.structuredContent.principalType, "user");
+});
+
+test("nutrition tools receive the caller's principal for downstream scope checks", () => {
+  const service = credentials.servicePrincipalFromEvent();
+  const res = callTool(event({}), service, "nutrition_foods_list", {});
+  assert.equal(res.principalType, "service");
 });
 
 test("tools/list and tools/call are JSON-RPC responses", () => {
