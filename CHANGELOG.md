@@ -1,3 +1,7 @@
+## v0.8.2
+
+- Fix bug where MCP returned auth errors incorrectly
+
 ## v0.8.1
 
 - Fix send recipe data with openai macro prediction

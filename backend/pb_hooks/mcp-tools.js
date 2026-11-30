@@ -652,7 +652,12 @@ const callTool = (event, principal, name, args = {}, oauthPrincipal) => {
   throw rpcError(-32601, `Unknown tool: ${name}`);
 };
 
-const jsonRpc = (event, principal, request, oauthScope, oauthPrincipal) => {
+const oauthScopesForTool = (oauthScope, name) => {
+  const toolScope = publishedToolScopes.get(name);
+  return toolScope ? [oauthScope, toolScope] : [oauthScope];
+};
+
+const jsonRpc = (event, principal, request, { oauthScope, oauthPrincipal, oauthChallenge }) => {
   if (!request || request.jsonrpc !== "2.0") {
     throw rpcError(-32600, "Invalid JSON-RPC request.");
   }
@@ -672,19 +677,12 @@ const jsonRpc = (event, principal, request, oauthScope, oauthPrincipal) => {
   if (request.method === "tools/list") {
     if (!oauthScope) return { tools };
     return {
-      tools: tools.map((tool) => ({
-        ...tool,
-        _meta: {
-          securitySchemes: [
-            {
-              type: "oauth2",
-              scopes: publishedToolScopes.has(tool.name)
-                ? [oauthScope, publishedToolScopes.get(tool.name)]
-                : [oauthScope],
-            },
-          ],
-        },
-      })),
+      tools: tools.map((tool) => {
+        const securitySchemes = [
+          { type: "oauth2", scopes: oauthScopesForTool(oauthScope, tool.name) },
+        ];
+        return { ...tool, securitySchemes, _meta: { ...tool._meta, securitySchemes } };
+      }),
     };
   }
   if (request.method === "tools/call") {
@@ -702,6 +700,16 @@ const jsonRpc = (event, principal, request, oauthScope, oauthPrincipal) => {
         isError,
       };
     };
+    const requiredScope = publishedToolScopes.get(params.name);
+    if (oauthPrincipal && requiredScope && !oauthPrincipal.scopes.has(requiredScope)) {
+      const scopes = oauthScopesForTool(oauthScope, params.name).join(" ");
+      return {
+        ...toolResult({ status: 403, message: `Missing required scope: ${requiredScope}.` }, true),
+        _meta: {
+          "mcp/www_authenticate": oauthChallenge(scopes, "insufficient_scope"),
+        },
+      };
+    }
     try {
       return toolResult(callTool(event, principal, params.name, args, oauthPrincipal), false);
     } catch (error) {
@@ -720,7 +728,7 @@ const jsonRpc = (event, principal, request, oauthScope, oauthPrincipal) => {
   throw rpcError(-32601, `Method not found: ${request.method}`);
 };
 
-const handle = (event, { oauthScope, oauthPrincipal } = {}) => {
+const handle = (event, options = {}) => {
   const body = event.requestInfo().body;
   let principal = null;
   try {
@@ -736,7 +744,7 @@ const handle = (event, { oauthScope, oauthPrincipal } = {}) => {
     if (!principal && body?.method?.startsWith("tools/")) {
       throw rpcError(401, "Unauthorized.");
     }
-    const value = jsonRpc(event, principal, body, oauthScope, oauthPrincipal);
+    const value = jsonRpc(event, principal, body, options);
     if (body?.method?.startsWith("notifications/")) return event.noContent(202);
     return event.json(200, { jsonrpc: "2.0", id: body?.id ?? null, result: value });
   } catch (error) {

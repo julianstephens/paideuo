@@ -323,7 +323,11 @@ const mcp = (event) => {
   }
   if (!config) throw new UnauthorizedError("Unauthorized.");
 
-  const bearer = /^Bearer (pda_[A-Za-z0-9]{48})$/i.exec(event.request.header.get("Authorization"));
+  const authorization = event.request.header.get("Authorization");
+  const challenge = (scopes, error) =>
+    `Bearer resource_metadata="${config.origin}${metadataPath}", scope="${scopes}"` +
+    (error ? `, error="${error}"` : "");
+  const bearer = /^Bearer +(pda_[A-Za-z0-9]{48})$/i.exec(authorization);
   const grant = bearer && findGrant(event.app, "access_hash", bearer[1], config);
   if (grant && grant.getInt("access_expires_at") > now()) {
     event.auth = event.app.findRecordById("paideuo_users", grant.getString("owner"));
@@ -331,6 +335,7 @@ const mcp = (event) => {
     if (!scopes) throw new UnauthorizedError("Invalid OAuth grant scopes.");
     return tools.handle(event, {
       oauthScope: scope,
+      oauthChallenge: challenge,
       oauthPrincipal: {
         type: "oauth",
         ownerId: event.auth.id,
@@ -341,16 +346,7 @@ const mcp = (event) => {
   }
   event.response
     .header()
-    .set(
-      "WWW-Authenticate",
-      'Bearer resource_metadata="' +
-        config.origin +
-        metadataPath +
-        '", scope="' +
-        scope +
-        '"' +
-        (event.request.header.get("Authorization") ? ', error="invalid_token"' : ""),
-    );
+    .set("WWW-Authenticate", challenge(scope, authorization ? "invalid_token" : undefined));
   return event.json(401, { error: "unauthorized" });
 };
 

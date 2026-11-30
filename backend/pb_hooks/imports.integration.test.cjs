@@ -3295,6 +3295,9 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       assert.equal(notification.status, 202);
       assert.equal(await notification.text(), "");
       const catalog = await (await rpc("tools/list", {}, authorization)).json();
+      for (const tool of catalog.result.tools) {
+        assert.deepEqual(tool.securitySchemes, tool._meta.securitySchemes);
+      }
       const toolNames = catalog.result.tools.map(({ name }) => name);
       for (const name of [
         "list_workouts",
@@ -3326,7 +3329,12 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
             await rpc("tools/call", { name: "nutrition_foods_" + name, arguments: args }, auth)
           ).json()
         ).result;
-      assert.equal((await foodTool("list", {}, authorization)).structuredContent.status, 403);
+      const missingScope = await foodTool("list", {}, authorization);
+      assert.equal(missingScope.structuredContent.status, 403);
+      assert.equal(
+        missingScope._meta["mcp/www_authenticate"],
+        `Bearer resource_metadata="${origin}${metadataPath}", scope="paideuo:mcp nutrition:read", error="insufficient_scope"`,
+      );
 
       const connectNutrition = async (scope) => {
         const connection = await authorizeRequest({ ...authorize, scope });
