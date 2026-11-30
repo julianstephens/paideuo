@@ -11,11 +11,12 @@ const endpoint = "/api/paideuo/v1/nutrition/categories/";
 export const foodCategoriesKey = (ownerId: string) =>
   ["nutrition", "food-categories", ownerId] as const;
 
-export const useFoodCategories = (ownerId: string) =>
+export const useFoodCategories = (ownerId: string, enabled = true) =>
   useQuery({
     queryKey: foodCategoriesKey(ownerId),
     queryFn: ({ signal }) => apiRequest<FoodCategories>(endpoint + "list", "POST", {}, signal),
     retry: false,
+    enabled,
   });
 
 export const changeFoodCategory = ({

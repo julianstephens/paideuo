@@ -1,3 +1,7 @@
+## v0.8.5
+
+- Improve food logging UI
+
 ## v0.8.4
 
 - Hide nutrition summary by default

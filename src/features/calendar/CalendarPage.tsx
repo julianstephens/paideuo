@@ -33,11 +33,10 @@ import { workoutTypes } from "../prescriptions/workoutTypes";
 import { programKeys, programsApi } from "../programs/programs";
 import { CheckInDialog } from "../recovery/CheckInDialog";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
-import type { CheckInSection } from "../recovery/recovery";
 import {
   checkInApi,
   checkInKey,
-  checkInSections,
+  dailyCheckInTitle,
   defaultCalendarMacroTolerance,
   hasCheckInResponse,
 } from "../recovery/recovery";
@@ -180,8 +179,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     else next.delete("log");
     setParams(next, { replace: true });
   };
-  const [checkIn, setCheckIn] = useState<{ date: string; section: CheckInSection }>();
-  const checkInSection = checkIn?.section ?? checkInSections[0];
+  const [checkInDate, setCheckInDate] = useState<string>();
   const [workoutDate, setWorkoutDate] = useState<string>();
   const workoutTrigger = useRef<HTMLButtonElement>(null);
   const addWorkoutButton = (date: string, compact?: boolean) => (
@@ -198,11 +196,24 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   const checkInTrigger = useRef<HTMLButtonElement>(null);
   const nutritionTriggerId = useRef<string>(null);
   const calendarTodayButton = useRef<HTMLButtonElement>(null);
-  const [nutritionDetails, setNutritionDetails] = useState<{ date: string; open: boolean }>();
-  const openNutrition = (date: string, trigger: HTMLButtonElement) => {
+  const [nutritionDetails, setNutritionDetails] = useState<{
+    date: string;
+    open: boolean;
+    quickLog: boolean;
+  }>();
+  const openNutrition = (date: string, trigger: HTMLButtonElement, quickLog = false) => {
     nutritionTriggerId.current = trigger.id;
-    setNutritionDetails({ date, open: true });
+    setNutritionDetails({ date, open: true, quickLog });
   };
+  const logFoodButton = (date: string, compact?: boolean, preview = false) => (
+    <CalendarAction
+      id={`calendar-log-food-${preview ? "today" : date}`}
+      icon="nutrition"
+      compact={compact}
+      label={preview ? "Log food" : `Log food for ${fullDate(date)}`}
+      onClick={(event) => openNutrition(date, event.currentTarget, true)}
+    />
+  );
   const canUseMonthView = useBreakpointValue({ base: false, lg: true });
   const view: View = canUseMonthView && params.get("view") === "month" ? "month" : "week";
   const today = localToday();
@@ -256,27 +267,25 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     retry: false,
   });
   const checkInsByDate = new Map(checkIns.data?.map((entry) => [entry.date, entry]));
-  const checkInButtons = (date: string, compact?: boolean) =>
-    checkInSections.map((section) => {
-      const complete = hasCheckInResponse(checkInsByDate.get(date), section);
-      return (
-        <CalendarAction
-          key={section.id}
-          icon={section.id === "nutrition" ? "nutrition" : "checkIn"}
-          compact={compact}
-          complete={complete}
-          label={
-            complete
-              ? `${section.title} complete for ${fullDate(date)}. Edit entry`
-              : `${section.title} for ${fullDate(date)}`
-          }
-          onClick={(event) => {
-            checkInTrigger.current = event.currentTarget;
-            setCheckIn({ date, section });
-          }}
-        />
-      );
-    });
+  const checkInButton = (date: string, compact?: boolean) => {
+    const complete = hasCheckInResponse(checkInsByDate.get(date));
+    return (
+      <CalendarAction
+        icon="checkIn"
+        compact={compact}
+        complete={complete}
+        label={
+          complete
+            ? `${dailyCheckInTitle} complete for ${fullDate(date)}. Edit entry`
+            : `${dailyCheckInTitle} for ${fullDate(date)}`
+        }
+        onClick={(event) => {
+          checkInTrigger.current = event.currentTarget;
+          setCheckInDate(date);
+        }}
+      />
+    );
+  };
   const days = Array.from(
     { length: Math.round((last.getTime() - first.getTime()) / 86400000) + 1 },
     (_, index) => addDays(first, index),
@@ -305,7 +314,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       status === "planned" && scheduledDate < todayInTimezone(timezone),
   );
   const navigate = (nextDate: Date, nextView: View) => {
-    setCheckIn(undefined);
+    setCheckInDate(undefined);
     setWorkoutDate(undefined);
     const next = new URLSearchParams({ date: dateKey(nextDate), view: nextView });
     if (programParam) next.set("program", programParam);
@@ -420,7 +429,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             onOpen={openNutrition}
           />
           <Flex gap="2" wrap="wrap">
-            {checkInButtons(todayKey)}
+            {checkInButton(todayKey)}
+            {logFoodButton(todayKey, undefined, true)}
             {!leadSession && addWorkoutButton(todayKey)}
           </Flex>
         </Panel>
@@ -663,7 +673,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                       compact={isMonth}
                     />
                     <Flex gap={isMonth ? "0" : "1"} wrap="wrap">
-                      {checkInButtons(key, isMonth)}
+                      {checkInButton(key, isMonth)}
+                      {logFoodButton(key, isMonth)}
                       {addWorkoutButton(key, isMonth)}
                     </Flex>
                   </Stack>
@@ -673,15 +684,16 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           })}
         </Grid>
       </Grid>
-      {nutritionDetails && nutritionDetailDay && (
+      {nutritionDetails && (nutritionDetails.quickLog || nutritionDetailDay) && (
         <CalendarNutritionDialog
-          key={nutritionDetailDay.date}
-          day={nutritionDetailDay}
+          key={`${nutritionDetails.date}/${nutritionDetails.quickLog}`}
+          day={nutritionDetails.quickLog ? undefined : nutritionDetailDay}
+          date={nutritionDetails.date}
           {...nutritionDisplay}
           ownerId={ownerId}
-          programId={nutritionProgram ?? nutritionDetailDay.targetProgramId}
+          programId={nutritionProgram ?? nutritionDetailDay?.targetProgramId}
           timezone={
-            targetProgram.data?.scheduled || nutritionDetailDay.targetProgramId
+            targetProgram.data?.scheduled || nutritionDetailDay?.targetProgramId
               ? undefined
               : Intl.DateTimeFormat().resolvedOptions().timeZone
           }
@@ -702,20 +714,19 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           trigger={() => workoutTrigger.current}
         />
       )}
-      {checkIn && (
+      {checkInDate && (
         <CheckInDialog
-          key={`${checkIn.date}/${checkInSection.id}`}
-          date={checkIn.date}
+          key={checkInDate}
+          date={checkInDate}
           isTrainingDay={
             query.data
-              ? (byDay.get(checkIn.date) ?? []).some(
+              ? (byDay.get(checkInDate) ?? []).some(
                   ({ status }) => status === "planned" || status === "completed",
                 )
               : undefined
           }
-          section={checkInSection}
           ownerId={ownerId}
-          close={() => setCheckIn(undefined)}
+          close={() => setCheckInDate(undefined)}
           trigger={() => checkInTrigger.current}
         />
       )}

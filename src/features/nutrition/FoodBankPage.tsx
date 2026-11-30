@@ -20,6 +20,7 @@ import { foodCategoriesKey, useFoodCategories } from "./foodCategories";
 import { FoodForm } from "./FoodForm";
 import { foodQueryKey, foodsApi, macroFields } from "./foods";
 import type { Food, FoodChange, FoodFilters } from "./foods";
+import { foodMutation } from "./operation";
 import type { ComponentProps } from "react";
 
 export const FoodBankPage = () => {
@@ -62,25 +63,8 @@ const FoodBank = ({ ownerId }: { ownerId: string }) => {
       ]);
     },
   });
-  const save = (change: FoodChange) => {
-    const previous = mutation.variables;
-    if (
-      mutation.isError &&
-      previous &&
-      JSON.stringify(previous.change) === JSON.stringify(change)
-    ) {
-      mutation.mutate(previous);
-      return;
-    }
-    mutation.mutate({
-      change,
-      operationId: crypto.randomUUID(),
-      externalId:
-        change.action === "create" || change.action === "duplicate"
-          ? crypto.randomUUID()
-          : undefined,
-    });
-  };
+  const save = (change: FoodChange) =>
+    mutation.mutate(foodMutation(change, mutation.isError ? mutation.variables : undefined));
   const filter = (values: Partial<FoodFilters>) => {
     setFilters({ ...filters, ...values });
     setPages([]);

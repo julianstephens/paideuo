@@ -63,17 +63,17 @@ export const nutritionMetrics = [
   },
 ] as const;
 
+export const dailyCheckInTitle = "Daily check-in";
+
 export const checkInSections = [
   {
     id: "recovery",
     label: "Recovery",
-    title: "Daily check-in",
     fields: [...recoveryMetrics, { key: "notes", label: "Recovery notes" }],
   },
   {
     id: "nutrition",
     label: "Nutrition",
-    title: "Nutrition log",
     fields: [
       ...nutritionChoices,
       ...nutritionMetrics,
@@ -99,9 +99,9 @@ export type CheckInEntry = CheckInFields & { date: string };
 export type CheckInField = keyof CheckInFields;
 export type CheckInSection = (typeof checkInSections)[number];
 
-export const hasCheckInResponse = (entry: CheckInEntry | undefined, section: CheckInSection) =>
+export const hasCheckInResponse = (entry: CheckInEntry | undefined, section?: CheckInSection) =>
   !!entry &&
-  section.fields.some(({ key }) => {
+  (section?.fields.map(({ key }) => key) ?? checkInFieldKeys).some((key) => {
     const value = entry[key];
     return value != null && value !== "";
   });

@@ -12,7 +12,7 @@ export const CheckInFieldSettings = ({ ownerId }: { ownerId: string }) => {
     return (
       <Panel as="section">
         <Heading as="h2" size="md">
-          Check-in and nutrition fields
+          Daily check-in fields
         </Heading>
         {query.isError ? (
           <>
@@ -31,17 +31,17 @@ export const CheckInFieldSettings = ({ ownerId }: { ownerId: string }) => {
   return (
     <Panel as="section">
       <Heading as="h2" size="md">
-        Check-in and nutrition fields
+        Daily check-in fields
       </Heading>
       <Text fontSize="sm" color="fg.muted">
-        Choose which fields appear in the daily check-in and nutrition log.
+        Choose which recovery and nutrition fields appear in your daily check-in.
       </Text>
       <Button
         type="button"
         size="sm"
         variant="outline"
         alignSelf="start"
-        aria-label="Select all check-in and nutrition fields"
+        aria-label="Select all daily check-in fields"
         disabled={
           save.isPending || !checkInFieldKeys.some((key) => preferences.disabled.includes(key))
         }

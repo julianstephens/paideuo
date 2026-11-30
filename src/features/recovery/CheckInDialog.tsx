@@ -5,6 +5,7 @@ import {
   Dialog,
   Flex,
   Grid,
+  Heading,
   Input,
   Link,
   NativeSelect,
@@ -24,8 +25,14 @@ import { errorMessage } from "../../lib/api/request";
 import { fullDate } from "../calendar/dates";
 import { useCheckInPreferences } from "./checkInPreferences";
 import { metricsKey } from "../compliance/metrics";
-import { checkInApi, checkInKey, checkInSections, hasCheckInResponse } from "./recovery";
-import type { CheckInEntry, CheckInField, CheckInSection } from "./recovery";
+import {
+  checkInApi,
+  checkInKey,
+  checkInSections,
+  dailyCheckInTitle,
+  hasCheckInResponse,
+} from "./recovery";
+import type { CheckInEntry, CheckInField } from "./recovery";
 
 const fieldHelp: Record<CheckInField, string> = {
   sleepHours:
@@ -62,12 +69,10 @@ const CheckInForm = ({
   date,
   entry,
   ownerId,
-  section,
 }: {
   date: string;
   entry?: CheckInEntry;
   ownerId: string;
-  section: CheckInSection;
 }) => {
   const fieldIdPrefix = useId();
   const queryClient = useQueryClient();
@@ -90,7 +95,7 @@ const CheckInForm = ({
         (entries) => {
           if (!entries) return entries;
           const other = entries.filter((entry) => entry.date !== date);
-          return checkInSections.some((section) => hasCheckInResponse(result, section))
+          return hasCheckInResponse(result)
             ? [...other, result].sort((a, b) => a.date.localeCompare(b.date))
             : other;
         },
@@ -98,7 +103,7 @@ const CheckInForm = ({
       void queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) });
       await queryClient.invalidateQueries({ queryKey: checkInKey(ownerId) });
       setDraft({});
-      setSaved(`${section.title} ${clear ? "cleared" : "saved"}.`);
+      setSaved(`${dailyCheckInTitle} ${clear ? "cleared" : "saved"}.`);
     },
   });
 
@@ -116,7 +121,12 @@ const CheckInForm = ({
 
   const hidden = new Set(preferences.data.disabled);
   const busy = mutation.isPending;
-  const visible = section.fields.filter(({ key }) => !hidden.has(key));
+  const sections = checkInSections.map(({ id, label, fields }) => ({
+    id,
+    label,
+    fields: fields.filter(({ key }) => !hidden.has(key)),
+  }));
+  const visible = sections.flatMap(({ fields }) => fields);
   const recorded = visible.filter(({ key }) => entry?.[key] != null && entry[key] !== "");
   const changedFields = visible.flatMap((field) => {
     const value = draft[field.key];
@@ -128,7 +138,7 @@ const CheckInForm = ({
     <Stack gap="3">
       {!visible.length && (
         <Notice>
-          All fields for this form are hidden.{" "}
+          All check-in fields are hidden.{" "}
           <Link asChild variant="underline">
             <RouterLink to="/settings">Manage fields in Settings</RouterLink>
           </Link>
@@ -143,141 +153,153 @@ const CheckInForm = ({
         }}
       >
         <Stack gap="3">
-          {visible.length > 0 && (
-            <Grid
-              gap="3"
-              templateColumns={{
-                base: "minmax(0, 1fr)",
-                sm: "repeat(2, minmax(0, 1fr))",
-                xl: "repeat(3, minmax(0, 1fr))",
-              }}
-            >
-              {visible.map((field) => {
-                const { key, label } = field;
-                const fieldId = `${fieldIdPrefix}-${key}`;
-                const descriptionId = `${fieldId}-help`;
-                const help = (
-                  <FieldHelp label={label} description={fieldHelp[key]} id={descriptionId} />
-                );
-                const value = draft[key] ?? String(entry?.[key] ?? "");
-                const onValueChange = (next: string) => {
-                  setSaved("");
-                  setDraft((current) => ({ ...current, [key]: next }));
-                };
-                if ("min" in field && field.min === 1 && field.max === 5) {
+          {sections
+            .filter(({ fields }) => fields.length > 0)
+            .map(({ id, label, fields }, index) => (
+              <Grid
+                key={id}
+                as="section"
+                aria-label={label}
+                gap="3"
+                borderTopWidth={index > 0 ? "1px" : undefined}
+                pt={index > 0 ? "3" : undefined}
+                templateColumns={{
+                  base: "minmax(0, 1fr)",
+                  sm: "repeat(2, minmax(0, 1fr))",
+                  xl: "repeat(3, minmax(0, 1fr))",
+                }}
+              >
+                {id === "nutrition" && (
+                  <Heading as="h3" size="sm" gridColumn="1 / -1">
+                    {label}
+                  </Heading>
+                )}
+                {fields.map((field) => {
+                  const { key, label } = field;
+                  const fieldId = `${fieldIdPrefix}-${key}`;
+                  const descriptionId = `${fieldId}-help`;
+                  const help = (
+                    <FieldHelp label={label} description={fieldHelp[key]} id={descriptionId} />
+                  );
+                  const value = draft[key] ?? String(entry?.[key] ?? "");
+                  const onValueChange = (next: string) => {
+                    setSaved("");
+                    setDraft((current) => ({ ...current, [key]: next }));
+                  };
+                  if ("min" in field && field.min === 1 && field.max === 5) {
+                    return (
+                      <Grid key={key} gridRow="span 2" templateRows="subgrid" minW="0">
+                        <Flex align="center" gap="1" wrap="wrap">
+                          <Text fontSize="sm" fontWeight="medium">
+                            {label}
+                          </Text>
+                          {help}
+                        </Flex>
+                        <Flex gap="1" align="center">
+                          <SegmentGroup.Root
+                            aria-label={label}
+                            aria-describedby={descriptionId}
+                            value={value || null}
+                            disabled={busy}
+                            onValueChange={({ value }) => onValueChange(value ?? "")}
+                            size="md"
+                            colorPalette="teal"
+                            flex="1"
+                            minW="0"
+                            h={{ base: "11", md: "10" }}
+                            css={{
+                              "& [data-part=item]": { flex: "1", px: "1", h: "full", minW: "0" },
+                            }}
+                          >
+                            <SegmentGroup.Indicator />
+                            <SegmentGroup.Items items={["1", "2", "3", "4", "5"]} />
+                          </SegmentGroup.Root>
+                          {value && (
+                            <Button
+                              type="button"
+                              size="2xs"
+                              variant="ghost"
+                              aria-label={`Clear ${label}`}
+                              disabled={busy}
+                              onClick={() => onValueChange("")}
+                            >
+                              Clear
+                            </Button>
+                          )}
+                        </Flex>
+                      </Grid>
+                    );
+                  }
+                  if (!("min" in field) && !("choices" in field)) {
+                    return (
+                      <Box key={key} gridColumn="1 / -1">
+                        <Disclosure
+                          label={
+                            value
+                              ? `View or edit ${label.toLowerCase()}`
+                              : `Add ${label.toLowerCase()}`
+                          }
+                        >
+                          <Stack gap="1">
+                            <Flex align="center" gap="1">
+                              <FormField htmlFor={fieldId}>{label}</FormField>
+                              {help}
+                            </Flex>
+                            <Textarea
+                              id={fieldId}
+                              aria-describedby={descriptionId}
+                              value={value}
+                              maxLength={10000}
+                              disabled={busy}
+                              onChange={(event) => onValueChange(event.target.value)}
+                            />
+                          </Stack>
+                        </Disclosure>
+                      </Box>
+                    );
+                  }
                   return (
                     <Grid key={key} gridRow="span 2" templateRows="subgrid" minW="0">
-                      <Flex align="center" gap="1" wrap="wrap">
-                        <Text fontSize="sm" fontWeight="medium">
-                          {label}
-                        </Text>
+                      <Flex align="center" gap="1">
+                        <FormField htmlFor={fieldId}>{label}</FormField>
                         {help}
                       </Flex>
-                      <Flex gap="1" align="center">
-                        <SegmentGroup.Root
-                          aria-label={label}
+                      {"min" in field ? (
+                        <Input
+                          id={fieldId}
                           aria-describedby={descriptionId}
-                          value={value || null}
+                          type="number"
+                          inputMode={field.step === "any" ? "decimal" : "numeric"}
+                          min={field.min}
+                          max={"max" in field ? field.max : undefined}
+                          step={field.step}
+                          value={value}
                           disabled={busy}
-                          onValueChange={({ value }) => onValueChange(value ?? "")}
-                          size="md"
-                          colorPalette="teal"
-                          flex="1"
-                          minW="0"
-                          h={{ base: "11", md: "10" }}
-                          css={{
-                            "& [data-part=item]": { flex: "1", px: "1", h: "full", minW: "0" },
-                          }}
-                        >
-                          <SegmentGroup.Indicator />
-                          <SegmentGroup.Items items={["1", "2", "3", "4", "5"]} />
-                        </SegmentGroup.Root>
-                        {value && (
-                          <Button
-                            type="button"
-                            size="2xs"
-                            variant="ghost"
-                            aria-label={`Clear ${label}`}
-                            disabled={busy}
-                            onClick={() => onValueChange("")}
-                          >
-                            Clear
-                          </Button>
-                        )}
-                      </Flex>
-                    </Grid>
-                  );
-                }
-                if (!("min" in field) && !("choices" in field)) {
-                  return (
-                    <Box key={key} gridColumn="1 / -1">
-                      <Disclosure
-                        label={
-                          value
-                            ? `View or edit ${label.toLowerCase()}`
-                            : `Add ${label.toLowerCase()}`
-                        }
-                      >
-                        <Stack gap="1">
-                          <Flex align="center" gap="1">
-                            <FormField htmlFor={fieldId}>{label}</FormField>
-                            {help}
-                          </Flex>
-                          <Textarea
+                          onChange={(event) => onValueChange(event.target.value)}
+                        />
+                      ) : (
+                        <NativeSelect.Root disabled={busy}>
+                          <NativeSelect.Field
                             id={fieldId}
                             aria-describedby={descriptionId}
                             value={value}
-                            maxLength={10000}
-                            disabled={busy}
                             onChange={(event) => onValueChange(event.target.value)}
-                          />
-                        </Stack>
-                      </Disclosure>
-                    </Box>
+                          >
+                            <option value="">Unrecorded</option>
+                            {field.choices.map(({ value, label }) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </NativeSelect.Field>
+                          <NativeSelect.Indicator />
+                        </NativeSelect.Root>
+                      )}
+                    </Grid>
                   );
-                }
-                return (
-                  <Grid key={key} gridRow="span 2" templateRows="subgrid" minW="0">
-                    <Flex align="center" gap="1">
-                      <FormField htmlFor={fieldId}>{label}</FormField>
-                      {help}
-                    </Flex>
-                    {"min" in field ? (
-                      <Input
-                        id={fieldId}
-                        aria-describedby={descriptionId}
-                        type="number"
-                        inputMode={field.step === "any" ? "decimal" : "numeric"}
-                        min={field.min}
-                        max={"max" in field ? field.max : undefined}
-                        step={field.step}
-                        value={value}
-                        disabled={busy}
-                        onChange={(event) => onValueChange(event.target.value)}
-                      />
-                    ) : (
-                      <NativeSelect.Root disabled={busy}>
-                        <NativeSelect.Field
-                          id={fieldId}
-                          aria-describedby={descriptionId}
-                          value={value}
-                          onChange={(event) => onValueChange(event.target.value)}
-                        >
-                          <option value="">Unrecorded</option>
-                          {field.choices.map(({ value, label }) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </NativeSelect.Field>
-                        <NativeSelect.Indicator />
-                      </NativeSelect.Root>
-                    )}
-                  </Grid>
-                );
-              })}
-            </Grid>
-          )}
+                })}
+              </Grid>
+            ))}
           <Stack
             position="sticky"
             bottom="0"
@@ -301,7 +323,7 @@ const CheckInForm = ({
               loadingText="Saving…"
               disabled={busy || !changedFields.length}
             >
-              {section.id === "nutrition" ? "Save nutrition log" : "Save check-in"}
+              Save check-in
             </Button>
           </Stack>
         </Stack>
@@ -323,7 +345,7 @@ const CheckInForm = ({
       {confirmClear && recorded.length > 0 && (
         <ConfirmationDialog
           title="Clear visible fields?"
-          description={`This clears the recorded values in the visible fields for this ${section.title.toLowerCase()}.`}
+          description="This clears the recorded values in the visible fields for this daily check-in."
           confirmLabel="Clear visible fields"
           destructive
           returnFocus={() => clearTrigger.current}
@@ -345,14 +367,12 @@ export const CheckInDialog = ({
   date,
   isTrainingDay,
   ownerId,
-  section = checkInSections[0],
   close,
   trigger,
 }: {
   date: string;
   isTrainingDay: boolean | undefined;
   ownerId: string;
-  section: CheckInSection;
   close: () => void;
   trigger: () => HTMLElement | null;
 }) => {
@@ -398,23 +418,17 @@ export const CheckInDialog = ({
             >
               <Stack gap="1">
                 <Dialog.Title ref={title} tabIndex={-1}>
-                  {section.title}
+                  {dailyCheckInTitle}
                 </Dialog.Title>
                 <Flex align="center" gap="2" wrap="wrap">
                   <Text fontSize="sm" color="fg.muted">
                     {fullDate(date)}
                   </Text>
-                  {hasCheckInResponse(entry, section) && (
-                    <Badge colorPalette="green">Complete</Badge>
-                  )}
+                  {hasCheckInResponse(entry) && <Badge colorPalette="green">Complete</Badge>}
                 </Flex>
               </Stack>
               <Dialog.CloseTrigger asChild position="static">
-                <Button
-                  aria-label={`Close ${section.title.toLowerCase()}`}
-                  variant="ghost"
-                  size="sm"
-                >
+                <Button aria-label="Close daily check-in" variant="ghost" size="sm">
                   <Text as="span" aria-hidden="true" fontSize="2xl" lineHeight="none">
                     ×
                   </Text>
@@ -435,15 +449,13 @@ export const CheckInDialog = ({
               )}
               {query.data && (
                 <Stack gap="3">
-                  {section.id === "recovery" && (
-                    <Text color="fg.muted" fontSize="sm">
-                      {instructions}
-                    </Text>
-                  )}
+                  <Text color="fg.muted" fontSize="sm">
+                    {instructions}
+                  </Text>
                   <Text color="fg.muted" fontSize="sm">
                     All fields are optional.
                   </Text>
-                  <CheckInForm date={date} entry={entry} ownerId={ownerId} section={section} />
+                  <CheckInForm date={date} entry={entry} ownerId={ownerId} />
                 </Stack>
               )}
             </Dialog.Body>

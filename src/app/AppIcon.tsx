@@ -12,6 +12,8 @@ const paths = {
   account: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   plus: "M12 5v14M5 12h14",
+  edit: "m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5",
   check: "M5 12l4 4L19 6",
   nutrition: "M3 13h18a8 8 0 0 1-8 7h-2a8 8 0 0 1-8-7Zm7-3 5-6m-1 6 5-6",
   checkIn: "M3 12h5l3-7 3 14 3-7h4",

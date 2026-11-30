@@ -51,7 +51,7 @@ const FoodFieldLabel = ({ field, id }: { field: HelpField; id: string }) => {
   );
 };
 
-type Editor = { action: "create" } | { action: "update" | "duplicate"; food: Food };
+type Editor = { action: "create"; title?: string } | { action: "update" | "duplicate"; food: Food };
 
 const requiredPredictionFields: HelpField[] = [
   "title",
@@ -117,7 +117,12 @@ export const FoodForm = ({
   });
   const data = editor.action === "create" ? undefined : editor.food.data;
   const duplicate = editor.action === "duplicate";
-  const title = duplicate ? data?.title.slice(0, 195) + " copy" : data?.title;
+  const title =
+    editor.action === "create"
+      ? editor.title
+      : duplicate
+        ? editor.food.data.title.slice(0, 195) + " copy"
+        : editor.food.data.title;
   const status = useOpenAIStatus(ownerId, !duplicate);
   const formRef = useRef<HTMLFormElement>(null);
   const request = useRef<AbortController | null>(null);
@@ -390,8 +395,10 @@ export const FoodForm = ({
               </Stack>
               <SimpleGrid columns={{ base: 2, md: 4 }} gap="4">
                 {macroFields.map(({ key, label, unit }) => (
-                  <FormField key={key}>
-                    {label} ({unit})
+                  <FormField key={key} gridRow="span 2" gridTemplateRows="subgrid" minW="0">
+                    <Text as="span" overflowWrap="anywhere">
+                      {label} ({unit})
+                    </Text>
                     <Input
                       name={key}
                       type="number"

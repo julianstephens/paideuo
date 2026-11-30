@@ -10,13 +10,16 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
+import { foodCategoriesKey, useFoodCategories } from "./foodCategories";
+import { FoodForm } from "./FoodForm";
 import { foodQueryKey, foodsApi, macroFields } from "./foods";
 import type { Food, FoodFields } from "./foods";
+import { foodMutation } from "./operation";
 import type { Change, DraftEntry, FoodSource, PlannedEntry, PlannedInput } from "./planned";
 
 import type { ConsumedChange, ConsumedDraft, ConsumedEntry } from "./consumed";
@@ -28,6 +31,7 @@ type FormContext = {
   ownerId: string;
   programId?: string;
   timezone?: string;
+  hideHeading?: boolean;
   pending: boolean;
   onClose: () => void;
 };
@@ -65,6 +69,28 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
   const searchTerm = search.trim();
   const [after, setAfter] = useState<string[]>([]);
   const [selected, setSelected] = useState<Food>();
+  const [newFoodTitle, setNewFoodTitle] = useState<string>();
+  const creatingFood = newFoodTitle !== undefined;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+  const categories = useFoodCategories(ownerId, creatingFood);
+  const closeFoodForm = () => {
+    setNewFoodTitle(undefined);
+    requestAnimationFrame(() => searchInput.current?.focus());
+  };
+  const createFood = useMutation({
+    mutationFn: foodsApi.mutate,
+    onSuccess: async (food) => {
+      setSelected(food);
+      setSearch(food.data.title);
+      setAfter([]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: foodQueryKey(ownerId) }),
+        queryClient.invalidateQueries({ queryKey: foodCategoriesKey(ownerId) }),
+      ]);
+      closeFoodForm();
+    },
+  });
   const [quantity, setQuantity] = useState(
     String(entry?.data.quantity ?? linked?.data.quantity ?? 1),
   );
@@ -92,7 +118,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (pending || creatingFood) return;
     const form = new FormData(event.currentTarget);
     const field = (name: string) => String(form.get(name) ?? "").trim();
     const overrides: NonNullable<PlannedInput["overrides"]> = {};
@@ -192,16 +218,54 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
 
   return (
     <Panel ref={panel} tabIndex={-1}>
-      <Heading size="md">
-        {entry
-          ? "Edit " + entry.data.snapshot.title
-          : props.kind === "planned"
-            ? "Add planned food"
-            : linked
-              ? "Log " + linked.data.snapshot.title
-              : "Log food"}
-      </Heading>
-      <form onSubmit={submit}>
+      {!props.hideHeading && (
+        <Heading size="md">
+          {entry
+            ? "Edit " + entry.data.snapshot.title
+            : props.kind === "planned"
+              ? "Add planned food"
+              : linked
+                ? "Log " + linked.data.snapshot.title
+                : "Log food"}
+        </Heading>
+      )}
+      {creatingFood &&
+        (categories.data ? (
+          <FoodForm
+            ownerId={ownerId}
+            editor={{ action: "create", title: newFoodTitle }}
+            categories={categories.data.categories}
+            pending={createFood.isPending}
+            error={
+              createFood.isError
+                ? errorMessage(createFood.error, "Unable to save the food. Try again.")
+                : undefined
+            }
+            close={closeFoodForm}
+            save={(change) =>
+              createFood.mutate(
+                foodMutation(change, createFood.isError ? createFood.variables : undefined),
+              )
+            }
+          />
+        ) : (
+          <Stack align="start">
+            {categories.isError ? (
+              <>
+                <Notice role="alert">Unable to load food categories.</Notice>
+                <Button type="button" size="sm" onClick={() => void categories.refetch()}>
+                  Retry
+                </Button>
+              </>
+            ) : (
+              <Notice role="status">Loading food categories…</Notice>
+            )}
+            <Button type="button" variant="outline" onClick={closeFoodForm}>
+              Cancel
+            </Button>
+          </Stack>
+        ))}
+      <form hidden={creatingFood} onSubmit={submit}>
         <Stack gap="4">
           {!entry && (
             <FormField>
@@ -227,6 +291,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
               <FormField>
                 Search food bank
                 <Input
+                  ref={searchInput}
                   type="search"
                   maxLength={200}
                   value={search}
@@ -249,6 +314,27 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                   {searchTerm ? "No foods match your search." : "No active foods in the food bank."}
                 </Notice>
               )}
+              {props.kind === "consumed" &&
+                searchTerm &&
+                foods.isSuccess &&
+                !foods.isFetching &&
+                !foods.data.items.length &&
+                !foods.data.next &&
+                !after.length && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    alignSelf="start"
+                    disabled={pending}
+                    onClick={() => {
+                      createFood.reset();
+                      setNewFoodTitle(searchTerm);
+                    }}
+                  >
+                    Add food to food bank
+                  </Button>
+                )}
               {searchTerm && selected && <Notice>Selected food: {selected.data.title}</Notice>}
               {searchTerm ? (
                 !!foods.data?.items.length && (
