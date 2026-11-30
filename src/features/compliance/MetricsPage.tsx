@@ -7,16 +7,16 @@ import { useSession } from "../auth/session";
 import { addDays, dateKey, formatDate, localToday, monday, parseDate } from "../calendar/dates";
 import { programKeys, programsApi } from "../programs/programs";
 import { RecoveryResults } from "../recovery/RecoveryResults";
+import { useCheckInPreferences } from "../recovery/checkInPreferences";
 import { weeklyReviewUrl } from "../reviews/reviews";
+import { sessionTypes } from "../templates/templates";
 import { BlockComparison } from "./BlockComparison";
 import { MetricPreferences } from "./MetricPreferences";
-import { useCheckInPreferences } from "../recovery/checkInPreferences";
-import { FilterFields, FilterSelect, MetricsFilters } from "./MetricsFilters";
 import { MetricsCharts } from "./MetricsCharts";
-import { sessionTypes } from "../templates/templates";
+import { FilterFields, FilterSelect, MetricsFilters } from "./MetricsFilters";
 import { TrainingLoad } from "./TrainingLoad";
-import { metricKeys, metricLabels, metricsKey } from "./metrics";
 import type { MetricsReport } from "./metrics";
+import { metricKeys, metricLabels, metricsKey } from "./metrics";
 
 const views = {
   weekly: "Weekly",

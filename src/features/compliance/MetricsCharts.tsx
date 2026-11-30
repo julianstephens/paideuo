@@ -1,4 +1,4 @@
-import { Badge, Button, Box, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
+import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { comparisonDelta } from "../../components/ComparisonChange";
@@ -7,11 +7,11 @@ import { formatDate, parseDate } from "../calendar/dates";
 import type { DurationUnit, Preferences } from "../recovery/recovery";
 import { FoodNutritionMetrics } from "./FoodNutritionMetrics";
 import { MetricBar } from "./MetricBars";
-import { MetricPlot, plotColors } from "./MetricPlot";
 import type { PlotPoint } from "./MetricPlot";
+import { MetricPlot, plotColors } from "./MetricPlot";
 import { hours, loadPoints, percent } from "./format";
-import { isCheckInMetric, isNutritionMeasurement, metricKeys, metricLabels } from "./metrics";
 import type { Metric, MetricsPeriod, MetricsReport, MetricsTotal } from "./metrics";
+import { isCheckInMetric, isNutritionMeasurement, metricKeys, metricLabels } from "./metrics";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const noData = "No measurement";
@@ -320,10 +320,12 @@ const SummaryGrid = ({
   metrics,
   total,
   unit,
+  hiddenSummary,
 }: {
   metrics: Metric[];
   total: MetricsTotal;
   unit: DurationUnit;
+  hiddenSummary: Metric[];
 }) => (
   <Grid
     gap="3"
@@ -333,9 +335,11 @@ const SummaryGrid = ({
       xl: `repeat(${metrics.length}, minmax(0, 1fr))`,
     }}
   >
-    {metrics.map((metric) => (
-      <SummaryCard key={metric} metric={metric} total={total} unit={unit} />
-    ))}
+    {metrics
+      .filter((m) => !hiddenSummary.includes(m))
+      .map((metric) => (
+        <SummaryCard key={metric} metric={metric} total={total} unit={unit} />
+      ))}
   </Grid>
 );
 
@@ -353,7 +357,8 @@ export const MetricsCharts = ({
   reviewUrl?: (weekId: string) => string;
 }) => {
   const [showTotalsOverride, setShowTotals] = useState<boolean>();
-  const { durationUnit, hiddenSummary, hiddenCharts } = preferences;
+  const [hiddenSummary] = useState<Metric[]>(["nutrition"]);
+  const { durationUnit, hiddenCharts } = preferences;
   const shown = metricKeys.filter((metric) => !hiddenCharts.includes(metric));
   const chart = selected ?? shown.find((metric) => metric === "duration") ?? shown[0];
   const summaries = metricKeys.filter((metric) => {
@@ -438,7 +443,12 @@ export const MetricsCharts = ({
             </Heading>
             {report.window && <Badge variant="surface">{windowLabel(report.window)}</Badge>}
           </Flex>
-          <SummaryGrid metrics={training} total={report.total} unit={durationUnit} />
+          <SummaryGrid
+            metrics={training}
+            total={report.total}
+            unit={durationUnit}
+            hiddenSummary={hiddenSummary}
+          />
         </Stack>
       )}
       {report.unassigned > 0 && (
@@ -577,7 +587,12 @@ export const MetricsCharts = ({
               <Badge variant="surface">{windowLabel(report.window)}</Badge>
             )}
           </Flex>
-          <SummaryGrid metrics={recovery} total={report.total} unit={durationUnit} />
+          <SummaryGrid
+            metrics={recovery}
+            total={report.total}
+            unit={durationUnit}
+            hiddenSummary={hiddenSummary}
+          />
           <FoodNutritionMetrics report={report} weekly={weekly} />
         </Stack>
       )}

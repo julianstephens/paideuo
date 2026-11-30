@@ -1,3 +1,7 @@
+## v0.8.4
+
+- Hide nutrition summary by default
+
 ## v0.8.3
 
 - Remove additional nutrition scope restriction
