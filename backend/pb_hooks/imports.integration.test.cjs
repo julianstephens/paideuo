@@ -3329,12 +3329,9 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
             await rpc("tools/call", { name: "nutrition_foods_" + name, arguments: args }, auth)
           ).json()
         ).result;
-      const missingScope = await foodTool("list", {}, authorization);
-      assert.equal(missingScope.structuredContent.status, 403);
-      assert.equal(
-        missingScope._meta["mcp/www_authenticate"],
-        `Bearer resource_metadata="${origin}${metadataPath}", scope="paideuo:mcp nutrition:read", error="insufficient_scope"`,
-      );
+      const legacyFoodList = await foodTool("list", {}, authorization);
+      assert.equal(legacyFoodList.isError, false);
+      assert.deepEqual(legacyFoodList.structuredContent.items, []);
 
       const connectNutrition = async (scope) => {
         const connection = await authorizeRequest({ ...authorize, scope });
@@ -3377,7 +3374,9 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
             )
           ).json()
         ).result.structuredContent;
-      assert.equal((await estimateCall(authorization)).status, 403);
+      const legacyEstimate = await estimateCall(authorization);
+      assert.equal(legacyEstimate.status, 400);
+      assert.match(legacyEstimate.message, /OpenAI/);
       const estimator = await connectNutrition("paideuo:mcp nutrition:estimate");
       const estimateDenied = await estimateCall("Bearer " + estimator.access_token);
       assert.equal(estimateDenied.status, 400);
@@ -3393,7 +3392,8 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       const fetchMetrics = async (auth) =>
         (await (await rpc("tools/call", metricsArgs, auth)).json()).result.structuredContent;
       const legacyMetrics = await fetchMetrics(authorization);
-      assert.equal(Object.hasOwn(legacyMetrics.total, "foodNutrition"), false);
+      assert.equal(legacyMetrics.total.foodNutrition.days, 1);
+      assert.equal(legacyMetrics.nutritionDays[0].date, "2026-11-01");
       const nutritionMetrics = await fetchMetrics(readAuth);
       assert.equal(nutritionMetrics.total.foodNutrition.days, 1);
       assert.equal(nutritionMetrics.nutritionDays[0].date, "2026-11-01");
@@ -3406,7 +3406,8 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
           macros: { protein: 12 },
         },
       };
-      assert.equal((await foodTool("create", foodInput, readAuth)).structuredContent.status, 403);
+      const createdFood = await foodTool("create", foodInput, readAuth);
+      assert.equal(createdFood.isError, false, JSON.stringify(createdFood));
       const readerEscalation = await tokenRequest("/token", {
         grant_type: "refresh_token",
         refresh_token: reader.refresh_token,
@@ -3416,8 +3417,6 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       assert.equal((await readerEscalation.json()).error, "invalid_scope");
 
       const writer = await connectNutrition("paideuo:mcp nutrition:read nutrition:write");
-      const createdFood = await foodTool("create", foodInput, "Bearer " + writer.access_token);
-      assert.equal(createdFood.isError, false, JSON.stringify(createdFood));
       assert.equal(
         (await foodTool("list", {}, readAuth)).structuredContent.items[0].data.title,
         "Tofu",
@@ -3446,11 +3445,7 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         foodId: createdFood.structuredContent.id,
         data: { ingredients: [{ name: "Tofu", quantity: 100, unit: "g" }] },
       };
-      assert.equal(
-        (await recipeCall("create", recipeInput, readAuth)).structuredContent.status,
-        403,
-      );
-      const oauthRecipe = await recipeCall("create", recipeInput, "Bearer " + writer.access_token);
+      const oauthRecipe = await recipeCall("create", recipeInput, readAuth);
       assert.equal(oauthRecipe.isError, false, JSON.stringify(oauthRecipe));
       assert.deepEqual(
         (await recipeCall("get", { id: oauthRecipe.structuredContent.id }, readAuth))
@@ -3465,11 +3460,17 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       assert.equal(narrowedResponse.status, 200);
       const narrowed = await narrowedResponse.json();
       assert.equal(narrowed.scope, "paideuo:mcp nutrition:read");
-      assert.equal(
-        (await foodTool("create", foodInput, "Bearer " + narrowed.access_token)).structuredContent
-          .status,
-        403,
+      const narrowedFood = await foodTool(
+        "create",
+        {
+          ...foodInput,
+          operationId: "oauth-tempeh",
+          externalId: "oauth-tempeh",
+          data: { ...foodInput.data, title: "Tempeh" },
+        },
+        "Bearer " + narrowed.access_token,
       );
+      assert.equal(narrowedFood.isError, false, JSON.stringify(narrowedFood));
       const renewNarrowed = await tokenRequest("/token", {
         grant_type: "refresh_token",
         refresh_token: narrowed.refresh_token,

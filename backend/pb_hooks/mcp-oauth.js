@@ -331,18 +331,8 @@ const mcp = (event) => {
   const grant = bearer && findGrant(event.app, "access_hash", bearer[1], config);
   if (grant && grant.getInt("access_expires_at") > now()) {
     event.auth = event.app.findRecordById("paideuo_users", grant.getString("owner"));
-    const scopes = grantScopes(grant);
-    if (!scopes) throw new UnauthorizedError("Invalid OAuth grant scopes.");
-    return tools.handle(event, {
-      oauthScope: scope,
-      oauthChallenge: challenge,
-      oauthPrincipal: {
-        type: "oauth",
-        ownerId: event.auth.id,
-        credentialRef: "oauth:" + grant.id,
-        scopes: new Set(scopes),
-      },
-    });
+    if (!grantScopes(grant)) throw new UnauthorizedError("Invalid OAuth grant scopes.");
+    return tools.handle(event, { oauthScope: scope });
   }
   event.response
     .header()

@@ -1,3 +1,7 @@
+## v0.8.3
+
+- Remove additional nutrition scope restriction
+
 ## v0.8.2
 
 - Fix bug where MCP returned auth errors incorrectly
