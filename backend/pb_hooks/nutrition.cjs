@@ -453,7 +453,7 @@ const entriesByDate = (db, kind, owner, start, end) => {
     if (data.deleted || data.canceled) continue;
     const date = record.getString("date");
     if (!grouped.has(date)) grouped.set(date, []);
-    grouped.get(date).push(data);
+    grouped.get(date).push({ id: record.id, data });
   }
   return grouped;
 };
@@ -480,12 +480,19 @@ const readDailyNutrition = (db, owner, { startDate, endDate, programId, autoTarg
       .map(({ id, context }) => ({ id, target: effective(context, day) }))
       .filter(({ target }) => target.active);
     const match = active.length === 1 ? active[0] : null;
+    const plannedEntries = planned.get(date) ?? [];
+    const consumedEntries = (consumed.get(date) ?? []).map(({ data }) => data);
+    const loggedPlanIds = new Set(consumedEntries.map(({ plannedId }) => plannedId));
+    const unloggedEntries = plannedEntries
+      .filter(({ id }) => !loggedPlanIds.has(id))
+      .map(({ data }) => data);
     days.push({
       date,
       target: match?.target ?? effective(context, day),
       ...(match && { targetProgramId: match.id }),
-      planned: summarize(planned.get(date) ?? []),
-      consumed: summarize(consumed.get(date) ?? []),
+      planned: summarize(plannedEntries.map(({ data }) => data)),
+      consumed: summarize(consumedEntries),
+      projected: summarize([...consumedEntries, ...unloggedEntries]),
     });
   }
   return { days };

@@ -1,3 +1,7 @@
+## v0.8.6
+
+- Fix bug where projected macros were not displayed
+
 ## v0.8.5
 
 - Improve food logging UI

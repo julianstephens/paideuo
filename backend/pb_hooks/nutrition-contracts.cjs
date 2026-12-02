@@ -535,8 +535,15 @@ define(
   ),
 );
 const daySummary = object(
-  { date, target: targets, planned: totals, consumed: totals, targetProgramId: id },
-  ["date", "target", "planned", "consumed"],
+  {
+    date,
+    target: targets,
+    planned: totals,
+    consumed: totals,
+    projected: totals,
+    targetProgramId: id,
+  },
+  ["date", "target", "planned", "consumed", "projected"],
 );
 define("days.summary", "read", object({ date, programId: id }, ["date"]), daySummary);
 define(

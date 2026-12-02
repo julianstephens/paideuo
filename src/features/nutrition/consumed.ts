@@ -45,6 +45,7 @@ export type NutritionDaySummary = {
   date: string;
   planned: NutritionTotals;
   consumed: NutritionTotals;
+  projected: NutritionTotals;
   target: EffectiveTarget;
   targetProgramId?: string;
 };

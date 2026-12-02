@@ -25,6 +25,7 @@ const nutritionValues = (day: NutritionDaySummary) =>
   macroFields.map((field) => ({
     ...field,
     planned: estimate(day.planned, field.key),
+    projected: estimate(day.projected, field.key),
     eaten: estimate(day.consumed, field.key),
     target: day.target.active ? day.target.macros?.[field.key].value : undefined,
   }));
@@ -229,7 +230,7 @@ export const CalendarNutrition = ({
           },
         }}
       >
-        {nutritionValues(day).map(({ key, label, unit, planned: _planned, eaten, target }) => {
+        {nutritionValues(day).map(({ key, label, unit, eaten, target }) => {
           const actual = completeAmount(eaten);
           const showProgress = target != null && target > 0 && (!eaten.available || actual != null);
           return (
@@ -257,9 +258,6 @@ export const CalendarNutrition = ({
               <Text fontSize="sm" color="fg.muted">
                 of {target == null ? "—" : `${nutritionNumber.format(target)} ${unit}`}
               </Text>
-              {/* <Text fontSize="sm" color="fg.muted">
-                Planned {formatAmount(planned, unit)}
-              </Text> */}
             </Stack>
           );
         })}
@@ -384,6 +382,7 @@ export const CalendarNutritionDialog = ({
     : 0;
 
   const showPlan = !!day && day.planned.entryCount > 0;
+  const historical = !!day && day.date < today;
   const actionsDisabled = !!editor || mutation.isPending;
   const params = new URLSearchParams({ date });
   if (programId) params.set("program", programId);
@@ -422,54 +421,65 @@ export const CalendarNutritionDialog = ({
                 {day && (
                   <>
                     <Text fontSize="sm" color="fg.muted">
-                      {showPlan && `${day.planned.entryCount} planned · `}
+                      {historical && showPlan && `${day.planned.entryCount} planned · `}
                       {day.consumed.entryCount} consumed
                     </Text>
                     {hasCalendarNutrition(day) && (
                       <Text fontSize="xs" color="fg.muted">
                         Fill shows consumed.
-                        {showPlan && " Short ticks mark planned food."}
+                        {showPlan &&
+                          (historical
+                            ? " Short ticks mark planned food."
+                            : " Short ticks mark projected totals for logged food and meals still planned.")}
                         {day.target.active && " Tall ticks mark program targets."}
                       </Text>
                     )}
                     {hasCalendarNutrition(day) &&
-                      nutritionValues(day).map(({ key, label, unit, planned, eaten, target }) => {
-                        const plan = completeAmount(planned);
-                        const actual = completeAmount(eaten);
-                        const pastTolerance = day.date < today ? tolerance : undefined;
-                        const status = adherence(plan, actual, pastTolerance);
-                        return (
-                          <Stack key={key} as="section" aria-label={label} gap="2">
-                            <Text fontWeight="semibold">
-                              {label} ({unit})
-                            </Text>
-                            <NutritionBar
-                              planned={plan}
-                              eaten={actual}
-                              target={target}
-                              status={status}
-                              tolerance={pastTolerance}
-                            />
-                            <Flex gapX="4" gapY="1" wrap="wrap" fontSize="sm">
-                              {showPlan && <Text>Planned {formatAmount(planned)}</Text>}
-                              <Text>
-                                Consumed{" "}
-                                <Text as="span" color={status?.text}>
-                                  {formatAmount(eaten)}
+                      nutritionValues(day).map(
+                        ({ key, label, unit, planned, projected, eaten, target }) => {
+                          const comparison = historical ? planned : projected;
+                          const marker = showPlan ? completeAmount(comparison) : null;
+                          const actual = completeAmount(eaten);
+                          const pastTolerance = historical ? tolerance : undefined;
+                          const status = adherence(marker, actual, pastTolerance);
+                          return (
+                            <Stack key={key} as="section" aria-label={label} gap="2">
+                              <Text fontWeight="semibold">
+                                {label} ({unit})
+                              </Text>
+                              <NutritionBar
+                                planned={marker}
+                                eaten={actual}
+                                target={target}
+                                status={status}
+                                tolerance={pastTolerance}
+                              />
+                              <Flex gapX="4" gapY="1" wrap="wrap" fontSize="sm">
+                                {showPlan && (
+                                  <Text>
+                                    {historical ? "Planned" : "Projected"}{" "}
+                                    {formatAmount(comparison)}
+                                  </Text>
+                                )}
+                                <Text>
+                                  Consumed{" "}
+                                  <Text as="span" color={status?.text}>
+                                    {formatAmount(eaten)}
+                                  </Text>
                                 </Text>
-                              </Text>
-                              {target != null && <Text>Target {target}</Text>}
-                            </Flex>
-                            {status && (
-                              <Text fontSize="xs" color="fg.muted">
-                                {isAbovePlan(plan, actual)
-                                  ? `Above plan · ${status.label}`
-                                  : status.label}
-                              </Text>
-                            )}
-                          </Stack>
-                        );
-                      })}
+                                {target != null && <Text>Target {target}</Text>}
+                              </Flex>
+                              {status && (
+                                <Text fontSize="xs" color="fg.muted">
+                                  {isAbovePlan(marker, actual)
+                                    ? `Above plan · ${status.label}`
+                                    : status.label}
+                                </Text>
+                              )}
+                            </Stack>
+                          );
+                        },
+                      )}
                     <Stack as="section" aria-label="Planned foods" gap="2">
                       <Flex justify="space-between" align="center" wrap="wrap" gap="2">
                         <Text as="h3" fontWeight="semibold">

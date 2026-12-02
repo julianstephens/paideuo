@@ -4906,6 +4906,7 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
     assert.equal(initial.target.active, false);
     assert.equal(initial.planned.macros.calories.subtotal, 200);
     assert.deepEqual(initial.consumed.macros.calories, { subtotal: null, knownCount: 0 });
+    assert.deepEqual(initial.projected, initial.planned);
     const first = {
       operationId: "first",
       externalId: "first",
@@ -4983,6 +4984,8 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
     assert.deepEqual(totals.planned, initial.planned);
     assert.deepEqual(totals.consumed.macros.calories, { subtotal: 200, knownCount: 2 });
     assert.deepEqual(totals.consumed.macros.protein, { subtotal: 14.5, knownCount: 3 });
+    assert.deepEqual(totals.projected, totals.consumed);
+    assert.deepEqual(calendar.days[1].projected, calendar.days[1].consumed);
 
     const edit = { operationId: "edit", id: saved.id, data: { date: "2026-11-03", quantity: 1 } };
     await assert.rejects(http("consumed.update", edit), { status: 400 });
@@ -4991,6 +4994,9 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
       id: planned.id,
       data: { canceled: true },
     });
+    const canceled = await http("days.summary", { date });
+    assert.equal(canceled.planned.entryCount, 0);
+    assert.deepEqual(canceled.projected, totals.consumed);
     await assert.rejects(
       http("consumed.create", { ...first, operationId: "canceled", externalId: "canceled" }),
       { status: 400 },
@@ -5028,6 +5034,44 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
       data: { ...rollbackEntry.data, consumedAt: "2026-11-01T01:30:00-05:00" },
     });
     assert.equal(fold.data.date, date);
+
+    const projectionDate = "2026-11-04";
+    const createPlan = (externalId, quantity) =>
+      http("planned.create", {
+        operationId: externalId,
+        externalId,
+        data: {
+          date: projectionDate,
+          timezone,
+          quantity,
+          source: { kind: "inline", food },
+        },
+      });
+    const meal = await createPlan("projected-meal", 6);
+    await createPlan("unlogged-meal", 5);
+    const portion = await http("consumed.create", {
+      operationId: "projected-portion",
+      externalId: "projected-portion",
+      data: { quantity: 4, source: { kind: "planned" }, plannedId: meal.id },
+    });
+    await http("consumed.create", {
+      operationId: "projected-standalone",
+      externalId: "projected-standalone",
+      data: {
+        date: projectionDate,
+        timezone,
+        quantity: 3,
+        source: { kind: "inline", food },
+      },
+    });
+    const projection = await http("days.summary", { date: projectionDate });
+    assert.equal(projection.planned.macros.calories.subtotal, 1100);
+    assert.equal(projection.consumed.macros.calories.subtotal, 700);
+    assert.deepEqual(projection.projected.macros.calories, { subtotal: 1200, knownCount: 3 });
+    assert.deepEqual(projection.projected.macros.fat, { subtotal: null, knownCount: 0 });
+    await http("consumed.delete", { operationId: "undo-projected-portion", id: portion.id });
+    const restored = await http("days.summary", { date: projectionDate });
+    assert.equal(restored.projected.macros.calories.subtotal, 1400);
   });
 });
 

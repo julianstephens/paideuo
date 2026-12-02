@@ -167,6 +167,7 @@ export const ConsumedDay = ({
                     </Text>
                     <Text>Planned {totalLabel(totals.planned, macro, "0")}</Text>
                     <Text>Eaten {totalLabel(totals.consumed, macro, "—")}</Text>
+                    <Text>Projected {totalLabel(totals.projected, macro, "0")}</Text>
                     {target != null && (
                       <>
                         <Text>Target {target}</Text>
