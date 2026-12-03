@@ -1801,4 +1801,4 @@ const domainBatch = (
 };
 
 // oxlint-disable-next-line import/no-commonjs
-module.exports = { approvePreview, commit, preview: previewRequest, domainBatch };
+module.exports = { approvePreview, commit, preview: previewRequest, domainBatch, saveOperation };

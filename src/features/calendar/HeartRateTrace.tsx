@@ -1,19 +1,23 @@
 import { Box, Button, NativeSelect, Stack, Text } from "@chakra-ui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { FormField, Notice } from "../../components/ui";
-import { apiRequest } from "../../lib/api/request";
+import { apiRequest, errorMessage } from "../../lib/api/request";
 import {
+  componentSections,
   defaultHeartRateSource,
   heartRateTrace,
   recordingSections,
   sectionHeartRates,
+  sameRecordingBasis,
   summarizeHeartRate,
+  type ComponentRangeState,
   type HeartRatePoint,
   type HeartRateRecording,
 } from "./heart-rate-trace";
+import { HeartRateRangeEditor, type RangeAction } from "./HeartRateRangeEditor";
 import type { WorkoutTiming } from "./WorkoutTimer";
 
 const elapsedTime = (ms: number) => {
@@ -39,14 +43,62 @@ const statsText = (stats: NonNullable<ReturnType<typeof summarizeHeartRate>>) =>
 const SavedHeartRateTrace = ({
   recording,
   timing,
+  rangesEndpoint,
+  rangesKey,
 }: {
   recording: HeartRateRecording;
   timing?: WorkoutTiming;
+  rangesEndpoint: string;
+  rangesKey: readonly string[];
 }) => {
+  const client = useQueryClient();
   const [selected, setSelected] = useState(() => defaultHeartRateSource(recording.series));
+  const [editing, setEditing] = useState(false);
+  const rangeQuery = useQuery({
+    queryKey: rangesKey,
+    queryFn: ({ signal }) =>
+      apiRequest<ComponentRangeState>(rangesEndpoint, "GET", undefined, signal),
+    retry: false,
+  });
+  const save = useMutation({
+    mutationFn: (action: RangeAction) =>
+      apiRequest<ComponentRangeState>(rangesEndpoint, "PATCH", action),
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: rangesKey });
+      client.setQueryData(rangesKey, result);
+      setEditing(false);
+    },
+  });
+  const rangeState = rangeQuery.data;
+  const current =
+    rangeState &&
+    rangeState.current &&
+    !recording.stale &&
+    sameRecordingBasis(rangeState.basis, recording);
   const source = recording.series[selected];
   const { startedAt, stoppedAt } = recording;
-  const sections = recordingSections(recording, timing);
+  const timerSections = recordingSections(recording, timing);
+  const sections =
+    current && rangeState.saved && !rangeState.saved.stale
+      ? componentSections(rangeState)
+      : timerSections;
+  const seed =
+    rangeState?.saved && !rangeState.saved.stale
+      ? rangeState.saved.ranges
+      : timerSections.flatMap((section) =>
+          section.target.kind === "component" && section.stoppedAt > section.startedAt
+            ? [
+                {
+                  componentKey: section.target.key,
+                  startOffsetMs: section.startedAt - startedAt,
+                  endOffsetMs: section.stoppedAt - startedAt,
+                },
+              ]
+            : [],
+        );
+  const saveError = save.isError
+    ? errorMessage(save.error, "Unable to update the component ranges.")
+    : null;
   const points = useMemo(
     () => heartRateTrace(source.samples, startedAt, stoppedAt),
     [source.samples, startedAt, stoppedAt],
@@ -168,16 +220,96 @@ const SavedHeartRateTrace = ({
           />
         </LineChart>
       </Box>
+      {rangeQuery.isError && (
+        <Stack align="start" gap="1">
+          <Notice role="alert">Unable to load custom component ranges.</Notice>
+          <Button size="sm" variant="outline" onClick={() => void rangeQuery.refetch()}>
+            Retry component ranges
+          </Button>
+        </Stack>
+      )}
+      {rangeState?.saved?.stale && (
+        <Notice>Saved component ranges belong to an earlier recording window.</Notice>
+      )}
+      {rangeState && !current && (
+        <Text fontSize="sm" color="fg.muted">
+          Sync heart rate again before editing component ranges.
+        </Text>
+      )}
+      {current && !editing && rangeState.components.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          alignSelf="start"
+          disabled={save.isPending}
+          onClick={() => {
+            save.reset();
+            setEditing(true);
+          }}
+        >
+          Edit component ranges
+        </Button>
+      )}
+      {editing && current && (
+        <HeartRateRangeEditor
+          state={rangeState}
+          seed={seed.filter(({ componentKey }) =>
+            rangeState.components.some(({ key }) => key === componentKey),
+          )}
+          pending={save.isPending}
+          error={saveError}
+          onSave={(action) => save.mutate(action)}
+          onCancel={() => {
+            save.reset();
+            setEditing(false);
+            void rangeQuery.refetch();
+          }}
+        />
+      )}
+      {!editing && rangeState?.saved && sameRecordingBasis(rangeState.basis, recording) && (
+        <Button
+          size="sm"
+          variant="ghost"
+          alignSelf="start"
+          loading={save.isPending}
+          onClick={() =>
+            save.mutate({
+              action: "reset",
+              basis: rangeState.basis,
+              revision: rangeState.saved!.revision,
+            })
+          }
+        >
+          {timing ? "Reset to timer ranges" : "Clear component ranges"}
+        </Button>
+      )}
+      {!editing && saveError && (
+        <Stack align="start" gap="1">
+          <Notice role="alert">{saveError}</Notice>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              save.reset();
+              void rangeQuery.refetch();
+            }}
+          >
+            Reload component ranges
+          </Button>
+        </Stack>
+      )}
       {sectionStats.length > 0 && (
         <Stack as="ul" gap="2" listStyleType="none" aria-label="Heart rate by workout section">
-          {sectionStats.map(({ section, stats: sectionSummary }, index) => (
+          {sectionStats.map(({ section, stats: sectionSummary, coverage }, index) => (
             <Box as="li" key={index} borderTopWidth="1px" pt="2">
               <Text fontWeight="semibold">{section.label}</Text>
               <Text color="fg.muted">
                 {elapsedTime(section.startedAt - startedAt)}–
                 {elapsedTime(section.stoppedAt - startedAt)}
                 {" · "}
-                {sectionSummary ? statsText(sectionSummary) : "No heart-rate samples"}
+                {sectionSummary
+                  ? `${statsText(sectionSummary)} · ${Math.floor(coverage * 100)}% coverage${coverage < 0.8 ? " (sparse)" : ""}`
+                  : "No heart-rate samples"}
               </Text>
             </Box>
           ))}
@@ -190,10 +322,12 @@ const SavedHeartRateTrace = ({
 export const HeartRateTrace = ({
   queryKey,
   endpoint,
+  rangesEndpoint,
   timing,
 }: {
   queryKey: readonly string[];
   endpoint: string;
+  rangesEndpoint: string;
   timing?: WorkoutTiming;
 }) => {
   const recording = useQuery({
@@ -225,6 +359,12 @@ export const HeartRateTrace = ({
   }
   if (recording.data.series.length === 0) return <Notice>No heart-rate samples are saved.</Notice>;
   return (
-    <SavedHeartRateTrace key={recording.data.syncedAt} recording={recording.data} timing={timing} />
+    <SavedHeartRateTrace
+      key={recording.data.syncedAt}
+      recording={recording.data}
+      timing={timing}
+      rangesEndpoint={rangesEndpoint}
+      rangesKey={[...queryKey, "component-ranges"]}
+    />
   );
 };

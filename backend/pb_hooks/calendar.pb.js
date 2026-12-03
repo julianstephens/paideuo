@@ -434,6 +434,19 @@ routerAdd(
       }
       row.set("status", to);
       tx.save(row);
+      if (action === "complete" && details?.timing) {
+        require(__hooks + "/google-health-matching.js").onComplete(
+          tx,
+          event.auth.id,
+          details.timing,
+        );
+        require(__hooks + "/google-health-auto-sync.js").schedule(
+          tx,
+          event.auth.id,
+          id,
+          details.timing,
+        );
+      }
       result = state(row, details, to, savedResults);
     });
     return event.json(200, result);

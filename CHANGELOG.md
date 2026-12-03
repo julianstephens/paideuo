@@ -1,3 +1,8 @@
+## v0.10.3
+
+- Add ability to edit heart rate component in workouts
+- Improve Google Health data synchronization capabilities
+
 ## v0.10.2
 
 - Add heart rate information display to completed workouts

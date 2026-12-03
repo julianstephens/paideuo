@@ -1,13 +1,84 @@
-import { Button, Heading, Link, Stack, Text } from "@chakra-ui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Flex, Heading, Input, Link, Stack, Text } from "@chakra-ui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ClientResponseError } from "pocketbase";
 import { useSearchParams } from "react-router";
-import { Notice, Panel } from "../../components/ui";
+import { FormField, Notice, Panel } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
+
+import { GoogleHealthExerciseSync } from "./GoogleHealthExerciseSync";
 
 const endpoint = "/api/paideuo/v1/google-health";
 const storageKey = (ownerId: string) => `paideuo:google-health:state:${ownerId}`;
+
+type AutoSyncPreferences = { enabled: boolean; delayMinutes: number };
+type GoogleHealthStatus = { available: boolean; connected: boolean; autoSync: AutoSyncPreferences };
+
+const AutoSyncSettings = ({
+  settings,
+  onSave,
+  pending,
+  error,
+}: {
+  settings: AutoSyncPreferences;
+  onSave: (settings: AutoSyncPreferences) => void;
+  pending: boolean;
+  error: unknown;
+}) => {
+  const [enabled, setEnabled] = useState(settings.enabled);
+  const [delay, setDelay] = useState(String(settings.delayMinutes));
+  const delayMinutes = Number(delay);
+  const validDelay = /^\d+$/.test(delay) && Number.isSafeInteger(delayMinutes);
+  const changed = enabled !== settings.enabled || delayMinutes !== settings.delayMinutes;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (validDelay && changed && !pending) onSave({ enabled, delayMinutes });
+      }}
+    >
+      <Stack gap="2" align="start">
+        <Flex as="label" gap="2" align="center">
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={pending}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
+          Automatically sync workout heart rate
+        </Flex>
+        <FormField>
+          Delay after workout completion (minutes)
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            required
+            value={delay}
+            disabled={pending}
+            onChange={(event) => setDelay(event.target.value)}
+          />
+        </FormField>
+        <Text fontSize="sm" color="fg.muted">
+          Applies to newly completed workouts with saved timing. If samples are delayed, Paideuo
+          retries for up to an hour after the first attempt.
+        </Text>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          loading={pending}
+          disabled={!validDelay || !changed}
+        >
+          Save auto-sync settings
+        </Button>
+        {Boolean(error) && (
+          <Notice role="alert">{errorMessage(error, "Unable to save auto-sync settings.")}</Notice>
+        )}
+      </Stack>
+    </form>
+  );
+};
 
 export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
   const [search, setSearch] = useSearchParams();
@@ -15,11 +86,22 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; needsSetup?: boolean } | null>(null);
   const handledCallback = useRef(false);
+  const statusKey = ["google-health", ownerId];
   const status = useQuery({
-    queryKey: ["google-health", ownerId],
-    queryFn: ({ signal }) =>
-      apiRequest<{ available: boolean; connected: boolean }>(endpoint, "GET", undefined, signal),
+    queryKey: statusKey,
+    queryFn: ({ signal }) => apiRequest<GoogleHealthStatus>(endpoint, "GET", undefined, signal),
     retry: false,
+  });
+  const saveAutoSync = useMutation({
+    mutationFn: (settings: AutoSyncPreferences) =>
+      apiRequest<AutoSyncPreferences>(endpoint + "/auto-sync", "PATCH", settings),
+    onSuccess: async (autoSync) => {
+      await queryClient.cancelQueries({ queryKey: statusKey });
+      queryClient.setQueryData<GoogleHealthStatus>(statusKey, (previous) =>
+        previous ? { ...previous, autoSync } : undefined,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["google-health-workout-check", ownerId] });
+    },
   });
 
   useEffect(() => {
@@ -110,6 +192,18 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
         <Button variant="outline" disabled={busy} onClick={() => void connect(true)}>
           Reconnect Google Health
         </Button>
+      )}
+      {status.data?.connected && (
+        <AutoSyncSettings
+          key={`${ownerId}:${status.data.autoSync.enabled}:${status.data.autoSync.delayMinutes}`}
+          settings={status.data.autoSync}
+          onSave={(settings) => saveAutoSync.mutate(settings)}
+          pending={saveAutoSync.isPending}
+          error={saveAutoSync.error}
+        />
+      )}
+      {status.data?.connected && status.data.available && (
+        <GoogleHealthExerciseSync endpoint={endpoint} />
       )}
       {status.data &&
         !status.data.connected &&

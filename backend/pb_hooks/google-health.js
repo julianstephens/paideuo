@@ -45,6 +45,7 @@ const status = (event) => {
   return event.json(200, {
     available: Boolean(configuration()),
     connected: Boolean(connection?.getString("encrypted_refresh_token")),
+    autoSync: require("./google-health-auto-sync.js").preferences(connection),
   });
 };
 

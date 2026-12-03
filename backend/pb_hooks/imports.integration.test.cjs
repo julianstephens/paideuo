@@ -3592,7 +3592,11 @@ test("Google Health links only verified profiles and keeps credentials private",
       const start = () => client.send(endpoint + "/start", { method: "POST" });
       const complete = (account, state, code) =>
         account.send(endpoint + "/complete", { method: "POST", body: { state, code } });
-      assert.deepEqual(await getStatus(), { available: true, connected: false });
+      assert.deepEqual(await getStatus(), {
+        available: true,
+        connected: false,
+        autoSync: { enabled: false, delayMinutes: 5 },
+      });
       await assert.rejects(getStatus(new PocketBase(baseUrl)), { status: 401 });
 
       const first = await start();
@@ -3625,8 +3629,16 @@ test("Google Health links only verified profiles and keeps credentials private",
         connected: true,
       });
       await restart();
-      assert.deepEqual(await getStatus(), { available: true, connected: true });
-      assert.deepEqual(await getStatus(other), { available: true, connected: false });
+      assert.deepEqual(await getStatus(), {
+        available: true,
+        connected: true,
+        autoSync: { enabled: false, delayMinutes: 5 },
+      });
+      assert.deepEqual(await getStatus(other), {
+        available: true,
+        connected: false,
+        autoSync: { enabled: false, delayMinutes: 5 },
+      });
       await assert.rejects(start(), { status: 400 });
       await assert.rejects(complete(client, second.state, "linked"), { status: 400 });
       const reconnect = await client.send(endpoint + "/start", {
@@ -5793,7 +5805,14 @@ for (const useCollectionsExport of [false, true]) {
             scheduledDate: date,
             timezone: "UTC",
             operationId: crypto.randomUUID(),
-            prescription: { title: "Timed workout", sessionType: "strength" },
+            prescription: {
+              title: "Timed workout",
+              sessionType: "strength",
+              components: [
+                { key: "work", name: "Work" },
+                { key: "warm", name: "Warm-up" },
+              ],
+            },
           },
         });
         const endpoint = `/api/paideuo/v1/google-health/workouts/${id}/check`;
@@ -5829,6 +5848,7 @@ for (const useCollectionsExport of [false, true]) {
           available: true,
           connected: false,
           eligible: true,
+          nextSyncAt: null,
           summary: null,
           recording: null,
         });
@@ -5847,6 +5867,80 @@ for (const useCollectionsExport of [false, true]) {
         });
         assert.deepEqual((await client.send(endpoint)).summary, summary);
         const first = await read();
+        const recordingTable = admin.collection("paideuo_google_health_recordings");
+        const stored = await recordingTable.getFirstListItem(`session = "${id}"`);
+        const eraseFingerprint = () =>
+          admin.send("/api/test/google-health-legacy-recording", {
+            method: "POST",
+            body: { id: stored.id },
+          });
+        await eraseFingerprint();
+        await run();
+        assert.deepEqual(await read(), first);
+        const replayReceipts = await admin.collection("paideuo_import_operations").getFullList({
+          filter: 'summary_json.kind = "google-health-heart-rate"',
+        });
+        assert.equal(replayReceipts.length, 2);
+        assert.deepEqual(new Set(replayReceipts.map((receipt) => receipt.payload_hash)).size, 1);
+        assert.ok(replayReceipts.some((receipt) => receipt.summary_json.unchanged === 1));
+        assert.ok(
+          replayReceipts.every(
+            (receipt) => !JSON.stringify(receipt.result_json).includes("samples"),
+          ),
+        );
+        const rangesPath = (workoutId) =>
+          `/api/paideuo/v1/google-health/workouts/${workoutId}/component-ranges`;
+        const readRanges = (workoutId = id, account = client) =>
+          account.send(rangesPath(workoutId));
+        const writeRanges = (workoutId, body, account = client) =>
+          account.send(rangesPath(workoutId), {
+            method: "PATCH",
+            body,
+          });
+        const blank = await readRanges();
+        assert.equal(blank.saved, null);
+        assert.equal(blank.current, true);
+        assert.deepEqual(
+          blank.components.map(({ key }) => key),
+          ["work", "warm"],
+        );
+        await assert.rejects(readRanges(id, other), { status: 404 });
+        const custom = [
+          { componentKey: "warm", startOffsetMs: 0, endOffsetMs: 4000 },
+          { componentKey: "work", startOffsetMs: 4000, endOffsetMs: 10000 },
+          { componentKey: "work", startOffsetMs: 15000, endOffsetMs: 60000 },
+        ];
+        const saveBody = { action: "save", basis: blank.basis, revision: null, ranges: custom };
+        await assert.rejects(writeRanges(id, saveBody, other), { status: 404 });
+        for (const ranges of [
+          [{ ...custom[0], componentKey: "unknown" }],
+          [{ ...custom[0], startOffsetMs: -1 }],
+          [{ ...custom[0], endOffsetMs: 0 }],
+          [{ ...custom[0], endOffsetMs: 60001 }],
+          [custom[0], { ...custom[1], startOffsetMs: 3999 }],
+          [custom[1], custom[0]],
+        ])
+          await assert.rejects(writeRanges(id, { ...saveBody, ranges }), { status: 400 });
+        const savedRanges = await writeRanges(id, saveBody);
+        assert.deepEqual(savedRanges.saved.ranges, custom);
+        assert.equal(savedRanges.saved.stale, false);
+        await assert.rejects(writeRanges(id, saveBody), { status: 409 });
+        await assert.rejects(
+          writeRanges(id, {
+            action: "reset",
+            basis: blank.basis,
+            revision: null,
+          }),
+          { status: 409 },
+        );
+        await assert.rejects(client.collection("paideuo_heart_rate_component_ranges").getList(), {
+          status: 403,
+        });
+        assert.deepEqual(await read(), first);
+        assert.deepEqual(
+          (await readCalendarSession(client, calendar, date, id)).completion,
+          saved.completion,
+        );
         assert.equal(first.provider, "google-health");
         assert.equal(first.stale, false);
         assert.deepEqual(first.series[0].samples, [
@@ -5868,7 +5962,7 @@ for (const useCollectionsExport of [false, true]) {
           await configure(mode);
           const { summary: failed } = await run();
           assert.equal(failed.outcome, outcome);
-          assert.deepEqual(failed.lastSuccess, summary.lastSuccess);
+          assert.equal(failed.lastSuccess.sampleCount, summary.lastSuccess.sampleCount);
           assert.deepEqual(await read(), first);
         }
         await configure("empty");
@@ -5890,6 +5984,11 @@ for (const useCollectionsExport of [false, true]) {
         await assert.rejects(remove(), { status: 409 });
         await configure("retimed");
         await assert.rejects(run(), { status: 409 });
+        assert.equal((await readRanges()).saved.stale, true);
+        await assert.rejects(
+          writeRanges(id, { ...saveBody, revision: savedRanges.saved.revision }),
+          { status: 409 },
+        );
         const stale = await read();
         assert.equal(stale.stale, true);
         assert.deepEqual(stale.series, corrected.series);
@@ -5910,6 +6009,13 @@ for (const useCollectionsExport of [false, true]) {
           },
         });
         await run();
+        assert.deepEqual((await readRanges()).saved, savedRanges.saved);
+        const reset = await writeRanges(id, {
+          action: "reset",
+          revision: savedRanges.saved.revision,
+          basis: blank.basis,
+        });
+        assert.equal(reset.saved, null);
         const latest = await readCalendarSession(client, calendar, date, id);
         await client.send(`${calendar}/sessions/${id}`, {
           method: "DELETE",
@@ -5919,6 +6025,318 @@ for (const useCollectionsExport of [false, true]) {
         const checks = "paideuo_google_health_workout_checks";
         assert.equal((await admin.collection(checks).getFullList()).length, 1);
         await assert.rejects(client.collection(checks).getList(), { status: 403 });
+        const settingsPath = "/api/paideuo/v1/google-health/auto-sync";
+        const setAuto = (account, enabled, delayMinutes) =>
+          account.send(settingsPath, { method: "PATCH", body: { enabled, delayMinutes } });
+        await assert.rejects(setAuto(other, true, 5), { status: 400 });
+        await assert.rejects(setAuto(client, true, -1), { status: 400 });
+        await assert.rejects(setAuto(client, true, 1.5), { status: 400 });
+        assert.deepEqual(await setAuto(client, true, 7), { enabled: true, delayMinutes: 7 });
+        assert.deepEqual((await client.send("/api/paideuo/v1/google-health")).autoSync, {
+          enabled: true,
+          delayMinutes: 7,
+        });
+        const completeAnother = async (timing, sessionType = "strength") => {
+          const { id: sessionId } = await client.send(calendar + "/sessions", {
+            method: "POST",
+            body: {
+              scheduledDate: date,
+              timezone: "UTC",
+              operationId: crypto.randomUUID(),
+              prescription: {
+                title: "Automatic sync workout",
+                sessionType,
+                components: [{ key: "work", name: "Work" }],
+              },
+            },
+          });
+          const session = await readCalendarSession(client, calendar, date, sessionId);
+          await client.send(`${calendar}/sessions/${sessionId}/execution`, {
+            method: "PATCH",
+            body: {
+              action: "complete",
+              revision: session.revision,
+              completion: { completedDate: date, timing },
+            },
+          });
+          const path = `/api/paideuo/v1/google-health/workouts/${sessionId}/check`;
+          return { sessionId, status: () => client.send(path) };
+        };
+        const tick = () => admin.send("/api/test/google-health-auto-tick", { method: "POST" });
+        const minute = 60000;
+        const started = Date.now();
+        const auto = await completeAnother(saved.completion.timing);
+        const { nextSyncAt: firstAttempt } = await auto.status();
+        assert.ok(firstAttempt >= started + 7 * minute && firstAttempt <= Date.now() + 8 * minute);
+        assert.equal((await (await completeAnother()).status()).nextSyncAt, null);
+        await tick();
+        assert.equal((await auto.status()).summary, null);
+        const job = await admin
+          .collection(checks)
+          .getFirstListItem(`session = "${auto.sessionId}"`);
+        const makeDue = async (elapsedMinutes) => {
+          const now = Date.now();
+          const first = now - elapsedMinutes * minute - 1000;
+          await admin.send("/api/test/google-health-job-time", {
+            method: "POST",
+            body: { id: job.id, first, next: now - 1000 },
+          });
+          return first;
+        };
+
+        await configure("empty");
+        let initialDue = await makeDue(0);
+        await tick();
+        let after = await auto.status();
+        assert.equal(after.summary.outcome, "empty");
+        assert.equal(after.nextSyncAt, initialDue + 2 * minute);
+        initialDue = await makeDue(2);
+        await tick();
+        assert.equal((await auto.status()).nextSyncAt, initialDue + 6 * minute);
+
+        await configure("success", Date.now() + minute);
+        await makeDue(6);
+        await tick();
+        assert.equal((await auto.status()).summary.outcome, "empty");
+        await configure("success");
+        await tick();
+        after = await auto.status();
+        assert.equal(after.summary.outcome, "samples_found");
+        assert.equal(after.recording.sampleCount, 3);
+        assert.equal(after.nextSyncAt, null);
+        await tick();
+        assert.deepEqual(await auto.status(), after);
+
+        await configure("empty");
+        initialDue = await makeDue(30);
+        await tick();
+        assert.equal((await auto.status()).nextSyncAt, initialDue + 60 * minute);
+        await makeDue(60);
+        await tick();
+        assert.equal((await auto.status()).nextSyncAt, null);
+        assert.equal((await auto.status()).summary.outcome, "empty");
+        await makeDue(61);
+        await configure("success");
+        await tick();
+        assert.equal((await auto.status()).summary.outcome, "empty");
+        assert.equal((await auto.status()).nextSyncAt, null);
+
+        await makeDue(0);
+        await configure("revoked");
+        await tick();
+        assert.equal((await auto.status()).summary.outcome, "reconnect_required");
+        assert.equal((await auto.status()).nextSyncAt, null);
+
+        const pending = await completeAnother(saved.completion.timing);
+        assert.ok((await pending.status()).nextSyncAt);
+        await setAuto(client, false, 7);
+        assert.equal((await pending.status()).nextSyncAt, null);
+        assert.equal(
+          (await (await completeAnother(saved.completion.timing)).status()).nextSyncAt,
+          null,
+        );
+        await setAuto(client, true, 5);
+        assert.equal((await pending.status()).nextSyncAt, null);
+        const exerciseEndpoint = "/api/paideuo/v1/google-health/exercises/sync";
+        const syncExercises = (account = client, startDate = date, endDate = date) =>
+          account.send(exerciseEndpoint, { method: "POST", body: { startDate, endDate } });
+        const exercises = admin.collection("paideuo_google_health_exercises");
+        const exerciseReceipts = () =>
+          admin.collection("paideuo_import_operations").getFullList({
+            filter: 'summary_json.kind = "google-health-exercise"',
+          });
+        await assert.rejects(syncExercises(other), { status: 400 });
+        await assert.rejects(syncExercises(client, date, "2026-01-12"), { status: 400 });
+        await configure("exercise", Date.now() + minute);
+        await assert.rejects(syncExercises(), { status: 409 });
+        await configure("exerciseIncomplete");
+        await assert.rejects(
+          syncExercises(),
+          (error) => error.status === 502 && /all pages/.test(error.message),
+        );
+        assert.equal((await exercises.getFullList()).length, 0);
+        assert.equal((await exerciseReceipts()).length, 0);
+        await configure("exercise");
+        assert.deepEqual(await syncExercises(), {
+          created: 2,
+          updated: 0,
+          unchanged: 0,
+          skipped: 1,
+        });
+        assert.deepEqual(await syncExercises(), {
+          created: 0,
+          updated: 0,
+          unchanged: 2,
+          skipped: 1,
+        });
+        const original = await exercises.getFirstListItem('exercise.displayName = "Original"');
+        assert.equal(original.exercise.startedAt, "2026-01-06T02:00:00.000Z");
+        assert.equal(original.exercise.civilStartDate, date);
+        assert.equal(original.exercise.startUtcOffsetSeconds, -18000);
+        assert.equal(original.exercise.endUtcOffsetSeconds, -18000);
+        await assert.rejects(client.collection("paideuo_google_health_exercises").getList(), {
+          status: 403,
+        });
+        await configure("exerciseCorrected");
+        assert.deepEqual(await syncExercises(), {
+          created: 0,
+          updated: 1,
+          unchanged: 0,
+          skipped: 0,
+        });
+        await configure("exercise");
+        assert.deepEqual(await syncExercises(), {
+          created: 0,
+          updated: 0,
+          unchanged: 2,
+          skipped: 1,
+        });
+        assert.equal((await exercises.getOne(original.id)).exercise.displayName, "Corrected");
+        assert.equal((await exercises.getFullList()).length, 2);
+        assert.equal((await exerciseReceipts()).length, 4);
+        const matchPath = (item) =>
+          `/api/paideuo/v1/google-health/workouts/${item.sessionId}/exercise-link`;
+        const review = (item, account = client) => account.send(matchPath(item));
+        const linkAction = (item, body) => client.send(matchPath(item), { method: "POST", body });
+        const matchTiming = { startedAt: start + 120000, stoppedAt: stop + 120000, sections: [] };
+        const matched = await completeAnother(matchTiming, "conditioning");
+        await configure("exerciseMatch");
+        assert.equal((await syncExercises()).created, 1);
+        let reviewed = await review(matched);
+        assert.equal(reviewed.link?.method, "automatic");
+        assert.equal(reviewed.link.exercise.displayName, "Timer match");
+        assert.equal((await review(matched)).link.revision, reviewed.link.revision);
+        assert.equal((await matched.status()).eligible, true);
+        assert.equal(
+          (await readCalendarSession(client, calendar, date, matched.sessionId)).completion.timing
+            .startedAt,
+          matchTiming.startedAt,
+        );
+        await assert.rejects(review(matched, other), { status: 404 });
+        await assert.rejects(linkAction(matched, { action: "unlink", expectedRevision: "old" }), {
+          status: 409,
+        });
+        await linkAction(matched, { action: "unlink", expectedRevision: reviewed.link.revision });
+        await syncExercises();
+        assert.equal((await review(matched)).link, null);
+        assert.ok(
+          (await review(matched)).candidates.some(
+            (exercise) => exercise.id === reviewed.link.exercise.id,
+          ),
+        );
+        const competingWorkout = await completeAnother(matchTiming, "conditioning");
+        await configure("exerciseAmbiguous");
+        await syncExercises();
+        assert.equal((await review(matched)).link, null);
+        const competingReview = await review(competingWorkout);
+        assert.equal(competingReview.link, null);
+        assert.ok(
+          competingReview.candidates.some(
+            (exercise) => exercise.displayName === "Ambiguous run" && exercise.overlapMs === 60000,
+          ),
+        );
+
+        await configure("exerciseLater");
+        await syncExercises();
+        const completedLater = await completeAnother(
+          {
+            startedAt: start + 240000,
+            stoppedAt: stop + 240000,
+            sections: [],
+          },
+          "conditioning",
+        );
+        assert.equal((await review(completedLater)).link?.exercise.displayName, "Later run");
+
+        await setAuto(client, false, 5);
+        const untimed = await completeAnother(undefined, "conditioning");
+        const destination = await completeAnother(undefined, "conditioning");
+        reviewed = await review(untimed);
+        assert.equal(reviewed.link, null);
+        assert.equal(reviewed.hasTiming, false);
+        const candidate = reviewed.candidates.find((exercise) => exercise.id === original.id);
+        assert.equal(candidate.overlapMs, 0);
+        const rejected = reviewed.candidates.find((exercise) => exercise.displayName === "Second");
+        await linkAction(untimed, {
+          action: "reject",
+          exerciseId: rejected.id,
+          expectedRevision: null,
+        });
+        assert.ok(
+          !(await review(untimed)).candidates.some((exercise) => exercise.id === rejected.id),
+        );
+        await linkAction(untimed, {
+          action: "link",
+          exerciseId: candidate.id,
+          expectedRevision: null,
+        });
+        assert.ok((await untimed.status()).nextSyncAt);
+        await setAuto(client, false, 5);
+        assert.ok((await untimed.status()).nextSyncAt);
+
+        const pendingLink = await admin
+          .collection(checks)
+          .getFirstListItem(`session = "${untimed.sessionId}"`);
+        const linkedRead = (item) =>
+          client.send(matchPath(item).replace(/exercise-link$/, "recording"));
+        await configure("linked");
+        await admin.send("/api/test/google-health-job-time", {
+          method: "POST",
+          body: { id: pendingLink.id, first: Date.now() - 1000, next: Date.now() - 1000 },
+        });
+        await tick();
+        const linkedRecording = await linkedRead(untimed);
+        assert.equal(linkedRecording.exerciseId, candidate.id);
+        assert.equal(linkedRecording.startedAt, Date.parse(candidate.startedAt));
+        assert.equal(linkedRecording.stoppedAt, Date.parse(candidate.endedAt));
+        assert.equal((await untimed.status()).nextSyncAt, null);
+
+        const linkedRanges = await readRanges(untimed.sessionId);
+        assert.equal(linkedRanges.basis.exerciseId, candidate.id);
+        await writeRanges(untimed.sessionId, {
+          action: "save",
+          basis: linkedRanges.basis,
+          revision: null,
+          ranges: [{ componentKey: "work", startOffsetMs: 0, endOffsetMs: 60000 }],
+        });
+        const move = (await review(destination)).candidates.find(
+          (exercise) => exercise.id === original.id,
+        );
+        assert.ok(move.linkedRevision);
+        await assert.rejects(
+          linkAction(destination, {
+            action: "link",
+            exerciseId: original.id,
+            expectedRevision: null,
+          }),
+          { status: 409 },
+        );
+        await linkAction(destination, {
+          action: "link",
+          exerciseId: original.id,
+          expectedRevision: null,
+          moveRevision: move.linkedRevision,
+        });
+        assert.equal((await review(untimed)).link, null);
+        await assert.rejects(linkedRead(untimed), { status: 404 });
+        assert.ok((await destination.status()).nextSyncAt);
+        await assert.rejects(readRanges(untimed.sessionId), { status: 404 });
+        assert.equal((await readRanges(destination.sessionId)).saved, null);
+        assert.deepEqual(await linkedRead(destination), linkedRecording);
+        await configure("linkedCorrection");
+        await assert.rejects(
+          client.send(matchPath(destination).replace(/exercise-link$/, "check"), {
+            method: "POST",
+          }),
+          { status: 409 },
+        );
+        const correctedLinkRecording = await linkedRead(destination);
+        assert.equal(correctedLinkRecording.stale, true);
+        assert.deepEqual(correctedLinkRecording.series, linkedRecording.series);
+        const revision = (await review(destination)).link.revision;
+        await linkAction(destination, { action: "unlink", expectedRevision: revision });
+        assert.equal((await destination.status()).nextSyncAt, null);
+        assert.ok(await exercises.getOne(original.id));
       },
       {
         useCollectionsExport,
@@ -5934,7 +6352,7 @@ for (const useCollectionsExport of [false, true]) {
             hook,
             fs
               .readFileSync(hook, "utf8")
-              .replace("$http.send(options)", "mockGoogle(options, event.app)") +
+              .replace("$http.send(options)", "mockGoogle(options, db)") +
               `
 const point = (time, bpm = 123, app = "example.recorder") => ({
   heartRate: { sampleTime: { physicalTime: new Date(time).toISOString() }, beatsPerMinute: String(bpm) },
@@ -5948,6 +6366,55 @@ const mockGoogle = (options, db) => {
     return { statusCode: 200, json: { access_token: mode } };
   }
   const mode = options.headers.Authorization.slice(7);
+  if (options.url.includes("/exercise/dataPoints")) {
+    const filter = decodeURIComponent(options.url.split("filter=")[1].split("&")[0]);
+    if (filter !== 'exercise.interval.civil_start_time >= "${date}" AND exercise.interval.civil_start_time < "2026-01-06"' || !options.url.includes("pageSize=25")) {
+      return { statusCode: 400 };
+    }
+    const exercise = (id, displayName, updateTime) => ({
+      name: "users/health-123/dataTypes/exercise/dataPoints/" + id,
+      exercise: {
+        interval: {
+          startTime: "2026-01-06T02:00:00Z", endTime: "2026-01-06T02:15:00Z",
+          startUtcOffset: "-18000s", endUtcOffset: "-18000s",
+        },
+        displayName, updateTime, exerciseType: "RUNNING",
+      },
+      dataSource: { platform: "HEALTH_CONNECT", application: { packageName: "example.recorder" } },
+    });
+    if (["exerciseMatch", "exerciseAmbiguous", "exerciseLater"].includes(mode)) {
+      const [id, title, from, to] = {
+        exerciseMatch: ["timer", "Timer match", "${new Date(start + 120000).toISOString()}", "${new Date(stop + 120000).toISOString()}"],
+        exerciseAmbiguous: ["ambiguous", "Ambiguous run", "${new Date(start + 120000).toISOString()}", "${new Date(stop + 120000).toISOString()}"],
+        exerciseLater: ["later", "Later run", "${new Date(start + 240000).toISOString()}", "${new Date(stop + 240000).toISOString()}"],
+      }[mode];
+      const point = exercise(id, title, "2026-01-07T00:00:00Z");
+      point.exercise.interval.startTime = from;
+      point.exercise.interval.endTime = to;
+      return { statusCode: 200, json: { dataPoints: [point] } };
+    }
+    if (mode === "exerciseCorrected") {
+      return { statusCode: 200, json: { dataPoints: [exercise("one", "Corrected", "2026-01-07T00:00:00Z")] } };
+    }
+    if (options.url.endsWith("pageToken=next")) {
+      if (mode === "exerciseIncomplete") return { statusCode: 429, headers: { "Retry-After": ["60"] } };
+      return { statusCode: 200, json: { dataPoints: [exercise("two", "Second", "2026-01-06T03:00:00Z"), {}] } };
+    }
+    return { statusCode: 200, json: { dataPoints: [exercise("one", "Original", "2026-01-06T03:00:00Z")], nextPageToken: "next" } };
+  }
+  if (mode === "linked" || mode === "linkedCorrection") {
+    const filter = decodeURIComponent(options.url.split("filter=")[1].split("&")[0]);
+    if (filter !== 'heart_rate.sample_time.physical_time >= "2026-01-06T02:00:00.000Z" AND heart_rate.sample_time.physical_time < "2026-01-06T02:15:00.000Z"') {
+      return { statusCode: 400 };
+    }
+    if (mode === "linkedCorrection") {
+      const exercise = db.findFirstRecordByFilter("paideuo_google_health_exercises", "exercise.displayName = 'Corrected'");
+      const saved = JSON.parse(exercise.getString("exercise"));
+      exercise.set("exercise", { ...saved, startedAt: "2026-01-06T02:00:05.000Z" });
+      db.save(exercise);
+    }
+    return { statusCode: 200, json: { dataPoints: [point(Date.parse("2026-01-06T02:00:10Z"), mode === "linkedCorrection" ? 200 : 123)] } };
+  }
   if (mode === "forbidden") return { statusCode: 403 };
   if (mode === "empty") return { statusCode: 200, json: {} };
   if (mode === "corrected") return { statusCode: 200, json: { dataPoints: [point(${start}, 140)] } };
@@ -5971,7 +6438,18 @@ const mockGoogle = (options, db) => {
   }
   return { statusCode: 200, json: { dataPoints: [point(${start})], nextPageToken: "next" } };
 };
+module.exports.mockGoogle = mockGoogle;
 `,
+          );
+          const exercises = path.join(hooksDir, "google-health-exercises.js");
+          fs.writeFileSync(
+            exercises,
+            fs
+              .readFileSync(exercises, "utf8")
+              .replace(
+                "$http.send(options)",
+                'require("./google-health-workout-check.js").mockGoogle(options, event.app)',
+              ),
           );
           fs.writeFileSync(
             path.join(hooksDir, "test-google-health-check.pb.js"),
@@ -5982,8 +6460,29 @@ routerAdd("POST", "/api/test/google-health-check-mode", (event) => {
   const { forOwner } = require(__hooks + "/google-health.js");
   const record = forOwner(event.app, userId) ?? new Record(collection);
   record.set("owner", userId);
+  record.set("health_user_id", "health-123");
   record.set("encrypted_refresh_token", $security.encrypt(mode, "${key}"));
   record.set("check_lease_until", leaseUntil);
+  event.app.save(record);
+  return event.noContent(204);
+}, $apis.requireSuperuserAuth());
+routerAdd("POST", "/api/test/google-health-legacy-recording", (event) => {
+  const record = event.app.findRecordById("paideuo_google_health_recordings", event.requestInfo().body.id);
+  record.set("content_hash", "");
+  event.app.save(record);
+  return event.noContent(204);
+}, $apis.requireSuperuserAuth());
+
+routerAdd("POST", "/api/test/google-health-auto-tick", (event) => {
+  require(__hooks + "/google-health-auto-sync.js").runDue(event.app);
+  return event.noContent(204);
+}, $apis.requireSuperuserAuth());
+
+routerAdd("POST", "/api/test/google-health-job-time", (event) => {
+  const { id, first, next } = event.requestInfo().body;
+  const record = event.app.findRecordById("paideuo_google_health_workout_checks", id);
+  record.set("auto_start_at", first);
+  record.set("auto_next_at", next);
   event.app.save(record);
   return event.noContent(204);
 }, $apis.requireSuperuserAuth());

@@ -89,3 +89,63 @@ test("heart-rate source selection prefers the largest series and breaks ties by 
     1,
   );
 });
+
+test("component offsets preserve milliseconds and anchor to the recording basis", async () => {
+  const { componentSections, formatRangeOffset, parseRangeOffset, sameRecordingBasis } =
+    await import("../../src/features/calendar/heart-rate-trace.ts");
+  assert.equal(formatRangeOffset(125067), "2:05.067");
+  assert.equal(parseRangeOffset("2:05.067"), 125067);
+  assert.equal(parseRangeOffset("0:00"), 0);
+  assert.equal(parseRangeOffset("0:60"), null);
+  assert.equal(parseRangeOffset("-1:05"), null);
+  assert.equal(parseRangeOffset("0:00.0001"), null);
+  const basis = { startedAt: 10000, stoppedAt: 35000, exerciseId: "run" };
+  const state = {
+    basis,
+    components: [{ key: "work", name: "Work" }],
+    saved: {
+      ranges: [
+        { componentKey: "work", startOffsetMs: 1000, endOffsetMs: 3000 },
+        { componentKey: "work", startOffsetMs: 8000, endOffsetMs: 11000 },
+      ],
+    },
+  };
+  assert.deepEqual(componentSections(state), [
+    { label: "Work", startedAt: 11000, stoppedAt: 13000 },
+    { label: "Work", startedAt: 18000, stoppedAt: 21000 },
+  ]);
+  assert.equal(sameRecordingBasis(basis, { ...basis, syncedAt: 45000 }), true);
+  assert.equal(sameRecordingBasis(basis, { ...basis, exerciseId: "another" }), false);
+});
+
+test("coverage clips short sample pairs and ignores gaps and isolated readings", async () => {
+  const { sectionHeartRates } = await import("../../src/features/calendar/heart-rate-trace.ts");
+  const sections = [
+    { label: "Work", startedAt: 1000, stoppedAt: 4000 },
+    { label: "Cooldown", startedAt: 4000, stoppedAt: 12000 },
+    { label: "Break", startedAt: 12000, stoppedAt: 16000 },
+  ];
+  const samples = [
+    [0, 90],
+    [2000, 125],
+    [4000, 132],
+    [11000, 145],
+  ];
+  const result = sectionHeartRates(samples, sections);
+  assert.deepEqual(
+    result.map(({ coverage }) => coverage),
+    [1, 0, 0],
+  );
+  assert.deepEqual(
+    result.map(({ stats }) => stats?.count),
+    [1, 2, undefined],
+  );
+  const sparse = sectionHeartRates(
+    [
+      [1100, 99],
+      [1600, 120],
+    ],
+    sections,
+  );
+  assert.equal(sparse[0].coverage, 1 / 6);
+});

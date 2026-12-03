@@ -337,6 +337,17 @@
         "required": false,
         "system": false,
         "type": "number"
+      },
+      {
+        "help": "",
+        "hidden": true,
+        "id": "json520627574",
+        "maxSize": 256,
+        "name": "auto_sync",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
       }
     ],
     "indexes": [
@@ -4084,10 +4095,52 @@
         "required": false,
         "system": false,
         "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": true,
+        "id": "number1903558408",
+        "max": null,
+        "min": null,
+        "name": "auto_start_at",
+        "onlyInt": true,
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "number"
+      },
+      {
+        "help": "",
+        "hidden": true,
+        "id": "number1426596254",
+        "max": null,
+        "min": null,
+        "name": "auto_next_at",
+        "onlyInt": true,
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "number"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": true,
+        "id": "text1012639247",
+        "max": 32,
+        "min": 0,
+        "name": "auto_link_revision",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
       }
     ],
     "indexes": [
-      "CREATE UNIQUE INDEX idx_google_health_workout_check ON paideuo_google_health_workout_checks (connection, session)"
+      "CREATE UNIQUE INDEX idx_google_health_workout_check ON paideuo_google_health_workout_checks (connection, session)",
+      "CREATE INDEX idx_google_health_auto_next ON paideuo_google_health_workout_checks (auto_next_at) WHERE auto_next_at > 0"
     ],
     "system": false
   },
@@ -4140,7 +4193,7 @@
         "minSelect": 0,
         "name": "session",
         "presentable": false,
-        "required": true,
+        "required": false,
         "system": false,
         "type": "relation"
       },
@@ -4154,10 +4207,370 @@
         "required": true,
         "system": false,
         "type": "json"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": true,
+        "id": "text484085629",
+        "max": 64,
+        "min": 0,
+        "name": "content_hash",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pbc_2665878249",
+        "help": "",
+        "hidden": false,
+        "id": "relation2933576988",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "exercise",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "relation"
       }
     ],
     "indexes": [
-      "CREATE UNIQUE INDEX idx_google_health_recording ON paideuo_google_health_recordings (owner, session)"
+      "CREATE UNIQUE INDEX idx_google_health_recording ON paideuo_google_health_recordings (owner, session) WHERE exercise = ''",
+      "CREATE UNIQUE INDEX idx_gh_exercise_recording ON paideuo_google_health_recordings (owner, exercise) WHERE exercise != ''"
+    ],
+    "system": false
+  },
+  {
+    "id": "pbc_2665878249",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "name": "paideuo_google_health_exercises",
+    "type": "base",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pai85380df53e11",
+        "help": "",
+        "hidden": false,
+        "id": "relation3479234172",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "owner",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text3768568803",
+        "max": 63,
+        "min": 0,
+        "name": "health_account",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text1359208124",
+        "max": 500,
+        "min": 0,
+        "name": "resource_name",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text3808834124",
+        "max": 10,
+        "min": 0,
+        "name": "civil_start_date",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text484085629",
+        "max": 64,
+        "min": 0,
+        "name": "content_hash",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text1725174055",
+        "max": 40,
+        "min": 0,
+        "name": "provider_updated_at",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json2933576988",
+        "maxSize": 8192,
+        "name": "exercise",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "json"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_google_health_exercise_identity ON paideuo_google_health_exercises (owner, health_account, resource_name)",
+      "CREATE INDEX idx_google_health_exercise_date ON paideuo_google_health_exercises (owner, health_account, civil_start_date)"
+    ],
+    "system": false
+  },
+  {
+    "id": "pbc_1016419689",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "name": "paideuo_google_health_exercise_links",
+    "type": "base",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pai85380df53e11",
+        "help": "",
+        "hidden": false,
+        "id": "relation3479234172",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "owner",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "paibfa2499da16e",
+        "help": "",
+        "hidden": false,
+        "id": "relation3494172116",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "session",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pbc_2665878249",
+        "help": "",
+        "hidden": false,
+        "id": "relation2933576988",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "exercise",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "select2744374011",
+        "maxSelect": 1,
+        "name": "state",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "select",
+        "values": ["automatic", "confirmed", "rejected", "unlinked"]
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text1835210188",
+        "max": 32,
+        "min": 0,
+        "name": "revision",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_gh_link_pair ON paideuo_google_health_exercise_links (owner, session, exercise)",
+      "CREATE UNIQUE INDEX idx_gh_link_session ON paideuo_google_health_exercise_links (owner, session) WHERE state = 'automatic' OR state = 'confirmed'",
+      "CREATE UNIQUE INDEX idx_gh_link_exercise ON paideuo_google_health_exercise_links (owner, exercise) WHERE state = 'automatic' OR state = 'confirmed'"
+    ],
+    "system": false
+  },
+  {
+    "id": "pbc_2143234208",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "name": "paideuo_heart_rate_component_ranges",
+    "type": "base",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pai85380df53e11",
+        "help": "",
+        "hidden": false,
+        "id": "relation3479234172",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "owner",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "paibfa2499da16e",
+        "help": "",
+        "hidden": false,
+        "id": "relation3494172116",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "session",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text1835210188",
+        "max": 32,
+        "min": 0,
+        "name": "revision",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json2379113783",
+        "maxSize": 1024,
+        "name": "basis",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json345878885",
+        "maxSize": 262144,
+        "name": "ranges",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_hr_component_ranges_workout ON paideuo_heart_rate_component_ranges (owner, session)"
     ],
     "system": false
   }

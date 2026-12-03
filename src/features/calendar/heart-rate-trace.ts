@@ -6,6 +6,7 @@ export type HeartRateRecording = {
   startedAt: number;
   stoppedAt: number;
   syncedAt: number;
+  exerciseId?: string;
   stale: boolean;
   series: {
     source: { id?: string; platform?: string; app?: string; device?: string };
@@ -51,17 +52,86 @@ export const recordingSections = (
     ? timing.sections
     : [];
 
-export const sectionHeartRates = (samples: Sample[], sections: WorkoutTiming["sections"]) => {
+type AnalysisSection = { label: string; startedAt: number; stoppedAt: number };
+
+export const sectionHeartRates = (samples: Sample[], sections: AnalysisSection[]) => {
   let index = 0;
   return sections.map((section) => {
     while (index < samples.length && samples[index][0] < section.startedAt) index++;
     const start = index;
     while (index < samples.length && samples[index][0] < section.stoppedAt) index++;
+    let covered = 0;
+    for (let pair = Math.max(0, start - 1); pair < index && pair + 1 < samples.length; pair++) {
+      const from = samples[pair][0];
+      const to = samples[pair + 1][0];
+      if (to - from <= gapMs) {
+        covered += Math.max(0, Math.min(to, section.stoppedAt) - Math.max(from, section.startedAt));
+      }
+    }
     return {
       section,
       stats: summarizeHeartRate(samples.slice(start, index), section.startedAt, section.stoppedAt),
+      coverage:
+        section.stoppedAt > section.startedAt
+          ? covered / (section.stoppedAt - section.startedAt)
+          : 0,
     };
   });
+};
+
+export type ComponentRange = {
+  componentKey: string;
+  startOffsetMs: number;
+  endOffsetMs: number;
+};
+
+export type RecordingBasis = { startedAt: number; stoppedAt: number; exerciseId: string | null };
+
+export type ComponentRangeState = {
+  basis: RecordingBasis;
+  current: boolean;
+  components: { key: string; name: string }[];
+  saved: {
+    basis: RecordingBasis;
+    revision: string;
+    ranges: ComponentRange[];
+    stale: boolean;
+  } | null;
+};
+
+export const sameRecordingBasis = (basis: RecordingBasis, recording: HeartRateRecording) =>
+  basis.startedAt === recording.startedAt &&
+  basis.stoppedAt === recording.stoppedAt &&
+  basis.exerciseId === (recording.exerciseId ?? null);
+
+export const componentSections = (state: ComponentRangeState): AnalysisSection[] => {
+  const labels = new Map(state.components.map(({ key, name }) => [key, name]));
+  return (state.saved?.ranges ?? []).flatMap(({ componentKey, startOffsetMs, endOffsetMs }) => {
+    const label = labels.get(componentKey);
+    return label === undefined
+      ? []
+      : [
+          {
+            startedAt: state.basis.startedAt + startOffsetMs,
+            stoppedAt: state.basis.startedAt + endOffsetMs,
+            label,
+          },
+        ];
+  });
+};
+
+export const parseRangeOffset = (input: string) => {
+  const match = /^(\d+):([0-5]\d)(?:\.(\d{1,3}))?$/.exec(input.trim());
+  if (!match) return null;
+  const time =
+    Number(match[1]) * 60000 + Number(match[2]) * 1000 + Number((match[3] ?? "").padEnd(3, "0"));
+  return Number.isSafeInteger(time) ? time : null;
+};
+
+export const formatRangeOffset = (ms: number) => {
+  const seconds = Math.floor(ms / 1000);
+  const millis = ms % 1000;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}${millis ? "." + String(millis).padStart(3, "0") : ""}`;
 };
 
 export const heartRateTrace = (

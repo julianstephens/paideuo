@@ -6,6 +6,7 @@ import { ConfirmationDialog } from "../../components/ConfirmationDialog";
 import { Disclosure, Notice } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
 
+import { GoogleHealthExerciseLink } from "./GoogleHealthExerciseLink";
 import { HeartRateTrace } from "./HeartRateTrace";
 import type { WorkoutTiming } from "./WorkoutTimer";
 
@@ -32,6 +33,7 @@ type CheckStatus = {
   available: boolean;
   connected: boolean;
   eligible: boolean;
+  nextSyncAt: number | null;
   recording: (RecordingCoverage & { syncedAt: number; stale: boolean }) | null;
   summary: {
     attemptedAt: number;
@@ -69,15 +71,13 @@ export const HeartRateCheck = ({
     queryKey: key,
     queryFn: ({ signal }) => apiRequest<CheckStatus>(endpoint + "/check", "GET", undefined, signal),
     retry: false,
+    refetchInterval: (query) => (query.state.data?.nextSyncAt ? 15000 : false),
   });
   const check = useMutation({
     mutationFn: () => apiRequest<CheckStatus>(endpoint + "/check", "POST"),
     onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: key });
       client.setQueryData(key, result);
-      if (result.summary?.outcome === "samples_found") {
-        await client.cancelQueries({ queryKey: traceKey });
-        await client.invalidateQueries({ queryKey: traceKey });
-      }
     },
   });
   const remove = useMutation({
@@ -85,7 +85,7 @@ export const HeartRateCheck = ({
     onSuccess: async () => {
       await client.cancelQueries({ queryKey: key });
       client.setQueryData<CheckStatus>(key, (previous) =>
-        previous ? { ...previous, recording: null } : undefined,
+        previous ? { ...previous, recording: null, nextSyncAt: null } : undefined,
       );
       setTraceOpen(false);
       client.removeQueries({ queryKey: traceKey });
@@ -100,7 +100,12 @@ export const HeartRateCheck = ({
     summary?.outcome === "reconnect_required" ||
     summary?.outcome === "permission_denied";
 
-  if (status.data && !recording && (!status.data.available || !status.data.eligible)) return null;
+  if (
+    status.data &&
+    !recording &&
+    (!status.data.available || (!status.data.eligible && !status.data.connected))
+  )
+    return null;
   return (
     <Stack gap="1" align="stretch" minW="0" fontSize="sm">
       {status.isPending && <Text role="status">Loading heart-rate sync status…</Text>}
@@ -120,6 +125,16 @@ export const HeartRateCheck = ({
       )}
       {check.isError && (
         <Notice role="alert">{errorMessage(check.error, "Unable to sync heart rate.")}</Notice>
+      )}
+      {status.data?.connected && status.data.available && (
+        <GoogleHealthExerciseLink
+          ownerId={ownerId}
+          sessionId={sessionId}
+          endpoint={endpoint + "/exercise-link"}
+        />
+      )}
+      {status.data?.nextSyncAt && (
+        <Text role="status">Next automatic sync {dateTime(status.data.nextSyncAt)}.</Text>
       )}
       {summary && (
         <Text role="status">
@@ -144,13 +159,16 @@ export const HeartRateCheck = ({
             </>
           )}
           {recording.stale && (
-            <Notice>This recording belongs to an earlier workout timer window.</Notice>
+            <Notice>
+              This recording belongs to an earlier time window. Sync again to update it.
+            </Notice>
           )}
           <Disclosure label="Heart rate" onToggle={setTraceOpen}>
             {traceOpen && (
               <HeartRateTrace
-                queryKey={traceKey}
+                queryKey={[...traceKey, String(recording.syncedAt)]}
                 endpoint={endpoint + "/recording"}
+                rangesEndpoint={endpoint + "/component-ranges"}
                 timing={timing}
               />
             )}
