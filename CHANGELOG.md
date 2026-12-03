@@ -1,3 +1,7 @@
+## v0.10.2
+
+- Add heart rate information display to completed workouts
+
 ## v0.10.1
 
 - Add workout heart rate storage

@@ -3,8 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { ConfirmationDialog } from "../../components/ConfirmationDialog";
-import { Notice } from "../../components/ui";
+import { Disclosure, Notice } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
+
+import { HeartRateTrace } from "./HeartRateTrace";
+import type { WorkoutTiming } from "./WorkoutTimer";
 
 const outcomes = {
   samples_found: "Heart-rate samples found.",
@@ -45,11 +48,21 @@ type CheckStatus = {
 
 const dateTime = (time: number) => new Date(time).toLocaleString();
 
-export const HeartRateCheck = ({ ownerId, sessionId }: { ownerId: string; sessionId: string }) => {
+export const HeartRateCheck = ({
+  ownerId,
+  sessionId,
+  timing,
+}: {
+  ownerId: string;
+  sessionId: string;
+  timing?: WorkoutTiming;
+}) => {
   const client = useQueryClient();
   const removeButton = useRef<HTMLButtonElement>(null);
   const syncButton = useRef<HTMLButtonElement>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const traceKey = ["google-health-recording", ownerId, sessionId];
   const key = ["google-health-workout-check", ownerId, sessionId];
   const endpoint = `/api/paideuo/v1/google-health/workouts/${encodeURIComponent(sessionId)}`;
   const status = useQuery({
@@ -59,11 +72,23 @@ export const HeartRateCheck = ({ ownerId, sessionId }: { ownerId: string; sessio
   });
   const check = useMutation({
     mutationFn: () => apiRequest<CheckStatus>(endpoint + "/check", "POST"),
-    onSuccess: (result) => client.setQueryData(key, result),
+    onSuccess: async (result) => {
+      client.setQueryData(key, result);
+      if (result.summary?.outcome === "samples_found") {
+        await client.cancelQueries({ queryKey: traceKey });
+        await client.invalidateQueries({ queryKey: traceKey });
+      }
+    },
   });
   const remove = useMutation({
     mutationFn: () => apiRequest<void>(endpoint + "/recording", "DELETE"),
     onSuccess: async () => {
+      await client.cancelQueries({ queryKey: key });
+      client.setQueryData<CheckStatus>(key, (previous) =>
+        previous ? { ...previous, recording: null } : undefined,
+      );
+      setTraceOpen(false);
+      client.removeQueries({ queryKey: traceKey });
       await client.invalidateQueries({ queryKey: key });
       syncButton.current?.focus();
     },
@@ -77,11 +102,12 @@ export const HeartRateCheck = ({ ownerId, sessionId }: { ownerId: string; sessio
 
   if (status.data && !recording && (!status.data.available || !status.data.eligible)) return null;
   return (
-    <Stack gap="1" align="start" fontSize="sm">
+    <Stack gap="1" align="stretch" minW="0" fontSize="sm">
       {status.isPending && <Text role="status">Loading heart-rate sync status…</Text>}
       {status.isError && <Notice role="alert">Unable to load heart-rate sync status.</Notice>}
       {status.data?.available && status.data.connected && status.data.eligible && (
         <Button
+          alignSelf="start"
           ref={syncButton}
           size="sm"
           variant="outline"
@@ -105,17 +131,32 @@ export const HeartRateCheck = ({ ownerId, sessionId }: { ownerId: string; sessio
       {recording && (
         <>
           <Text>
-            Saved {dateTime(recording.syncedAt)} · {recording.sampleCount} samples
+            Saved {dateTime(recording.syncedAt)}
+            {!traceOpen && ` · ${recording.sampleCount} samples`}
           </Text>
-          <Text>
-            Observed sample span {dateTime(recording.firstSampleAt)} to{" "}
-            {dateTime(recording.lastSampleAt)}
-          </Text>
-          {recording.sources.length > 0 && <Text>Sources {recording.sources.join(", ")}</Text>}
+          {!traceOpen && (
+            <>
+              <Text>
+                Observed sample span {dateTime(recording.firstSampleAt)} to{" "}
+                {dateTime(recording.lastSampleAt)}
+              </Text>
+              {recording.sources.length > 0 && <Text>Sources {recording.sources.join(", ")}</Text>}
+            </>
+          )}
           {recording.stale && (
             <Notice>This recording belongs to an earlier workout timer window.</Notice>
           )}
+          <Disclosure label="Heart rate" onToggle={setTraceOpen}>
+            {traceOpen && (
+              <HeartRateTrace
+                queryKey={traceKey}
+                endpoint={endpoint + "/recording"}
+                timing={timing}
+              />
+            )}
+          </Disclosure>
           <Button
+            alignSelf="start"
             ref={removeButton}
             size="sm"
             variant="outline"
@@ -144,7 +185,7 @@ export const HeartRateCheck = ({ ownerId, sessionId }: { ownerId: string; sessio
         />
       )}
       {status.data?.available && needsSettings && (
-        <Link asChild variant="underline">
+        <Link asChild variant="underline" alignSelf="start">
           <RouterLink to="/settings">Google Health settings</RouterLink>
         </Link>
       )}

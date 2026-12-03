@@ -1168,7 +1168,12 @@ const SessionDetail = ({
                           componentResults={session.componentResults}
                           prescription={prescription}
                         />
-                        <HeartRateCheck ownerId={ownerId} sessionId={session.id} />
+                        <HeartRateCheck
+                          key={session.id}
+                          ownerId={ownerId}
+                          sessionId={session.id}
+                          timing={session.completion?.timing}
+                        />
                       </Box>
                     )}
                     <Stack gap="2">

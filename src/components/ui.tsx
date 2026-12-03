@@ -62,8 +62,22 @@ export const FormField = chakra("label", {
   base: { display: "grid", gap: "1.5", fontSize: "sm", fontWeight: "medium" },
 });
 
-export const Disclosure = ({ label, children }: { label: string; children: ReactNode }) => (
-  <Box as="details" minW="0">
+export const Disclosure = ({
+  label,
+  children,
+  onToggle,
+}: {
+  label: string;
+  children: ReactNode;
+  onToggle?: (open: boolean) => void;
+}) => (
+  <Box
+    as="details"
+    minW="0"
+    onToggle={(event) => {
+      if (event.currentTarget instanceof HTMLDetailsElement) onToggle?.(event.currentTarget.open);
+    }}
+  >
     <Box
       as="summary"
       cursor="pointer"
