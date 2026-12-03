@@ -118,6 +118,22 @@ source.require = (id) => {
   if (id === path.join(__hooks, "workout-prescriptions.js")) {
     return (prescription) => prescription;
   }
+  if (id === path.join(__hooks, "calendar-sessions.js")) {
+    return {
+      ownerFilter: (prefix = "") =>
+        `((${prefix}schedule = '' && ${prefix}owner = {:owner}) || ${prefix}schedule.program.owner = {:owner})`,
+      completionCollection: "paideuo_session_completions",
+      completionData: (record) =>
+        record
+          ? {
+              completedDate: record.getString("completed_date"),
+              actualDurationMin: JSON.parse(record.getString("actual_duration_min") || "null"),
+              sessionRpe: JSON.parse(record.getString("session_rpe") || "null"),
+              notes: record.getString("notes"),
+            }
+          : null,
+    };
+  }
   throw new Error(`Unexpected require: ${id}`);
 };
 source._compile(fs.readFileSync(filename, "utf8"), filename);
@@ -262,6 +278,8 @@ test("one-off workout CRUD behavior", () => {
   const fetched = callTool(evt, principal, "get_workout", { id: created.id });
   assert.equal(fetched.id, created.id);
   assert.equal(fetched.scheduledDate, "2026-01-11");
+  assert.equal(fetched.actualDurationMin, null);
+  assert.equal(fetched.completion, null);
 
   const deleted = callTool(evt, principal, "delete_one_off_workout", { id: created.id });
   assert.deepEqual(deleted, { id: created.id, deleted: true });
@@ -269,4 +287,59 @@ test("one-off workout CRUD behavior", () => {
     () => callTool(evt, principal, "get_workout", { id: created.id }),
     /Workout not found/,
   );
+});
+
+test("get_workout resolves program-scheduled sessions by schedule ownership", () => {
+  const principal = credentials.servicePrincipalFromEvent();
+  const scheduled = new Record("paideuo_scheduled_sessions", {
+    id: "program-session",
+    schedule: "schedule-1",
+    owner: "",
+    deleted: false,
+    scheduled_date: "2026-01-11",
+    timezone: "UTC",
+    status: "planned",
+    prescription_snapshot: { title: "Strength B", components: [] },
+  });
+  const completion = new Record("paideuo_session_completions", {
+    id: "completion-1",
+    session: scheduled.id,
+    completed_date: "2026-01-11",
+    actual_duration_min: 74,
+    session_rpe: 8,
+    notes: "Strong session.",
+  });
+  const evt = {
+    app: {
+      runInTransaction: (callback) =>
+        callback({
+          findRecordsByFilter: (collection, filter, _sort, _skip, _limit, params) => {
+            if (
+              collection === "paideuo_session_completions" &&
+              filter.includes("session = {:session}") &&
+              params.session === scheduled.id
+            ) {
+              return [completion];
+            }
+            if (
+              filter.includes("schedule.program.owner = {:owner}") &&
+              filter.includes("id = {:id}") &&
+              params.id === scheduled.id &&
+              params.owner === principal.ownerId
+            ) {
+              return [scheduled];
+            }
+            return [];
+          },
+        }),
+    },
+  };
+  const fetched = callTool(evt, principal, "get_workout", { id: scheduled.id });
+  assert.equal(fetched.id, scheduled.id);
+  assert.equal(fetched.prescription.title, "Strength B");
+  assert.equal(fetched.completedDate, "2026-01-11");
+  assert.equal(fetched.actualDurationMin, 74);
+  assert.equal(fetched.sessionRpe, 8);
+  assert.equal(fetched.completionNotes, "Strong session.");
+  assert.equal(fetched.completion.actualDurationMin, 74);
 });

@@ -391,13 +391,18 @@ const makeDraftDocument = (args) => ({
   },
 });
 
-const presentWorkout = (row) => {
+const presentWorkout = (row, completion = null) => {
   const snapshot = JSON.parse(row.getString("prescription_snapshot") || "{}");
   return {
     id: row.id,
     scheduledDate: row.getString("scheduled_date"),
     timezone: row.getString("timezone"),
     status: row.getString("status"),
+    completedDate: completion?.completedDate ?? null,
+    actualDurationMin: completion?.actualDurationMin ?? null,
+    sessionRpe: completion?.sessionRpe ?? null,
+    completionNotes: completion?.notes ?? null,
+    completion,
     prescription: {
       title: snapshot.title || "",
       sessionType: snapshot.sessionType || "other",
@@ -444,16 +449,22 @@ const listWorkouts = (event, principal, args) => {
 const getWorkout = (event, principal, args) => {
   requireScope(principal, "workouts:read");
   if (!args.id) throw rpcError(-32602, "Provide a workout id.");
+  const { ownerFilter, completionCollection, completionData } = require(
+    __hooks + "/calendar-sessions.js",
+  );
   let workout = null;
   event.app.runInTransaction((tx) => {
     const record = find(
       tx,
       "paideuo_scheduled_sessions",
-      "id = {:id} && owner = {:owner} && deleted = false",
+      ownerFilter() + " && id = {:id} && deleted = false",
       { id: args.id, owner: principal.ownerId },
     )[0];
     if (!record) throw rpcError(404, "Workout not found.");
-    workout = presentWorkout(record);
+    const completion = find(tx, completionCollection, "session = {:session}", {
+      session: record.id,
+    })[0];
+    workout = presentWorkout(record, completionData(completion ?? null));
   });
   return workout;
 };

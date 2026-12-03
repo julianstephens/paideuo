@@ -1,3 +1,8 @@
+## v0.8.7
+
+- Fix MCP `get_workout` lookup for program-scheduled sessions
+- Add workout completion details to MCP `get_workout` responses
+
 ## v0.8.6
 
 - Fix bug where projected macros were not displayed
