@@ -3629,6 +3629,16 @@ test("Google Health links only verified profiles and keeps credentials private",
       assert.deepEqual(await getStatus(other), { available: true, connected: false });
       await assert.rejects(start(), { status: 400 });
       await assert.rejects(complete(client, second.state, "linked"), { status: 400 });
+      const reconnect = await client.send(endpoint + "/start", {
+        method: "POST",
+        body: { reconnect: true },
+      });
+      const reconnectChallenge = new URL(reconnect.authorizationUrl).searchParams.get(
+        "code_challenge",
+      );
+      assert.deepEqual(await complete(client, reconnect.state, "linked-" + reconnectChallenge), {
+        connected: true,
+      });
       await assert.rejects(client.collection(collection).getList(), { status: 403 });
       const stored = await admin.send("/api/test/google-health-storage", {
         method: "POST",
@@ -5760,4 +5770,148 @@ test("workout timer persists sections and drives actual duration and session loa
     assert.equal(edited.completion.actualDurationMin, 2);
     assert.deepEqual(edited.completion.timing, saved.completion.timing);
   });
+});
+
+test("Google Health workout checks are owner-scoped, paginated, and preserve coverage on failure", async () => {
+  const key = "0123456789abcdefghijklmnopqrstuv";
+  const date = "2026-01-05";
+  const start = Date.parse(date + "T12:00:00.500Z");
+  const stop = start + 60000;
+  await withPocketBase(
+    async ({ admin, baseUrl }) => {
+      const { client, userId } = await createAuthedUser(admin, baseUrl, "check-owner");
+      const { client: other } = await createAuthedUser(admin, baseUrl, "check-other");
+      const calendar = "/api/paideuo/calendar";
+      const { id } = await client.send(calendar + "/sessions", {
+        method: "POST",
+        body: {
+          scheduledDate: date,
+          timezone: "UTC",
+          operationId: crypto.randomUUID(),
+          prescription: { title: "Timed workout", sessionType: "strength" },
+        },
+      });
+      const endpoint = `/api/paideuo/v1/google-health/workouts/${id}/check`;
+      const run = () => client.send(endpoint, { method: "POST" });
+      const configure = (mode, leaseUntil = 0) =>
+        admin.send("/api/test/google-health-check-mode", {
+          method: "POST",
+          body: { userId, mode, leaseUntil },
+        });
+      await assert.rejects(other.send(endpoint), { status: 404 });
+      await assert.rejects(other.send(endpoint, { method: "POST" }), { status: 404 });
+      await assert.rejects(run(), { status: 400 });
+
+      const [session] = await client.send(`${calendar}?start=${date}&end=${date}`);
+      await client.send(`${calendar}/sessions/${id}/execution`, {
+        method: "PATCH",
+        body: {
+          action: "complete",
+          revision: session.revision,
+          completion: {
+            completedDate: date,
+            timing: { startedAt: start, stoppedAt: stop, sections: [] },
+          },
+        },
+      });
+      assert.deepEqual(await client.send(endpoint), {
+        available: true,
+        connected: false,
+        summary: null,
+      });
+      await assert.rejects(run(), { status: 400 });
+      await configure("success", Date.now() + 60000);
+      await assert.rejects(run(), { status: 409 });
+      await configure("success", Date.now() - 1000);
+      const { summary } = await run();
+      assert.equal(summary.outcome, "samples_found");
+      assert.deepEqual(summary.lastSuccess, {
+        completedAt: summary.lastSuccess.completedAt,
+        sampleCount: 2,
+        firstSampleAt: start,
+        lastSampleAt: stop - 1000,
+        sources: ["HEALTH_CONNECT · example.recorder"],
+      });
+      assert.deepEqual((await client.send(endpoint)).summary, summary);
+      for (const [mode, outcome] of [
+        ["incomplete", "incomplete"],
+        ["revoked", "reconnect_required"],
+        ["forbidden", "permission_denied"],
+      ]) {
+        await configure(mode);
+        const { summary: failed } = await run();
+        assert.equal(failed.outcome, outcome);
+        assert.deepEqual(failed.lastSuccess, summary.lastSuccess);
+      }
+      await configure("empty");
+      const { summary: empty } = await run();
+      assert.equal(empty.outcome, "empty");
+      assert.equal(empty.lastSuccess.sampleCount, 0);
+      assert.equal(empty.lastSuccess.firstSampleAt, null);
+      const checks = "paideuo_google_health_workout_checks";
+      assert.equal((await admin.collection(checks).getFullList()).length, 1);
+      await assert.rejects(client.collection(checks).getList(), { status: 403 });
+    },
+    {
+      env: {
+        PAIDEUO_GOOGLE_HEALTH_ORIGIN: "https://paideuo.example.com",
+        PAIDEUO_GOOGLE_HEALTH_CLIENT_ID: "test-client",
+        PAIDEUO_GOOGLE_HEALTH_CLIENT_SECRET: "test-secret",
+        PAIDEUO_GOOGLE_HEALTH_ENCRYPTION_KEY: key,
+      },
+      prepareHooks: (hooksDir) => {
+        const hook = path.join(hooksDir, "google-health-workout-check.js");
+        fs.writeFileSync(
+          hook,
+          fs.readFileSync(hook, "utf8").replace("$http.send(options)", "mockGoogle(options)") +
+            `
+const point = (time) => ({
+  heartRate: { sampleTime: { physicalTime: new Date(time).toISOString() }, beatsPerMinute: "123" },
+  dataSource: { platform: "HEALTH_CONNECT", application: { packageName: "example.recorder" } },
+});
+let rateLimited = false;
+const mockGoogle = (options) => {
+  if (options.url === "https://oauth2.googleapis.com/token") {
+    const mode = options.body.match(/refresh_token=(\\w+)$/)?.[1];
+    if (mode === "revoked") return { statusCode: 400, json: { error: "invalid_grant" } };
+    return { statusCode: 200, json: { access_token: mode } };
+  }
+  const mode = options.headers.Authorization.slice(7);
+  if (mode === "forbidden") return { statusCode: 403 };
+  if (mode === "empty") return { statusCode: 200, json: {} };
+  const filter = decodeURIComponent(options.url.split("filter=")[1].split("&")[0]);
+  if (filter !== 'heart_rate.sample_time.physical_time >= "${new Date(start).toISOString()}" AND heart_rate.sample_time.physical_time < "${new Date(stop).toISOString()}"') {
+    return { statusCode: 400 };
+  }
+  if (options.url.endsWith("pageToken=next")) {
+    if (mode === "success" && !rateLimited) {
+      rateLimited = true;
+      return { statusCode: 429, headers: { "Retry-After": ["0"] } };
+    }
+    if (mode === "incomplete") return { statusCode: 429, headers: { "Retry-After": ["60"] } };
+    return { statusCode: 200, json: { dataPoints: [point(${start}), point(${stop} - 1000), point(${stop})] } };
+  }
+  return { statusCode: 200, json: { dataPoints: [point(${start})], nextPageToken: "next" } };
+};
+`,
+        );
+        fs.writeFileSync(
+          path.join(hooksDir, "test-google-health-check.pb.js"),
+          `
+routerAdd("POST", "/api/test/google-health-check-mode", (event) => {
+  const { userId, mode, leaseUntil } = event.requestInfo().body;
+  const collection = event.app.findCollectionByNameOrId("paideuo_google_health_connections");
+  const { forOwner } = require(__hooks + "/google-health.js");
+  const record = forOwner(event.app, userId) ?? new Record(collection);
+  record.set("owner", userId);
+  record.set("encrypted_refresh_token", $security.encrypt(mode, "${key}"));
+  record.set("check_lease_until", leaseUntil);
+  event.app.save(record);
+  return event.noContent(204);
+}, $apis.requireSuperuserAuth());
+`,
+        );
+      },
+    },
+  );
 });

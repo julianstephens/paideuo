@@ -71,6 +71,7 @@ import {
   completionDraftKey,
   hasCompletionDraft,
 } from "./SessionCompletion";
+import { HeartRateCheck } from "./HeartRateCheck";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
 import { WorkoutDialog } from "./WorkoutDialog";
 
@@ -1167,6 +1168,9 @@ const SessionDetail = ({
                           componentResults={session.componentResults}
                           prescription={prescription}
                         />
+                        {session.completion?.timing && (
+                          <HeartRateCheck ownerId={ownerId} sessionId={session.id} />
+                        )}
                       </Box>
                     )}
                     <Stack gap="2">

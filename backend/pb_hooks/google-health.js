@@ -57,7 +57,10 @@ const start = (event) => {
   event.app.runInTransaction((tx) => {
     const connection =
       forOwner(tx, event.auth.id) || new Record(tx.findCollectionByNameOrId(collection));
-    if (connection.getString("encrypted_refresh_token")) {
+    if (
+      connection.getString("encrypted_refresh_token") &&
+      event.requestInfo().body.reconnect !== true
+    ) {
       throw new BadRequestError("Google Health is already connected.");
     }
     connection.set("owner", event.auth.id);
@@ -189,6 +192,12 @@ const complete = (event) => {
     ) {
       throw new BadRequestError("This Google Health connection attempt has expired. Try again.");
     }
+    const linkedUser = connection.getString("health_user_id");
+    if (linkedUser && linkedUser !== healthUserId) {
+      throw new BadRequestError(
+        "Reconnect using the Google Health account already linked to Paideuo.",
+      );
+    }
     connection.set("health_user_id", healthUserId);
     connection.set("encrypted_refresh_token", encryptedToken);
     connection.set("state_hash", "");
@@ -198,4 +207,4 @@ const complete = (event) => {
   return event.json(200, { connected: true });
 };
 
-module.exports = { status, start, complete };
+module.exports = { status, start, complete, configuration, forOwner, form };

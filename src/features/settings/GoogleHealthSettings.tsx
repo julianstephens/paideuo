@@ -69,13 +69,14 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
     void complete();
   }, [ownerId, queryClient, search, setSearch]);
 
-  const connect = async () => {
+  const connect = async (reconnect = false) => {
     setError(null);
     setBusy(true);
     try {
       const result = await apiRequest<{ state: string; authorizationUrl: string }>(
         `${endpoint}/start`,
         "POST",
+        { reconnect },
       );
       sessionStorage.setItem(storageKey(ownerId), result.state);
       window.location.assign(result.authorizationUrl);
@@ -105,6 +106,11 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
       )}
       {(status.isPending || busy) && <Notice role="status">Checking Google Health…</Notice>}
       {status.data?.connected && <Text role="status">Connected</Text>}
+      {status.data?.connected && status.data.available && (
+        <Button variant="outline" disabled={busy} onClick={() => void connect(true)}>
+          Reconnect Google Health
+        </Button>
+      )}
       {status.data &&
         !status.data.connected &&
         (status.data.available ? (

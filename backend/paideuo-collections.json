@@ -309,6 +309,34 @@
         "required": false,
         "system": false,
         "type": "number"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": true,
+        "id": "text2090682199",
+        "max": 0,
+        "min": 0,
+        "name": "check_lease",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "help": "",
+        "hidden": true,
+        "id": "number3968589124",
+        "max": null,
+        "min": null,
+        "name": "check_lease_until",
+        "onlyInt": true,
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "number"
       }
     ],
     "indexes": [
@@ -3991,6 +4019,76 @@
       }
     ],
     "indexes": ["CREATE INDEX idx_routines_owner_name ON paideuo_routines (owner, name)"],
+    "system": false
+  },
+  {
+    "id": "pbc_1294867460",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "name": "paideuo_google_health_workout_checks",
+    "type": "base",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pbc_2762544848",
+        "help": "",
+        "hidden": false,
+        "id": "relation704082790",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "connection",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "paibfa2499da16e",
+        "help": "",
+        "hidden": false,
+        "id": "relation3494172116",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "session",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json3458754147",
+        "maxSize": 65536,
+        "name": "summary",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_google_health_workout_check ON paideuo_google_health_workout_checks (connection, session)"
+    ],
     "system": false
   }
 ]

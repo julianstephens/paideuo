@@ -1,3 +1,7 @@
+## v0.10.0
+
+- Add workout heart rate sync
+
 ## v0.9.0
 
 - Add nutrition dashboard
