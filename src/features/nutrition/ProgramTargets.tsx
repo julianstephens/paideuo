@@ -229,7 +229,9 @@ const TargetEditor = ({
           <TargetValues target={resolved.data} showSources />
           {resolved.data?.active && (
             <Button asChild variant="outline">
-              <Link to={`/nutrition?program=${program.id}&date=${preview}`}>Open meal planner</Link>
+              <Link to={`/nutrition/planner?program=${program.id}&date=${preview}`}>
+                Open meal planner
+              </Link>
             </Button>
           )}
           <Button asChild variant="outline">

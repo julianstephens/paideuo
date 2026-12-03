@@ -41,11 +41,14 @@ const send = <T>(path: string, input: object, signal?: AbortSignal) =>
 
 export const consumedKey = (owner: string) => ["nutrition", "consumed", owner] as const;
 
-export type NutritionDaySummary = {
-  date: string;
+export type MealNutritionTotals = {
   planned: NutritionTotals;
   consumed: NutritionTotals;
   projected: NutritionTotals;
+};
+export type NutritionDaySummary = MealNutritionTotals & {
+  date: string;
+  meals?: (MealNutritionTotals & { meal: string | null })[];
   target: EffectiveTarget;
   targetProgramId?: string;
 };
@@ -59,10 +62,11 @@ export const consumedApi = {
     programId: string | undefined,
     signal: AbortSignal,
     autoTargets?: boolean,
+    includeMeals?: boolean,
   ) =>
     send<{ days: NutritionDaySummary[] }>(
       "days/summary_range",
-      { startDate, endDate, programId, autoTargets },
+      { startDate, endDate, programId, autoTargets, includeMeals },
       signal,
     ),
   list: async (filter: { date: string } | { plannedId: string }, signal: AbortSignal) => {

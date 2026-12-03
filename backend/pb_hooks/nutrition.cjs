@@ -458,7 +458,32 @@ const entriesByDate = (db, kind, owner, start, end) => {
   return grouped;
 };
 
-const readDailyNutrition = (db, owner, { startDate, endDate, programId, autoTargets }) => {
+const summarizeMeals = (planned, consumed, unlogged) => {
+  const groups = new Map();
+  for (const [kind, entries] of [
+    ["planned", planned],
+    ["consumed", consumed],
+    ["projected", [...consumed, ...unlogged]],
+  ]) {
+    for (const entry of entries) {
+      const meal = entry.meal?.trim() || null;
+      if (!groups.has(meal)) groups.set(meal, { planned: [], consumed: [], projected: [] });
+      groups.get(meal)[kind].push(entry);
+    }
+  }
+  return Array.from(groups, ([meal, entries]) => ({
+    meal,
+    planned: summarize(entries.planned),
+    consumed: summarize(entries.consumed),
+    projected: summarize(entries.projected),
+  }));
+};
+
+const readDailyNutrition = (
+  db,
+  owner,
+  { startDate, endDate, programId, autoTargets, includeMeals },
+) => {
   const start = civilDate(startDate).getTime();
   const end = civilDate(endDate).getTime();
   const context = targetContext(db, owner, programId);
@@ -486,13 +511,15 @@ const readDailyNutrition = (db, owner, { startDate, endDate, programId, autoTarg
     const unloggedEntries = plannedEntries
       .filter(({ id }) => !loggedPlanIds.has(id))
       .map(({ data }) => data);
+    const plannedData = plannedEntries.map(({ data }) => data);
     days.push({
       date,
       target: match?.target ?? effective(context, day),
       ...(match && { targetProgramId: match.id }),
-      planned: summarize(plannedEntries.map(({ data }) => data)),
+      planned: summarize(plannedData),
       consumed: summarize(consumedEntries),
       projected: summarize([...consumedEntries, ...unloggedEntries]),
+      ...(includeMeals && { meals: summarizeMeals(plannedData, consumedEntries, unloggedEntries) }),
     });
   }
   return { days };

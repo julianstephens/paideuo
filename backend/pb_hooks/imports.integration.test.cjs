@@ -1067,6 +1067,16 @@ test("PocketBase-backed hierarchy imports are transactional and schedule-safe", 
     assert.ok((await toggleCalories(false)).disabled.includes("calories"));
     assert.equal((await writeNutrition({ calories: null })).calories, 2100);
     assert.ok(!(await toggleCalories(true)).disabled.includes("calories"));
+    const setNutritionView = (planNutritionView) =>
+      owner.client.send(preferencesPath, {
+        method: "PUT",
+        body: { group: "planNutritionView", planNutritionView },
+      });
+    assert.equal((await owner.client.send(preferencesPath)).planNutritionView, "dashboard");
+    await assert.rejects(() => setNutritionView("invalid"), { status: 400 });
+    assert.equal((await setNutritionView("planner")).planNutritionView, "planner");
+    assert.equal((await toggleCalories(true)).planNutritionView, "planner");
+    assert.equal((await owner.client.send(preferencesPath)).planNutritionView, "planner");
     await assert.rejects(() => writeNutrition({ energy: 6 }), { status: 400 });
     const checkInPatch = { recovery: { sleepHours: null } };
     const patched = await submitCheckIn(checkInPatch, "domain-check-in-patch");
@@ -4895,7 +4905,13 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
     const planned = await http("planned.create", {
       operationId: "plan",
       externalId: "plan",
-      data: { date, timezone, quantity: 2, source: { kind: "bank", foodId: bank.id } },
+      data: {
+        date,
+        timezone,
+        quantity: 2,
+        meal: "Breakfast",
+        source: { kind: "bank", foodId: bank.id },
+      },
     });
     await http("foods.update", {
       operationId: "bank-edit",
@@ -4912,6 +4928,7 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
       externalId: "first",
       data: {
         quantity: 1.5,
+        meal: "Lunch",
         source: { kind: "planned" },
         plannedId: planned.id,
         consumedAt: "2026-11-02T04:30:00Z",
@@ -4975,6 +4992,30 @@ test("consumed nutrition logs and batches share production HTTP and MCP contract
     const calendar = await http("days.summary_range", range);
     assert.deepEqual((await mcp("days.summary_range", range, reader)).structuredContent, calendar);
     assert.deepEqual(calendar.days[0], totals);
+    assert.ok(calendar.days.every((day) => !Object.hasOwn(day, "meals")));
+    const mealRange = { ...range, includeMeals: true };
+    const byMeal = await http("days.summary_range", mealRange);
+    assert.deepEqual(
+      (await mcp("days.summary_range", mealRange, reader)).structuredContent,
+      byMeal,
+    );
+    const { meals, ...wholeDay } = byMeal.days[0];
+    assert.deepEqual(wholeDay, totals);
+    const breakfast = meals.find(({ meal }) => meal === "Breakfast");
+    assert.deepEqual(breakfast.planned.macros.calories, { subtotal: 200, knownCount: 1 });
+    assert.deepEqual(breakfast.projected, breakfast.consumed);
+    assert.equal(breakfast.projected.entryCount, 0);
+    const lunch = meals.find(({ meal }) => meal === "Lunch");
+    assert.equal(lunch.planned.entryCount, 0);
+    assert.deepEqual(lunch.projected.macros.calories, { subtotal: 150, knownCount: 1 });
+    const unassigned = meals.find(({ meal }) => meal === null);
+    assert.equal(unassigned.consumed.macros.calories.knownCount, 1);
+    assert.equal(unassigned.consumed.entryCount, 2);
+    assert.deepEqual(byMeal.days[1].meals[0].consumed.macros.protein, {
+      subtotal: 0,
+      knownCount: 1,
+    });
+    assert.deepEqual(byMeal.days[2].meals, []);
     assert.equal(calendar.days[1].consumed.macros.protein.subtotal, 0);
     assert.equal(calendar.days[1].planned.entryCount, 0);
     assert.equal(calendar.days[2].consumed.macros.protein.subtotal, null);

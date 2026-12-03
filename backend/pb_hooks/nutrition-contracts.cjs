@@ -534,6 +534,10 @@ define(
     ["days"],
   ),
 );
+const mealSummary = object(
+  { meal: nullable(text(100)), planned: totals, consumed: totals, projected: totals },
+  ["meal", "planned", "consumed", "projected"],
+);
 const daySummary = object(
   {
     date,
@@ -542,6 +546,7 @@ const daySummary = object(
     consumed: totals,
     projected: totals,
     targetProgramId: id,
+    meals: { type: "array", items: mealSummary },
   },
   ["date", "target", "planned", "consumed", "projected"],
 );
@@ -549,10 +554,16 @@ define("days.summary", "read", object({ date, programId: id }, ["date"]), daySum
 define(
   "days.summary_range",
   "read",
-  object({ startDate: date, endDate: date, programId: id, autoTargets: { type: "boolean" } }, [
-    "startDate",
-    "endDate",
-  ]),
+  object(
+    {
+      startDate: date,
+      endDate: date,
+      programId: id,
+      autoTargets: { type: "boolean" },
+      includeMeals: { type: "boolean" },
+    },
+    ["startDate", "endDate"],
+  ),
   object({ days: array(daySummary, maxTargetDays) }, ["days"]),
 );
 

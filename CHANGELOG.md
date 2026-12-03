@@ -1,3 +1,7 @@
+## v0.9.0
+
+- Add nutrition dashboard
+
 ## v0.8.7
 
 - Fix MCP `get_workout` lookup for program-scheduled sessions

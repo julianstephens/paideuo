@@ -91,7 +91,7 @@ Supply an explicit civil date, an offset-bearing `consumedAt` timestamp, or both
 
 `days.summary` takes `{ date, programId? }` and returns the selected civil date, the program's effective target when selected, and independent owner-wide planned and consumed totals. Consumed reads and summaries require `nutrition:read`. Single and batch writes require `nutrition:write`. The matching tools use names such as `nutrition_consumed_batch_create` and `nutrition_days_summary`.
 
-`days.summary_range` takes `{ startDate, endDate, programId? }` and returns `{ days }` with a daily summary for every date in an inclusive range of up to 62 civil days. The training calendar uses this operation to display planned and eaten totals in week and month views.
+`days.summary_range` takes `{ startDate, endDate, programId?, autoTargets?, includeMeals? }` and returns `{ days }` with a daily summary for every date in an inclusive range of up to 62 civil days. Set `includeMeals: true` to add a `meals` array to each day. Each item has a `meal` label (or `null` for unassigned entries) and the same `planned`, `consumed`, and `projected` total shapes as the day. A same-day consumed entry replaces its linked plan in projected totals, even when the meal labels differ. Targets apply to the full day.
 
 ## Nutrition in Metrics
 

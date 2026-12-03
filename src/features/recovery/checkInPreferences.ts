@@ -7,6 +7,7 @@ export const useCheckInPreferences = (ownerId: string) =>
     queryKey: checkInPreferencesKey(ownerId),
     queryFn: ({ signal }) => checkInApi.preferences(signal),
     retry: false,
+    enabled: !!ownerId,
   });
 
 export const useSaveCheckInPreferences = (ownerId: string) => {

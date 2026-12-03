@@ -1,5 +1,6 @@
 import { Box, Button, Dialog, Flex, Grid, Link, Portal, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { AppIcon } from "../../app/AppIcon";
@@ -7,12 +8,19 @@ import { ConfirmationDialog } from "../../components/ConfirmationDialog";
 import { Notice } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { metricsKey } from "../compliance/metrics";
-import type { ConsumedChange, ConsumedEntry, NutritionDaySummary } from "../nutrition/consumed";
+import type {
+  ConsumedChange,
+  ConsumedEntry,
+  MealNutritionTotals,
+  NutritionDaySummary,
+} from "../nutrition/consumed";
 import { consumedApi, consumedKey } from "../nutrition/consumed";
 import { FoodEntryForm } from "../nutrition/FoodEntryForm";
 import { macroFields } from "../nutrition/foods";
+import { compareMeals, mealLabel, mealName, MealSelect, mealValue } from "../nutrition/meals";
+import { completeAmount, estimate, formatAmount, nutritionNumber } from "../nutrition/amounts";
 import { nutritionOperation } from "../nutrition/operation";
-import type { Change, NutritionTotals, PlannedEntry } from "../nutrition/planned";
+import type { Change, PlannedEntry } from "../nutrition/planned";
 import { plannedApi, plannedKey } from "../nutrition/planned";
 import type { CalendarMacroTolerance } from "../recovery/recovery";
 import { CalendarAction } from "./CalendarAction";
@@ -21,38 +29,14 @@ import { fullDate } from "./dates";
 const hasCalendarNutrition = (day?: NutritionDaySummary) =>
   !!day && (day.target.active || day.planned.entryCount > 0 || day.consumed.entryCount > 0);
 
-const nutritionValues = (day: NutritionDaySummary) =>
+const nutritionValues = (day: MealNutritionTotals, target?: NutritionDaySummary["target"]) =>
   macroFields.map((field) => ({
     ...field,
     planned: estimate(day.planned, field.key),
     projected: estimate(day.projected, field.key),
     eaten: estimate(day.consumed, field.key),
-    target: day.target.active ? day.target.macros?.[field.key].value : undefined,
+    target: target?.active ? target.macros?.[field.key].value : undefined,
   }));
-
-const estimate = (totals: NutritionTotals, macro: keyof NutritionTotals["macros"]) => {
-  const { subtotal, knownCount } = totals.macros[macro];
-  return {
-    subtotal,
-    available: totals.entryCount > 0,
-    partial: knownCount < totals.entryCount,
-  };
-};
-
-const completeAmount = ({ partial, available, subtotal }: ReturnType<typeof estimate>) =>
-  available && !partial ? subtotal : null;
-
-const nutritionNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
-
-const formatAmount = (
-  { subtotal, available, partial }: ReturnType<typeof estimate>,
-  unit?: string,
-) => {
-  if (!available) return "—";
-  if (subtotal === null) return "Unknown";
-  const value = nutritionNumber.format(subtotal) + (unit ? ` ${unit}` : "");
-  return partial ? `${value} (partial)` : value;
-};
 
 const adherenceColors = {
   within: { bar: "teal.solid", text: "teal.fg", label: "Within tolerance" },
@@ -144,8 +128,8 @@ const NutritionBar = ({
           position="absolute"
           insetBlock="-1"
           insetInlineStart={position(target)}
-          w="1px"
-          bg="fg"
+          w="2px"
+          bg="purple.solid"
         />
       )}
       {planned !== null && (
@@ -230,7 +214,7 @@ export const CalendarNutrition = ({
           },
         }}
       >
-        {nutritionValues(day).map(({ key, label, unit, eaten, target }) => {
+        {nutritionValues(day, day.target).map(({ key, label, unit, eaten, target }) => {
           const actual = completeAmount(eaten);
           const showProgress = target != null && target > 0 && (!eaten.available || actual != null);
           return (
@@ -309,6 +293,7 @@ export const CalendarNutritionDialog = ({
   }>();
   const editorTrigger = useRef<HTMLButtonElement>(null);
   const closeTrigger = useRef<HTMLButtonElement>(null);
+  const [meal, setMeal] = useState("");
   const closeEditor = () => {
     setEditor(undefined);
     requestAnimationFrame(() => {
@@ -325,6 +310,11 @@ export const CalendarNutritionDialog = ({
     queryKey: [...consumedKey(ownerId), "date", date],
     queryFn: ({ signal }) => consumedApi.list({ date }, signal),
     enabled: open && !!day,
+  });
+  const mealSummary = useQuery({
+    queryKey: [...consumedKey(ownerId), "summary", "meals", date],
+    queryFn: ({ signal }) => consumedApi.summaryRange(date, date, undefined, signal, false, true),
+    enabled: open && !!day && !!meal,
   });
   const mutation = useMutation({
     mutationFn: ({ change, operationId }: { change: FoodChange; operationId: string }) =>
@@ -359,6 +349,7 @@ export const CalendarNutritionDialog = ({
     if (mutation.isPending || deletion) return;
     setEditor(undefined);
     mutation.reset();
+    setMeal("");
     close();
   };
   const formContext = {
@@ -376,16 +367,98 @@ export const CalendarNutritionDialog = ({
       closeEditor();
     },
   };
-  const lastPlannedEntry = planned.data?.at(-1);
-  const nextOrder = lastPlannedEntry
-    ? Math.min(1000000, (lastPlannedEntry.data.order ?? 0) + 1)
-    : 0;
-
-  const showPlan = !!day && day.planned.entryCount > 0;
+  const plannedEntries = planned.data ?? [];
+  const eatenEntries = eaten.data ?? [];
+  const loggedIds = new Set(eatenEntries.map(({ data }) => data.plannedId));
+  const pendingPlans = plannedEntries.filter(({ id }) => !loggedIds.has(id));
+  const loggedPlans = plannedEntries.filter(({ id }) => loggedIds.has(id));
+  const nextOrder = Math.min(
+    1000000,
+    plannedEntries.reduce((highest, { data }) => Math.max(highest, data.order ?? 0), -1) + 1,
+  );
+  const meals = [...plannedEntries.filter(({ data }) => !data.canceled), ...eatenEntries].map(
+    ({ data }) => mealLabel(data.meal),
+  );
+  const selectedMeal = meals.some((label) => mealValue(label) === meal) ? meal : "";
+  const totals = selectedMeal
+    ? mealSummary.data?.days[0]?.meals?.find(({ meal }) => mealValue(meal) === selectedMeal)
+    : day;
+  const target = selectedMeal ? undefined : day?.target;
+  const showPlan = !!totals?.planned.entryCount;
   const historical = !!day && day.date < today;
   const actionsDisabled = !!editor || mutation.isPending;
   const params = new URLSearchParams({ date });
   if (programId) params.set("program", programId);
+
+  const renderPlanned = (entry: PlannedEntry) => (
+    <Flex key={entry.id} justify="space-between" align="start" wrap="wrap" gap="2">
+      <CalendarFoodLabel entry={entry} detail={entry.data.canceled ? "Canceled" : undefined} />
+      <Flex wrap="wrap" gap="1">
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={`Log eaten portion of ${entry.data.snapshot.title}`}
+          disabled={actionsDisabled || entry.data.canceled}
+          onClick={(event) =>
+            startEditor({ kind: "consumed", linkedPlan: entry }, event.currentTarget)
+          }
+        >
+          {loggedIds.has(entry.id) ? "Log another portion" : "Log eaten"}
+        </Button>
+        <CalendarAction
+          icon="edit"
+          label={`Edit planned ${entry.data.snapshot.title}`}
+          hasPopup={false}
+          disabled={actionsDisabled}
+          onClick={(event) => startEditor({ kind: "planned", entry }, event.currentTarget)}
+        />
+        <CalendarAction
+          icon="trash"
+          label={`Remove planned ${entry.data.snapshot.title}`}
+          disabled={actionsDisabled}
+          onClick={(event) =>
+            setDeletion({
+              kind: "planned",
+              entry,
+              trigger: event.currentTarget,
+            })
+          }
+        />
+      </Flex>
+    </Flex>
+  );
+  const renderEaten = (entry: ConsumedEntry) => (
+    <Flex key={entry.id} justify="space-between" align="start" wrap="wrap" gap="2">
+      <CalendarFoodLabel
+        entry={entry}
+        detail={
+          entry.data.plannedId &&
+          (entry.data.source.kind === "planned" ? "Linked to plan" : "Substitution")
+        }
+      />
+      <Flex wrap="wrap" gap="1">
+        <CalendarAction
+          icon="edit"
+          label={`Edit eaten ${entry.data.snapshot.title}`}
+          hasPopup={false}
+          disabled={actionsDisabled}
+          onClick={(event) => startEditor({ kind: "consumed", entry }, event.currentTarget)}
+        />
+        <CalendarAction
+          icon="trash"
+          label={`Remove eaten ${entry.data.snapshot.title}`}
+          disabled={actionsDisabled}
+          onClick={(event) =>
+            setDeletion({
+              kind: "consumed",
+              entry,
+              trigger: event.currentTarget,
+            })
+          }
+        />
+      </Flex>
+    </Flex>
+  );
 
   return (
     <Dialog.Root
@@ -424,18 +497,40 @@ export const CalendarNutritionDialog = ({
                       {historical && showPlan && `${day.planned.entryCount} planned · `}
                       {day.consumed.entryCount} consumed
                     </Text>
-                    {hasCalendarNutrition(day) && (
-                      <Text fontSize="xs" color="fg.muted">
-                        Fill shows consumed.
-                        {showPlan &&
-                          (historical
-                            ? " Short ticks mark planned food."
-                            : " Short ticks mark projected totals for logged food and meals still planned.")}
-                        {day.target.active && " Tall ticks mark program targets."}
-                      </Text>
+                    {!!meals.length && (
+                      <MealSelect meals={meals} value={selectedMeal} onChange={setMeal} />
                     )}
-                    {hasCalendarNutrition(day) &&
-                      nutritionValues(day).map(
+                    {selectedMeal && mealSummary.isPending && (
+                      <Text role="status">Loading meal macros…</Text>
+                    )}
+                    {selectedMeal && mealSummary.isError && (
+                      <Notice role="alert">
+                        {errorMessage(mealSummary.error, "Unable to load meal macros.")}
+                      </Notice>
+                    )}
+                    {totals && (showPlan || totals.consumed.entryCount > 0 || target?.active) && (
+                      <Flex gap="3" wrap="wrap" fontSize="xs" color="fg.muted">
+                        <Flex align="center" gap="1">
+                          <Box boxSize="2" bg="teal.solid" />
+                          Eaten (fill)
+                        </Flex>
+                        {showPlan && (
+                          <Flex align="center" gap="1">
+                            <Box w="0.5" h="2" bg="fg.muted" />
+                            {historical ? "Planned (short tick)" : "Projected (short tick)"}
+                          </Flex>
+                        )}
+                        {target?.active && (
+                          <Flex align="center" gap="1">
+                            <Box w="0.5" h="3" bg="purple.solid" />
+                            Program target (tall tick)
+                          </Flex>
+                        )}
+                      </Flex>
+                    )}
+                    {totals &&
+                      (showPlan || totals.consumed.entryCount > 0 || target?.active) &&
+                      nutritionValues(totals, target).map(
                         ({ key, label, unit, planned, projected, eaten, target }) => {
                           const comparison = historical ? planned : projected;
                           const marker = showPlan ? completeAmount(comparison) : null;
@@ -460,6 +555,9 @@ export const CalendarNutritionDialog = ({
                                     {historical ? "Planned" : "Projected"}{" "}
                                     {formatAmount(comparison)}
                                   </Text>
+                                )}
+                                {!!selectedMeal && !historical && showPlan && (
+                                  <Text>Planned {formatAmount(planned)}</Text>
                                 )}
                                 <Text>
                                   Consumed{" "}
@@ -499,61 +597,33 @@ export const CalendarNutritionDialog = ({
                           {errorMessage(planned.error, "Unable to load planned foods.")}
                         </Notice>
                       )}
-                      {planned.data?.length === 0 && (
-                        <Text color="fg.muted">No food scheduled.</Text>
+                      {planned.isSuccess && eaten.isSuccess && !pendingPlans.length && (
+                        <Text color="fg.muted">
+                          {loggedPlans.length
+                            ? "All planned foods have a log."
+                            : "No food scheduled."}
+                        </Text>
                       )}
-                      {planned.data?.map((entry) => (
-                        <Flex
-                          key={entry.id}
-                          justify="space-between"
-                          align="start"
-                          wrap="wrap"
-                          gap="2"
-                        >
-                          <CalendarFoodLabel
-                            entry={entry}
-                            detail={entry.data.canceled ? "Canceled" : undefined}
-                          />
-                          <Flex wrap="wrap" gap="1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              aria-label={`Log eaten portion of ${entry.data.snapshot.title}`}
-                              disabled={actionsDisabled || entry.data.canceled}
-                              onClick={(event) =>
-                                startEditor(
-                                  { kind: "consumed", linkedPlan: entry },
-                                  event.currentTarget,
-                                )
-                              }
-                            >
-                              Log eaten
-                            </Button>
-                            <CalendarAction
-                              icon="edit"
-                              label={`Edit planned ${entry.data.snapshot.title}`}
-                              hasPopup={false}
-                              disabled={actionsDisabled}
-                              onClick={(event) =>
-                                startEditor({ kind: "planned", entry }, event.currentTarget)
-                              }
-                            />
-                            <CalendarAction
-                              icon="trash"
-                              label={`Remove planned ${entry.data.snapshot.title}`}
-                              disabled={actionsDisabled}
-                              onClick={(event) =>
-                                setDeletion({
-                                  kind: "planned",
-                                  entry,
-                                  trigger: event.currentTarget,
-                                })
-                              }
-                            />
-                          </Flex>
-                        </Flex>
-                      ))}
+                      {(!eaten.isPending || !!eaten.data) && (
+                        <MealGroups
+                          entries={pendingPlans}
+                          compare={comparePlanned}
+                          render={renderPlanned}
+                        />
+                      )}
                     </Stack>
+                    {!!loggedPlans.length && (
+                      <Stack as="section" aria-label="Logged from plan" gap="2">
+                        <Text as="h3" fontWeight="semibold">
+                          Logged from plan
+                        </Text>
+                        <MealGroups
+                          entries={loggedPlans}
+                          compare={comparePlanned}
+                          render={renderPlanned}
+                        />
+                      </Stack>
+                    )}
                     <Stack as="section" aria-label="Eaten foods" gap="2">
                       <Flex justify="space-between" align="center" wrap="wrap" gap="2">
                         <Text as="h3" fontWeight="semibold">
@@ -576,48 +646,11 @@ export const CalendarNutritionDialog = ({
                         </Notice>
                       )}
                       {eaten.data?.length === 0 && <Text color="fg.muted">No food logged.</Text>}
-                      {eaten.data?.map((entry) => (
-                        <Flex
-                          key={entry.id}
-                          justify="space-between"
-                          align="start"
-                          wrap="wrap"
-                          gap="2"
-                        >
-                          <CalendarFoodLabel
-                            entry={entry}
-                            detail={
-                              entry.data.plannedId &&
-                              (entry.data.source.kind === "planned"
-                                ? "Linked to plan"
-                                : "Substitution")
-                            }
-                          />
-                          <Flex wrap="wrap" gap="1">
-                            <CalendarAction
-                              icon="edit"
-                              label={`Edit eaten ${entry.data.snapshot.title}`}
-                              hasPopup={false}
-                              disabled={actionsDisabled}
-                              onClick={(event) =>
-                                startEditor({ kind: "consumed", entry }, event.currentTarget)
-                              }
-                            />
-                            <CalendarAction
-                              icon="trash"
-                              label={`Remove eaten ${entry.data.snapshot.title}`}
-                              disabled={actionsDisabled}
-                              onClick={(event) =>
-                                setDeletion({
-                                  kind: "consumed",
-                                  entry,
-                                  trigger: event.currentTarget,
-                                })
-                              }
-                            />
-                          </Flex>
-                        </Flex>
-                      ))}
+                      <MealGroups
+                        entries={eatenEntries}
+                        compare={compareEaten}
+                        render={renderEaten}
+                      />
                     </Stack>
                   </>
                 )}
@@ -661,7 +694,7 @@ export const CalendarNutritionDialog = ({
                   display="inline-flex"
                   alignItems="center"
                 >
-                  <RouterLink to={"/nutrition?" + params}>Open meal planner</RouterLink>
+                  <RouterLink to={"/nutrition/planner?" + params}>Open meal planner</RouterLink>
                 </Link>
               </Dialog.Footer>
             )}
@@ -687,6 +720,50 @@ export const CalendarNutritionDialog = ({
       </Portal>
     </Dialog.Root>
   );
+};
+
+const comparePlanned = (left: PlannedEntry, right: PlannedEntry) =>
+  (left.data.order ?? 0) - (right.data.order ?? 0);
+
+const compareEaten = (left: ConsumedEntry, right: ConsumedEntry) => {
+  const leftTime = left.data.consumedAt;
+  const rightTime = right.data.consumedAt;
+  if (leftTime && rightTime) return Date.parse(leftTime) - Date.parse(rightTime);
+  return Number(!leftTime) - Number(!rightTime);
+};
+
+const MealGroups = <Entry extends PlannedEntry | ConsumedEntry>({
+  entries,
+  compare,
+  render,
+}: {
+  entries: Entry[];
+  compare: (left: Entry, right: Entry) => number;
+  render: (entry: Entry) => ReactNode;
+}) => {
+  const groups = new Map<string | null, Entry[]>();
+  for (const entry of entries) {
+    const meal = mealLabel(entry.data.meal);
+    if (!groups.has(meal)) groups.set(meal, []);
+    groups.get(meal)?.push(entry);
+  }
+  return Array.from(groups)
+    .sort(([left], [right]) => compareMeals(left, right))
+    .map(([meal, items]) => (
+      <Stack key={mealValue(meal)} role="group" aria-label={mealName(meal)} gap="2">
+        <Text fontSize="sm" fontWeight="medium" color="fg.muted">
+          {mealName(meal)}
+        </Text>
+        {items
+          .sort(
+            (left, right) =>
+              compare(left, right) ||
+              left.data.snapshot.title.localeCompare(right.data.snapshot.title) ||
+              left.id.localeCompare(right.id),
+          )
+          .map(render)}
+      </Stack>
+    ));
 };
 
 const CalendarFoodLabel = ({

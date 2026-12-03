@@ -85,7 +85,7 @@ const FoodBank = ({ ownerId }: { ownerId: string }) => {
         action={
           <Flex gap="2" wrap="wrap">
             <Button asChild variant="outline">
-              <RouterLink to="/nutrition">Meal planner</RouterLink>
+              <RouterLink to="/nutrition/planner">Meal planner</RouterLink>
             </Button>
             <Button
               disabled={locked || !categories.data}

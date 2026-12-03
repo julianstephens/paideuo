@@ -1,4 +1,5 @@
 import {
+  Box,
   Button,
   Flex,
   Grid,
@@ -10,8 +11,8 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
@@ -24,7 +25,10 @@ import type { Change, DraftEntry, FoodSource, PlannedEntry, PlannedInput } from 
 
 import type { ConsumedChange, ConsumedDraft, ConsumedEntry } from "./consumed";
 
-const mealLabels = ["Breakfast", "Lunch", "Dinner", "Snack"];
+import { mealLabels } from "./meals";
+
+const servingLabel = ({ description, size, unit }: FoodFields["serving"]) =>
+  `${description} · ${size} ${unit}`;
 
 type FormContext = {
   date: string;
@@ -105,12 +109,42 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
   useEffect(() => {
     panel.current?.focus();
   }, []);
+  const logging = props.kind === "consumed";
+  const searchingBank = !entry && source === "bank" && !creatingFood;
   const foods = useQuery({
     queryKey: [...foodQueryKey(ownerId), "planner", searchTerm, after.at(-1)],
     queryFn: ({ signal }) =>
       foodsApi.list({ search: searchTerm, category: "", status: "active" }, after.at(-1), signal),
-    enabled: !entry && source === "bank",
+    enabled: searchingBank && !logging,
   });
+  const matches = useInfiniteQuery({
+    queryKey: [...foodQueryKey(ownerId), "log-search", searchTerm],
+    queryFn: ({ signal, pageParam }) =>
+      foodsApi.list({ search: searchTerm, category: "", status: "active" }, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next ?? undefined,
+    enabled: searchingBank && logging && !!searchTerm,
+  });
+  const resultsBox = useRef<HTMLDivElement>(null);
+  const servingId = useId();
+  const moreResults = useRef<HTMLDivElement>(null);
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = matches;
+  useEffect(() => {
+    const sentinel = moreResults.current;
+    const root = resultsBox.current;
+    if (!sentinel || !root || !hasNextPage || isFetching || isFetchNextPageError) return;
+    const observer = new IntersectionObserver(
+      ([result]) => {
+        if (result?.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+      },
+      { root, rootMargin: "0px 0px 48px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, searchTerm, searchingBank]);
+
+  const results = logging ? matches.data?.pages.flatMap(({ items }) => items) : foods.data?.items;
+  const noMatches = !!searchTerm && matches.isSuccess && !isFetching && !results?.length;
   const initialMeal = entry?.data.meal ?? linked?.data.meal ?? "";
   const [meal, setMeal] = useState(
     initialMeal && !mealLabels.includes(initialMeal) ? "custom" : initialMeal,
@@ -298,6 +332,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                   onChange={(event) => {
                     setSearch(event.target.value);
                     setAfter([]);
+                    if (resultsBox.current) resultsBox.current.scrollTop = 0;
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.nativeEvent.isComposing)
@@ -305,90 +340,114 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                   }}
                 />
               </FormField>
-              {foods.isPending && <Notice role="status">Loading foods…</Notice>}
-              {foods.isError && (
+              {(logging ? !!searchTerm && matches.isPending : foods.isPending) && (
+                <Notice role="status">Loading foods…</Notice>
+              )}
+              {!logging && foods.isError && (
                 <Notice role="alert">{errorMessage(foods.error, "Unable to load foods.")}</Notice>
               )}
-              {foods.data?.items.length === 0 && (
+              {logging && !!searchTerm && matches.isError && !matches.data && (
+                <Notice role="alert">
+                  {errorMessage(matches.error, "Unable to search foods.")}
+                </Notice>
+              )}
+              {((noMatches && logging) || (!logging && foods.data?.items.length === 0)) && (
                 <Notice role="status">
                   {searchTerm ? "No foods match your search." : "No active foods in the food bank."}
                 </Notice>
               )}
-              {props.kind === "consumed" &&
-                searchTerm &&
-                foods.isSuccess &&
-                !foods.isFetching &&
-                !foods.data.items.length &&
-                !foods.data.next &&
-                !after.length && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    alignSelf="start"
-                    disabled={pending}
-                    onClick={() => {
-                      createFood.reset();
-                      setNewFoodTitle(searchTerm);
-                    }}
-                  >
-                    Add food to food bank
-                  </Button>
-                )}
-              {searchTerm && selected && <Notice>Selected food: {selected.data.title}</Notice>}
-              {searchTerm ? (
-                !!foods.data?.items.length && (
-                  <Stack
-                    role="group"
-                    aria-label="Matching foods"
-                    gap="1"
-                    maxH="64"
-                    overflowY="auto"
-                  >
-                    {foods.data.items.map((food) => (
-                      <Button
-                        key={food.id}
-                        type="button"
-                        aria-pressed={selected?.id === food.id}
-                        variant={selected?.id === food.id ? "solid" : "outline"}
-                        justifyContent="start"
-                        whiteSpace="normal"
-                        textAlign="start"
-                        h="auto"
-                        minH="10"
-                        py="2"
-                        onClick={() => setSelected(food)}
-                      >
-                        {food.data.title}
-                      </Button>
-                    ))}
-                  </Stack>
-                )
-              ) : (
-                <FormField>
-                  Bank food
-                  <NativeSelect.Root>
-                    <NativeSelect.Field
-                      value={selected?.id ?? ""}
-                      onChange={(event) =>
-                        setSelected(foods.data?.items.find(({ id }) => id === event.target.value))
-                      }
-                    >
-                      <option value="">Choose a food</option>
-                      {selected && !foods.data?.items.some(({ id }) => id === selected.id) && (
-                        <option value={selected.id}>{selected.data.title}</option>
-                      )}
-                      {foods.data?.items.map(({ id, data }) => (
-                        <option key={id} value={id}>
-                          {data.title}
-                        </option>
-                      ))}
-                    </NativeSelect.Field>
-                    <NativeSelect.Indicator />
-                  </NativeSelect.Root>
-                </FormField>
+              {logging && noMatches && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  alignSelf="start"
+                  disabled={pending}
+                  onClick={() => {
+                    createFood.reset();
+                    setNewFoodTitle(searchTerm);
+                  }}
+                >
+                  Add food to food bank
+                </Button>
               )}
-              {(after.length > 0 || foods.data?.next) && (
+              {selected && (logging || searchTerm) && (
+                <Notice>Selected food: {selected.data.title}</Notice>
+              )}
+              {searchTerm
+                ? !!results?.length && (
+                    <Stack
+                      ref={resultsBox}
+                      role="group"
+                      aria-label="Matching foods"
+                      gap="1"
+                      maxH="64"
+                      overflowY="auto"
+                    >
+                      {results.map((food) => (
+                        <Button
+                          key={food.id}
+                          type="button"
+                          aria-pressed={selected?.id === food.id}
+                          variant={selected?.id === food.id ? "solid" : "outline"}
+                          justifyContent="start"
+                          whiteSpace="normal"
+                          textAlign="start"
+                          h="auto"
+                          minH="10"
+                          py="2"
+                          onClick={() => setSelected(food)}
+                        >
+                          <Stack gap="0" align="start">
+                            <Text>{food.data.title}</Text>
+                            {logging && (
+                              <Text fontSize="xs">{servingLabel(food.data.serving)}</Text>
+                            )}
+                          </Stack>
+                        </Button>
+                      ))}
+                      {logging && hasNextPage && <Box ref={moreResults} h="2px" flexShrink="0" />}
+                      {logging && matches.isFetchingNextPage && (
+                        <Text role="status">Loading more results…</Text>
+                      )}
+                      {logging && isFetchNextPageError && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void fetchNextPage()}
+                        >
+                          Retry loading results
+                        </Button>
+                      )}
+                    </Stack>
+                  )
+                : !logging && (
+                    <FormField>
+                      Bank food
+                      <NativeSelect.Root>
+                        <NativeSelect.Field
+                          value={selected?.id ?? ""}
+                          onChange={(event) =>
+                            setSelected(
+                              foods.data?.items.find(({ id }) => id === event.target.value),
+                            )
+                          }
+                        >
+                          <option value="">Choose a food</option>
+                          {selected && !foods.data?.items.some(({ id }) => id === selected.id) && (
+                            <option value={selected.id}>{selected.data.title}</option>
+                          )}
+                          {foods.data?.items.map(({ id, data }) => (
+                            <option key={id} value={id}>
+                              {data.title}
+                            </option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                    </FormField>
+                  )}
+              {!logging && (after.length > 0 || foods.data?.next) && (
                 <Flex gap="2">
                   <Button
                     type="button"
@@ -453,6 +512,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
           <SimpleGrid
             columns={props.kind === "planned" ? { base: 1, sm: 3 } : undefined}
             minChildWidth={props.kind === "consumed" ? "min(100%, 10rem)" : undefined}
+            alignItems="start"
             gap="3"
           >
             <FormField>
@@ -466,19 +526,27 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                 required
               />
             </FormField>
-            <FormField>
-              Servings
-              <Input
-                name="quantity"
-                required
-                type="number"
-                min={0}
-                max={1000}
-                step={0.001}
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-              />
-            </FormField>
+            <Stack gap="1.5">
+              <FormField>
+                Servings
+                <Input
+                  name="quantity"
+                  required
+                  type="number"
+                  min={0}
+                  max={1000}
+                  step={0.001}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  aria-describedby={food ? servingId : undefined}
+                />
+              </FormField>
+              {food && (
+                <Text id={servingId} fontSize="sm" color="fg.muted">
+                  One serving: {servingLabel(food.serving)}
+                </Text>
+              )}
+            </Stack>
             {props.kind === "planned" && (
               <FormField>
                 Order
@@ -493,11 +561,6 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
               </FormField>
             )}
           </SimpleGrid>
-          {food && (
-            <Text fontSize="sm" color="fg.muted">
-              One serving: {food.serving.description}
-            </Text>
-          )}
           {props.kind === "consumed" && (
             <FormField>
               Time ({Intl.DateTimeFormat().resolvedOptions().timeZone}, optional)

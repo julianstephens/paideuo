@@ -180,6 +180,7 @@ const readPreferences = (user) => {
     hiddenCharts: settings?.hiddenCharts ?? [],
     hiddenSummary: settings?.hiddenSummary ?? [],
     durationUnit: settings?.durationUnit ?? "hours",
+    planNutritionView: settings?.planNutritionView ?? "dashboard",
     calendarMacroTolerance: settings?.calendarMacroTolerance ?? {
       withinPercent: 7.5,
       warningPercent: 15,
@@ -199,6 +200,7 @@ const preferences = (event) => {
     enabled,
     durationUnit,
     calendarMacroTolerance,
+    planNutritionView,
   } = event.requestInfo().body;
   const allowedKeys =
     group === "disabled"
@@ -207,6 +209,10 @@ const preferences = (event) => {
   if (group === "durationUnit") {
     if (durationUnit !== "hours" && durationUnit !== "minutes") {
       throw new BadRequestError("Choose hours or minutes.");
+    }
+  } else if (group === "planNutritionView") {
+    if (planNutritionView !== "dashboard" && planNutritionView !== "planner") {
+      throw new BadRequestError("Choose Nutrition Dashboard or Meal Planner.");
     }
   } else if (group === "calendarMacroTolerance") {
     const { withinPercent, warningPercent } = calendarMacroTolerance ?? {};
@@ -237,6 +243,8 @@ const preferences = (event) => {
     result = readPreferences(user);
     if (group === "durationUnit") {
       result.durationUnit = durationUnit;
+    } else if (group === "planNutritionView") {
+      result.planNutritionView = planNutritionView;
     } else if (group === "calendarMacroTolerance") {
       const { withinPercent, warningPercent } = calendarMacroTolerance;
       result.calendarMacroTolerance = { withinPercent, warningPercent };

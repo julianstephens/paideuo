@@ -141,9 +141,14 @@ const Planner = ({ ownerId }: { ownerId: string }) => {
       <PageHeader
         title="Meal planner"
         action={
-          <Button asChild variant="outline">
-            <Link to="/nutrition/foods">Food bank</Link>
-          </Button>
+          <Flex gap="2" wrap="wrap">
+            <Button asChild variant="outline">
+              <Link to="/nutrition/foods">Food bank</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/nutrition/dashboard">Nutrition dashboard</Link>
+            </Button>
+          </Flex>
         }
       />
       <Panel>

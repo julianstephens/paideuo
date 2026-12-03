@@ -2,6 +2,8 @@ import { Button, Link, Popover, Portal, Stack, Tooltip } from "@chakra-ui/react"
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link as RouterLink, NavLink, Outlet, useLocation } from "react-router";
 
+import { useSession } from "../features/auth/session";
+import { useCheckInPreferences } from "../features/recovery/checkInPreferences";
 import { signOut } from "../lib/api/pocketbase";
 import { AppIcon, Wordmark } from "./AppIcon";
 import { ColorModeControl } from "./ColorModeControl";
@@ -11,7 +13,7 @@ const navigation = [
   { to: "/annual-plan", label: "Annual Plan", icon: "plan" },
   { to: "/programs", label: "Programs", icon: "programs" },
   { to: "/metrics", label: "Metrics", icon: "metrics" },
-  { to: "/nutrition", label: "Nutrition", icon: "nutrition" },
+  { to: "/nutrition/dashboard", label: "Nutrition", icon: "nutrition" },
   { to: "/library", label: "Library", icon: "library" },
   { to: "/imports", label: "Imports", icon: "imports" },
 ] as const;
@@ -38,9 +40,18 @@ const NavigationLink = ({
   label,
   icon,
   collapsed,
-}: (typeof navigation)[number] & { collapsed: boolean }) => {
+}: Omit<(typeof navigation)[number], "to"> & { to: string; collapsed: boolean }) => {
+  const { pathname } = useLocation();
+  const nutritionActive =
+    icon === "nutrition" && (pathname === "/nutrition" || pathname.startsWith("/nutrition/"));
   const link = (
-    <NavLink className="app-nav-link" to={to} end={to === "/"} aria-label={label}>
+    <NavLink
+      className="app-nav-link"
+      to={to}
+      end={to === "/"}
+      aria-label={label}
+      data-current={nutritionActive || undefined}
+    >
       <AppIcon name={icon} />
       <span className="app-nav-label">{label}</span>
     </NavLink>
@@ -62,6 +73,8 @@ const NavigationLink = ({
 
 export const AppLayout = () => {
   const { pathname } = useLocation();
+  const session = useSession();
+  const preferences = useCheckInPreferences(session.status === "signed-in" ? session.ownerId : "");
   const main = useRef<HTMLElement>(null);
   const routedWorkspace =
     pathname === "/"
@@ -82,7 +95,16 @@ export const AppLayout = () => {
     workspace === "train"
       ? navigation.filter(({ to }) => to === "/" || to === "/metrics")
       : navigation.filter(({ to }, index) => index < 4 && to !== "/");
-  const secondary = workspace === "plan" ? navigation.slice(4) : [];
+  const secondary =
+    workspace === "plan"
+      ? navigation
+          .slice(4)
+          .map((item) =>
+            item.icon === "nutrition" && preferences.data?.planNutritionView === "planner"
+              ? { ...item, to: "/nutrition/planner" }
+              : item,
+          )
+      : [];
 
   useLayoutEffect(() => {
     if (!routedWorkspace) return;

@@ -109,6 +109,7 @@ export const hasCheckInResponse = (entry: CheckInEntry | undefined, section?: Ch
 const path = "/api/paideuo/check-ins";
 const entryPath = (date: string) => `${path}/${encodeURIComponent(date)}`;
 const preferencesPath = "/api/paideuo/check-in-preferences";
+export type PlanNutritionView = "dashboard" | "planner";
 export type DurationUnit = "hours" | "minutes";
 export type CalendarMacroTolerance = { withinPercent: number; warningPercent: number };
 export const defaultCalendarMacroTolerance: CalendarMacroTolerance = {
@@ -120,6 +121,7 @@ export type Preferences = {
   hiddenCharts: string[];
   hiddenSummary: string[];
   durationUnit: DurationUnit;
+  planNutritionView: PlanNutritionView;
   calendarMacroTolerance: CalendarMacroTolerance;
 };
 type VisibilityUpdate = {
@@ -128,6 +130,7 @@ type VisibilityUpdate = {
 } & ({ key: string } | { keys: readonly string[] });
 export type PreferenceUpdate =
   | VisibilityUpdate
+  | { group: "planNutritionView"; planNutritionView: PlanNutritionView }
   | { group: "durationUnit"; durationUnit: DurationUnit }
   | { group: "calendarMacroTolerance"; calendarMacroTolerance: CalendarMacroTolerance };
 
