@@ -6,6 +6,9 @@ const programEdits = require(__hooks + "/mcp-program-edits.cjs");
 const { publishedMcpOperations } = require(__hooks + "/nutrition-adapters.cjs");
 const { metricsOutput, publishedToolScopes } = require(__hooks + "/nutrition-contracts.cjs");
 
+const heartRateTool = "get_workout_heart_rate_recording";
+const heartRateScope = "heart-rate:read";
+
 const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
   ...Array.from(programEdits.operations.values(), ({ tool }) => tool),
@@ -144,6 +147,18 @@ const tools = [
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: heartRateTool,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Get the saved heart-rate recording and raw samples for an owned scheduled workout.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", minLength: 1 } },
       required: ["id"],
       additionalProperties: false,
     },
@@ -570,6 +585,17 @@ const deleteOneOffWorkout = (event, principal, args) => {
 };
 
 const callTool = (event, principal, name, args = {}) => {
+  if (name === heartRateTool) {
+    if (principal.oauthScopes && !principal.oauthScopes.has(heartRateScope)) {
+      throw rpcError(403, `Missing required scope: ${heartRateScope}.`);
+    }
+    requireScope(principal, heartRateScope);
+    if (typeof args.id !== "string" || !args.id.trim() || Object.keys(args).length !== 1) {
+      throw rpcError(400, "Provide a scheduled workout id.");
+    }
+    const { readWorkoutRecording } = require(__hooks + "/google-health-workout-check.js");
+    return readWorkoutRecording(event.app, principal.ownerId, args.id);
+  }
   const nutrition = publishedMcpOperations.get(name);
   if (nutrition) return nutrition.invoke(event.app, principal, args);
   const operation = programEdits.operations.get(name);
@@ -663,7 +689,7 @@ const callTool = (event, principal, name, args = {}) => {
 };
 
 const oauthScopesForTool = (oauthScope, name) => {
-  const toolScope = publishedToolScopes.get(name);
+  const toolScope = name === heartRateTool ? heartRateScope : publishedToolScopes.get(name);
   return toolScope ? [oauthScope, toolScope] : [oauthScope];
 };
 
@@ -730,9 +756,13 @@ const jsonRpc = (event, principal, request, { oauthScope }) => {
 
 const handle = (event, options = {}) => {
   const body = event.requestInfo().body;
+  if (body?.method === "tools/call" && body.params?.name === heartRateTool) {
+    event.response.header().set("Cache-Control", "no-store");
+  }
   let principal = null;
   try {
     principal = principalForEvent(event);
+    if (options.oauthGrantScopes) principal.oauthScopes = new Set(options.oauthGrantScopes);
   } catch (error) {
     if (body?.method === "initialize" || body?.method === "ping") principal = null;
     else throw error;

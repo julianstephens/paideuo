@@ -182,6 +182,14 @@ const commitImport = (client, document, previewToken, metadata = {}) =>
 const domainRequest = (client, path, body) =>
   client.send("/api/paideuo/v1/" + path, { method: "POST", body });
 
+const heartRateToolName = "get_workout_heart_rate_recording";
+const heartRateToolRequest = (args) => ({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "tools/call",
+  params: { name: heartRateToolName, arguments: args },
+});
+
 const serviceImportRequest = async (baseUrl, path, token, body) => {
   const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
@@ -3324,10 +3332,14 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       );
       assert.deepEqual(issuer.scopes_supported, [
         "paideuo:mcp",
+        "heart-rate:read",
         "nutrition:read",
         "nutrition:write",
         "nutrition:estimate",
       ]);
+      const heartRateTool = catalog.result.tools.find(({ name }) => name === heartRateToolName);
+      assert.equal(heartRateTool.annotations.readOnlyHint, true);
+      assert.deepEqual(heartRateTool.securitySchemes[0].scopes, ["paideuo:mcp", "heart-rate:read"]);
       assert.deepEqual(
         catalog.result.tools.find(({ name }) => name === "nutrition_foods_list")._meta
           .securitySchemes[0].scopes,
@@ -3343,7 +3355,7 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       assert.equal(legacyFoodList.isError, false);
       assert.deepEqual(legacyFoodList.structuredContent.items, []);
 
-      const connectNutrition = async (scope) => {
+      const connectWithScopes = async (scope) => {
         const connection = await authorizeRequest({ ...authorize, scope });
         assert.equal(connection.status, 302);
         const request = Object.fromEntries(
@@ -3358,6 +3370,23 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         assert.equal(response.status, 200);
         return response.json();
       };
+      const heartRateRequest = heartRateToolRequest({ id: "missing" });
+      const unscopedRead = await rpc(
+        heartRateRequest.method,
+        heartRateRequest.params,
+        authorization,
+      );
+      assert.equal(unscopedRead.headers.get("cache-control"), "no-store");
+      assert.equal((await unscopedRead.json()).result.structuredContent.status, 403);
+      const heartRateGrant = await connectWithScopes("paideuo:mcp heart-rate:read");
+      assert.equal(heartRateGrant.scope, "paideuo:mcp heart-rate:read");
+      const scopedRead = await rpc(
+        heartRateRequest.method,
+        heartRateRequest.params,
+        `Bearer ${heartRateGrant.access_token}`,
+      );
+      assert.equal((await scopedRead.json()).result.structuredContent.status, 404);
+
       const estimateTool = catalog.result.tools.find(
         ({ name }) => name === "nutrition_foods_predict_macros",
       );
@@ -3387,12 +3416,12 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       const legacyEstimate = await estimateCall(authorization);
       assert.equal(legacyEstimate.status, 400);
       assert.match(legacyEstimate.message, /OpenAI/);
-      const estimator = await connectNutrition("paideuo:mcp nutrition:estimate");
+      const estimator = await connectWithScopes("paideuo:mcp nutrition:estimate");
       const estimateDenied = await estimateCall("Bearer " + estimator.access_token);
       assert.equal(estimateDenied.status, 400);
       assert.match(estimateDenied.message, /OpenAI/);
 
-      const reader = await connectNutrition("paideuo:mcp nutrition:read");
+      const reader = await connectWithScopes("paideuo:mcp nutrition:read");
       assert.equal(reader.scope, "paideuo:mcp nutrition:read");
       const readAuth = "Bearer " + reader.access_token;
       const metricsArgs = {
@@ -3426,7 +3455,7 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       assert.equal(readerEscalation.status, 400);
       assert.equal((await readerEscalation.json()).error, "invalid_scope");
 
-      const writer = await connectNutrition("paideuo:mcp nutrition:read nutrition:write");
+      const writer = await connectWithScopes("paideuo:mcp nutrition:read nutrition:write");
       assert.equal(
         (await foodTool("list", {}, readAuth)).structuredContent.items[0].data.title,
         "Tofu",
@@ -5819,6 +5848,36 @@ for (const useCollectionsExport of [false, true]) {
         const recordingPath = endpoint.replace(/check$/, "recording");
         const run = () => client.send(endpoint, { method: "POST" });
         const read = () => client.send(recordingPath);
+        const readMcp = async (args, account = client) =>
+          (
+            await account.send("/api/paideuo/v1/mcp", {
+              method: "POST",
+              body: heartRateToolRequest(args),
+            })
+          ).result;
+        const assertRecording = async (expected) => {
+          const result = await readMcp({ id });
+          assert.equal(result.isError, false);
+          assert.deepEqual(result.structuredContent, expected);
+          assert.deepEqual(JSON.parse(result.content[0].text), expected);
+        };
+        const readWithService = async (scopes) => {
+          const { plaintextToken } = await client.send(
+            "/api/paideuo/v1/service-credentials/issue",
+            {
+              method: "POST",
+              body: { label: scopes.join(", "), scopes: ["imports:commit", ...scopes] },
+            },
+          );
+          return (
+            await serviceImportRequest(
+              baseUrl,
+              "/api/paideuo/v1/service/mcp",
+              plaintextToken,
+              heartRateToolRequest({ id }),
+            )
+          ).result;
+        };
         const remove = (account = client) => account.send(recordingPath, { method: "DELETE" });
         const configure = (mode, leaseUntil = 0) =>
           admin.send("/api/test/google-health-check-mode", {
@@ -5937,6 +5996,13 @@ for (const useCollectionsExport of [false, true]) {
           status: 403,
         });
         assert.deepEqual(await read(), first);
+        await assertRecording(first);
+        assert.deepEqual((await readWithService(["heart-rate:read"])).structuredContent, first);
+        assert.equal((await readWithService(["workouts:read"])).structuredContent.status, 403);
+        assert.equal((await readMcp({ id }, other)).structuredContent.status, 404);
+        for (const args of [{}, { id: " " }, { id: 7 }, { id, extra: true }]) {
+          assert.equal((await readMcp(args)).structuredContent.status, 400);
+        }
         assert.deepEqual(
           (await readCalendarSession(client, calendar, date, id)).completion,
           saved.completion,
@@ -5992,10 +6058,28 @@ for (const useCollectionsExport of [false, true]) {
         const stale = await read();
         assert.equal(stale.stale, true);
         assert.deepEqual(stale.series, corrected.series);
+        await assertRecording(stale);
+        const storedRecording = await admin
+          .collection(recordings)
+          .getFirstListItem(`session = "${id}"`);
+        const largeRecording = structuredClone(storedRecording.recording);
+        largeRecording.series[0].samples = Array.from({ length: 10000 }, (_, index) => [
+          start + index,
+          120 + (index % 10),
+        ]);
+        await admin
+          .collection(recordings)
+          .update(storedRecording.id, { recording: largeRecording });
+        await assertRecording(await read());
+        assert.deepEqual(
+          (await admin.collection(recordings).getOne(storedRecording.id)).recording,
+          largeRecording,
+        );
         assert.equal((await client.send(endpoint)).recording.stale, true);
         await remove();
         await remove();
         await assert.rejects(read(), { status: 404 });
+        assert.equal((await readMcp({ id })).structuredContent.status, 404);
         assert.equal((await client.send(endpoint)).recording, null);
 
         await configure("success");
@@ -6199,7 +6283,10 @@ for (const useCollectionsExport of [false, true]) {
         const review = (item, account = client) => account.send(matchPath(item));
         const linkAction = (item, body) => client.send(matchPath(item), { method: "POST", body });
         const matchTiming = { startedAt: start + 120000, stoppedAt: stop + 120000, sections: [] };
+        await setAuto(client, false, 5);
         const matched = await completeAnother(matchTiming, "conditioning");
+        assert.equal((await matched.status()).nextSyncAt, null);
+        await setAuto(client, true, 5);
         await configure("exerciseMatch");
         assert.equal((await syncExercises()).created, 1);
         let reviewed = await review(matched);
@@ -6207,6 +6294,7 @@ for (const useCollectionsExport of [false, true]) {
         assert.equal(reviewed.link.exercise.displayName, "Timer match");
         assert.equal((await review(matched)).link.revision, reviewed.link.revision);
         assert.equal((await matched.status()).eligible, true);
+        assert.ok((await matched.status()).nextSyncAt);
         assert.equal(
           (await readCalendarSession(client, calendar, date, matched.sessionId)).completion.timing
             .startedAt,
@@ -6286,6 +6374,11 @@ for (const useCollectionsExport of [false, true]) {
         });
         await tick();
         const linkedRecording = await linkedRead(untimed);
+        const linkedMcp = await client.send("/api/paideuo/v1/mcp", {
+          method: "POST",
+          body: heartRateToolRequest({ id: untimed.sessionId }),
+        });
+        assert.deepEqual(linkedMcp.result.structuredContent, linkedRecording);
         assert.equal(linkedRecording.exerciseId, candidate.id);
         assert.equal(linkedRecording.startedAt, Date.parse(candidate.startedAt));
         assert.equal(linkedRecording.stoppedAt, Date.parse(candidate.endedAt));

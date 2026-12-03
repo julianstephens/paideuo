@@ -338,6 +338,17 @@ If they are missing from the server, run **Build and Release** in GitHub Actions
 Once the live catalog includes the tools, refresh discovery for the custom MCP connection
 and open a new conversation.
 
+For saved workout heart-rate data, call `get_workout_heart_rate_recording` with
+`{ "id": "<scheduled workout ID>" }` from `list_workouts`. The result matches the HTTP
+recording endpoint and includes the full source series, raw samples, and `stale` status.
+A missing or inaccessible workout or a workout without a saved recording returns a
+tool error with status `404`.
+
+OAuth clients must request both `paideuo:mcp` and `heart-rate:read` and obtain fresh consent
+if their current grant lacks the new permission. Service credentials need `heart-rate:read`
+to call this tool on `/api/paideuo/v1/service/mcp`. Refresh connector discovery after updating
+the PocketBase hooks and verify the tool appears in `tools/list`.
+
 If `/authorize` returns HTTP 400, check the response's `error_description`. The predefined
 client ID must match the PocketBase environment, the redirect URI must match the callback shown
 in ChatGPT, and the Server URL must exactly match the metadata's `resource` value, including the

@@ -60,7 +60,13 @@ const updatePreferences = (event) => {
   return event.json(200, settings);
 };
 
-const schedule = (db, owner, session, timing, linkRevision = "") => {
+const schedule = (
+  db,
+  owner,
+  session,
+  timing,
+  { linkRevision = "", preservePending = false } = {},
+) => {
   if (
     !timing ||
     timing.stoppedAt <= timing.startedAt ||
@@ -75,6 +81,9 @@ const schedule = (db, owner, session, timing, linkRevision = "") => {
 
   const record =
     findCheck(db, connection.id, session) ?? new Record(db.findCollectionByNameOrId(checks));
+  if (preservePending && record.getInt("auto_next_at") && !record.getString("auto_link_revision")) {
+    return;
+  }
   const first =
     Math.ceil((Date.now() + (linkRevision ? 0 : settings.delayMinutes) * minute) / minute) * minute;
   record.set("connection", connection.id);

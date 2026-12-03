@@ -6,7 +6,13 @@ const oauthPath = "/api/paideuo/v1/mcp-oauth";
 const metadataPath = "/.well-known/oauth-protected-resource" + mcpPath;
 const collectionName = "paideuo_mcp_oauth_grants";
 const scope = "paideuo:mcp";
-const supportedScopes = [scope, "nutrition:read", "nutrition:write", "nutrition:estimate"];
+const supportedScopes = [
+  scope,
+  "heart-rate:read",
+  "nutrition:read",
+  "nutrition:write",
+  "nutrition:estimate",
+];
 const parseScopes = (value) => {
   if (value === undefined) return [scope];
   if (typeof value !== "string" || value.length > 200) return null;
@@ -331,8 +337,9 @@ const mcp = (event) => {
   const grant = bearer && findGrant(event.app, "access_hash", bearer[1], config);
   if (grant && grant.getInt("access_expires_at") > now()) {
     event.auth = event.app.findRecordById("paideuo_users", grant.getString("owner"));
-    if (!grantScopes(grant)) throw new UnauthorizedError("Invalid OAuth grant scopes.");
-    return tools.handle(event, { oauthScope: scope });
+    const oauthGrantScopes = grantScopes(grant);
+    if (!oauthGrantScopes) throw new UnauthorizedError("Invalid OAuth grant scopes.");
+    return tools.handle(event, { oauthScope: scope, oauthGrantScopes });
   }
   event.response
     .header()

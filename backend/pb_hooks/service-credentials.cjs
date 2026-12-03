@@ -3,6 +3,7 @@ const serviceScopes = [
   "programs:read",
   "programs:write",
   "workouts:read",
+  "heart-rate:read",
   "workouts:write",
   "metrics:read",
   "metrics:write",

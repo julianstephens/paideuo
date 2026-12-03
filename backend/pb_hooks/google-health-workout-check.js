@@ -239,14 +239,19 @@ const check = (event) => {
   return event.json(200, result);
 };
 
+const readWorkoutRecording = (db, owner, id) => {
+  const window = workoutWindow(db, id, owner, false);
+  const recording = recordings.read(db, owner, id, window?.exerciseId);
+  if (!recording) throw new NotFoundError("No heart-rate recording is saved for this workout.");
+  return { ...recording, stale: recordings.metadata(recording, window).stale };
+};
+
 const getRecording = (event) => {
   event.response.header().set("Cache-Control", "no-store");
-  const id = event.request.pathValue("id");
-  const owner = event.auth.id;
-  const window = workoutWindow(event.app, id, owner, false);
-  const recording = recordings.read(event.app, owner, id, window?.exerciseId);
-  if (!recording) throw new NotFoundError("No heart-rate recording is saved for this workout.");
-  return event.json(200, { ...recording, stale: recordings.metadata(recording, window).stale });
+  return event.json(
+    200,
+    readWorkoutRecording(event.app, event.auth.id, event.request.pathValue("id")),
+  );
 };
 
 const deleteRecording = (event) => {
@@ -269,4 +274,12 @@ const deleteRecording = (event) => {
   return event.noContent(204);
 };
 
-module.exports = { status, check, getRecording, deleteRecording, syncWorkout, workoutWindow };
+module.exports = {
+  status,
+  check,
+  getRecording,
+  deleteRecording,
+  syncWorkout,
+  workoutWindow,
+  readWorkoutRecording,
+};

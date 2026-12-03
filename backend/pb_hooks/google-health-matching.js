@@ -159,9 +159,19 @@ const attach = (db, owner, session, exercise, state) => {
   });
   if (former) clearLink(db, owner, former);
   const link = setState(db, owner, session.id, exercise.id, state);
-  if (!session.timing) {
+  if (session.timing) {
+    autoSync.schedule(db, owner, session.id, session.timing, { preservePending: true });
+  } else {
     const [startedAt, stoppedAt] = interval(exercise);
-    autoSync.schedule(db, owner, session.id, { startedAt, stoppedAt }, link.getString("revision"));
+    autoSync.schedule(
+      db,
+      owner,
+      session.id,
+      { startedAt, stoppedAt },
+      {
+        linkRevision: link.getString("revision"),
+      },
+    );
   }
 };
 

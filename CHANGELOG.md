@@ -1,3 +1,7 @@
+## v0.10.5
+
+- Add heart rate MCP support
+
 ## v0.10.4
 
 - Improve heart rate UX in workouts

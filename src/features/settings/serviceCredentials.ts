@@ -6,6 +6,7 @@ export type ServiceCredentialScope =
   | "programs:write"
   | "workouts:write"
   | "metrics:write"
+  | "heart-rate:read"
   | "nutrition:read"
   | "nutrition:write"
   | "nutrition:estimate"

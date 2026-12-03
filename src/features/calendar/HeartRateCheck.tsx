@@ -73,6 +73,10 @@ export const HeartRateCheck = ({
     retry: false,
     refetchInterval: (query) => (query.state.data?.nextSyncAt ? 15000 : false),
   });
+  const sync = useMutation({
+    mutationFn: () => apiRequest<CheckStatus>(endpoint + "/check", "POST"),
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+  });
   const remove = useMutation({
     mutationFn: () => apiRequest<void>(endpoint + "/recording", "DELETE"),
     onSuccess: async () => {
@@ -148,6 +152,21 @@ export const HeartRateCheck = ({
           Next automatic sync {recordingTime.format(status.data.nextSyncAt)}.
         </Text>
       )}
+      {canLink && status.data?.eligible && (!recording || recording.stale) && (
+        <Button
+          size="sm"
+          variant="outline"
+          alignSelf="start"
+          loading={sync.isPending}
+          disabled={remove.isPending}
+          onClick={() => sync.mutate()}
+        >
+          Sync heart rate
+        </Button>
+      )}
+      {sync.isError && (
+        <Notice role="alert">{errorMessage(sync.error, "Unable to sync heart rate.")}</Notice>
+      )}
       {status.data?.available && needsSettings && (
         <Link asChild variant="underline" alignSelf="start">
           <RouterLink to="/settings">Google Health settings</RouterLink>
@@ -192,6 +211,7 @@ export const HeartRateCheck = ({
               size="sm"
               variant="outline"
               loading={remove.isPending}
+              disabled={sync.isPending}
               onClick={() => setConfirmRemove(true)}
             >
               Remove recording
