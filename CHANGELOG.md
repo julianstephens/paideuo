@@ -1,3 +1,7 @@
+## v0.10.4
+
+- Improve heart rate UX in workouts
+
 ## v0.10.3
 
 - Add ability to edit heart rate component in workouts

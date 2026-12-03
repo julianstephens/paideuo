@@ -1,9 +1,9 @@
-import { Box, Button, NativeSelect, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, Flex, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
-import { FormField, Notice } from "../../components/ui";
+import { Disclosure, FormField, Notice } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
 import {
   componentSections,
@@ -36,9 +36,6 @@ const sourceName = ({ source }: HeartRateRecording["series"][number]) =>
     .join(" · ") ||
   source.id ||
   "Unknown source";
-
-const statsText = (stats: NonNullable<ReturnType<typeof summarizeHeartRate>>) =>
-  `Average ${Math.round(stats.average)} BPM · Peak ${stats.peak} BPM · ${stats.count} ${stats.count === 1 ? "sample" : "samples"}`;
 
 const SavedHeartRateTrace = ({
   recording,
@@ -118,7 +115,27 @@ const SavedHeartRateTrace = ({
   }
   return (
     <Stack gap="3" minW="0" w="full">
-      {recording.series.length > 1 ? (
+      {stats && (
+        <Flex as="dl" gapX="6" gapY="2" wrap="wrap">
+          {[
+            { label: "Average", value: Math.round(stats.average) },
+            { label: "Peak", value: stats.peak },
+          ].map(({ label, value }) => (
+            <Box key={label}>
+              <Text as="dt" color="fg.muted">
+                {label}
+              </Text>
+              <Text as="dd" fontSize="xl" fontWeight="semibold" lineHeight="short">
+                {value}{" "}
+                <Text as="span" fontSize="xs" color="fg.muted">
+                  BPM
+                </Text>
+              </Text>
+            </Box>
+          ))}
+        </Flex>
+      )}
+      {recording.series.length > 1 && (
         <FormField>
           Heart-rate source
           <NativeSelect.Root size="sm">
@@ -135,20 +152,21 @@ const SavedHeartRateTrace = ({
             <NativeSelect.Indicator />
           </NativeSelect.Root>
         </FormField>
-      ) : (
-        <Text overflowWrap="anywhere">{sourceName(source)}</Text>
       )}
-      {stats && <Text>{statsText(stats)}</Text>}
-      {source.samples.length > 0 && (
-        <Text>
-          Observed {new Date(source.samples[0][0]).toLocaleString()} to{" "}
-          {new Date(source.samples[source.samples.length - 1][0]).toLocaleString()}
-        </Text>
-      )}
-      <Box h="64" w="full" minW="0">
+      <Text fontSize="xs" color="fg.muted">
+        BPM
+      </Text>
+      <Box
+        h={{ base: "52", md: "64" }}
+        w="full"
+        minW="0"
+        style={{ containerType: "inline-size", touchAction: "pan-y" }}
+      >
         <LineChart
           data={points}
           responsive
+          accessibilityLayer
+          margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
           width="100%"
           height="100%"
           aria-label="Heart rate over workout time"
@@ -159,16 +177,28 @@ const SavedHeartRateTrace = ({
             dataKey="elapsed"
             domain={[0, stoppedAt - startedAt]}
             tickFormatter={elapsedTime}
-            minTickGap={24}
+            tickCount={5}
+            minTickGap={16}
+            tick={{ fill: "var(--chakra-colors-fg-muted)", fontSize: 12 }}
+            axisLine={{ stroke: "var(--chakra-colors-border)" }}
+            tickLine={false}
             allowDataOverflow
           />
-          <YAxis width={58} unit=" BPM" domain={["auto", "auto"]} />
+          <YAxis
+            width={34}
+            tickCount={5}
+            allowDecimals={false}
+            domain={["auto", "auto"]}
+            tick={{ fill: "var(--chakra-colors-fg-muted)", fontSize: 12 }}
+            axisLine={false}
+            tickLine={false}
+          />
           {[...markers].map(([time, labels]) => (
             <ReferenceLine
               key={time}
               x={time - startedAt}
               stroke="var(--chakra-colors-fg-muted)"
-              strokeDasharray="4 3"
+              strokeDasharray="3 4"
               shape={({ x1, x2, y1, y2, stroke, strokeDasharray }) => (
                 <g>
                   <title>{labels.join(" · ")}</title>
@@ -179,6 +209,7 @@ const SavedHeartRateTrace = ({
                     y2={y2}
                     stroke={stroke}
                     strokeDasharray={strokeDasharray}
+                    opacity={0.5}
                   />
                   <line x1={x1} x2={x2} y1={y1} y2={y2} stroke="transparent" strokeWidth={10} />
                 </g>
@@ -186,6 +217,8 @@ const SavedHeartRateTrace = ({
             />
           ))}
           <Tooltip
+            isAnimationActive={false}
+            cursor={{ stroke: "var(--chakra-colors-fg-muted)" }}
             content={({ active, payload }) => {
               const point = payload[0]?.payload as HeartRatePoint | undefined;
               if (!active || point?.bpm == null) return null;
@@ -194,12 +227,21 @@ const SavedHeartRateTrace = ({
                 (item) => time >= item.startedAt && time < item.stoppedAt,
               );
               return (
-                <Stack gap="1" bg="bg.panel" borderWidth="1px" borderRadius="md" p="2">
+                <Stack
+                  role="status"
+                  gap="0.5"
+                  bg="bg.panel"
+                  borderWidth="1px"
+                  borderRadius="md"
+                  p="2"
+                  fontSize="xs"
+                  maxW="min(16rem, 85cqw)"
+                  whiteSpace="normal"
+                  overflowWrap="anywhere"
+                >
+                  <Text fontWeight="semibold">{point.bpm} BPM</Text>
+                  <Text color="fg.muted">{elapsedTime(point.elapsed)} elapsed</Text>
                   {section && <Text>{section.label}</Text>}
-                  <Text>
-                    {point.bpm} BPM · {elapsedTime(point.elapsed)} elapsed
-                  </Text>
-                  <Text>{new Date(time).toLocaleString()}</Text>
                 </Stack>
               );
             }}
@@ -220,100 +262,123 @@ const SavedHeartRateTrace = ({
           />
         </LineChart>
       </Box>
-      {rangeQuery.isError && (
-        <Stack align="start" gap="1">
-          <Notice role="alert">Unable to load custom component ranges.</Notice>
-          <Button size="sm" variant="outline" onClick={() => void rangeQuery.refetch()}>
-            Retry component ranges
-          </Button>
-        </Stack>
-      )}
-      {rangeState?.saved?.stale && (
-        <Notice>Saved component ranges belong to an earlier recording window.</Notice>
-      )}
-      {rangeState && !current && (
-        <Text fontSize="sm" color="fg.muted">
-          Sync heart rate again before editing component ranges.
-        </Text>
-      )}
-      {current && !editing && rangeState.components.length > 0 && (
-        <Button
-          size="sm"
-          variant="outline"
-          alignSelf="start"
-          disabled={save.isPending}
-          onClick={() => {
-            save.reset();
-            setEditing(true);
-          }}
-        >
-          Edit component ranges
-        </Button>
-      )}
-      {editing && current && (
-        <HeartRateRangeEditor
-          state={rangeState}
-          seed={seed.filter(({ componentKey }) =>
-            rangeState.components.some(({ key }) => key === componentKey),
-          )}
-          pending={save.isPending}
-          error={saveError}
-          onSave={(action) => save.mutate(action)}
-          onCancel={() => {
-            save.reset();
-            setEditing(false);
-            void rangeQuery.refetch();
-          }}
-        />
-      )}
-      {!editing && rangeState?.saved && sameRecordingBasis(rangeState.basis, recording) && (
-        <Button
-          size="sm"
-          variant="ghost"
-          alignSelf="start"
-          loading={save.isPending}
-          onClick={() =>
-            save.mutate({
-              action: "reset",
-              basis: rangeState.basis,
-              revision: rangeState.saved!.revision,
-            })
-          }
-        >
-          {timing ? "Reset to timer ranges" : "Clear component ranges"}
-        </Button>
-      )}
-      {!editing && saveError && (
-        <Stack align="start" gap="1">
-          <Notice role="alert">{saveError}</Notice>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              save.reset();
-              void rangeQuery.refetch();
-            }}
-          >
-            Reload component ranges
-          </Button>
-        </Stack>
-      )}
-      {sectionStats.length > 0 && (
-        <Stack as="ul" gap="2" listStyleType="none" aria-label="Heart rate by workout section">
-          {sectionStats.map(({ section, stats: sectionSummary, coverage }, index) => (
-            <Box as="li" key={index} borderTopWidth="1px" pt="2">
-              <Text fontWeight="semibold">{section.label}</Text>
-              <Text color="fg.muted">
-                {elapsedTime(section.startedAt - startedAt)}–
-                {elapsedTime(section.stoppedAt - startedAt)}
-                {" · "}
-                {sectionSummary
-                  ? `${statsText(sectionSummary)} · ${Math.floor(coverage * 100)}% coverage${coverage < 0.8 ? " (sparse)" : ""}`
-                  : "No heart-rate samples"}
+      {(sectionStats.length > 0 ||
+        rangeQuery.isError ||
+        rangeState?.saved ||
+        (rangeState && rangeState.components.length > 0)) && (
+        <Disclosure label="By workout component">
+          <Stack gap="3" minW="0">
+            {rangeQuery.isError && (
+              <Stack align="start" gap="1">
+                <Notice role="alert">Unable to load custom component ranges.</Notice>
+                <Button size="sm" variant="outline" onClick={() => void rangeQuery.refetch()}>
+                  Retry component ranges
+                </Button>
+              </Stack>
+            )}
+            {rangeState?.saved?.stale && (
+              <Notice>Saved component ranges belong to an earlier recording window.</Notice>
+            )}
+            {rangeState && !current && (
+              <Text fontSize="sm" color="fg.muted">
+                Editing component ranges requires a recording for the current time window.
               </Text>
-            </Box>
-          ))}
-        </Stack>
+            )}
+            {current && !editing && rangeState.components.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                alignSelf="start"
+                disabled={save.isPending}
+                onClick={() => {
+                  save.reset();
+                  setEditing(true);
+                }}
+              >
+                Edit component ranges
+              </Button>
+            )}
+            {editing && current && (
+              <HeartRateRangeEditor
+                state={rangeState}
+                seed={seed.filter(({ componentKey }) =>
+                  rangeState.components.some(({ key }) => key === componentKey),
+                )}
+                pending={save.isPending}
+                error={saveError}
+                onSave={(action) => save.mutate(action)}
+                onCancel={() => {
+                  save.reset();
+                  setEditing(false);
+                  void rangeQuery.refetch();
+                }}
+              />
+            )}
+            {!editing && rangeState?.saved && sameRecordingBasis(rangeState.basis, recording) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                alignSelf="start"
+                loading={save.isPending}
+                onClick={() =>
+                  save.mutate({
+                    action: "reset",
+                    basis: rangeState.basis,
+                    revision: rangeState.saved!.revision,
+                  })
+                }
+              >
+                {timing ? "Reset to timer ranges" : "Clear component ranges"}
+              </Button>
+            )}
+            {!editing && saveError && (
+              <Stack align="start" gap="1">
+                <Notice role="alert">{saveError}</Notice>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    save.reset();
+                    void rangeQuery.refetch();
+                  }}
+                >
+                  Reload component ranges
+                </Button>
+              </Stack>
+            )}
+            {sectionStats.length > 0 && (
+              <Stack
+                as="ul"
+                gap="0"
+                listStyleType="none"
+                aria-label="Heart rate by workout section"
+              >
+                {sectionStats.map(({ section, stats: sectionSummary, coverage }, index) => (
+                  <Box as="li" key={index} borderTopWidth="1px" py="2" overflowWrap="anywhere">
+                    <Text fontWeight="semibold">{section.label}</Text>
+                    <Flex gapX="3" gapY="1" wrap="wrap" color="fg.muted" fontSize="xs">
+                      <Text>
+                        {elapsedTime(section.startedAt - startedAt)}–
+                        {elapsedTime(section.stoppedAt - startedAt)}
+                      </Text>
+                      {sectionSummary ? (
+                        <>
+                          <Text>Avg {Math.round(sectionSummary.average)} BPM</Text>
+                          <Text>Peak {sectionSummary.peak} BPM</Text>
+                          {coverage < 0.8 && (
+                            <Text>Sparse coverage ({Math.floor(coverage * 100)}%)</Text>
+                          )}
+                        </>
+                      ) : (
+                        <Text>No heart-rate samples</Text>
+                      )}
+                    </Flex>
+                  </Box>
+                ))}
+              </Stack>
+            )}
+          </Stack>
+        </Disclosure>
       )}
     </Stack>
   );

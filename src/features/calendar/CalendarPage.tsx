@@ -1161,20 +1161,22 @@ const SessionDetail = ({
                       </Link>
                     )}
                     {session.status === "completed" && (
-                      <Box bg="bg.inset" borderRadius="md" p="3">
-                        <CompletionResults
-                          completion={session.completion}
-                          sessionLoad={session.sessionLoad}
-                          componentResults={session.componentResults}
-                          prescription={prescription}
-                        />
+                      <>
+                        <Box bg="bg.inset" borderRadius="md" p="3">
+                          <CompletionResults
+                            completion={session.completion}
+                            sessionLoad={session.sessionLoad}
+                            componentResults={session.componentResults}
+                            prescription={prescription}
+                          />
+                        </Box>
                         <HeartRateCheck
                           key={session.id}
                           ownerId={ownerId}
                           sessionId={session.id}
                           timing={session.completion?.timing}
                         />
-                      </Box>
+                      </>
                     )}
                     <Stack gap="2">
                       <Heading as="h3" size="sm">

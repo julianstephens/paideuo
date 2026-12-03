@@ -1,4 +1,4 @@
-import { Button, Link, Stack, Text } from "@chakra-ui/react";
+import { Button, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
@@ -11,14 +11,12 @@ import { HeartRateTrace } from "./HeartRateTrace";
 import type { WorkoutTiming } from "./WorkoutTimer";
 
 const outcomes = {
-  samples_found: "Heart-rate samples found.",
-  empty:
-    "Google Health returned no heart-rate samples for this workout. Sync your recording and try again.",
+  empty: "Google Health returned no heart-rate samples for this workout.",
   reconnect_required: "Google Health authorization expired or was revoked. Reconnect in Settings.",
   permission_denied:
     "Google Health denied access to heart-rate data. Check the connection permissions in Settings.",
-  request_failed: "The Google Health request failed. Try again.",
-  incomplete: "The sync stopped before all pages were fetched. Try again.",
+  request_failed: "The Google Health request failed.",
+  incomplete: "The sync stopped before all pages were fetched.",
   recording_too_large: "The recording exceeds the storage limit.",
 };
 
@@ -37,7 +35,7 @@ type CheckStatus = {
   recording: (RecordingCoverage & { syncedAt: number; stale: boolean }) | null;
   summary: {
     attemptedAt: number;
-    outcome: keyof typeof outcomes;
+    outcome: "samples_found" | keyof typeof outcomes;
     lastSuccess: {
       completedAt: number;
       sampleCount: number;
@@ -48,7 +46,10 @@ type CheckStatus = {
   } | null;
 };
 
-const dateTime = (time: number) => new Date(time).toLocaleString();
+const recordingTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 export const HeartRateCheck = ({
   ownerId,
@@ -61,9 +62,8 @@ export const HeartRateCheck = ({
 }) => {
   const client = useQueryClient();
   const removeButton = useRef<HTMLButtonElement>(null);
-  const syncButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const [traceOpen, setTraceOpen] = useState(false);
   const traceKey = ["google-health-recording", ownerId, sessionId];
   const key = ["google-health-workout-check", ownerId, sessionId];
   const endpoint = `/api/paideuo/v1/google-health/workouts/${encodeURIComponent(sessionId)}`;
@@ -73,13 +73,6 @@ export const HeartRateCheck = ({
     retry: false,
     refetchInterval: (query) => (query.state.data?.nextSyncAt ? 15000 : false),
   });
-  const check = useMutation({
-    mutationFn: () => apiRequest<CheckStatus>(endpoint + "/check", "POST"),
-    onSuccess: async (result) => {
-      await client.cancelQueries({ queryKey: key });
-      client.setQueryData(key, result);
-    },
-  });
   const remove = useMutation({
     mutationFn: () => apiRequest<void>(endpoint + "/recording", "DELETE"),
     onSuccess: async () => {
@@ -87,10 +80,10 @@ export const HeartRateCheck = ({
       client.setQueryData<CheckStatus>(key, (previous) =>
         previous ? { ...previous, recording: null, nextSyncAt: null } : undefined,
       );
-      setTraceOpen(false);
+      setConfirmRemove(false);
       client.removeQueries({ queryKey: traceKey });
       await client.invalidateQueries({ queryKey: key });
-      syncButton.current?.focus();
+      panel.current?.focus();
     },
   });
   const summary = status.data?.summary;
@@ -106,85 +99,113 @@ export const HeartRateCheck = ({
     (!status.data.available || (!status.data.eligible && !status.data.connected))
   )
     return null;
+  const canLink = status.data?.connected && status.data.available;
+  const outcome = summary?.outcome;
   return (
-    <Stack gap="1" align="stretch" minW="0" fontSize="sm">
+    <Stack
+      as="section"
+      aria-label="Heart rate"
+      ref={panel}
+      tabIndex={-1}
+      gap="3"
+      minW="0"
+      fontSize="sm"
+      bg="bg.inset"
+      borderRadius="md"
+      p="3"
+    >
+      <Heading as="h3" size="sm">
+        Heart rate
+      </Heading>
       {status.isPending && <Text role="status">Loading heart-rate sync status…</Text>}
-      {status.isError && <Notice role="alert">Unable to load heart-rate sync status.</Notice>}
-      {status.data?.available && status.data.connected && status.data.eligible && (
-        <Button
-          alignSelf="start"
-          ref={syncButton}
-          size="sm"
-          variant="outline"
-          disabled={remove.isPending}
-          loading={check.isPending}
-          onClick={() => check.mutate()}
-        >
-          Sync heart rate
-        </Button>
+      {status.isError && (
+        <Stack align="start" gap="2">
+          <Notice role="alert">Unable to load heart-rate sync status.</Notice>
+          <Button size="sm" variant="outline" onClick={() => void status.refetch()}>
+            Retry
+          </Button>
+        </Stack>
       )}
-      {check.isError && (
-        <Notice role="alert">{errorMessage(check.error, "Unable to sync heart rate.")}</Notice>
+      {recording?.stale && <Notice>This recording belongs to an earlier time window.</Notice>}
+      {outcome && outcome !== "samples_found" && (
+        <Notice role="status">
+          {outcomes[outcome]}
+          {outcome === "empty" && recording && " The previous recording was kept."}
+        </Notice>
       )}
-      {status.data?.connected && status.data.available && (
-        <GoogleHealthExerciseLink
-          ownerId={ownerId}
-          sessionId={sessionId}
-          endpoint={endpoint + "/exercise-link"}
-        />
-      )}
+      {status.data &&
+        !status.isError &&
+        !recording &&
+        (!outcome || outcome === "samples_found") && (
+          <Text color="fg.muted">
+            {status.data.connected
+              ? "No heart-rate recording is saved."
+              : "Connect Google Health to see heart rate here."}
+          </Text>
+        )}
       {status.data?.nextSyncAt && (
-        <Text role="status">Next automatic sync {dateTime(status.data.nextSyncAt)}.</Text>
-      )}
-      {summary && (
-        <Text role="status">
-          {outcomes[summary.outcome]}{" "}
-          {summary.outcome === "empty" && recording && "The previous recording was kept. "}
-          Last checked {dateTime(summary.attemptedAt)}.
+        <Text role="status" color="fg.muted">
+          Next automatic sync {recordingTime.format(status.data.nextSyncAt)}.
         </Text>
       )}
+      {status.data?.available && needsSettings && (
+        <Link asChild variant="underline" alignSelf="start">
+          <RouterLink to="/settings">Google Health settings</RouterLink>
+        </Link>
+      )}
       {recording && (
-        <>
-          <Text>
-            Saved {dateTime(recording.syncedAt)}
-            {!traceOpen && ` · ${recording.sampleCount} samples`}
-          </Text>
-          {!traceOpen && (
-            <>
-              <Text>
-                Observed sample span {dateTime(recording.firstSampleAt)} to{" "}
-                {dateTime(recording.lastSampleAt)}
+        <HeartRateTrace
+          queryKey={[...traceKey, String(recording.syncedAt)]}
+          endpoint={endpoint + "/recording"}
+          rangesEndpoint={endpoint + "/component-ranges"}
+          timing={timing}
+        />
+      )}
+      {recording ? (
+        <Disclosure label="Recording details">
+          <Stack align="start" gap="2">
+            <Text color="fg.muted">
+              {recording.sampleCount.toLocaleString()}{" "}
+              {recording.sampleCount === 1 ? "sample" : "samples"}
+              {" · "}Saved {recordingTime.format(recording.syncedAt)}
+            </Text>
+            <Text color="fg.muted">
+              Observed {recordingTime.formatRange(recording.firstSampleAt, recording.lastSampleAt)}
+            </Text>
+            {recording.sources.length > 0 && (
+              <Text color="fg.muted" overflowWrap="anywhere">
+                {recording.sources.join(", ").replaceAll("HEALTH_CONNECT", "Health Connect")}
               </Text>
-              {recording.sources.length > 0 && <Text>Sources {recording.sources.join(", ")}</Text>}
-            </>
-          )}
-          {recording.stale && (
-            <Notice>
-              This recording belongs to an earlier time window. Sync again to update it.
-            </Notice>
-          )}
-          <Disclosure label="Heart rate" onToggle={setTraceOpen}>
-            {traceOpen && (
-              <HeartRateTrace
-                queryKey={[...traceKey, String(recording.syncedAt)]}
-                endpoint={endpoint + "/recording"}
-                rangesEndpoint={endpoint + "/component-ranges"}
-                timing={timing}
+            )}
+            {summary && outcome !== "samples_found" && (
+              <Text color="fg.muted">Last checked {recordingTime.format(summary.attemptedAt)}</Text>
+            )}
+            {canLink && (
+              <GoogleHealthExerciseLink
+                ownerId={ownerId}
+                sessionId={sessionId}
+                endpoint={endpoint + "/exercise-link"}
               />
             )}
-          </Disclosure>
-          <Button
-            alignSelf="start"
-            ref={removeButton}
-            size="sm"
-            variant="outline"
-            disabled={check.isPending}
-            loading={remove.isPending}
-            onClick={() => setConfirmRemove(true)}
-          >
-            Remove recording
-          </Button>
-        </>
+            <Button
+              ref={removeButton}
+              size="sm"
+              variant="outline"
+              loading={remove.isPending}
+              onClick={() => setConfirmRemove(true)}
+            >
+              Remove recording
+            </Button>
+          </Stack>
+        </Disclosure>
+      ) : (
+        canLink && (
+          <GoogleHealthExerciseLink
+            ownerId={ownerId}
+            sessionId={sessionId}
+            endpoint={endpoint + "/exercise-link"}
+          />
+        )
       )}
       {remove.isError && (
         <Notice role="alert">
@@ -194,18 +215,13 @@ export const HeartRateCheck = ({
       {confirmRemove && (
         <ConfirmationDialog
           title="Remove heart-rate recording?"
-          description="This removes the saved copy in Paideuo. You can sync it again while it is available in Google Health."
+          description="This removes the saved copy in Paideuo. The original recording stays in Google Health."
           confirmLabel="Remove recording"
           destructive
           returnFocus={() => removeButton.current}
           onDismiss={() => setConfirmRemove(false)}
           onConfirm={() => remove.mutate()}
         />
-      )}
-      {status.data?.available && needsSettings && (
-        <Link asChild variant="underline" alignSelf="start">
-          <RouterLink to="/settings">Google Health settings</RouterLink>
-        </Link>
       )}
     </Stack>
   );
