@@ -32,3 +32,17 @@ routerAdd(
   (event) => require(__hooks + "/google-health-workout-check.js").check(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/v1/google-health/workouts/{id}/recording",
+  (event) => require(__hooks + "/google-health-workout-check.js").getRecording(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "DELETE",
+  "/api/paideuo/v1/google-health/workouts/{id}/recording",
+  (event) => require(__hooks + "/google-health-workout-check.js").deleteRecording(event),
+  $apis.requireAuth("paideuo_users"),
+);

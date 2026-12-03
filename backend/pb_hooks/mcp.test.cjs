@@ -134,6 +134,11 @@ source.require = (id) => {
           : null,
     };
   }
+  if (id === path.join(__hooks, "google-health-recordings.js")) {
+    const recordings = new Module(id, module);
+    recordings._compile(fs.readFileSync(id, "utf8"), id);
+    return recordings.exports;
+  }
   throw new Error(`Unexpected require: ${id}`);
 };
 source._compile(fs.readFileSync(filename, "utf8"), filename);
@@ -142,9 +147,13 @@ const { tools, handle, callTool } = source.exports;
 const event = (body) => {
   const records = new Map();
   const mockTx = {
-    findRecordsByFilter: (collection) => {
+    findRecordsByFilter: (collection, _filter, _sort, _limit, _offset, params) => {
       return Array.from(records.values()).filter(
-        (r) => r.collection === collection && !r.getBool("deleted"),
+        (r) =>
+          r.collection === collection &&
+          !r.getBool("deleted") &&
+          (collection !== "paideuo_google_health_recordings" ||
+            (r.getString("owner") === params.owner && r.getString("session") === params.session)),
       );
     },
     findCollectionByNameOrId: (name) => ({ name, id: `coll_${name}` }),
@@ -281,7 +290,16 @@ test("one-off workout CRUD behavior", () => {
   assert.equal(fetched.actualDurationMin, null);
   assert.equal(fetched.completion, null);
 
+  evt.records.set(
+    "recording",
+    new Record("paideuo_google_health_recordings", {
+      id: "recording",
+      owner: evt.auth.id,
+      session: created.id,
+    }),
+  );
   const deleted = callTool(evt, principal, "delete_one_off_workout", { id: created.id });
+  assert.equal(evt.records.has("recording"), false);
   assert.deepEqual(deleted, { id: created.id, deleted: true });
   assert.throws(
     () => callTool(evt, principal, "get_workout", { id: created.id }),

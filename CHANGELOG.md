@@ -1,3 +1,7 @@
+## v0.10.1
+
+- Add workout heart rate storage
+
 ## v0.10.0
 
 - Add workout heart rate sync

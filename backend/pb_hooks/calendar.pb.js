@@ -193,6 +193,7 @@ routerAdd(
       for (const result of resultRecords) {
         tx.delete(result);
       }
+      require(__hooks + "/google-health-recordings.js").remove(tx, event.auth.id, id);
       row.set("deleted", true);
       tx.save(row);
     });

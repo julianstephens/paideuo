@@ -1168,9 +1168,7 @@ const SessionDetail = ({
                           componentResults={session.componentResults}
                           prescription={prescription}
                         />
-                        {session.completion?.timing && (
-                          <HeartRateCheck ownerId={ownerId} sessionId={session.id} />
-                        )}
+                        <HeartRateCheck ownerId={ownerId} sessionId={session.id} />
                       </Box>
                     )}
                     <Stack gap="2">

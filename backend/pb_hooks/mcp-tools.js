@@ -562,6 +562,7 @@ const deleteOneOffWorkout = (event, principal, args) => {
       owner: principal.ownerId,
     })[0];
     if (!record) throw rpcError(404, "Workout not found.");
+    require(__hooks + "/google-health-recordings.js").remove(tx, principal.ownerId, args.id);
     record.set("deleted", true);
     tx.save(record);
   });
