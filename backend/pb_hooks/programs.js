@@ -910,6 +910,25 @@ const handlePrograms = (event) => {
             }
             if (components) reconcileTrainingComponents(tx, record.id, components);
             const data = snapshot(tx, record);
+            if (components) {
+              const storedByKey = new Map(
+                data.components.map((component) => [component.key, component]),
+              );
+              for (const expected of components) {
+                const stored = storedByKey.get(expected.key);
+                if (
+                  (expected.classification ?? "") !== (stored?.classification ?? "") ||
+                  expected.sampling_protocol?.kind !== stored?.sampling_protocol?.kind ||
+                  expected.sampling_protocol?.intervalMinutes !==
+                    stored?.sampling_protocol?.intervalMinutes
+                ) {
+                  throw new ApiError(
+                    409,
+                    "The database did not retain the component classification or sampling protocol. Check the PocketBase training component fields classification and sampling_protocol before retrying.",
+                  );
+                }
+              }
+            }
             saved = {
               weekId,
               slotId: cellSlot,

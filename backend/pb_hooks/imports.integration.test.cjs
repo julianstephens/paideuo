@@ -6898,3 +6898,54 @@ test("MCP block deletion previews calendar changes and protects completed workou
     );
   });
 });
+
+test("program workout edits roll back when PocketBase lacks aerobic fields", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "missing-aerobic-schema");
+    const document = makeProgramDocument();
+    const preview = await previewImport(client, document);
+    const {
+      rows: { programId },
+    } = await commitImport(client, document, preview.previewToken);
+    const root = "/api/paideuo/programs/" + programId;
+    const {
+      blocks: [block],
+    } = await client.send(root);
+    const blockPath = root + "/blocks/" + block.id;
+    const {
+      weeks: [week],
+      slots: [slot],
+    } = await client.send(blockPath);
+    const path = `${blockPath}/weeks/${week.id}/cells/${slot.id}`;
+    const schema = await admin.collections.getOne("paideuo_training_components");
+    await admin.collections.update(schema.id, {
+      fields: schema.fields.filter(
+        ({ name }) => name !== "classification" && name !== "sampling_protocol",
+      ),
+    });
+    const before = await client.send(path);
+    const [{ key, name, instructions, durationMin }] = before.prescription.components;
+    await assert.rejects(
+      client.send(path, {
+        method: "PATCH",
+        body: {
+          revision: before.revision,
+          notes: "These notes must roll back with the rejected component edit",
+          components: [
+            {
+              key,
+              name,
+              instructions,
+              durationMin,
+              classification: "aerobic",
+              samplingProtocol: { kind: "cycling_continuous" },
+            },
+          ],
+        },
+      }),
+      (error) =>
+        error.status === 409 && /classification and sampling_protocol/.test(error.response.message),
+    );
+    assert.deepEqual(await client.send(path), before);
+  });
+});

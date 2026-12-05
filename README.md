@@ -50,6 +50,25 @@ before deploying the linked-template hooks. Instances managed through the
 collections export can import the updated schema with deletion of missing
 collections and fields disabled.
 
+### Aerobic measurement schema
+
+The hook deployment workflow copies hook files and restarts PocketBase. Apply
+the database schema separately. For an existing installation managed through
+the collections export, import the current
+[collection schema](backend/paideuo-collections.json) with deletion of missing
+collections and fields disabled. For a migration-managed instance, apply the
+pending migrations, including
+[1760000022_aerobic_component_tracking.js](backend/pb_migrations/1760000022_aerobic_component_tracking.js)
+and
+[1760000047_aerobic_measurements.js](backend/pb_migrations/1760000047_aerobic_measurements.js).
+
+Verify that `paideuo_training_components` has the `classification` text field and
+the `sampling_protocol` JSON field, and that `paideuo_session_completions` has
+the `aerobic_measurements` JSON field. Then save a protocol on a programmed
+workout and confirm it appears in the returned prescription, a fresh
+`get_program_workout` read, and the Calendar change preview for a scheduled
+workout.
+
 ### Timezone data for PocketBase
 
 If scheduling reports **Choose a valid IANA timezone.** for a name such as

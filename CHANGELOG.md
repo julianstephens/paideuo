@@ -1,3 +1,7 @@
+## v0.11.2
+
+- Fix bug where workout protocols were not properly applied
+
 ## v0.11.1
 
 - Fix bug where workout protocols were not properly saved

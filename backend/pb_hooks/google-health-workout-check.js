@@ -128,6 +128,13 @@ const syncWorkout = (db, owner, id, jobId) => {
       send: (options) => $http.send(options),
       wait: (delay) => sleep(delay),
       now: () => Date.now(),
+      logDiagnostics: (diagnostics) =>
+        db
+          .logger()
+          .info(
+            "Google Health heart-rate fetch diagnostics",
+            ...Object.entries(diagnostics).flat(),
+          ),
     });
     if (fetched.coverage.sampleCount) {
       recording = {
