@@ -542,6 +542,15 @@ test("direct REST and MCP program edits share template propagation and calendar 
       templateId,
       updated: currentTemplate.updated,
       description: "Stay conversational",
+      components: [
+        {
+          key: "warmup",
+          name: "Warm-up",
+          classification: "aerobic",
+          optional: true,
+          samplingProtocol: { kind: "walking", intervalMinutes: 5 },
+        },
+      ],
     });
     const linked = await send(cellPath(0));
     assert.equal(linked.prescription.description, "Stay conversational");
@@ -551,6 +560,11 @@ test("direct REST and MCP program edits share template propagation and calendar 
     const review = await mcp("preview_program_calendar_changes", { programId });
     const eligible = review.changes.filter((item) => !item.blockedReason);
     assert.equal(eligible.length, 1);
+    assert.equal(eligible[0].before.prescription.components[0].samplingProtocol, undefined);
+    assert.deepEqual(eligible[0].after.prescription.components[0].samplingProtocol, {
+      kind: "walking",
+      intervalMinutes: 5,
+    });
     assert.equal(review.changes.filter((item) => item.blockedReason).length, 1);
     await mcp("apply_program_calendar_changes", {
       programId,
@@ -560,6 +574,10 @@ test("direct REST and MCP program edits share template propagation and calendar 
     });
     const updatedFuture = await sessions.getOne(futureSession.id);
     assert.equal(updatedFuture.prescription_snapshot.plannedDurationMin, 50);
+    assert.deepEqual(updatedFuture.prescription_snapshot.components[0].samplingProtocol, {
+      kind: "walking",
+      intervalMinutes: 5,
+    });
     assert.equal(updatedFuture.source_attribution.blockName, "Updated Base");
     const historical = await sessions.getOne(protectedSession.id);
     assert.equal(historical.prescription_snapshot.notes, "");
@@ -2553,7 +2571,11 @@ test("weekly review compares persisted aerobic plans and results and links exact
       workout: { title, sessionType: "conditioning", plannedDurationMin: 60, components },
     });
     const cycling = workout("cycling", "Bike training", [
-      component("cycle", "Steady cycling", { durationMin: 35, durationMax: 40 }),
+      component("cycle", "Steady cycling", {
+        durationMin: 35,
+        durationMax: 40,
+        samplingProtocol: { kind: "cycling_benchmark" },
+      }),
     ]);
     block.weeks = [
       [
@@ -2603,11 +2625,15 @@ test("weekly review compares persisted aerobic plans and results and links exact
     const calendar = await request(calendarPath);
     const [jog, cycle, missing, skipped] = calendar;
     assert.equal(jog.scheduledDate, cycle.scheduledDate);
-    const complete = (session, componentResults) =>
+    const complete = (session, componentResults, aerobicMeasurements) =>
       request(`/api/paideuo/calendar/sessions/${session.id}/execution`, "PATCH", {
         action: "complete",
         revision: session.revision,
-        completion: { completedDate: session.scheduledDate, actualDurationMin: 50 },
+        completion: {
+          completedDate: session.scheduledDate,
+          actualDurationMin: 50,
+          aerobicMeasurements,
+        },
         componentResults,
       });
     await complete(jog, [
@@ -2621,7 +2647,26 @@ test("weekly review compares persisted aerobic plans and results and links exact
       { componentKey: "squat", sets: 3, reps: "5", load: { value: 75, unit: "kg" }, rpe: 7 },
       { componentKey: "circuit", rounds: 3 },
     ]);
-    await complete(cycle, [{ componentKey: "cycle", durationMin: 36, aerobicModality: "BIKE" }]);
+    const samplingProtocol = { kind: "cycling_benchmark" };
+    assert.deepEqual(cycle.prescription.components[0].samplingProtocol, samplingProtocol);
+    const setup = { bike: "Stationary bike", resistance: 3, targetRpm: 80 };
+    await complete(
+      cycle,
+      [{ componentKey: "cycle", durationMin: 36, aerobicModality: "BIKE" }],
+      [
+        {
+          componentKey: "cycle",
+          protocol: samplingProtocol,
+          benchmark: setup,
+          benchmarkSeconds: 900,
+          benchmarkRpe: 4,
+          samples: [
+            { elapsedSeconds: 180, watts: 0 },
+            { elapsedSeconds: 300, talk: "POS" },
+          ],
+        },
+      ],
+    );
     await complete(missing, []);
     await domainRequest(client, "check-ins/upsert", {
       entries: [{ date: date(1), recovery: { sleepHours: 8 } }],
@@ -2644,6 +2689,32 @@ test("weekly review compares persisted aerobic plans and results and links exact
     };
     assert.equal(review.programName, document.data.program.name);
     assert.equal(review.weekId, weekId);
+    assert.deepEqual(review.aerobicMeasurements, {
+      protocols: [
+        {
+          protocol: samplingProtocol,
+          logs: 1,
+          observations: 2,
+          watts: 0,
+          powerSamples: 1,
+          expectedPowerSamples: 5,
+          talk: { POS: 1, EQ: 0, NEG: 0 },
+        },
+      ],
+      benchmarks: [
+        {
+          previous: null,
+          current: {
+            sessionId: cycle.id,
+            date: cycle.scheduledDate,
+            setup,
+            watts: 0,
+            heartRate: null,
+            rpe: 4,
+          },
+        },
+      ],
+    });
     assert.deepEqual(review.dataCoverage, {
       scheduledSessions: 4,
       completedSessions: 3,
@@ -6586,3 +6657,222 @@ routerAdd("POST", "/api/test/google-health-job-time", (event) => {
     );
   });
 }
+
+test("planned GPP protocols travel through MCP templates, scheduling, and revisioned workout logs", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "gpp-measurements");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "gpp-measurements-other");
+    const send = (path, method = "GET", body) =>
+      client.send("/api/paideuo/" + path, { method, body });
+    const { plaintextToken } = await send("v1/service-credentials/issue", "POST", {
+      label: "GPP planning",
+      scopes: ["programs:read", "programs:write"],
+    });
+    const mcp = async (name, args) => {
+      const { result } = await serviceImportRequest(
+        baseUrl,
+        "/api/paideuo/v1/service/mcp",
+        plaintextToken,
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        },
+      );
+      assert.equal(result.isError, false, JSON.stringify(result));
+      return result.structuredContent;
+    };
+
+    const component = { key: "bike", name: "Stationary bike", classification: "aerobic" };
+    const samplingProtocol = { kind: "cycling_benchmark" };
+    const { id: templateId } = await mcp("create_session_template", {
+      name: "Bike benchmark",
+      sessionType: "conditioning",
+      components: [{ ...component, samplingProtocol }],
+    });
+    let template = await send("templates/" + templateId);
+    assert.deepEqual(template.components[0].samplingProtocol, samplingProtocol);
+    await mcp("edit_session_template", {
+      templateId,
+      updated: template.updated,
+      components: [{ ...component, name: "Benchmark bike" }],
+    });
+    template = await send("templates/" + templateId);
+    assert.deepEqual(template.components[0].samplingProtocol, samplingProtocol);
+
+    const date = "2026-01-05";
+    const create = (scheduledDate) =>
+      send("calendar/sessions", "POST", {
+        scheduledDate,
+        timezone: "UTC",
+        operationId: crypto.randomUUID(),
+        prescription: {
+          title: template.name,
+          sessionType: template.sessionType,
+          components: template.components,
+        },
+      });
+    const { id } = await create(date);
+    const calendar = async (day, sessionId) =>
+      (await send(`calendar?start=${day}&end=${day}`)).find((session) => session.id === sessionId);
+    const session = await calendar(date, id);
+    assert.deepEqual(session.prescription.components[0].samplingProtocol, samplingProtocol);
+
+    const benchmark = { bike: "Gym bike", resistance: 3, targetRpm: 80 };
+    const log = {
+      componentKey: component.key,
+      protocol: samplingProtocol,
+      benchmark,
+      benchmarkSeconds: 900,
+      samples: [
+        { elapsedSeconds: 180, watts: 0 },
+        { elapsedSeconds: 300, talk: "POS" },
+      ],
+    };
+    const path = `calendar/sessions/${id}/execution`;
+    const record = (aerobicMeasurements, revision = session.revision, action = "complete") =>
+      send(path, "PATCH", {
+        action,
+        revision,
+        completion: { completedDate: date, actualDurationMin: 15, aerobicMeasurements },
+      });
+    await assert.rejects(() => record([{ ...log, componentKey: "other" }]), { status: 400 });
+    const saved = await record([log]);
+    assert.equal(saved.completion.aerobicMeasurements[0].samples[0].watts, 0);
+    assert.equal(saved.completion.aerobicMeasurements[0].samples[1].watts, null);
+    assert.deepEqual(await record([log]), saved);
+    await assert.rejects(() => record([], session.revision, "edit-completion"), { status: 409 });
+    const edited = await record(undefined, saved.revision, "edit-completion");
+    assert.deepEqual(edited.completion.aerobicMeasurements, saved.completion.aerobicMeasurements);
+    assert.deepEqual(await send("calendar/benchmark-setup"), benchmark);
+    assert.equal(await other.send("/api/paideuo/calendar/benchmark-setup"), null);
+
+    const nextDate = "2026-01-06";
+    const next = await create(nextDate);
+    const retry = await calendar(nextDate, next.id);
+    const nextLog = { ...log, benchmark: undefined };
+    const repeated = await send(`calendar/sessions/${next.id}/execution`, "PATCH", {
+      action: "complete",
+      revision: retry.revision,
+      completion: {
+        completedDate: nextDate,
+        actualDurationMin: 15,
+        aerobicMeasurements: [nextLog],
+      },
+    });
+    assert.deepEqual(repeated.completion.aerobicMeasurements[0].benchmark, benchmark);
+    const cleared = await record([], edited.revision, "edit-completion");
+    assert.equal(cleared.completion.aerobicMeasurements, undefined);
+  });
+});
+
+test("MCP block deletion previews calendar changes and protects completed workouts", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "mcp-block-deletion");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "mcp-block-deletion-other");
+    const send = (path, method = "GET", body) =>
+      client.send("/api/paideuo/" + path, { method, body });
+    const credential = async (account) =>
+      (
+        await account.send("/api/paideuo/v1/service-credentials/issue", {
+          method: "POST",
+          body: { label: "Block deletion", scopes: ["programs:read", "programs:write"] },
+        })
+      ).plaintextToken;
+    const token = await credential(client);
+    const otherToken = await credential(other);
+    const call = async (name, args, auth = token) =>
+      (
+        await serviceImportRequest(baseUrl, "/api/paideuo/v1/service/mcp", auth, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        })
+      ).result;
+    const mcp = async (name, args) => {
+      const result = await call(name, args);
+      assert.equal(result.isError, false, JSON.stringify(result));
+      return result.structuredContent;
+    };
+
+    const document = makeProgramDocument();
+    document.data.blocks = document.data.blocks.slice(0, 1);
+    const preview = await previewImport(client, document);
+    const {
+      rows: { programId },
+    } = await commitImport(client, document, preview.previewToken);
+    const root = "programs/" + programId;
+    const {
+      blocks: [first],
+    } = await send(root);
+    const ids = { programId, blockId: first.id };
+    const { id: secondId } = await mcp("duplicate_program_block", {
+      ...ids,
+      destinationProgramId: programId,
+    });
+    const fields = { startDate: "2099-01-05", timezone: "UTC" };
+    const { revision } = await send(root + "/schedule/preview", "POST", fields);
+    const schedule = await send(root + "/schedule", "POST", { ...fields, revision });
+
+    const readPreview = () => mcp("preview_program_block_deletion", ids);
+    const remove = (confirmation) => call("delete_program_block", { ...ids, confirmation });
+    assert.equal(
+      (await call("preview_program_block_deletion", ids, otherToken)).structuredContent.status,
+      404,
+    );
+    const confirmation = await readPreview();
+    assert.equal(confirmation.weekIds.length, 1);
+    assert.equal(confirmation.prescriptionIds.length, 1);
+    const removedWorkout = confirmation.scheduledSessions.find(
+      ({ revisedProgramDate }) => revisedProgramDate === null,
+    );
+    const movedWorkout = confirmation.scheduledSessions.find(
+      ({ revisedProgramDate }) => revisedProgramDate !== null,
+    );
+    assert.ok(removedWorkout);
+    assert.equal(movedWorkout.revisedProgramDate, removedWorkout.scheduledDate);
+    assert.equal(
+      (await remove({ ...confirmation, scheduledSessions: [] })).structuredContent.status,
+      400,
+    );
+
+    const sessions = admin.collection("paideuo_scheduled_sessions");
+    await sessions.update(removedWorkout.id, { status: "completed" });
+    assert.equal((await remove(await readPreview())).structuredContent.status, 400);
+    await sessions.update(removedWorkout.id, { status: "planned" });
+
+    assert.deepEqual(
+      await mcp("delete_program_block", { ...ids, confirmation: await readPreview() }),
+      {
+        id: first.id,
+        deleted: true,
+      },
+    );
+    const { blocks } = await send(root);
+    assert.deepEqual(
+      blocks.map(({ id, position }) => [id, position]),
+      [[secondId, 1]],
+    );
+    await assert.rejects(
+      admin.collection("paideuo_session_prescriptions").getOne(confirmation.prescriptionIds[0]),
+      { status: 404 },
+    );
+    const pending = await mcp("preview_program_calendar_changes", { programId });
+    assert.deepEqual(pending.changes.map(({ kind }) => kind).sort(), ["remove", "update"]);
+    await mcp("apply_program_calendar_changes", {
+      programId,
+      revision: pending.revision,
+      changeIds: pending.changes.map(({ id }) => id),
+      operationId: crypto.randomUUID(),
+    });
+    const remaining = await sessions.getFullList({
+      filter: admin.filter("schedule = {:schedule} && deleted = false", { schedule: schedule.id }),
+    });
+    assert.deepEqual(
+      remaining.map(({ id, scheduled_date }) => [id, scheduled_date]),
+      [[movedWorkout.id, movedWorkout.revisedProgramDate]],
+    );
+  });
+});

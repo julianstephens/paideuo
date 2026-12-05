@@ -180,6 +180,11 @@ const detail = (event) => {
       days: dailyBreakdown(entries, context.window),
       movementObservations,
       progression: progression(weekSessions),
+      aerobicMeasurements: require(__hooks + "/aerobic-review.js").aerobicReview(
+        tx,
+        owner,
+        weekSessions,
+      ),
       dataCoverage: {
         scheduledSessions: total.compliance.required.scheduled,
         completedSessions: total.compliance.required.completed,

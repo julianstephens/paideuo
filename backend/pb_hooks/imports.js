@@ -445,6 +445,7 @@ const programPlan = (db, owner, data) => {
                   "optional",
                   "targets_json",
                   "routine_json",
+                  "sampling_protocol_json",
                 ]),
               )
             : [],

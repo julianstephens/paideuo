@@ -1,3 +1,6 @@
+import { AerobicMeasurementEditor } from "./AerobicMeasurementEditor";
+import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
+import type { AerobicLog } from "./aerobicMeasurements";
 import { loadPoints } from "../compliance/format";
 import { Box, Button, Flex, Grid, Heading, Input, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useEffect, useState } from "react";
@@ -58,6 +61,7 @@ type CompletionDraft = {
   rpe: string;
   notes: string;
   componentResults: ComponentResultDraft[];
+  aerobicMeasurements?: AerobicLog[];
 };
 
 export const completionDraftKey = (ownerId: string, sessionId: string, revision: string) =>
@@ -89,6 +93,15 @@ const completionDefaults = (session: CalendarSession): CompletionDraft => {
     duration: String(session.completion?.actualDurationMin ?? ""),
     rpe: String(session.completion?.sessionRpe ?? ""),
     notes: session.completion?.notes ?? "",
+    aerobicMeasurements:
+      session.completion?.aerobicMeasurements ??
+      (session.status === "completed"
+        ? []
+        : session.prescription.components.flatMap((component) =>
+            component.key && component.samplingProtocol
+              ? [{ componentKey: component.key, protocol: component.samplingProtocol, samples: [] }]
+              : [],
+          )),
     componentResults: session.prescription.components.flatMap((component) =>
       component.key
         ? [
@@ -137,7 +150,17 @@ export const CompletionForm = ({
   const [rpe, setRpe] = useState(draft.rpe);
   const [notes, setNotes] = useState(draft.notes);
   const [componentResults, setComponentResults] = useState(draft.componentResults);
-  const draftValue = JSON.stringify({ completedDate, duration, rpe, notes, componentResults });
+  const [aerobicMeasurements, setAerobicMeasurements] = useState(
+    draft.aerobicMeasurements ?? defaults.aerobicMeasurements ?? [],
+  );
+  const draftValue = JSON.stringify({
+    completedDate,
+    duration,
+    rpe,
+    notes,
+    aerobicMeasurements,
+    componentResults,
+  });
   const hasChanges = draftValue !== JSON.stringify(defaults);
   useEffect(() => {
     if (!hasChanges) {
@@ -180,6 +203,7 @@ export const CompletionForm = ({
           ...(timer.timing ? { timing: timer.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
+          aerobicMeasurements,
           componentResults: componentResults.flatMap((result) =>
             result.active
               ? [
@@ -219,6 +243,12 @@ export const CompletionForm = ({
           />
         )}
         {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
+        <AerobicMeasurementEditor
+          components={prescription.components}
+          logs={aerobicMeasurements}
+          change={setAerobicMeasurements}
+          timer={timer.draft}
+        />
         <Grid
           templateColumns="repeat(auto-fit, minmax(min(100%, 10rem), 1fr))"
           columnGap="3"
@@ -688,12 +718,14 @@ export const CompletionResults = ({
   componentResults = [],
   prescription,
   title = "Actual results",
+  showAerobicMeasurements = true,
 }: {
   completion: SessionCompletion | null;
   sessionLoad: number | null;
   componentResults?: ComponentResult[];
   prescription?: CalendarSession["prescription"];
   title?: string;
+  showAerobicMeasurements?: boolean;
 }) => (
   <Stack gap="2">
     <Heading as="h3" size="sm">
@@ -717,6 +749,12 @@ export const CompletionResults = ({
         {sessionLoad !== null && <Text>Session load {loadPoints(sessionLoad)}</Text>}
         {completion.timing && <SavedWorkoutTiming timing={completion.timing} />}
         {completion.notes && <Text whiteSpace="pre-wrap">{completion.notes}</Text>}
+        {showAerobicMeasurements && completion.aerobicMeasurements && (
+          <AerobicMeasurementResults
+            logs={completion.aerobicMeasurements}
+            components={prescription?.components}
+          />
+        )}
         {componentResults.length > 0 && (
           <Disclosure label={`Component results (${componentResults.length})`}>
             <Stack gap="2">

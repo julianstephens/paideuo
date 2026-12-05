@@ -26,6 +26,7 @@ const componentFields = (component, index) => ({
   classification: component.classification ?? null,
   optional: component.optional === true,
   targets: component.targets ?? null,
+  sampling_protocol: component.samplingProtocol ?? null,
 });
 
 const presentComponent = (component) => ({
@@ -39,6 +40,7 @@ const presentComponent = (component) => ({
   classification: component.classification || null,
   optional: component.optional === true,
   targets: component.targets,
+  ...(component.sampling_protocol ? { samplingProtocol: component.sampling_protocol } : {}),
 });
 
 const templateSnapshot = (record) => ({

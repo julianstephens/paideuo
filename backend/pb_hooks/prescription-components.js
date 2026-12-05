@@ -1,5 +1,5 @@
 // oxlint-disable-next-line import/no-commonjs
-module.exports = (components) => {
+module.exports = (components, previous = []) => {
   if (!Array.isArray(components)) throw new BadRequestError("Enter a valid component list.");
   const { componentFields } = require(__hooks + "/prescription-fields.cjs");
   const parseTargets = require(__hooks + "/component-targets.js");
@@ -7,6 +7,8 @@ module.exports = (components) => {
   const nonempty = (value, max) =>
     typeof value === "string" && !!value.trim() && value.trim().length <= max;
   const keys = new Set();
+  const priorByKey = new Map(previous.map((item) => [item.key, item]));
+  const { protocol } = require(__hooks + "/aerobic-measurements.cjs");
 
   return components.map((component, index) => {
     const position = index + 1;
@@ -42,7 +44,15 @@ module.exports = (components) => {
     const key = suppliedKey.trim();
     keys.add(key);
     const classifications = ["aerobic", "strength", "movement", "mobility", "other"];
-    const classification = component.classification ?? component.trainingClassification ?? null;
+    const prior = priorByKey.get(key);
+    const inheritedClassification =
+      component.classification === undefined &&
+      component.samplingProtocol === undefined &&
+      prior?.samplingProtocol
+        ? prior.classification
+        : null;
+    const classification =
+      component.classification ?? component.trainingClassification ?? inheritedClassification;
     if (classification !== null && !classifications.includes(classification)) {
       throw new BadRequestError(
         `Choose a valid training classification for component ${position}.`,
@@ -62,6 +72,16 @@ module.exports = (components) => {
     ) {
       throw new BadRequestError(`Enter a valid routine for component ${position}.`);
     }
+    const samplingProtocol = protocol(
+      component.samplingProtocol === undefined
+        ? classification === "aerobic"
+          ? prior?.samplingProtocol
+          : null
+        : component.samplingProtocol,
+    );
+    if (samplingProtocol && classification !== "aerobic") {
+      throw new BadRequestError("Sampling protocols require an aerobic component.");
+    }
     return componentFields(
       {
         key,
@@ -71,6 +91,7 @@ module.exports = (components) => {
         name: component.name.trim(),
         instructions: instructions.trim(),
         classification,
+        samplingProtocol,
         optional: component.optional === true,
         durationMin: duration,
         durationMax,

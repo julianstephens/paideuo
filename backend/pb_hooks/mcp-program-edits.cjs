@@ -1,3 +1,6 @@
+// oxlint-disable-next-line import/no-commonjs
+const { protocolSchema } = require("./aerobic-measurements.cjs");
+
 const id = { type: "string", pattern: "^[a-zA-Z0-9]{15}$" };
 const text = { type: "string" };
 const nullableText = { type: ["string", "null"] };
@@ -41,6 +44,7 @@ const prescription = {
         classification: { enum: ["aerobic", "strength", "movement", "mobility", "other", null] },
         optional: { type: "boolean" },
         targets: { type: ["object", "null"] },
+        samplingProtocol: protocolSchema,
         routine: {
           description:
             "Workout routine placement. Give all components in the placement the same id and name. List components in round order with a unique component key per occurrence.",
@@ -119,6 +123,24 @@ add(
   ["name", "durationWeeks"],
 );
 add("edit_program_block", "Change a block's name or objective.", "PATCH", block, blockFields);
+add(
+  "preview_program_block_deletion",
+  "Preview the weeks, prescriptions, and calendar changes affected by deleting a block.",
+  "POST",
+  block + "/delete-preview",
+  {},
+  [],
+  { preview: true },
+);
+add(
+  "delete_program_block",
+  "Delete a block from a draft or active program using its deletion preview as confirmation. Protected calendar history prevents deletion. Preview and apply eligible calendar changes separately.",
+  "POST",
+  block + "/delete",
+  confirmation,
+  ["confirmation"],
+  { destructive: true },
+);
 add(
   "reorder_program_blocks",
   "Set the order of all blocks in a program.",

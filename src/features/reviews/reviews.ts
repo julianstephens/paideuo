@@ -1,3 +1,4 @@
+import type { AerobicReview } from "../calendar/aerobicMeasurements";
 import type { ComponentObservation } from "../calendar/scheduling";
 import { apiRequest } from "../../lib/api/request";
 import type { MetricsPeriod, MetricsTotal } from "../compliance/metrics";
@@ -23,6 +24,7 @@ export type WeeklyReview = ReviewSummary & {
   editorAvailable: boolean;
   trainingAvailable: boolean;
   movementObservations: MovementObservation[];
+  aerobicMeasurements?: AerobicReview;
   notes: ReviewNotes;
   total: MetricsTotal;
   days: MetricsPeriod[];

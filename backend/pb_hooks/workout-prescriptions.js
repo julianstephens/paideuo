@@ -5,7 +5,7 @@ const text = (value, label, max, required = false) => {
   return value.trim();
 };
 
-const parsePrescription = (prescription) => {
+const parsePrescription = (prescription, previous = []) => {
   if (!prescription || typeof prescription !== "object" || Array.isArray(prescription)) {
     throw new BadRequestError("Enter a valid workout prescription.");
   }
@@ -85,7 +85,7 @@ const parsePrescription = (prescription) => {
     plannedIntensity,
     kind: kind ?? (sessionType === "rest" || rest ? "rest" : "workout"),
     rest: rest === true || sessionType === "rest",
-    components: componentValues(components).map(presentComponent),
+    components: componentValues(components, previous).map(presentComponent),
   };
 };
 

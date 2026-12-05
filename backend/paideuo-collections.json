@@ -2403,6 +2403,17 @@
         "required": false,
         "system": false,
         "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json935831504",
+        "maxSize": 262144,
+        "name": "aerobic_measurements",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
       }
     ],
     "indexes": [
@@ -3030,6 +3041,17 @@
         "id": "json1274468566",
         "maxSize": 0,
         "name": "routine",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json764774015",
+        "maxSize": 512,
+        "name": "sampling_protocol",
         "presentable": false,
         "required": false,
         "system": false,

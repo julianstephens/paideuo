@@ -1,3 +1,8 @@
+## v0.11.0
+
+- Add workout protocols for measuring performance
+- Add ability to delete blocks to MCP
+
 ## v0.10.5
 
 - Add heart rate MCP support

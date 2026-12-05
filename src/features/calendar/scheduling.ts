@@ -1,3 +1,4 @@
+import type { AerobicLog } from "./aerobicMeasurements";
 import type { WorkoutTiming } from "./WorkoutTimer";
 import type { ComplianceTotals } from "../compliance/compliance";
 import { apiRequest } from "../../lib/api/request";
@@ -31,6 +32,7 @@ export type SessionCompletion = {
   completedDate: string;
   actualDurationMin: number | null;
   timing?: WorkoutTiming;
+  aerobicMeasurements?: AerobicLog[];
   sessionRpe: number | null;
   notes: string;
 };

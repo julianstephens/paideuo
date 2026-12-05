@@ -169,3 +169,18 @@ export const heartRateTrace = (
   }
   return points;
 };
+
+export const nearestHeartRate = (samples: Sample[], timestamp: number) => {
+  let low = 0;
+  let high = samples.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (samples[middle][0] < timestamp) low = middle + 1;
+    else high = middle;
+  }
+  const before = samples[low - 1];
+  const after = samples[low];
+  const nearest =
+    before && (!after || timestamp - before[0] <= after[0] - timestamp) ? before : after;
+  return nearest && Math.abs(nearest[0] - timestamp) <= gapMs ? nearest[1] : null;
+};

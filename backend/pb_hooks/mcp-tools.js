@@ -172,7 +172,20 @@ const tools = [
       properties: {
         scheduledDate: { type: "string", format: "date" },
         timezone: { type: "string", maxLength: 100 },
-        prescription: { type: "object" },
+        prescription: {
+          type: "object",
+          properties: {
+            components: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  samplingProtocol: require("./aerobic-measurements.cjs").protocolSchema,
+                },
+              },
+            },
+          },
+        },
         operationId: { type: "string", maxLength: 36 },
       },
       required: ["scheduledDate", "timezone", "prescription", "operationId"],
@@ -187,7 +200,20 @@ const tools = [
       type: "object",
       properties: {
         id: { type: "string" },
-        prescription: { type: "object" },
+        prescription: {
+          type: "object",
+          properties: {
+            components: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  samplingProtocol: require("./aerobic-measurements.cjs").protocolSchema,
+                },
+              },
+            },
+          },
+        },
         scheduledDate: { type: "string", format: "date" },
       },
       additionalProperties: false,
@@ -351,6 +377,9 @@ const getProgram = (event, principal, args) => {
                 plannedIntensity: prescription.getString("planned_intensity") || null,
                 components: (components.get(prescription.id) ?? []).map((component) => {
                   const routine = JSON.parse(component.getString("routine") || "null");
+                  const samplingProtocol = JSON.parse(
+                    component.getString("sampling_protocol") || "null",
+                  );
                   return {
                     id: component.id,
                     key: component.getString("external_key") || component.id,
@@ -365,6 +394,7 @@ const getProgram = (event, principal, args) => {
                     optional: component.getBool("optional"),
                     targets: JSON.parse(component.getString("targets") || "null"),
                     ...(routine ? { routine } : {}),
+                    ...(samplingProtocol ? { samplingProtocol } : {}),
                   };
                 }),
               },
@@ -555,7 +585,10 @@ const editOneOffWorkout = (event, principal, args) => {
     if (!record) throw rpcError(404, "Workout not found.");
     if (args.prescription) {
       const parsePrescription = require(__hooks + "/workout-prescriptions.js");
-      const snapshot = parsePrescription(args.prescription);
+      if (record.getString("status") === "completed")
+        throw rpcError(409, "This workout is already completed.");
+      const previous = JSON.parse(record.getString("prescription_snapshot") || "{}");
+      const snapshot = parsePrescription(args.prescription, previous.components ?? []);
       record.set("prescription_snapshot", JSON.stringify(snapshot));
     }
     if (args.scheduledDate) {

@@ -882,6 +882,7 @@ const SessionDetail = ({
     Promise.all([
       queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) }),
       queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) }),
+      queryClient.invalidateQueries({ queryKey: ["aerobic-benchmark-setup", ownerId] }),
       session.programId &&
         queryClient.invalidateQueries({ queryKey: programKeys.detail(ownerId, session.programId) }),
       session.programId &&
@@ -1168,6 +1169,7 @@ const SessionDetail = ({
                             sessionLoad={session.sessionLoad}
                             componentResults={session.componentResults}
                             prescription={prescription}
+                            showAerobicMeasurements={false}
                           />
                         </Box>
                         <HeartRateCheck
@@ -1175,6 +1177,8 @@ const SessionDetail = ({
                           ownerId={ownerId}
                           sessionId={session.id}
                           timing={session.completion?.timing}
+                          logs={session.completion?.aerobicMeasurements}
+                          components={prescription.components}
                         />
                       </>
                     )}

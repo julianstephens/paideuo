@@ -1,3 +1,4 @@
+import { samplingProtocolLabel } from "./samplingProtocols";
 import type { SessionSnapshot } from "../calendar/scheduling";
 import type { PrescriptionComponent } from "./components";
 import { formatPlannedDuration, formatPlannedRpe } from "./format";
@@ -22,6 +23,9 @@ const componentFields = (component: PrescriptionComponent) => {
   return {
     Name: component.name,
     Classification: component.classification ?? null,
+    "Sampling protocol": component.samplingProtocol
+      ? samplingProtocolLabel(component.samplingProtocol)
+      : null,
     Routine: component.routine
       ? `${component.routine.name} · Round ${component.routine.round}`
       : null,

@@ -7,7 +7,7 @@ const present = (record) => ({
   components: JSON.parse(record.getString("components")),
 });
 
-const fields = ({ name, components }) => {
+const fields = ({ name, components }, previous = []) => {
   if (typeof name !== "string" || !name.trim() || name.trim().length > 200) {
     throw new BadRequestError("Enter a routine name up to 200 characters.");
   }
@@ -18,7 +18,7 @@ const fields = ({ name, components }) => {
   const { presentComponent } = require(__hooks + "/prescription-fields.cjs");
   return {
     name: name.trim(),
-    components: componentValues(components).map((component) =>
+    components: componentValues(components, previous).map((component) =>
       presentComponent({ ...component, routine: null }),
     ),
   };
@@ -62,7 +62,10 @@ module.exports = (event) => {
     let result;
     app.runInTransaction((tx) => {
       const record = owned(tx);
-      for (const [key, value] of Object.entries(fields({ ...present(record), ...body }))) {
+      const current = present(record);
+      for (const [key, value] of Object.entries(
+        fields({ ...current, ...body }, current.components),
+      )) {
         record.set(key, value);
       }
       tx.save(record);

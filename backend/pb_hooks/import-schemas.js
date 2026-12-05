@@ -1,4 +1,5 @@
 const { sessionTypes } = require(__hooks + "/training-prescription.cjs");
+const { protocol } = require(__hooks + "/aerobic-measurements.cjs");
 
 const VERSION = 1;
 const limits = Object.freeze({
@@ -288,6 +289,7 @@ const component = (value, index) => {
       "durationMin",
       "durationMax",
       "classification",
+      "samplingProtocol",
       "optional",
       "targets",
     ],
@@ -310,7 +312,14 @@ const component = (value, index) => {
   );
   if (durationMin != null && durationMax != null && durationMax < durationMin)
     fail(`${label} duration range must be in ascending order.`);
+  const samplingProtocol = protocol(fields.samplingProtocol, () =>
+    fail(`${label} sampling protocol is invalid.`),
+  );
+  if (samplingProtocol && fields.classification !== "aerobic") {
+    fail(`${label} sampling protocol requires an aerobic component.`);
+  }
   return {
+    ...(samplingProtocol ? { samplingProtocol } : {}),
     ...(fields.key == null ? {} : { key: externalId(fields.key, `${label} key`) }),
     name: text(fields.name, `${label} name`, 200, true),
     instructions: text(fields.instructions ?? "", `${label} instructions`, 10000),

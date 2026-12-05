@@ -33,6 +33,18 @@ routerAdd(
 
 routerAdd(
   "GET",
+  "/api/paideuo/calendar/benchmark-setup",
+  (event) => {
+    event.response.header().set("Cache-Control", "no-store");
+    const { benchmarkHistory } = require(__hooks + "/aerobic-review.js");
+    const [latest] = benchmarkHistory(event.app, event.auth.id);
+    return event.json(200, latest?.log.benchmark ?? null);
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
   "/api/paideuo/calendar",
   (event) => {
     const dates = require(__hooks + "/calendar-dates.js");
@@ -240,7 +252,6 @@ routerAdd(
       __hooks + "/calendar-sessions.js",
     );
     const { prescription, revision } = event.requestInfo().body;
-    const snapshot = require(__hooks + "/workout-prescriptions.js")(prescription);
     const id = event.request.pathValue("id");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
@@ -251,6 +262,11 @@ routerAdd(
       if (state(row, null).revision !== revision) {
         throw new ApiError(409, "This workout changed. Reopen it before editing.");
       }
+      const previous = JSON.parse(row.getString("prescription_snapshot") || "{}");
+      const snapshot = require(__hooks + "/workout-prescriptions.js")(
+        prescription,
+        previous.components ?? [],
+      );
       row.set("prescription_snapshot", snapshot);
       row.set("manually_edited", true);
       tx.save(row);
@@ -356,20 +372,62 @@ routerAdd(
         if (typeof notes !== "string" || notes.length > 10000) {
           throw new BadRequestError("Completion notes must be 10,000 characters or fewer.");
         }
+        const { parseLogs } = require(__hooks + "/aerobic-measurements.cjs");
+        let aerobicMeasurements = current.completion?.aerobicMeasurements ?? [];
+        if (completion?.aerobicMeasurements !== undefined) {
+          const { benchmarkHistory, workOffset } = require(__hooks + "/aerobic-review.js");
+          const components = snapshot.components ?? [];
+          let previousSetup;
+          aerobicMeasurements = parseLogs(completion.aerobicMeasurements, components).map(
+            (log, index) => {
+              if (log.protocol.kind !== "cycling_benchmark") return log;
+              const component = components.find(({ key }) => key === log.componentKey);
+              const section = timing?.sections.find(
+                ({ target }) => target.kind === "component" && target.key === log.componentKey,
+              );
+              const seconds = section
+                ? Math.floor((section.stoppedAt - section.startedAt - workOffset(component)) / 1000)
+                : 0;
+              if (log.benchmarkSeconds == null && seconds > 0) log.benchmarkSeconds = seconds;
+              if (
+                completion.aerobicMeasurements[index].benchmark === undefined &&
+                (log.samples.length || log.benchmarkRpe !== null || log.benchmarkSeconds !== null)
+              ) {
+                const savedLog = current.completion?.aerobicMeasurements?.find(
+                  ({ componentKey }) => componentKey === log.componentKey,
+                );
+                if (savedLog?.protocol.kind === "cycling_benchmark") {
+                  log.benchmark = savedLog.benchmark;
+                  return log;
+                }
+                if (previousSetup === undefined) {
+                  const previous = benchmarkHistory(tx, event.auth.id, completedDate).find(
+                    (attempt) => attempt.sessionId !== id,
+                  );
+                  previousSetup = previous?.log.benchmark ?? null;
+                }
+                log.benchmark = previousSetup;
+              }
+              return log;
+            },
+          );
+        }
         details = {
           completedDate,
           actualDurationMin,
           sessionRpe,
           notes: notes.trim(),
           ...(timing ? { timing } : {}),
+          ...(aerobicMeasurements.length ? { aerobicMeasurements } : {}),
         };
         const parsed = parseResults(componentResults, snapshot);
         if (parsed !== undefined) savedResults = parsed;
       }
+      const { serialize } = require(__hooks + "/schedule-revisions.js");
       if (
         current.status === to &&
         (current.status === from || current.revision !== revision) &&
-        JSON.stringify(current.completion) === JSON.stringify(details) &&
+        serialize(current.completion) === serialize(details) &&
         JSON.stringify(current.componentResults) === JSON.stringify(savedResults)
       ) {
         result = current;
@@ -391,6 +449,7 @@ routerAdd(
         saved.set("session_rpe", details.sessionRpe);
         saved.set("notes", details.notes);
         saved.set("timing", details.timing ?? null);
+        saved.set("aerobic_measurements", details.aerobicMeasurements ?? null);
         tx.save(saved);
         if (componentResults !== undefined) {
           const desired = new Map(savedResults.map((result) => [result.componentKey, result]));

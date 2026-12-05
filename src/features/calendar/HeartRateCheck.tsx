@@ -1,3 +1,6 @@
+import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
+import type { AerobicLog } from "./aerobicMeasurements";
+import type { PrescriptionComponent } from "../prescriptions/components";
 import { Button, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -55,10 +58,14 @@ export const HeartRateCheck = ({
   ownerId,
   sessionId,
   timing,
+  logs = [],
+  components = [],
 }: {
   ownerId: string;
   sessionId: string;
   timing?: WorkoutTiming;
+  logs?: AerobicLog[];
+  components?: PrescriptionComponent[];
 }) => {
   const client = useQueryClient();
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -102,7 +109,7 @@ export const HeartRateCheck = ({
     !recording &&
     (!status.data.available || (!status.data.eligible && !status.data.connected))
   )
-    return null;
+    return <AerobicMeasurementResults logs={logs} components={components} />;
   const canLink = status.data?.connected && status.data.available;
   const outcome = summary?.outcome;
   return (
@@ -172,13 +179,17 @@ export const HeartRateCheck = ({
           <RouterLink to="/settings">Google Health settings</RouterLink>
         </Link>
       )}
-      {recording && (
+      {recording ? (
         <HeartRateTrace
           queryKey={[...traceKey, String(recording.syncedAt)]}
           endpoint={endpoint + "/recording"}
           rangesEndpoint={endpoint + "/component-ranges"}
           timing={timing}
+          logs={logs}
+          components={components}
         />
+      ) : (
+        <AerobicMeasurementResults logs={logs} components={components} />
       )}
       {recording ? (
         <Disclosure label="Recording details">

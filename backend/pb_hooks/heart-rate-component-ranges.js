@@ -130,4 +130,12 @@ const change = (event) => {
   return event.json(200, result);
 };
 
-module.exports = { get, change };
+const currentRanges = (db, owner, id, window) => {
+  const stored = find(db, owner, id);
+  const basis = JSON.parse(stored?.getString("basis") || "null");
+  return sameBasis(basis, { ...window, exerciseId: window.exerciseId ?? null })
+    ? JSON.parse(stored.getString("ranges") || "[]")
+    : [];
+};
+
+module.exports = { get, change, currentRanges };

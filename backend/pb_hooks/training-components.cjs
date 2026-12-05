@@ -13,6 +13,8 @@ const sameTrainingComponent = (record, values) =>
   record.getString("classification") === (values.classification ?? "") &&
   JSON.stringify(JSON.parse(record.getString("routine") || "null")) ===
     JSON.stringify(values.routine ?? null) &&
+  JSON.stringify(JSON.parse(record.getString("sampling_protocol") || "null")) ===
+    JSON.stringify(values.sampling_protocol ?? null) &&
   JSON.stringify(JSON.parse(record.getString("targets") || "null")) ===
     JSON.stringify(values.targets);
 

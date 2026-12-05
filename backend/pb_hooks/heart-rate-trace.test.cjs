@@ -149,3 +149,17 @@ test("coverage clips short sample pairs and ignores gaps and isolated readings",
   );
   assert.equal(sparse[0].coverage, 1 / 6);
 });
+
+test("nearest heart rate respects gaps and keeps the earlier reading on a tie", async () => {
+  const { nearestHeartRate } = await import("../../src/features/calendar/heart-rate-trace.ts");
+  const samples = [
+    [10000, 110],
+    [14000, 120],
+    [30000, 130],
+  ];
+  assert.equal(nearestHeartRate(samples, 12000), 110);
+  assert.equal(nearestHeartRate(samples, 13000), 120);
+  assert.equal(nearestHeartRate(samples, 22000), null);
+  assert.equal(nearestHeartRate(samples, 25000), 130);
+  assert.equal(nearestHeartRate([], 10000), null);
+});

@@ -190,6 +190,7 @@ const handlePrograms = (event) => {
     ]),
     optional: component.getBool("optional"),
     targets: JSON.parse(component.getString("targets") || "null"),
+    sampling_protocol: JSON.parse(component.getString("sampling_protocol") || "null"),
     routine: JSON.parse(component.getString("routine") || "null"),
   });
 
@@ -272,6 +273,7 @@ const handlePrograms = (event) => {
     const sessions = [];
     let blockOffset = 0;
     for (const block of blocks) {
+      if (block.id === projection.removeBlock) continue;
       const duration =
         projection.blockId === block.id ? projection.duration : block.getInt("duration_weeks");
       const slots = new Map(slotsFor(db, block.id).map((slot) => [slot.id, slot]));
@@ -535,6 +537,13 @@ const handlePrograms = (event) => {
       for (const component of prescriptionComponents(tx, prescription.id)) tx.delete(component);
       tx.delete(prescription);
     }
+  };
+
+  const deleteBlock = (tx, block, weeks, prescriptions) => {
+    deletePrescriptions(tx, prescriptions);
+    for (const week of weeks) tx.delete(week);
+    for (const slot of slotsFor(tx, block.id)) tx.delete(slot);
+    tx.delete(block);
   };
 
   const deleteImportReceipts = (tx, programId) => {
@@ -880,7 +889,12 @@ const handlePrograms = (event) => {
               plannedIntensity: intensity,
             });
             const components =
-              input.components === undefined ? undefined : componentValues(input.components);
+              input.components === undefined
+                ? undefined
+                : componentValues(
+                    input.components,
+                    record ? snapshot(tx, record).components.map(presentComponent) : [],
+                  );
 
             if (record) {
               record.set("source_template_id", "");
@@ -1062,6 +1076,41 @@ const handlePrograms = (event) => {
         });
       });
       return event.json(200, { id: blockId });
+    }
+
+    if (
+      method === "POST" &&
+      slotId === undefined &&
+      ["delete-preview", "delete"].includes(blockAction)
+    ) {
+      const affected = (db) => ({
+        weeks: children(db, "paideuo_program_weeks", "block", blockId, "position"),
+        prescriptions: blockPrescriptions(db, blockId),
+        impact: structureImpact(db, { removeBlock: blockId }),
+      });
+      if (blockAction === "delete-preview") {
+        ownBlock(app, blockId, id);
+        const { weeks, prescriptions, impact } = affected(app);
+        return event.json(200, {
+          ...previewData(weeks, prescriptions),
+          scheduledSessions: impact,
+        });
+      }
+      app.runInTransaction((tx) => {
+        const block = editableBlock(tx);
+        const { weeks, prescriptions, impact } = affected(tx);
+        confirmPreview(weeks, prescriptions, impact);
+        preserveStructure(tx, () => {
+          deleteBlock(tx, block, weeks, prescriptions);
+          const remaining = children(tx, "paideuo_blocks", "program", id, "position");
+          remaining.forEach((item, index) => {
+            if (item.getInt("position") === index + 1) return;
+            item.set("position", index + 1);
+            tx.save(item);
+          });
+        });
+      });
+      return event.json(200, { id: blockId, deleted: true });
     }
 
     if (method === "POST" && blockAction === "duplicate" && slotId === undefined) {
@@ -1515,12 +1564,12 @@ const handlePrograms = (event) => {
         if (scheduleFor(tx, id)) unscheduleProgram(tx);
         stage = "training plan cleanup";
         for (const block of children(tx, "paideuo_blocks", "program", id)) {
-          deletePrescriptions(tx, blockPrescriptions(tx, block.id));
-          for (const week of children(tx, "paideuo_program_weeks", "block", block.id)) {
-            tx.delete(week);
-          }
-          for (const slot of slotsFor(tx, block.id)) tx.delete(slot);
-          tx.delete(block);
+          deleteBlock(
+            tx,
+            block,
+            children(tx, "paideuo_program_weeks", "block", block.id),
+            blockPrescriptions(tx, block.id),
+          );
         }
         stage = "duplication receipt cleanup";
         const duplications = find(

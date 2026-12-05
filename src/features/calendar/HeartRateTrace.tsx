@@ -1,3 +1,6 @@
+import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
+import { workOffsetSeconds, type AerobicLog, type AerobicSample } from "./aerobicMeasurements";
+import type { PrescriptionComponent } from "../prescriptions/components";
 import { Box, Button, Flex, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
@@ -8,6 +11,7 @@ import { apiRequest, errorMessage } from "../../lib/api/request";
 import {
   componentSections,
   defaultHeartRateSource,
+  nearestHeartRate,
   heartRateTrace,
   recordingSections,
   sectionHeartRates,
@@ -42,11 +46,15 @@ const SavedHeartRateTrace = ({
   timing,
   rangesEndpoint,
   rangesKey,
+  logs,
+  components,
 }: {
   recording: HeartRateRecording;
   timing?: WorkoutTiming;
   rangesEndpoint: string;
   rangesKey: readonly string[];
+  logs: AerobicLog[];
+  components: PrescriptionComponent[];
 }) => {
   const client = useQueryClient();
   const [selected, setSelected] = useState(() => defaultHeartRateSource(recording.series));
@@ -100,6 +108,28 @@ const SavedHeartRateTrace = ({
     () => heartRateTrace(source.samples, startedAt, stoppedAt),
     [source.samples, startedAt, stoppedAt],
   );
+  const sampleHeartRate = (key: string, sample: AerobicSample) => {
+    if (recording.stale) return null;
+    const component = components.find((item) => item.key === key);
+    const section = timing?.sections.find(
+      ({ target, startedAt: sectionStart }) =>
+        target.kind === "component" &&
+        target.key === key &&
+        (sample.sectionStartedAt == null || sample.sectionStartedAt === sectionStart),
+    );
+    if (sample.sectionStartedAt != null && !section) return null;
+    const range =
+      current && !rangeState.saved?.stale
+        ? rangeState.saved?.ranges.find(({ componentKey }) => componentKey === key)
+        : undefined;
+    const base = section?.startedAt ?? (range && startedAt + range.startOffsetMs);
+    const limit = section?.stoppedAt ?? (range && startedAt + range.endOffsetMs);
+    if (base == null || limit == null) return null;
+    const time = base + (workOffsetSeconds(component) + sample.elapsedSeconds) * 1000;
+    return time <= limit && time >= startedAt && time <= stoppedAt
+      ? nearestHeartRate(source.samples, time)
+      : null;
+  };
   const stats = summarizeHeartRate(source.samples, startedAt, stoppedAt);
   const sectionStats = sectionHeartRates(source.samples, sections);
   const markers = new Map<number, string[]>();
@@ -115,6 +145,7 @@ const SavedHeartRateTrace = ({
   }
   return (
     <Stack gap="3" minW="0" w="full">
+      <AerobicMeasurementResults logs={logs} components={components} heartRate={sampleHeartRate} />
       {stats && (
         <Flex as="dl" gapX="6" gapY="2" wrap="wrap">
           {[
@@ -389,8 +420,12 @@ export const HeartRateTrace = ({
   endpoint,
   rangesEndpoint,
   timing,
+  logs = [],
+  components = [],
 }: {
   queryKey: readonly string[];
+  logs?: AerobicLog[];
+  components?: PrescriptionComponent[];
   endpoint: string;
   rangesEndpoint: string;
   timing?: WorkoutTiming;
@@ -400,12 +435,20 @@ export const HeartRateTrace = ({
     queryFn: ({ signal }) => apiRequest<HeartRateRecording>(endpoint, "GET", undefined, signal),
     retry: false,
   });
-  if (recording.isPending) return <Text role="status">Loading saved heart rate…</Text>;
+  const log = <AerobicMeasurementResults logs={logs} components={components} />;
+  if (recording.isPending)
+    return (
+      <>
+        {log}
+        <Text role="status">Loading saved heart rate…</Text>
+      </>
+    );
   if (recording.isError) {
     const missing =
       recording.error instanceof ClientResponseError && recording.error.status === 404;
     return (
       <Stack align="start" gap="2">
+        {log}
         <Notice role="status">
           {missing
             ? "No heart-rate recording is saved."
@@ -422,11 +465,19 @@ export const HeartRateTrace = ({
       </Stack>
     );
   }
-  if (recording.data.series.length === 0) return <Notice>No heart-rate samples are saved.</Notice>;
+  if (recording.data.series.length === 0)
+    return (
+      <>
+        {log}
+        <Notice>No heart-rate samples are saved.</Notice>
+      </>
+    );
   return (
     <SavedHeartRateTrace
       key={recording.data.syncedAt}
       recording={recording.data}
+      logs={logs}
+      components={components}
       timing={timing}
       rangesEndpoint={rangesEndpoint}
       rangesKey={[...queryKey, "component-ranges"]}

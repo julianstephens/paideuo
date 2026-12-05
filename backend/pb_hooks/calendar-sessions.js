@@ -24,6 +24,7 @@ const ownSession = (db, id, owner) => {
 
 const completionData = (record) => {
   if (!record) return null;
+  const aerobicMeasurements = JSON.parse(record.getString("aerobic_measurements") || "[]") ?? [];
   const timing = JSON.parse(record.getString("timing") || "null");
   const { timingData } = require(__hooks + "/workout-timing.js");
   return {
@@ -32,6 +33,7 @@ const completionData = (record) => {
     sessionRpe: JSON.parse(record.getString("session_rpe") || "null"),
     notes: record.getString("notes"),
     ...(timing ? { timing: timingData(timing) } : {}),
+    ...(aerobicMeasurements.length ? { aerobicMeasurements } : {}),
   };
 };
 
@@ -61,7 +63,14 @@ const state = (row, completion, status = row.getString("status"), componentResul
       row.getBool("manually_edited"),
       status,
       row.getString("prescription_snapshot"),
-      completion,
+      completion?.aerobicMeasurements
+        ? {
+            ...completion,
+            aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
+              completion.aerobicMeasurements,
+            ),
+          }
+        : completion,
       componentResults,
     ]),
   ),

@@ -1,3 +1,5 @@
+import type { SamplingProtocol } from "./samplingProtocols";
+
 export type ComponentTargets = {
   sets?: number;
   reps?: string;
@@ -26,6 +28,7 @@ export type PrescriptionComponent = {
   durationMax?: number | null;
   classification?: "aerobic" | "strength" | "movement" | "mobility" | "other";
   optional?: boolean;
+  samplingProtocol?: SamplingProtocol | null;
   targets?: ComponentTargets | null;
 };
 
@@ -39,6 +42,7 @@ export type ComponentDraft = {
   instructions: string;
   classification?: "aerobic" | "strength" | "movement" | "mobility" | "other";
   optional?: boolean;
+  samplingProtocol?: SamplingProtocol | null;
   targets: TargetDrafts;
 };
 
@@ -50,6 +54,7 @@ export const componentDraft = (
     name,
     instructions,
     classification,
+    samplingProtocol,
     optional,
     durationMin,
     durationMax,
@@ -62,6 +67,7 @@ export const componentDraft = (
   name,
   instructions,
   classification,
+  samplingProtocol,
   optional,
   targets: {
     ...(durationMin != null || durationMax != null
@@ -153,6 +159,7 @@ export const componentPayload = ({
   name,
   instructions,
   classification,
+  samplingProtocol,
   optional,
   targets,
 }: ComponentDraft): PrescriptionComponent => {
@@ -181,6 +188,7 @@ export const componentPayload = ({
     name,
     instructions,
     ...(classification ? { classification } : {}),
+    ...(samplingProtocol !== undefined ? { samplingProtocol } : {}),
     ...(optional ? { optional: true } : {}),
     durationMin,
     ...(durationMax != null ? { durationMax } : {}),

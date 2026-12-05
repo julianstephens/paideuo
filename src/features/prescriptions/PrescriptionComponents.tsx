@@ -1,3 +1,4 @@
+import { SamplingProtocolFields } from "./SamplingProtocolFields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import {
@@ -471,6 +472,7 @@ const ComponentFields = ({
             onChange={(event) =>
               change({
                 ...component,
+                ...(event.target.value !== "aerobic" ? { samplingProtocol: null } : {}),
                 classification:
                   (event.target.value as ComponentDraft["classification"]) || undefined,
               })
@@ -486,6 +488,13 @@ const ComponentFields = ({
           <NativeSelect.Indicator />
         </NativeSelect.Root>
       </FormField>
+      {component.classification === "aerobic" && (
+        <SamplingProtocolFields
+          value={component.samplingProtocol}
+          change={(samplingProtocol) => change({ ...component, samplingProtocol })}
+          disabled={disabled}
+        />
+      )}
       <label>
         <input
           type="checkbox"

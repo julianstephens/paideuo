@@ -1,0 +1,164 @@
+/* oxlint-disable import/no-commonjs */
+const protocolKinds = [
+  "cycling_continuous",
+  "cycling_endurance",
+  "cycling_benchmark",
+  "cycling_4x4",
+  "walking",
+  "run_walk",
+];
+
+const protocolSchema = {
+  type: ["object", "null"],
+  properties: {
+    kind: { enum: protocolKinds },
+    intervalMinutes: { enum: [5, 10], description: "For walking only. Defaults to 10." },
+  },
+  required: ["kind"],
+  additionalProperties: false,
+};
+
+const invalidProtocol = () => {
+  throw new BadRequestError("Choose a valid aerobic sampling protocol.");
+};
+
+const protocol = (value, invalid = invalidProtocol) => {
+  if (value == null) return null;
+  if (
+    typeof value !== "object" ||
+    !protocolKinds.includes(value.kind) ||
+    Object.keys(value).some((key) => key !== "kind" && key !== "intervalMinutes") ||
+    (value.intervalMinutes !== undefined &&
+      (value.kind !== "walking" || ![5, 10].includes(value.intervalMinutes)))
+  )
+    return invalid();
+  return value.kind === "walking"
+    ? { kind: value.kind, intervalMinutes: value.intervalMinutes ?? 10 }
+    : { kind: value.kind };
+};
+
+const numeric = (value, label, max, min = 0) => {
+  if (value == null) return null;
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new BadRequestError(`Enter a valid ${label}.`);
+  }
+  return value;
+};
+
+const whole = (value, label, max, min = 0) => {
+  if (!Number.isInteger(value)) throw new BadRequestError(`Enter a valid ${label}.`);
+  return numeric(value, label, max, min);
+};
+
+const parseLogs = (logs, components) => {
+  if (!Array.isArray(logs) || logs.length > components.length) {
+    throw new BadRequestError("Enter one measurement log per aerobic component.");
+  }
+  const eligible = new Set(
+    components.filter(({ classification }) => classification === "aerobic").map(({ key }) => key),
+  );
+  return logs.map((log) => {
+    if (
+      !eligible.delete(log?.componentKey) ||
+      !Array.isArray(log.samples) ||
+      log.samples.length > 360
+    ) {
+      throw new BadRequestError("Choose an aerobic component and enter up to 360 observations.");
+    }
+    const selected = protocol(log.protocol);
+    if (!selected) throw new BadRequestError("Choose a measurement protocol.");
+    const intervals = selected.kind === "cycling_4x4";
+    const cycling = selected.kind.startsWith("cycling_");
+    const slots = new Set();
+    const representatives = new Set();
+    const samples = log.samples
+      .map((sample) => {
+        if (!sample || typeof sample !== "object")
+          throw new BadRequestError("Enter a valid observation.");
+        const elapsedSeconds = whole(sample.elapsedSeconds, "elapsed time in seconds", 21600);
+        const sectionStartedAt =
+          sample.sectionStartedAt == null
+            ? null
+            : whole(sample.sectionStartedAt, "timer section start", 8640000000000000, 1);
+        const cueSeconds =
+          sample.cueSeconds == null ? null : whole(sample.cueSeconds, "cue time", 21600, 1);
+        const bout =
+          intervals || (selected.kind === "run_walk" && sample.bout != null)
+            ? whole(sample.bout, "work bout", intervals ? 4 : 360, 1)
+            : null;
+        const minute =
+          intervals && sample.minute != null ? whole(sample.minute, "interval minute", 4, 1) : null;
+        if (minute != null) {
+          const slot = `${bout}:${minute}`;
+          if (slots.has(slot))
+            throw new BadRequestError("Enter one power sample per interval minute.");
+          slots.add(slot);
+        }
+        const watts = cycling ? numeric(sample.watts, "power", 10000) : null;
+        if (intervals && watts != null && minute == null) {
+          throw new BadRequestError("Choose a work minute for interval power.");
+        }
+        const rpm = cycling ? numeric(sample.rpm, "cadence", 1000) : null;
+        const resistance = cycling ? numeric(sample.resistance, "resistance", 10000) : null;
+        if (intervals && (rpm != null || resistance != null)) {
+          if (representatives.has(bout))
+            throw new BadRequestError("Enter cadence and resistance once per interval.");
+          representatives.add(bout);
+        }
+        const talk = sample.talk ?? null;
+        if (talk !== null && !["POS", "EQ", "NEG"].includes(talk)) {
+          throw new BadRequestError("Choose a valid speaking comfort score.");
+        }
+        return {
+          elapsedSeconds,
+          sectionStartedAt,
+          cueSeconds,
+          bout,
+          minute,
+          watts,
+          rpm,
+          resistance,
+          talk,
+        };
+      })
+      .sort((a, b) => a.elapsedSeconds - b.elapsedSeconds);
+    const bike = log.benchmark?.bike?.trim?.();
+    if (
+      log.benchmark != null &&
+      (selected.kind !== "cycling_benchmark" ||
+        !bike ||
+        bike.length > 200 ||
+        log.benchmark.resistance == null ||
+        log.benchmark.targetRpm == null)
+    ) {
+      throw new BadRequestError(
+        "Enter a bike label, resistance, and target cadence for the benchmark.",
+      );
+    }
+    return {
+      componentKey: log.componentKey,
+      protocol: selected,
+      samples,
+      consoleWatts: cycling ? numeric(log.consoleWatts, "console power", 10000) : null,
+      consoleRpm: cycling ? numeric(log.consoleRpm, "console cadence", 1000) : null,
+      benchmark:
+        log.benchmark == null
+          ? null
+          : {
+              bike,
+              resistance: numeric(log.benchmark.resistance, "benchmark resistance", 10000),
+              targetRpm: numeric(log.benchmark.targetRpm, "benchmark cadence", 1000, 1),
+            },
+      benchmarkSeconds:
+        selected.kind === "cycling_benchmark" && log.benchmarkSeconds != null
+          ? whole(log.benchmarkSeconds, "benchmark duration", 21600, 1)
+          : null,
+      benchmarkRpe:
+        selected.kind === "cycling_benchmark"
+          ? numeric(log.benchmarkRpe, "benchmark RPE", 10, 1)
+          : null,
+    };
+  });
+};
+
+module.exports = { protocol, protocolSchema, parseLogs };

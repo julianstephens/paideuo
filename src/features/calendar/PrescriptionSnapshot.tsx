@@ -1,3 +1,4 @@
+import { samplingProtocolLabel } from "../prescriptions/samplingProtocols";
 import { Badge, Box, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
 import { useId, useState } from "react";
 import { Disclosure } from "../../components/ui";
@@ -69,6 +70,9 @@ export const PrescriptionSnapshot = ({
           wrap="wrap"
           css={{ "&:not(:empty)": { marginTop: "var(--chakra-spacing-1)" } }}
         >
+          {component.samplingProtocol && (
+            <Badge>{samplingProtocolLabel(component.samplingProtocol)}</Badge>
+          )}
           {targetDefinitions.map(
             ({ key, label }) =>
               targets?.[key] &&

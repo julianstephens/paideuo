@@ -139,6 +139,7 @@ source.require = (id) => {
     recordings._compile(fs.readFileSync(id, "utf8"), id);
     return recordings.exports;
   }
+  if (id === "./aerobic-measurements.cjs") return require(id);
   throw new Error(`Unexpected require: ${id}`);
 };
 source._compile(fs.readFileSync(filename, "utf8"), filename);
@@ -198,6 +199,8 @@ test("MCP advertises ingestion and direct program editing tools", () => {
     "edit_one_off_workout",
     "delete_one_off_workout",
     "edit_program",
+    "preview_program_block_deletion",
+    "delete_program_block",
     "get_program_workout",
     "edit_program_workout",
     "edit_session_template",

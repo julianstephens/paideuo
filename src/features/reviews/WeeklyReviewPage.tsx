@@ -1,3 +1,4 @@
+import { WeeklyAerobicMeasurements } from "./WeeklyAerobicMeasurements";
 import { Box, Button, Flex, Grid, Heading, Link, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -231,6 +232,9 @@ const GppProgression = ({ review, unit }: { review: WeeklyReview; unit: Duration
       <Heading as="h2" size="md">
         GPP progression and compliance
       </Heading>
+      {review.aerobicMeasurements && (
+        <WeeklyAerobicMeasurements review={review.aerobicMeasurements} />
+      )}
       <Grid gap="3" templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }}>
         <Panel as="article">
           <Heading as="h3" size="sm">

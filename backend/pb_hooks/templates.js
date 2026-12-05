@@ -106,7 +106,7 @@ const handleTemplates = (event) => {
       planned_rpe_min: rpeMin,
       planned_rpe_max: rpeMax,
       ...(intensity !== undefined ? { planned_intensity: intensity ?? "" } : {}),
-      components: componentValues(components).map(presentComponent),
+      components: componentValues(components, previous).map(presentComponent),
     };
   };
 
