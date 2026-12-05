@@ -2,8 +2,9 @@ export const samplingProtocolLabels = {
   cycling_continuous: "Short continuous cycling",
   cycling_endurance: "Long endurance cycling",
   cycling_benchmark: "15-minute cycling benchmark",
-  cycling_4x4: "Norwegian 4×4",
+  cycling_4x4: "Cycling work intervals",
   walking: "Outdoor walking",
+  walking_intervals: "Uphill walking intervals",
   run_walk: "Run-walk",
 } as const;
 

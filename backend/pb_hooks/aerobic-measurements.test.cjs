@@ -41,3 +41,78 @@ test("sampling schedules follow the selected protocol and honor work intervals",
   assert.equal(samplingCues({ kind: "walking" }, {}, 0)[0].seconds, 600);
   assert.deepEqual(samplingCues({ kind: "run_walk" }, {}, 600), []);
 });
+
+test("shortened cycling sets and uphill work/recovery use structured prescriptions", async () => {
+  const { samplingCues } = await import("../../src/features/calendar/aerobicMeasurements.ts");
+  const { parseLogs } = require("./aerobic-measurements.cjs");
+  global.BadRequestError = class BadRequestError extends Error {};
+  const cycling = { kind: "cycling_4x4" };
+  for (const [repetitions, minutes] of [
+    [4, 2],
+    [4, 3],
+    [3, 3],
+  ]) {
+    const component = {
+      key: "cycle",
+      classification: "aerobic",
+      targets: { repetitions, work_seconds: minutes * 60, rest_seconds: 180 },
+    };
+    const cues = samplingCues(cycling, component, 0);
+    assert.equal(cues.length, repetitions * minutes);
+    assert.equal(cues.at(-1).bout, repetitions);
+    assert.equal(cues.at(-1).minute, minutes);
+    const samples = cues.map(({ seconds, bout, minute }) => ({
+      elapsedSeconds: seconds,
+      bout,
+      minute,
+      watts: 90,
+    }));
+    assert.equal(
+      parseLogs([{ componentKey: "cycle", protocol: cycling, samples }], [component])[0].samples
+        .length,
+      cues.length,
+    );
+    assert.throws(
+      () =>
+        parseLogs(
+          [
+            {
+              componentKey: "cycle",
+              protocol: cycling,
+              samples: [{ ...samples.at(-1), minute: minutes + 1 }],
+            },
+          ],
+          [component],
+        ),
+      /interval minute/i,
+    );
+  }
+  const walking = { kind: "walking_intervals" };
+  const component = {
+    key: "hill",
+    classification: "aerobic",
+    targets: { repetitions: 2, work_seconds: 180, rest_seconds: 180 },
+  };
+  const cues = samplingCues(walking, component, 0);
+  assert.deepEqual(
+    cues.map(({ seconds, bout, phase }) => [seconds, bout, phase]),
+    [
+      [180, 1, "work"],
+      [360, 1, "recovery"],
+      [540, 2, "work"],
+    ],
+  );
+  const samples = cues.map(({ seconds, bout, phase }) => ({
+    elapsedSeconds: seconds,
+    bout,
+    phase,
+    talk: "POS",
+  }));
+  assert.deepEqual(
+    parseLogs([{ componentKey: "hill", protocol: walking, samples }], [component])[0].samples.map(
+      ({ phase }) => phase,
+    ),
+    ["work", "recovery", "work"],
+  );
+  delete global.BadRequestError;
+});

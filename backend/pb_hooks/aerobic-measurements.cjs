@@ -5,6 +5,7 @@ const protocolKinds = [
   "cycling_benchmark",
   "cycling_4x4",
   "walking",
+  "walking_intervals",
   "run_walk",
 ];
 
@@ -50,14 +51,25 @@ const whole = (value, label, max, min = 0) => {
   return numeric(value, label, max, min);
 };
 
-const parseLogs = (logs, components) => {
+const cyclingWorkDurations = (component) => {
+  const targets = component?.targets;
+  const work = (targets?.segments ?? []).filter(({ type }) => type === "work");
+  return work.length
+    ? work.slice(0, 4).map(({ duration_seconds }) => duration_seconds)
+    : Array(Math.min(targets?.repetitions || 4, 4)).fill(targets?.work_seconds || 240);
+};
+
+const parseLogs = (logs, components, previous = []) => {
   if (!Array.isArray(logs) || logs.length > components.length) {
     throw new BadRequestError("Enter one measurement log per aerobic component.");
   }
-  const eligible = new Set(
-    components.filter(({ classification }) => classification === "aerobic").map(({ key }) => key),
+  const eligible = new Map(
+    components
+      .filter(({ classification }) => classification === "aerobic")
+      .map((component) => [component.key, component]),
   );
   return logs.map((log) => {
+    const component = eligible.get(log?.componentKey);
     if (
       !eligible.delete(log?.componentKey) ||
       !Array.isArray(log.samples) ||
@@ -69,6 +81,16 @@ const parseLogs = (logs, components) => {
     if (!selected) throw new BadRequestError("Choose a measurement protocol.");
     const intervals = selected.kind === "cycling_4x4";
     const cycling = selected.kind.startsWith("cycling_");
+    const walkingIntervals = selected.kind === "walking_intervals";
+    const durations = intervals ? cyclingWorkDurations(component) : [];
+    const prior = intervals
+      ? previous.find(
+          ({ componentKey, protocol }) =>
+            componentKey === log.componentKey && protocol.kind === selected.kind,
+        )
+      : null;
+    const priorSlots = new Set(prior?.samples.map(({ bout, minute }) => `${bout}:${minute}`));
+
     const slots = new Set();
     const representatives = new Set();
     const samples = log.samples
@@ -83,11 +105,17 @@ const parseLogs = (logs, components) => {
         const cueSeconds =
           sample.cueSeconds == null ? null : whole(sample.cueSeconds, "cue time", 21600, 1);
         const bout =
-          intervals || (selected.kind === "run_walk" && sample.bout != null)
+          intervals || walkingIntervals || (selected.kind === "run_walk" && sample.bout != null)
             ? whole(sample.bout, "work bout", intervals ? 4 : 360, 1)
             : null;
         const minute =
           intervals && sample.minute != null ? whole(sample.minute, "interval minute", 4, 1) : null;
+        if (intervals && !priorSlots.has(`${bout}:${minute}`)) {
+          if (bout > durations.length) throw new BadRequestError("Choose a prescribed work bout.");
+          if (minute != null && minute * 60 > durations[bout - 1]) {
+            throw new BadRequestError("Choose a prescribed interval minute.");
+          }
+        }
         if (minute != null) {
           const slot = `${bout}:${minute}`;
           if (slots.has(slot))
@@ -109,7 +137,11 @@ const parseLogs = (logs, components) => {
         if (talk !== null && !["POS", "EQ", "NEG"].includes(talk)) {
           throw new BadRequestError("Choose a valid speaking comfort score.");
         }
+        if (walkingIntervals && !["work", "recovery"].includes(sample.phase)) {
+          throw new BadRequestError("Choose work or recovery for the walking interval.");
+        }
         return {
+          ...(walkingIntervals ? { phase: sample.phase } : {}),
           elapsedSeconds,
           sectionStartedAt,
           cueSeconds,
@@ -161,4 +193,4 @@ const parseLogs = (logs, components) => {
   });
 };
 
-module.exports = { protocol, protocolSchema, parseLogs };
+module.exports = { protocol, protocolSchema, parseLogs, cyclingWorkDurations };

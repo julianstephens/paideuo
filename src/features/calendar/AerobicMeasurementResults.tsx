@@ -2,7 +2,13 @@ import { Box, Stack, Table, Text } from "@chakra-ui/react";
 import { Disclosure } from "../../components/ui";
 import type { PrescriptionComponent } from "../prescriptions/components";
 import { samplingProtocolLabel } from "../prescriptions/samplingProtocols";
-import { sampleMean, sampleTime, type AerobicLog, type AerobicSample } from "./aerobicMeasurements";
+import {
+  sampleMean,
+  samplingCues,
+  sampleTime,
+  type AerobicLog,
+  type AerobicSample,
+} from "./aerobicMeasurements";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const value = (amount?: number | null) => (amount == null ? "—" : number.format(amount));
@@ -23,6 +29,14 @@ export const AerobicMeasurementResults = ({
           const intervals = log.protocol.kind === "cycling_4x4";
           const cycling = log.protocol.kind.startsWith("cycling_");
           const component = components?.find(({ key }) => key === log.componentKey);
+          const walkingIntervals = log.protocol.kind === "walking_intervals";
+          const cues = intervals
+            ? samplingCues(
+                log.protocol,
+                component ?? { name: "", instructions: "", durationMin: null },
+                0,
+              )
+            : [];
           const powerSamples = intervals
             ? log.samples.filter(({ minute }) => minute != null)
             : log.samples;
@@ -40,10 +54,11 @@ export const AerobicMeasurementResults = ({
               )}
               {intervals && (
                 <Text fontSize="sm">
-                  {powerSamples.filter(({ watts }) => watts != null).length}/16 power samples
-                  {[1, 2, 3, 4].map((bout) => {
+                  {powerSamples.filter(({ watts }) => watts != null).length}/{cues.length} power
+                  samples
+                  {[...new Set(cues.map(({ bout }) => bout))].map((bout) => {
                     const samples = powerSamples.filter((sample) => sample.bout === bout);
-                    return ` · Interval ${bout} ${value(sampleMean(samples, "watts"))} W (${samples.filter(({ watts }) => watts != null).length}/4)`;
+                    return ` · Interval ${bout} ${value(sampleMean(samples, "watts"))} W (${samples.filter(({ watts }) => watts != null).length}/${cues.filter((cue) => cue.bout === bout).length})`;
                   })}
                 </Text>
               )}
@@ -72,7 +87,7 @@ export const AerobicMeasurementResults = ({
                     <Table.Header>
                       <Table.Row>
                         <Table.ColumnHeader>Elapsed</Table.ColumnHeader>
-                        {(intervals || log.protocol.kind === "run_walk") && (
+                        {(intervals || walkingIntervals || log.protocol.kind === "run_walk") && (
                           <Table.ColumnHeader>Bout</Table.ColumnHeader>
                         )}
                         {cycling && (
@@ -90,9 +105,10 @@ export const AerobicMeasurementResults = ({
                       {log.samples.map((sample, index) => (
                         <Table.Row key={index}>
                           <Table.Cell>{sampleTime(sample.elapsedSeconds)}</Table.Cell>
-                          {(intervals || log.protocol.kind === "run_walk") && (
+                          {(intervals || walkingIntervals || log.protocol.kind === "run_walk") && (
                             <Table.Cell>
                               {value(sample.bout)}
+                              {sample.phase && ` · ${sample.phase}`}
                               {sample.minute != null && ` · min ${sample.minute}`}
                             </Table.Cell>
                           )}

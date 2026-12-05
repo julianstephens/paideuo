@@ -378,39 +378,41 @@ routerAdd(
           const { benchmarkHistory, workOffset } = require(__hooks + "/aerobic-review.js");
           const components = snapshot.components ?? [];
           let previousSetup;
-          aerobicMeasurements = parseLogs(completion.aerobicMeasurements, components).map(
-            (log, index) => {
-              if (log.protocol.kind !== "cycling_benchmark") return log;
-              const component = components.find(({ key }) => key === log.componentKey);
-              const section = timing?.sections.find(
-                ({ target }) => target.kind === "component" && target.key === log.componentKey,
+          aerobicMeasurements = parseLogs(
+            completion.aerobicMeasurements,
+            components,
+            aerobicMeasurements,
+          ).map((log, index) => {
+            if (log.protocol.kind !== "cycling_benchmark") return log;
+            const component = components.find(({ key }) => key === log.componentKey);
+            const section = timing?.sections.find(
+              ({ target }) => target.kind === "component" && target.key === log.componentKey,
+            );
+            const seconds = section
+              ? Math.floor((section.stoppedAt - section.startedAt - workOffset(component)) / 1000)
+              : 0;
+            if (log.benchmarkSeconds == null && seconds > 0) log.benchmarkSeconds = seconds;
+            if (
+              completion.aerobicMeasurements[index].benchmark === undefined &&
+              (log.samples.length || log.benchmarkRpe !== null || log.benchmarkSeconds !== null)
+            ) {
+              const savedLog = current.completion?.aerobicMeasurements?.find(
+                ({ componentKey }) => componentKey === log.componentKey,
               );
-              const seconds = section
-                ? Math.floor((section.stoppedAt - section.startedAt - workOffset(component)) / 1000)
-                : 0;
-              if (log.benchmarkSeconds == null && seconds > 0) log.benchmarkSeconds = seconds;
-              if (
-                completion.aerobicMeasurements[index].benchmark === undefined &&
-                (log.samples.length || log.benchmarkRpe !== null || log.benchmarkSeconds !== null)
-              ) {
-                const savedLog = current.completion?.aerobicMeasurements?.find(
-                  ({ componentKey }) => componentKey === log.componentKey,
-                );
-                if (savedLog?.protocol.kind === "cycling_benchmark") {
-                  log.benchmark = savedLog.benchmark;
-                  return log;
-                }
-                if (previousSetup === undefined) {
-                  const previous = benchmarkHistory(tx, event.auth.id, completedDate).find(
-                    (attempt) => attempt.sessionId !== id,
-                  );
-                  previousSetup = previous?.log.benchmark ?? null;
-                }
-                log.benchmark = previousSetup;
+              if (savedLog?.protocol.kind === "cycling_benchmark") {
+                log.benchmark = savedLog.benchmark;
+                return log;
               }
-              return log;
-            },
-          );
+              if (previousSetup === undefined) {
+                const previous = benchmarkHistory(tx, event.auth.id, completedDate).find(
+                  (attempt) => attempt.sessionId !== id,
+                );
+                previousSetup = previous?.log.benchmark ?? null;
+              }
+              log.benchmark = previousSetup;
+            }
+            return log;
+          });
         }
         details = {
           completedDate,

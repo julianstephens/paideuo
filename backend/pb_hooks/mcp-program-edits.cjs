@@ -239,7 +239,7 @@ add(
 );
 add(
   "edit_program_workout",
-  "Edit a programmed workout directly. Get its current revision first. Omitted fields keep their values. For an empty cell, supply a title and session type. Review pending calendar changes to update scheduled workouts.",
+  "Edit a programmed workout directly. Get its current revision first. Omitted fields keep their values. To update components, provide the full ordered components array with existing keys and set classification and samplingProtocol on each relevant component. For an empty cell, supply a title and session type. Review pending calendar changes to update scheduled workouts.",
   "PATCH",
   cell,
   { ...prescription, title: text, notes: text, ...revision },
@@ -403,11 +403,29 @@ const run = (event, principal, operation, args) => {
     }
     return args[key];
   });
+  if (operation.tool.name === "edit_program_workout") {
+    const unknown = Object.keys(args).filter(
+      (key) => !Object.hasOwn(operation.properties, key) && !operation.pathKeys.includes(key),
+    );
+    if (unknown.length) {
+      throw new BadRequestError(
+        `Unsupported workout fields: ${unknown.join(", ")}. Put component fields in the components array.`,
+      );
+    }
+  }
   const body = Object.fromEntries(
     Object.keys(operation.properties)
       .filter((key) => !operation.pathKeys.includes(key) && args[key] !== undefined)
       .map((key) => [key, args[key]]),
   );
+  if (
+    operation.tool.name === "edit_program_workout" &&
+    !Object.keys(body).some((key) => key !== "revision")
+  ) {
+    throw new BadRequestError(
+      "Provide workout fields to change. Put component fields in the components array.",
+    );
+  }
   const handler = require(__hooks + "/" + operation.handler + ".js");
   return handler({
     app: event.app,

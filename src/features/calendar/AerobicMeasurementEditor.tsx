@@ -1,5 +1,5 @@
 import { useSession } from "../auth/session";
-import { Button, Flex, Input, Stack, Text } from "@chakra-ui/react";
+import { Button, Flex, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Disclosure, FormField } from "../../components/ui";
@@ -65,6 +65,7 @@ const Samples = ({
 }) => {
   const cycling = isCycling(log.protocol.kind);
   const intervals = log.protocol.kind === "cycling_4x4";
+  const walkingIntervals = log.protocol.kind === "walking_intervals";
   const update = (index: number, patch: Partial<AerobicSample>) =>
     change({
       ...log,
@@ -87,15 +88,36 @@ const Samples = ({
                 step="1"
                 change={(elapsedSeconds) => update(index, { elapsedSeconds: elapsedSeconds ?? 0 })}
               />
-              {(intervals || log.protocol.kind === "run_walk") && (
+              {(intervals || walkingIntervals || log.protocol.kind === "run_walk") && (
                 <Measure
-                  label={intervals ? "Work interval" : "Jogging bout"}
+                  label={intervals || walkingIntervals ? "Interval" : "Jogging bout"}
                   value={sample.bout}
                   min={1}
                   max={intervals ? 4 : 360}
                   step="1"
-                  change={(bout) => update(index, { bout: intervals ? (bout ?? 1) : bout })}
+                  change={(bout) =>
+                    update(index, { bout: intervals || walkingIntervals ? (bout ?? 1) : bout })
+                  }
                 />
+              )}
+              {walkingIntervals && (
+                <FormField flex="1 1 8rem">
+                  Phase
+                  <NativeSelect.Root size="sm">
+                    <NativeSelect.Field
+                      value={sample.phase ?? "work"}
+                      onChange={(event) =>
+                        update(index, {
+                          phase: event.target.value === "recovery" ? "recovery" : "work",
+                        })
+                      }
+                    >
+                      <option value="work">Uphill work</option>
+                      <option value="recovery">Recovery</option>
+                    </NativeSelect.Field>
+                    <NativeSelect.Indicator />
+                  </NativeSelect.Root>
+                </FormField>
               )}
               {intervals && (
                 <Measure
@@ -186,7 +208,12 @@ const Samples = ({
             ...log,
             samples: [
               ...log.samples,
-              { elapsedSeconds: seconds ?? 0, sectionStartedAt, ...(intervals ? { bout: 1 } : {}) },
+              {
+                elapsedSeconds: seconds ?? 0,
+                sectionStartedAt,
+                ...(intervals || walkingIntervals ? { bout: 1 } : {}),
+                ...(walkingIntervals ? { phase: "work" } : {}),
+              },
             ],
           })
         }
@@ -257,10 +284,14 @@ const ComponentLog = ({
     ? Math.floor((finished.stoppedAt - finished.startedAt) / 1000) - offset
     : null;
   const missingIntervals =
-    log.protocol.kind === "cycling_4x4" && seconds === null
+    (log.protocol.kind === "cycling_4x4" || log.protocol.kind === "walking_intervals") &&
+    seconds === null
       ? samplingCues(log.protocol, component, 0).filter(
-          ({ bout, minute }) =>
-            !log.samples.some((sample) => sample.bout === bout && sample.minute === minute),
+          ({ bout, minute, phase }) =>
+            !log.samples.some(
+              (sample) =>
+                sample.bout === bout && (phase ? sample.phase === phase : sample.minute === minute),
+            ),
         )
       : [];
   return (
@@ -279,6 +310,7 @@ const ComponentLog = ({
           <Stack role="status" borderWidth="1px" borderRadius="md" p="2">
             <Text>
               {sampleTime(latest.seconds)} · {latest.bout && `Interval ${latest.bout} · `}
+              {latest.phase && (latest.phase === "work" ? "Uphill work · " : "Recovery · ")}
               {latest.power && "Record cycling workload"}
               {latest.power && latest.talk && " and "}
               {latest.talk && "Do the talk test"}
@@ -299,6 +331,7 @@ const ComponentLog = ({
                         cueSeconds: latest.seconds,
                         bout: latest.bout,
                         minute: latest.minute,
+                        phase: latest.phase,
                       },
                     ],
                   })
@@ -415,10 +448,11 @@ const ComponentLog = ({
                 ...missingIntervals
                   .slice()
                   .reverse()
-                  .map(({ seconds, bout, minute }) => ({
+                  .map(({ seconds, bout, minute, phase }) => ({
                     elapsedSeconds: seconds,
                     bout,
                     minute,
+                    phase,
                   })),
               ],
             })

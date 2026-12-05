@@ -1,4 +1,5 @@
 /* oxlint-disable import/no-commonjs */
+const { cyclingWorkDurations } = require("./aerobic-measurements.cjs");
 const { completionCollection, completionData, ownerFilter } = require("./calendar-sessions.js");
 const { workoutWindow } = require("./google-health-workout-check.js");
 const recordings = require("./google-health-recordings.js");
@@ -85,7 +86,7 @@ const aerobicReview = (db, owner, sessions) => {
   const groups = new Map();
   const benchmarkSessions = new Set();
   let through = "";
-  for (const { id, completion } of sessions) {
+  for (const { id, completion, prescription } of sessions) {
     for (const log of completion?.aerobicMeasurements ?? []) {
       const key = log.protocol.kind + ":" + (log.protocol.intervalMinutes ?? "");
       if (!groups.has(key))
@@ -101,7 +102,13 @@ const aerobicReview = (db, owner, sessions) => {
       group.logs++;
       const intervals = log.protocol.kind === "cycling_4x4";
       const benchmark = log.protocol.kind === "cycling_benchmark";
-      group.expectedPowerSamples += intervals ? 16 : benchmark ? 5 : 0;
+      group.expectedPowerSamples += intervals
+        ? cyclingWorkDurations(
+            prescription?.components?.find(({ key }) => key === log.componentKey),
+          ).reduce((sum, duration) => sum + Math.min(4, Math.floor(duration / 60)), 0)
+        : benchmark
+          ? 5
+          : 0;
       for (const sample of log.samples) {
         if (
           sample.watts != null ||

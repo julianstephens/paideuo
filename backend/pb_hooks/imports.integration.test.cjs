@@ -556,15 +556,40 @@ test("direct REST and MCP program edits share template propagation and calendar 
     assert.equal(linked.prescription.description, "Stay conversational");
     assert.equal(linked.prescription.notes, "Individual edit");
 
+    const future = await mcp("get_program_workout", ids(1));
+    const { key, name } = future.prescription.components[0];
+    const protocol = { kind: "cycling_continuous" };
+    const invalidEdit = await call("edit_program_workout", {
+      ...ids(1),
+      revision: future.revision,
+      classification: "aerobic",
+      samplingProtocol: protocol,
+    });
+    assert.equal(invalidEdit.structuredContent.status, 400);
+    assert.equal(
+      (await call("edit_program_workout", { ...ids(1), revision: future.revision }))
+        .structuredContent.status,
+      400,
+    );
+    const updated = await mcp("edit_program_workout", {
+      ...ids(1),
+      revision: future.revision,
+      components: [
+        { key, name, classification: "aerobic", optional: true, samplingProtocol: protocol },
+      ],
+    });
+    const readback = await mcp("get_program_workout", ids(1));
+    assert.notEqual(updated.revision, future.revision);
+    assert.equal(updated.revision, readback.revision);
+    assert.equal(readback.prescription.components[0].classification, "aerobic");
+    assert.deepEqual(readback.prescription.components[0].samplingProtocol, protocol);
+
     await mcp("edit_program_block", { programId, blockId, name: "Updated Base" });
     const review = await mcp("preview_program_calendar_changes", { programId });
     const eligible = review.changes.filter((item) => !item.blockedReason);
     assert.equal(eligible.length, 1);
     assert.equal(eligible[0].before.prescription.components[0].samplingProtocol, undefined);
-    assert.deepEqual(eligible[0].after.prescription.components[0].samplingProtocol, {
-      kind: "walking",
-      intervalMinutes: 5,
-    });
+    assert.deepEqual(eligible[0].after.prescription.components[0].samplingProtocol, protocol);
     assert.equal(review.changes.filter((item) => item.blockedReason).length, 1);
     await mcp("apply_program_calendar_changes", {
       programId,
@@ -574,10 +599,7 @@ test("direct REST and MCP program edits share template propagation and calendar 
     });
     const updatedFuture = await sessions.getOne(futureSession.id);
     assert.equal(updatedFuture.prescription_snapshot.plannedDurationMin, 50);
-    assert.deepEqual(updatedFuture.prescription_snapshot.components[0].samplingProtocol, {
-      kind: "walking",
-      intervalMinutes: 5,
-    });
+    assert.deepEqual(updatedFuture.prescription_snapshot.components[0].samplingProtocol, protocol);
     assert.equal(updatedFuture.source_attribution.blockName, "Updated Base");
     const historical = await sessions.getOne(protectedSession.id);
     assert.equal(historical.prescription_snapshot.notes, "");

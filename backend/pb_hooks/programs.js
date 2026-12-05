@@ -814,6 +814,7 @@ const handlePrograms = (event) => {
         }
 
         if (method === "PATCH") {
+          let saved;
           app.runInTransaction((tx) => {
             editableProgram(tx);
             let record = requireCurrent(tx);
@@ -908,8 +909,16 @@ const handlePrograms = (event) => {
               });
             }
             if (components) reconcileTrainingComponents(tx, record.id, components);
+            const data = snapshot(tx, record);
+            saved = {
+              weekId,
+              slotId: cellSlot,
+              revision: revision(data),
+              prescription: presentPrescription(record, data.components),
+              templateId: data.templateId || null,
+            };
           });
-          return event.json(200, { weekId, slotId: cellSlot });
+          return event.json(200, saved);
         }
       }
 
