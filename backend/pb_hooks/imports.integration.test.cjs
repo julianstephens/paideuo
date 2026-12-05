@@ -6899,53 +6899,100 @@ test("MCP block deletion previews calendar changes and protects completed workou
   });
 });
 
-test("program workout edits roll back when PocketBase lacks aerobic fields", async () => {
-  await withPocketBase(async ({ admin, baseUrl }) => {
-    const { client } = await createAuthedUser(admin, baseUrl, "missing-aerobic-schema");
-    const document = makeProgramDocument();
-    const preview = await previewImport(client, document);
-    const {
-      rows: { programId },
-    } = await commitImport(client, document, preview.previewToken);
-    const root = "/api/paideuo/programs/" + programId;
-    const {
-      blocks: [block],
-    } = await client.send(root);
-    const blockPath = root + "/blocks/" + block.id;
-    const {
-      weeks: [week],
-      slots: [slot],
-    } = await client.send(blockPath);
-    const path = `${blockPath}/weeks/${week.id}/cells/${slot.id}`;
-    const schema = await admin.collections.getOne("paideuo_training_components");
-    await admin.collections.update(schema.id, {
-      fields: schema.fields.filter(
-        ({ name }) => name !== "classification" && name !== "sampling_protocol",
-      ),
-    });
-    const before = await client.send(path);
-    const [{ key, name, instructions, durationMin }] = before.prescription.components;
-    await assert.rejects(
-      client.send(path, {
-        method: "PATCH",
-        body: {
-          revision: before.revision,
-          notes: "These notes must roll back with the rejected component edit",
-          components: [
-            {
-              key,
-              name,
-              instructions,
-              durationMin,
-              classification: "aerobic",
-              samplingProtocol: { kind: "cycling_continuous" },
+test("updating the collections export restores native MCP protocol edits after a schema rollback", async () => {
+  await withPocketBase(
+    async ({ admin, baseUrl }) => {
+      const { client } = await createAuthedUser(admin, baseUrl, "missing-aerobic-schema");
+      const document = makeProgramDocument();
+      const preview = await previewImport(client, document);
+      const {
+        rows: { programId },
+      } = await commitImport(client, document, preview.previewToken);
+      const root = "/api/paideuo/programs/" + programId;
+      const {
+        blocks: [block],
+      } = await client.send(root);
+      const blockPath = root + "/blocks/" + block.id;
+      const {
+        weeks: [week],
+        slots: [slot],
+      } = await client.send(blockPath);
+      const workoutPath = `${blockPath}/weeks/${week.id}/cells/${slot.id}`;
+      const schema = await admin.collections.getOne("paideuo_training_components");
+      await admin.collections.update(schema.id, {
+        fields: schema.fields.filter(({ name }) => name !== "classification"),
+      });
+      const before = await client.send(workoutPath);
+      const [{ key, name, instructions, durationMin }] = before.prescription.components;
+      await assert.rejects(
+        client.send(workoutPath, {
+          method: "PATCH",
+          body: {
+            revision: before.revision,
+            notes: "These notes must roll back with the rejected component edit",
+            components: [
+              {
+                key,
+                name,
+                instructions,
+                durationMin,
+                classification: "aerobic",
+                samplingProtocol: { kind: "cycling_continuous" },
+              },
+            ],
+          },
+        }),
+        (error) =>
+          error.status === 409 &&
+          /classification and sampling_protocol/.test(error.response.message),
+      );
+      assert.deepEqual(await client.send(workoutPath), before);
+
+      const exportPath = path.join(repoRoot, "backend", "paideuo-collections.json");
+      await admin.collections.import(JSON.parse(fs.readFileSync(exportPath, "utf8")), false);
+      const repaired = await client.send(workoutPath);
+      const protocol = { kind: "cycling_continuous" };
+      const { plaintextToken } = await client.send("/api/paideuo/v1/service-credentials/issue", {
+        method: "POST",
+        body: { label: "Schema repair", scopes: ["programs:read", "programs:write"] },
+      });
+      const { result } = await serviceImportRequest(
+        baseUrl,
+        "/api/paideuo/v1/service/mcp",
+        plaintextToken,
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "edit_program_workout",
+            arguments: {
+              programId,
+              blockId: block.id,
+              weekId: week.id,
+              slotId: slot.id,
+              revision: repaired.revision,
+              components: [
+                {
+                  key,
+                  name,
+                  instructions,
+                  durationMin,
+                  classification: "aerobic",
+                  samplingProtocol: protocol,
+                },
+              ],
             },
-          ],
+          },
         },
-      }),
-      (error) =>
-        error.status === 409 && /classification and sampling_protocol/.test(error.response.message),
-    );
-    assert.deepEqual(await client.send(path), before);
-  });
+      );
+      assert.equal(result.isError, false, JSON.stringify(result));
+      const after = await client.send(workoutPath);
+      assert.notEqual(after.revision, repaired.revision);
+      assert.equal(after.revision, result.structuredContent.revision);
+      assert.equal(after.prescription.components[0].classification, "aerobic");
+      assert.deepEqual(after.prescription.components[0].samplingProtocol, protocol);
+    },
+    { useCollectionsExport: true },
+  );
 });

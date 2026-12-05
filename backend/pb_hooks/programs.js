@@ -909,7 +909,8 @@ const handlePrograms = (event) => {
               });
             }
             if (components) reconcileTrainingComponents(tx, record.id, components);
-            const data = snapshot(tx, record);
+            const storedRecord = tx.findRecordById("paideuo_session_prescriptions", record.id);
+            const data = snapshot(tx, storedRecord);
             if (components) {
               const storedByKey = new Map(
                 data.components.map((component) => [component.key, component]),
@@ -933,7 +934,7 @@ const handlePrograms = (event) => {
               weekId,
               slotId: cellSlot,
               revision: revision(data),
-              prescription: presentPrescription(record, data.components),
+              prescription: presentPrescription(storedRecord, data.components),
               templateId: data.templateId || null,
             };
           });

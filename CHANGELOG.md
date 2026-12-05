@@ -1,3 +1,7 @@
+## v0.11.3
+
+- Fix bug where missing db field rejected protocol operations
+
 ## v0.11.2
 
 - Fix bug where workout protocols were not properly applied

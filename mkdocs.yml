@@ -1,6 +1,6 @@
 site_name: Paideuo
 
-theme: 
+theme:
   name: readthedocs
 
 nav:

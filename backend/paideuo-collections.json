@@ -3047,6 +3047,21 @@
         "type": "json"
       },
       {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text1164694065",
+        "max": 32,
+        "min": 0,
+        "name": "classification",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
         "help": "",
         "hidden": false,
         "id": "json764774015",
