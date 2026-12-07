@@ -31,8 +31,10 @@ switch (mode) {
     const jar = process.env.OPENAPI_GENERATOR_JAR;
     if (!jar) throw new Error("Set OPENAPI_GENERATOR_JAR to the pinned generator JAR.");
     const javaBinary = process.platform === "win32" ? "java.exe" : "java";
-    const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin", javaBinary) : javaBinary;
-    const args = ["-jar", jar];
+    const java = process.env.JAVA_HOME
+      ? join(resolve(process.env.JAVA_HOME), "bin", javaBinary)
+      : javaBinary;
+    const args = ["-jar", resolve(jar)];
     const version = spawnSync(java, [...args, "version"], { encoding: "utf8" });
     if (version.error) throw version.error;
     if (version.status !== 0 || version.stdout.trim() !== "7.17.0") {
@@ -40,7 +42,8 @@ switch (mode) {
     }
     const kotlinOutput = process.argv[3] ? pathToFileURL(resolve(process.argv[3]) + sep) : output;
     await mkdir(kotlinOutput, { recursive: true });
-    const kotlinContract = new URL("openapi-kotlin.json", kotlinOutput);
+    const kotlinFilename = "openapi-kotlin.json";
+    const kotlinContract = new URL(kotlinFilename, kotlinOutput);
     // OpenAPI Generator 7.17 emits invalid HashMap subclasses for object schemas
     // with declared fields and an explicit additionalProperties flag.
     await writeFile(
@@ -75,7 +78,8 @@ switch (mode) {
         ...args,
         "generate",
         "-i",
-        fileURLToPath(kotlinContract),
+        // A relative filename also works as the Swagger reference resolver's base URI.
+        kotlinFilename,
         "-o",
         fileURLToPath(target),
         "-c",
@@ -89,7 +93,7 @@ switch (mode) {
         "--global-property",
         "models,modelDocs=false,modelTests=false",
       ],
-      { stdio: "inherit" },
+      { cwd: fileURLToPath(kotlinOutput), stdio: "inherit" },
     );
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error("Kotlin model generation failed.");
