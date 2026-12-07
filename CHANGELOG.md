@@ -1,3 +1,7 @@
+## v0.11.7
+
+- Fix issue with setup-java action version
+
 ## v0.11.6
 
 - Add mobile release infrastructure
