@@ -1,0 +1,11 @@
+{
+  "generatorName": "kotlin",
+  "library": "jvm-retrofit2",
+  "additionalProperties": {
+    "packageName": "cloud.cyborgdev.paideuo.contracts",
+    "serializationLibrary": "kotlinx_serialization",
+    "dateLibrary": "string",
+    "generateOneOfAnyOfWrappers": true,
+    "hideGenerationTimestamp": true
+  }
+}

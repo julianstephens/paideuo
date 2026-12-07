@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createConfig, lintFromString } from "@redocly/openapi-core";
+import Ajv from "ajv/dist/2020.js";
+import catalog from "../../services/backend/pb_hooks/nutrition-contracts.cjs";
+import { openapi } from "./openapi.mjs";
+
+test("the bundled API passes OpenAPI validation", async () => {
+  const config = await createConfig({
+    extends: ["minimal"],
+    rules: { "no-unused-components": "error" },
+  });
+  const source = await readFile(new URL("./dist/openapi.json", import.meta.url), "utf8");
+  const problems = await lintFromString({ source, config });
+  assert.deepEqual(
+    problems.map(({ ruleId, message, location }) => ({
+      ruleId,
+      message,
+      pointer: location[0]?.pointer,
+    })),
+    [],
+  );
+});
+
+test("published nutrition routes use the backend catalog's methods and schemas", () => {
+  const methods = new Set();
+  for (const name of catalog.publishedOperations) {
+    const contract = catalog.restContract(name);
+    const { path } = contract;
+    const method = contract.method.toLowerCase();
+    const service = path.replace("/v1/", "/v1/service/");
+    for (const publishedPath of [path, service]) {
+      const operation = openapi.paths[publishedPath][method];
+      methods.add(method + " " + publishedPath);
+      const request = operation.requestBody.content["application/json"].schema;
+      const response = operation.responses[200].content["application/json"].schema;
+      const dereference = (schema) =>
+        schema.$ref ? openapi.components.schemas[schema.$ref.split("/").at(-1)] : schema;
+      assert.deepEqual(
+        dereference(request),
+        path.endsWith("/predict-macros") && publishedPath === path
+          ? { ...contract.inputSchema, additionalProperties: true }
+          : contract.inputSchema,
+      );
+      assert.deepEqual(dereference(response), contract.outputSchema);
+      assert.deepEqual(
+        operation.security,
+        publishedPath === service ? [{ nutritionServiceToken: [] }] : undefined,
+      );
+    }
+  }
+  assert.deepEqual(
+    new Set(
+      Object.entries(openapi.paths)
+        .filter(([path]) => path.includes("/nutrition/") && !path.endsWith("/food-categories"))
+        .flatMap(([path, operations]) =>
+          Object.keys(operations).map((method) => method + " " + path),
+        ),
+    ),
+    methods,
+  );
+});
+
+test("nutrition layer writes preserve omitted values, null overrides and known zero", () => {
+  const { inputSchema } = catalog.restContract("plans.upsert");
+  const validate = new Ajv({ strict: false }).compile(inputSchema);
+  const required = { operationId: "nutrition-layer-write", programId: "abcdefghijklmno" };
+  for (const data of [{}, { macros: { protein: null } }, { macros: { protein: 0 } }]) {
+    assert.ok(validate({ ...required, data }), JSON.stringify(validate.errors));
+  }
+  assert.equal(validate({ ...required, data: { macros: { protein: "0" } } }), false);
+});

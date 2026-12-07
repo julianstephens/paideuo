@@ -1,7 +1,8 @@
+import type { components } from "../../../../../packages/contracts/generated/api";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../lib/api/request";
 
-type FoodCategories = { categories: string[]; previousCategories: string[] };
+type FoodCategories = components["schemas"]["NutritionCategoriesListResponse"];
 export type CategoryChange =
   | { action: "add"; newName: string }
   | { action: "rename"; name: string; newName: string }

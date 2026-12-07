@@ -1,3 +1,4 @@
+import type { components } from "../../../../../packages/contracts/generated/api";
 import { apiRequest } from "../../lib/api/request";
 
 export const recoveryMetrics = [
@@ -88,14 +89,8 @@ export const checkInFieldKeys = checkInSections.flatMap(({ fields }) =>
 );
 
 type NumericMetric = (typeof recoveryMetrics | typeof nutritionMetrics)[number]["key"];
-type ChoiceFields = {
-  [Field in (typeof nutritionChoices)[number] as Field["key"]]:
-    | Field["choices"][number]["value"]
-    | null;
-};
-export type CheckInFields = Record<NumericMetric, number | null> &
-  ChoiceFields & { notes: string; mealTiming: string; nutritionNotes: string };
-export type CheckInEntry = CheckInFields & { date: string };
+export type CheckInEntry = components["schemas"]["CheckInEntry"];
+export type CheckInFields = Omit<CheckInEntry, "date">;
 export type CheckInField = keyof CheckInFields;
 export type CheckInSection = (typeof checkInSections)[number];
 
@@ -116,14 +111,7 @@ export const defaultCalendarMacroTolerance: CalendarMacroTolerance = {
   withinPercent: 7.5,
   warningPercent: 15,
 };
-export type Preferences = {
-  disabled: CheckInField[];
-  hiddenCharts: string[];
-  hiddenSummary: string[];
-  durationUnit: DurationUnit;
-  planNutritionView: PlanNutritionView;
-  calendarMacroTolerance: CalendarMacroTolerance;
-};
+export type Preferences = components["schemas"]["CheckInPreferences"];
 type VisibilityUpdate = {
   group: "disabled" | "hiddenCharts" | "hiddenSummary";
   enabled: boolean;

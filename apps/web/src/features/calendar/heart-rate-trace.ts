@@ -1,18 +1,9 @@
+import type { components } from "../../../../../packages/contracts/generated/api";
 import type { WorkoutTiming } from "./WorkoutTimer";
 
 type Sample = readonly [timestamp: number, bpm: number];
 
-export type HeartRateRecording = {
-  startedAt: number;
-  stoppedAt: number;
-  syncedAt: number;
-  exerciseId?: string;
-  stale: boolean;
-  series: {
-    source: { id?: string; platform?: string; app?: string; device?: string };
-    samples: Sample[];
-  }[];
-};
+export type HeartRateRecording = components["schemas"]["HeartRateRecording"];
 
 export type HeartRatePoint = {
   elapsed: number;
@@ -79,25 +70,9 @@ export const sectionHeartRates = (samples: Sample[], sections: AnalysisSection[]
   });
 };
 
-export type ComponentRange = {
-  componentKey: string;
-  startOffsetMs: number;
-  endOffsetMs: number;
-};
-
-export type RecordingBasis = { startedAt: number; stoppedAt: number; exerciseId: string | null };
-
-export type ComponentRangeState = {
-  basis: RecordingBasis;
-  current: boolean;
-  components: { key: string; name: string }[];
-  saved: {
-    basis: RecordingBasis;
-    revision: string;
-    ranges: ComponentRange[];
-    stale: boolean;
-  } | null;
-};
+export type ComponentRange = components["schemas"]["ComponentRange"];
+export type RecordingBasis = components["schemas"]["RecordingBasis"];
+export type ComponentRangeState = components["schemas"]["ComponentRangeState"];
 
 export const sameRecordingBasis = (basis: RecordingBasis, recording: HeartRateRecording) =>
   basis.startedAt === recording.startedAt &&
