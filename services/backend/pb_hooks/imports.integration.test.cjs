@@ -9,9 +9,9 @@ const net = require("node:net");
 const test = require("node:test");
 const PocketBase = require("pocketbase/cjs");
 
-const repoRoot = path.join(__dirname, "..", "..");
-const migrationsDir = path.join(repoRoot, "backend", "pb_migrations");
-const baseHooksDir = path.join(repoRoot, "backend", "pb_hooks");
+const repoRoot = path.join(__dirname, "..", "..", "..");
+const migrationsDir = path.join(repoRoot, "services", "backend", "pb_migrations");
+const baseHooksDir = path.join(repoRoot, "services", "backend", "pb_hooks");
 const sampleProgramPath = path.join(repoRoot, "docs", "examples", "import-v1-program.json");
 const injectedFailureHookName = "zz_imports_injected_failure.pb.js";
 const injectedFailureMarker = "__INJECT_NESTED_FAIL__";
@@ -315,7 +315,7 @@ onRecordValidate((event) => {
     const admin = new PocketBase(baseUrl);
     await admin.collection("_superusers").authWithPassword(superuserEmail, superuserPassword);
     if (useCollectionsExport) {
-      const exportPath = path.join(repoRoot, "backend", "paideuo-collections.json");
+      const exportPath = path.join(repoRoot, "services", "backend", "paideuo-collections.json");
       await admin.collections.import(JSON.parse(fs.readFileSync(exportPath, "utf8")), false);
     }
 
@@ -1962,7 +1962,7 @@ test("imported Winter GPP intervals and saved component results reach weekly met
 
 test("invalid prescription segment text cannot become a save payload", async () => {
   const { componentPayload, segmentError } =
-    await import("../../src/features/prescriptions/components.ts");
+    await import("../../../apps/web/src/features/prescriptions/components.ts");
   const draft = { key: 0, name: "Intervals", instructions: "" };
   for (const value of ["[", "[]", '[{"type":"work","duration_seconds":-1}]']) {
     assert.match(segmentError(value), /nonempty JSON array/);
@@ -2484,7 +2484,7 @@ test("Library routines survive programming and scheduling with separate results 
 
 test("component RPE requires a minimum when a maximum is provided", async () => {
   const { componentPayload, targetRangeError } =
-    await import("../../src/features/prescriptions/components.ts");
+    await import("../../../apps/web/src/features/prescriptions/components.ts");
   const draft = { key: 0, name: "Cycle", instructions: "" };
   const payload = (intensity) => componentPayload({ ...draft, targets: { intensity } });
   assert.match(targetRangeError("intensity", ["", "7"]), /Enter a minimum RPE/);
@@ -2788,13 +2788,14 @@ test("weekly review compares persisted aerobic plans and results and links exact
     assert.deepEqual(review.total.compliance, metrics);
 
     const { sessionCalendarUrl, selectedCalendarSession } =
-      await import("../../src/features/calendar/session-links.ts");
+      await import("../../../apps/web/src/features/calendar/session-links.ts");
     for (const session of review.progression.sourceSessions.slice(0, 2)) {
       const url = new URL(sessionCalendarUrl(session.date, session.id), baseUrl);
       assert.equal(url.searchParams.get("date"), jog.scheduledDate);
       assert.equal(selectedCalendarSession(calendar, url.searchParams).id, session.id);
     }
-    const { formatPlannedRpe } = await import("../../src/features/prescriptions/format.ts");
+    const { formatPlannedRpe } =
+      await import("../../../apps/web/src/features/prescriptions/format.ts");
     const { min, max } = review.progression.frontSquat[0].plannedRpe;
     assert.equal(formatPlannedRpe(min, max), "6–7 RPE");
 
@@ -2953,7 +2954,7 @@ test("movement observations survive completion edits, import reconciliation and 
       identify(imported, { ...importedObservation, context: "" }),
     );
     const { sessionCalendarUrl, selectedCalendarSession } =
-      await import("../../src/features/calendar/session-links.ts");
+      await import("../../../apps/web/src/features/calendar/session-links.ts");
     const refreshed = await calendar();
     for (const entry of observed.values()) {
       const { searchParams } = new URL(
@@ -6130,6 +6131,11 @@ for (const useCollectionsExport of [false, true]) {
         assert.equal(empty.lastSuccess.sampleCount, 0);
         assert.equal(empty.lastSuccess.firstSampleAt, null);
         assert.deepEqual(await read(), first);
+        await configure("reconciled");
+        const { summary: reconciled } = await run();
+        assert.equal(reconciled.outcome, "samples_found");
+        assert.equal(reconciled.lastSuccess.sampleCount, 1);
+        assert.deepEqual((await read()).series[0].samples, [[start, 135]]);
         await configure("corrected");
         await run();
         const corrected = await read();
@@ -6547,11 +6553,17 @@ const point = (time, bpm = 123, app = "example.recorder") => ({
 let rateLimited = false;
 const mockGoogle = (options, db) => {
   if (options.url === "https://oauth2.googleapis.com/token") {
+    if (options.method !== "POST" ||
+        options.headers["Content-Type"] !== "application/x-www-form-urlencoded" ||
+        !options.body.startsWith("client_id=test-client&client_secret=test-secret&grant_type=refresh_token&")) {
+      return { statusCode: 400 };
+    }
     const mode = options.body.match(/refresh_token=(\\w+)$/)?.[1];
     if (mode === "revoked") return { statusCode: 400, json: { error: "invalid_grant" } };
-    return { statusCode: 200, json: { access_token: mode } };
+    return { statusCode: 200, json: { access_token: "fresh-" + mode } };
   }
-  const mode = options.headers.Authorization.slice(7);
+  const mode = options.headers.Authorization?.match(/^Bearer fresh-(\\w+)$/)?.[1];
+  if (!mode) return { statusCode: 401 };
   if (options.url.includes("/exercise/dataPoints")) {
     const filter = decodeURIComponent(options.url.split("filter=")[1].split("&")[0]);
     if (filter !== 'exercise.interval.civil_start_time >= "${date}" AND exercise.interval.civil_start_time < "2026-01-06"' || !options.url.includes("pageSize=25")) {
@@ -6614,6 +6626,16 @@ const mockGoogle = (options, db) => {
   if (filter !== 'heart_rate.sample_time.physical_time >= "${new Date(start).toISOString()}" AND heart_rate.sample_time.physical_time < "${new Date(stop).toISOString()}"') {
     return { statusCode: 400 };
   }
+  if (mode === "reconciled") {
+    if (options.url.includes("/heart-rate/dataPoints?")) return { statusCode: 200, json: {} };
+    if (!options.url.includes("/heart-rate/dataPoints:reconcile?")) return { statusCode: 400 };
+    const sample = { heartRate: point(${start}, 135).heartRate,
+      dataPointName: "users/health-123/dataTypes/heart-rate/dataPoints/one" };
+    return options.url.endsWith("pageToken=next")
+      ? { statusCode: 200, json: { dataPoints: [sample, { heartRate: point(${stop}).heartRate }] } }
+      : { statusCode: 200, json: { dataPoints: [sample], nextPageToken: "next" } };
+  }
+  if (options.url.includes("/heart-rate/dataPoints:reconcile?")) return { statusCode: 400 };
   if (options.url.endsWith("pageToken=next")) {
     if (mode === "success" && !rateLimited) {
       rateLimited = true;
@@ -6948,7 +6970,7 @@ test("updating the collections export restores native MCP protocol edits after a
       );
       assert.deepEqual(await client.send(workoutPath), before);
 
-      const exportPath = path.join(repoRoot, "backend", "paideuo-collections.json");
+      const exportPath = path.join(repoRoot, "services", "backend", "paideuo-collections.json");
       await admin.collections.import(JSON.parse(fs.readFileSync(exportPath, "utf8")), false);
       const repaired = await client.send(workoutPath);
       const protocol = { kind: "cycling_continuous" };

@@ -634,7 +634,7 @@ const mapCsv = (
 const templateExample = [
   "Session templates",
   "import-v1-session-templates.json",
-  new URL("../../../docs/examples/import-v1-session-templates.json", import.meta.url).href,
+  new URL("../../../../../docs/examples/import-v1-session-templates.json", import.meta.url).href,
 ] as const;
 
 const jsonExamples = [
@@ -642,22 +642,22 @@ const jsonExamples = [
   [
     "Training program",
     "import-v1-program.json",
-    new URL("../../../docs/examples/import-v1-program.json", import.meta.url).href,
+    new URL("../../../../../docs/examples/import-v1-program.json", import.meta.url).href,
   ],
   [
     "Daily check-ins",
     "import-v1-daily-check-ins.json",
-    new URL("../../../docs/examples/import-v1-daily-check-ins.json", import.meta.url).href,
+    new URL("../../../../../docs/examples/import-v1-daily-check-ins.json", import.meta.url).href,
   ],
   [
     "Workout results",
     "import-v1-workout-results.json",
-    new URL("../../../docs/examples/import-v1-workout-results.json", import.meta.url).href,
+    new URL("../../../../../docs/examples/import-v1-workout-results.json", import.meta.url).href,
   ],
   [
     "Heart rate recording",
     "import-v1-heart-rate.json",
-    new URL("../../../docs/examples/import-v1-heart-rate.json", import.meta.url).href,
+    new URL("../../../../../docs/examples/import-v1-heart-rate.json", import.meta.url).href,
   ],
 ] as const;
 

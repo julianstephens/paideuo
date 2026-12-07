@@ -4,7 +4,7 @@ const test = require("node:test");
 
 test("heart-rate section summaries use full samples and half-open timing windows", async () => {
   const { sectionHeartRates, recordingSections } =
-    await import("../../src/features/calendar/heart-rate-trace.ts");
+    await import("../../../apps/web/src/features/calendar/heart-rate-trace.ts");
   const sections = [
     { label: "Warm-up", startedAt: 1000, stoppedAt: 2000 },
     { label: "Work", startedAt: 2000, stoppedAt: 3000 },
@@ -31,7 +31,7 @@ test("heart-rate section summaries use full samples and half-open timing windows
 
 test("heart-rate trace retains bucket extrema, gaps, and isolated readings", async () => {
   const { heartRateTrace, summarizeHeartRate } =
-    await import("../../src/features/calendar/heart-rate-trace.ts");
+    await import("../../../apps/web/src/features/calendar/heart-rate-trace.ts");
   const start = 1000;
   const stop = start + 3600000;
   const samples = [
@@ -69,7 +69,7 @@ test("heart-rate trace retains bucket extrema, gaps, and isolated readings", asy
 
 test("heart-rate source selection prefers the largest series and breaks ties by order", async () => {
   const { defaultHeartRateSource } =
-    await import("../../src/features/calendar/heart-rate-trace.ts");
+    await import("../../../apps/web/src/features/calendar/heart-rate-trace.ts");
   assert.equal(
     defaultHeartRateSource([
       { samples: [[1, 100]] },
@@ -92,7 +92,7 @@ test("heart-rate source selection prefers the largest series and breaks ties by 
 
 test("component offsets preserve milliseconds and anchor to the recording basis", async () => {
   const { componentSections, formatRangeOffset, parseRangeOffset, sameRecordingBasis } =
-    await import("../../src/features/calendar/heart-rate-trace.ts");
+    await import("../../../apps/web/src/features/calendar/heart-rate-trace.ts");
   assert.equal(formatRangeOffset(125067), "2:05.067");
   assert.equal(parseRangeOffset("2:05.067"), 125067);
   assert.equal(parseRangeOffset("0:00"), 0);
@@ -119,7 +119,8 @@ test("component offsets preserve milliseconds and anchor to the recording basis"
 });
 
 test("coverage clips short sample pairs and ignores gaps and isolated readings", async () => {
-  const { sectionHeartRates } = await import("../../src/features/calendar/heart-rate-trace.ts");
+  const { sectionHeartRates } =
+    await import("../../../apps/web/src/features/calendar/heart-rate-trace.ts");
   const sections = [
     { label: "Work", startedAt: 1000, stoppedAt: 4000 },
     { label: "Cooldown", startedAt: 4000, stoppedAt: 12000 },
@@ -151,7 +152,8 @@ test("coverage clips short sample pairs and ignores gaps and isolated readings",
 });
 
 test("nearest heart rate respects gaps and keeps the earlier reading on a tie", async () => {
-  const { nearestHeartRate } = await import("../../src/features/calendar/heart-rate-trace.ts");
+  const { nearestHeartRate } =
+    await import("../../../apps/web/src/features/calendar/heart-rate-trace.ts");
   const samples = [
     [10000, 110],
     [14000, 120],

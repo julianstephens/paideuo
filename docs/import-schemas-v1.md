@@ -20,7 +20,7 @@ The supported `kind` values are:
 - `daily-check-ins` for date-scoped recovery and nutrition observations.
 - `heart-rate-recording` for heart-rate recording provenance and sample metadata, not sample values.
 
-The server normalizer is `backend/pb_hooks/import-schemas.js`. It rejects unknown fields at every
+The server normalizer is `services/backend/pb_hooks/import-schemas.js`. It rejects unknown fields at every
 level, non-JSON object shapes, invalid enums, malformed dates, invalid nesting, duplicates, and
 values outside the documented limits. It returns a new object without mutating the request.
 

@@ -64,7 +64,13 @@ export const AerobicMeasurementResults = ({
               )}
               {(log.consoleWatts != null || log.consoleRpm != null) && (
                 <Text fontSize="sm">
-                  Console averages {value(log.consoleWatts)} W · {value(log.consoleRpm)} RPM
+                  Console average{" "}
+                  {[
+                    log.consoleWatts != null && `${value(log.consoleWatts)} W`,
+                    log.consoleRpm != null && `${value(log.consoleRpm)} RPM`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Text>
               )}
               {log.benchmark && (

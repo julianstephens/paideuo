@@ -13,7 +13,7 @@
   "jsPlugins": ["./oxlint-plugin.js"],
   "overrides": [
     {
-      "files": ["backend/pb_hooks/**/*.js", "backend/pb_migrations/**/*.js"],
+      "files": ["services/backend/pb_hooks/**/*.js", "services/backend/pb_migrations/**/*.js"],
       "globals": {
         "migrate": "readonly",
         "routerAdd": "readonly",

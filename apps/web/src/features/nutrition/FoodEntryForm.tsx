@@ -18,6 +18,7 @@ import { FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { foodCategoriesKey, useFoodCategories } from "./foodCategories";
 import { FoodForm } from "./FoodForm";
+import { FoodMacroPrediction } from "./FoodMacroPrediction";
 import { foodQueryKey, foodsApi, macroFields } from "./foods";
 import type { Food, FoodFields } from "./foods";
 import { foodMutation } from "./operation";
@@ -76,6 +77,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
   const [newFoodTitle, setNewFoodTitle] = useState<string>();
   const creatingFood = newFoodTitle !== undefined;
   const searchInput = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const queryClient = useQueryClient();
   const categories = useFoodCategories(ownerId, creatingFood);
   const closeFoodForm = () => {
@@ -144,7 +146,9 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
   }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, searchTerm, searchingBank]);
 
   const results = logging ? matches.data?.pages.flatMap(({ items }) => items) : foods.data?.items;
-  const noMatches = !!searchTerm && matches.isSuccess && !isFetching && !results?.length;
+  const searchQuery = logging ? matches : foods;
+  const noMatches =
+    !!searchTerm && searchQuery.isSuccess && !searchQuery.isFetching && results?.length === 0;
   const initialMeal = entry?.data.meal ?? linked?.data.meal ?? "";
   const [meal, setMeal] = useState(
     initialMeal && !mealLabels.includes(initialMeal) ? "custom" : initialMeal,
@@ -211,7 +215,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
             food: {
               title: field("title"),
               serving: {
-                description: field("description"),
+                description: field("servingDescription"),
                 size: Number(field("size")),
                 unit: field("unit"),
               },
@@ -299,7 +303,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
             </Button>
           </Stack>
         ))}
-      <form hidden={creatingFood} onSubmit={submit}>
+      <form ref={formRef} hidden={creatingFood} onSubmit={submit}>
         <Stack gap="4">
           {!entry && (
             <FormField>
@@ -351,12 +355,12 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                   {errorMessage(matches.error, "Unable to search foods.")}
                 </Notice>
               )}
-              {((noMatches && logging) || (!logging && foods.data?.items.length === 0)) && (
+              {(noMatches || (!logging && !searchTerm && foods.data?.items.length === 0)) && (
                 <Notice role="status">
                   {searchTerm ? "No foods match your search." : "No active foods in the food bank."}
                 </Notice>
               )}
-              {logging && noMatches && (
+              {noMatches && (
                 <Button
                   type="button"
                   size="sm"
@@ -480,7 +484,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                 </FormField>
                 <FormField>
                   Serving description
-                  <Input name="description" required maxLength={200} placeholder="1 bowl" />
+                  <Input name="servingDescription" required maxLength={200} placeholder="1 bowl" />
                 </FormField>
                 <FormField>
                   Serving size
@@ -499,6 +503,7 @@ export const FoodEntryForm = (props: FormContext & (PlannedForm | ConsumedForm))
                   <Input name="unit" required maxLength={100} placeholder="bowl" />
                 </FormField>
               </SimpleGrid>
+              <FoodMacroPrediction formRef={formRef} ownerId={ownerId} pending={pending} oneOff />
               <SimpleGrid minChildWidth="min(100%, 10rem)" gap="3">
                 {macroFields.map(({ key, label, unit }) => (
                   <FormField key={key} gridRow="span 2" gridTemplateRows="subgrid">

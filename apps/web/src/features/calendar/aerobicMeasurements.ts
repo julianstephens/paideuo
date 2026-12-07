@@ -34,6 +34,43 @@ export type AerobicLog = {
   benchmarkRpe?: number | null;
 };
 
+export type ObservationEntry = {
+  componentKey: string;
+  kind: SamplingKind;
+  sample: AerobicSample;
+  index?: number;
+};
+
+export const hasMeasurement = ({ watts, rpm, resistance, talk }: AerobicSample) =>
+  watts != null || rpm != null || resistance != null || talk != null;
+
+export const intervalSettingsIndex = (log: AerobicLog, { sample, index }: ObservationEntry) =>
+  log.protocol.kind === "cycling_4x4" && sample.bout != null
+    ? log.samples.findIndex(
+        (other, position) =>
+          position !== index &&
+          other.bout === sample.bout &&
+          (other.rpm != null || other.resistance != null),
+      )
+    : -1;
+
+export const saveObservationSamples = (log: AerobicLog, entry: ObservationEntry) => {
+  const settingsIndex = intervalSettingsIndex(log, entry);
+  const { index, sample } = entry;
+  const observation = settingsIndex < 0 ? sample : { ...sample, rpm: null, resistance: null };
+  const samples = log.samples.map((saved, position) => {
+    if (position === index) return observation;
+    if (position !== settingsIndex) return saved;
+    return {
+      ...saved,
+      rpm: sample.rpm ?? saved.rpm,
+      resistance: sample.resistance ?? saved.resistance,
+    };
+  });
+  if (index == null && hasMeasurement(observation)) samples.push(observation);
+  return samples;
+};
+
 export type AerobicReview = {
   protocols: {
     protocol: SamplingProtocol;
@@ -83,48 +120,66 @@ export const workOffsetSeconds = (component?: PrescriptionComponent) => {
   return seconds;
 };
 
+export const intervalTimeline = (component: PrescriptionComponent, cycling: boolean) => {
+  const targets = component.targets;
+  const segments = targets?.segments ?? [];
+  const workSeconds = targets?.work_seconds || (cycling ? 240 : 0);
+  const restSeconds = targets?.rest_seconds ?? (cycling ? 180 : 0);
+  const repetitions = Math.min(targets?.repetitions || (cycling ? 4 : 0), cycling ? 4 : 360);
+  const timeline = segments.some(({ type }) => type === "work")
+    ? segments
+    : Array.from({ length: workSeconds ? repetitions : 0 }, (_, index) => [
+        { type: "work" as const, duration_seconds: workSeconds },
+        ...(restSeconds && index < repetitions - 1
+          ? [{ type: "recovery" as const, duration_seconds: restSeconds }]
+          : []),
+      ]).flat();
+  let elapsed = timeline === segments ? -workOffsetSeconds(component) : 0;
+  let bout = 0;
+  const phases: { start: number; end: number; bout: number; phase: "work" | "recovery" }[] = [];
+  for (const { type, duration_seconds: duration } of timeline) {
+    if (type === "work") bout++;
+    if (cycling && bout > 4) break;
+    if (bout > 0 && (type === "work" || type === "recovery")) {
+      phases.push({ start: elapsed, end: elapsed + duration, bout, phase: type });
+    }
+    elapsed += duration;
+  }
+  return phases;
+};
+
 export const samplingCues = (
   protocol: SamplingProtocol,
   component: PrescriptionComponent,
   seconds: number,
 ): Cue[] => {
   if (protocol.kind === "run_walk") return [];
-  const segments = component.targets?.segments ?? [];
   if (protocol.kind === "cycling_4x4" || protocol.kind === "walking_intervals") {
     const cycling = protocol.kind === "cycling_4x4";
-    const targets = component.targets;
-    const workSeconds = targets?.work_seconds || (cycling ? 240 : 0);
-    const restSeconds = targets?.rest_seconds ?? (cycling ? 180 : 0);
-    const repetitions = Math.min(targets?.repetitions || (cycling ? 4 : 0), cycling ? 4 : 360);
-    const timeline = segments.some(({ type }) => type === "work")
-      ? segments
-      : Array.from({ length: workSeconds ? repetitions : 0 }, (_, index) => [
-          { type: "work" as const, duration_seconds: workSeconds },
-          ...(restSeconds && index < repetitions - 1
-            ? [{ type: "recovery" as const, duration_seconds: restSeconds }]
-            : []),
-        ]).flat();
-    let elapsed = timeline === segments ? -workOffsetSeconds(component) : 0;
-    let bout = 0;
-    const cues: Cue[] = [];
-    for (const { type, duration_seconds: duration } of timeline) {
-      if (type === "work") {
-        bout++;
-        if (cycling && bout > 4) break;
-        if (cycling) {
-          for (let minute = 1; minute <= 4 && minute * 60 <= duration; minute++) {
-            cues.push({ seconds: elapsed + minute * 60, bout, minute, power: true, talk: false });
-          }
-        }
-      }
-      elapsed += duration;
-      if (!cycling && bout > 0 && (type === "work" || type === "recovery")) {
-        cues.push({ seconds: elapsed, bout, phase: type, power: false, talk: true });
-      }
+    const phases = intervalTimeline(component, cycling);
+    if (!cycling) {
+      return phases.map(({ end, bout, phase }) => ({
+        seconds: end,
+        bout,
+        phase,
+        power: false,
+        talk: true,
+      }));
     }
-    return cues;
+    return phases.flatMap(({ start, end, bout, phase }) =>
+      phase === "work"
+        ? Array.from({ length: Math.min(4, Math.floor((end - start) / 60)) }, (_, index) => ({
+            seconds: start + (index + 1) * 60,
+            bout,
+            minute: index + 1,
+            power: true,
+            talk: false,
+          }))
+        : [],
+    );
   }
 
+  const segments = component.targets?.segments ?? [];
   const benchmark = protocol.kind === "cycling_benchmark";
   const walking = protocol.kind === "walking";
   const step = benchmark

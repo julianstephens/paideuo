@@ -52,8 +52,11 @@ const providerClient = ({ config, refreshToken, send, wait, now }) => {
     throw failure("request_failed");
   }
 
-  return (type, filter, pageSize, consume) => {
-    const endpoint = "https://health.googleapis.com/v4/users/me/dataTypes/" + type + "/dataPoints";
+  return (type, filter, pageSize, consume, { reconcile = false } = {}) => {
+    const endpoint =
+      "https://health.googleapis.com/v4/users/me/dataTypes/" +
+      type +
+      (reconcile ? "/dataPoints:reconcile" : "/dataPoints");
     const seen = new Set();
     let pageToken = "";
     do {

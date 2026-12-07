@@ -115,7 +115,9 @@ jobs:
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           tags_pattern: "v*.*.*"
-          files: backend/pb_hooks/**
+          files: |
+            backend/pb_hooks/**
+            services/backend/pb_hooks/**
 
       - name: Setup SSH key
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
@@ -129,7 +131,7 @@ jobs:
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
         shell: bash
         run: |
-          tar -cf - -C backend/pb_hooks . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+          tar -cf - -C services/backend/pb_hooks . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
             "${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}" \
             "docker cp - ${{ secrets.PB_CONTAINER_NAME }}:/app/pb_hooks"
 
@@ -149,7 +151,7 @@ jobs:
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
         shell: bash
         run: |
-          expected=$(sha256sum backend/pb_hooks/mcp-tools.js)
+          expected=$(sha256sum services/backend/pb_hooks/mcp-tools.js)
           actual=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}" \
             "docker exec ${{ secrets.PB_CONTAINER_NAME }} cat /app/pb_hooks/mcp-tools.js" | sha256sum)

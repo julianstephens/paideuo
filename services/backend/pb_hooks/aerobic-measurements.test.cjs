@@ -4,7 +4,7 @@ const test = require("node:test");
 
 test("sampling schedules follow the selected protocol and honor work intervals", async () => {
   const { samplingCues, workOffsetSeconds } =
-    await import("../../src/features/calendar/aerobicMeasurements.ts");
+    await import("../../../apps/web/src/features/calendar/aerobicMeasurements.ts");
   const component = {
     targets: {
       segments: [
@@ -43,7 +43,8 @@ test("sampling schedules follow the selected protocol and honor work intervals",
 });
 
 test("shortened cycling sets and uphill work/recovery use structured prescriptions", async () => {
-  const { samplingCues } = await import("../../src/features/calendar/aerobicMeasurements.ts");
+  const { samplingCues } =
+    await import("../../../apps/web/src/features/calendar/aerobicMeasurements.ts");
   const { parseLogs } = require("./aerobic-measurements.cjs");
   global.BadRequestError = class BadRequestError extends Error {};
   const cycling = { kind: "cycling_4x4" };
@@ -115,4 +116,75 @@ test("shortened cycling sets and uphill work/recovery use structured prescriptio
     ["work", "recovery", "work"],
   );
   delete global.BadRequestError;
+});
+
+test("completion accepts sparse interval observations in later bouts", () => {
+  const { parseLogs } = require("./aerobic-measurements.cjs");
+  const cycling = { key: "cycle", classification: "aerobic" };
+  const walking = { key: "hill", classification: "aerobic" };
+  const [bikeLog, hillLog] = parseLogs(
+    [
+      {
+        componentKey: cycling.key,
+        protocol: { kind: "cycling_4x4" },
+        samples: [{ elapsedSeconds: 900, bout: 3, minute: 1, watts: 0 }],
+      },
+      {
+        componentKey: walking.key,
+        protocol: { kind: "walking_intervals" },
+        samples: [{ elapsedSeconds: 720, bout: 2, phase: "work", talk: "EQ" }],
+      },
+    ],
+    [cycling, walking],
+  );
+  assert.equal(bikeLog.samples.length, 1);
+  assert.equal(bikeLog.samples[0].watts, 0);
+  assert.equal(bikeLog.samples[0].bout, 3);
+  assert.equal(hillLog.samples.length, 1);
+  assert.equal(hillLog.samples[0].phase, "work");
+  assert.deepEqual(parseLogs([], [cycling, walking]), []);
+});
+
+test("saving a second minute keeps both watts readings and updates shared interval settings", async () => {
+  const { saveObservationSamples } =
+    await import("../../../apps/web/src/features/calendar/aerobicMeasurements.ts");
+  const { parseLogs } = require("./aerobic-measurements.cjs");
+  const log = {
+    componentKey: "bike",
+    protocol: { kind: "cycling_4x4" },
+    samples: [
+      { elapsedSeconds: 60, bout: 1, minute: 1, watts: 60, rpm: 95, resistance: 5 },
+      { elapsedSeconds: 480, bout: 2, minute: 1, watts: 70, rpm: 90, resistance: 7 },
+    ],
+  };
+  const entry = {
+    componentKey: "bike",
+    kind: "cycling_4x4",
+    sample: { elapsedSeconds: 120, bout: 1, minute: 2, watts: 63, rpm: 100, resistance: 6 },
+  };
+  const samples = saveObservationSamples(log, entry);
+  const [saved] = parseLogs([{ ...log, samples }], [{ key: "bike", classification: "aerobic" }]);
+  assert.deepEqual(
+    saved.samples.map(({ bout, minute, watts, rpm, resistance }) => [
+      bout,
+      minute,
+      watts,
+      rpm,
+      resistance,
+    ]),
+    [
+      [1, 1, 60, 100, 6],
+      [1, 2, 63, null, null],
+      [2, 1, 70, 90, 7],
+    ],
+  );
+
+  const updated = saveObservationSamples(log, {
+    ...entry,
+    sample: { elapsedSeconds: 120, bout: 1, rpm: 100 },
+  });
+  assert.equal(updated.length, 2);
+  assert.equal(updated[0].rpm, 100);
+  assert.equal(updated[0].resistance, 5);
+  assert.equal(log.samples[0].rpm, 95);
 });

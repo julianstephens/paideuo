@@ -1,6 +1,6 @@
 # Nutrition contracts v1
 
-The contracts and shared PocketBase services are implemented in NUT-01. Food-bank, category, recipe, nutrition plan, target, planned-food, consumed-food, and day-summary operations are available through HTTP and MCP. The contract catalog in `backend/pb_hooks/nutrition-contracts.cjs` defines each operation's request and response JSON Schema. Both adapters in `backend/pb_hooks/nutrition-adapters.cjs` call the same service.
+The contracts and shared PocketBase services are implemented in NUT-01. Food-bank, category, recipe, nutrition plan, target, planned-food, consumed-food, and day-summary operations are available through HTTP and MCP. The contract catalog in `services/backend/pb_hooks/nutrition-contracts.cjs` defines each operation's request and response JSON Schema. Both adapters in `services/backend/pb_hooks/nutrition-adapters.cjs` call the same service.
 
 ## Operations
 

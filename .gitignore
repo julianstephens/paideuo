@@ -6,4 +6,5 @@ dist/
 .env*
 !.env.example
 /backend/pb_data/
+/services/backend/pb_data/
 /pb_data/

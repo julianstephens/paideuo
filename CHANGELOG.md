@@ -1,3 +1,9 @@
+## v0.11.4
+
+- Fix bug where one-off foods could not generate macro predictions
+- Improve measurement protocol UX
+- Refactor repo for mobile support
+
 ## v0.11.3
 
 - Fix bug where missing db field rejected protocol operations

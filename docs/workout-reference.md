@@ -30,19 +30,21 @@ Use **Edit completion details** to correct a completed workout and **Save comple
 
 In the workout prescription, add or edit an **Aerobic** component. Choose an **Aerobic sampling protocol** and save the workout. For intervals, set the work and recovery segments or the interval targets so cues follow the workout structure.
 
-| Protocol                        | What to record                                                                                                                                            |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Short continuous cycling**    | Cycling workload and a talk test every 5 minutes.                                                                                                         |
-| **Long endurance cycling**      | Cycling workload and a talk test every 10 minutes.                                                                                                        |
-| **15-minute cycling benchmark** | Workload every 3 minutes and a talk test every 5 minutes. Record the bike, resistance, and target RPM to compare efforts with the same setup.             |
-| **Cycling work intervals**      | Watts at each full minute, up to 4 minutes per work interval for the first 4 intervals. Record representative RPM and resistance on one row per interval. |
-| **Outdoor walking**             | A talk test every 5 or 10 minutes, depending on the selected interval.                                                                                    |
-| **Uphill walking intervals**    | A talk test at the end of each uphill work and recovery segment.                                                                                          |
-| **Run-walk**                    | Log running and walking minutes in the component results. This protocol has no timed cues.                                                                |
+| Protocol                        | What to record                                                                                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Short continuous cycling**    | Cycling workload and a talk test every 5 minutes.                                                                                                                          |
+| **Long endurance cycling**      | Cycling workload and a talk test every 10 minutes.                                                                                                                         |
+| **15-minute cycling benchmark** | Workload every 3 minutes and a talk test every 5 minutes. Record the bike, resistance, and target RPM to compare efforts with the same setup.                              |
+| **Cycling work intervals**      | Watts at each full minute, up to 4 minutes per work interval for the first 4 intervals. RPM and resistance apply to the whole interval and can be updated from any minute. |
+| **Outdoor walking**             | A talk test every 5 or 10 minutes, depending on the selected interval.                                                                                                     |
+| **Uphill walking intervals**    | A talk test at the end of each uphill work and recovery segment.                                                                                                           |
+| **Run-walk**                    | Log running and walking minutes in the component results. This protocol has no timed cues.                                                                                 |
 
-Start the workout timer and select the aerobic component as the active section. Cue times are relative to the component's work time, after any leading warm-up segments. When a cue appears, select **Log sample** to add a row, then enter the requested measurements. For a talk test, record whether speaking felt comfortable, uncertain or noticeably uncomfortable, or uncomfortable. Use **Skip cue** to dismiss the current prompt.
+Start the workout timer and select the aerobic component as the active section. **Workout details** shows the prescription while the timer runs. The selected protocol appears above the observation controls. **Change protocol** keeps your earlier draft if you switch back. Only the selected protocol is saved with the completed workout.
 
-You can add observations manually. For cycling work intervals and uphill walking intervals, use **Fill missing interval rows** after timing the component to create rows for missed cues, then enter the measurements you recorded. For cycling, enter console averages separately if available. Saved measurements are available in the completed workout and summarized in **Weekly review**.
+Cue times are relative to the component’s work time, after any leading warm-up. Select **Log sample** at a cue or **Add observation** for a manual entry. Enter any measurements you have and select **Save observation**. For a talk test, record whether speaking felt comfortable, uncertain or noticeably uncomfortable, or uncomfortable. Use **Skip cue** to dismiss a prompt.
+
+Open **Observations** to review, edit, or remove an entry. After cycling work intervals or uphill walking intervals, **Missed cues** lets you backfill individual observations. You can save the workout with any observations you collected, even if you skipped intervals. For cycling, enter **Console average watts** if available. Saved measurements appear in the completed workout and in **Weekly review**.
 
 ## Reschedule, skip, or delete
 

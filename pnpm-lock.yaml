@@ -8,6 +8,19 @@ importers:
 
   .:
     dependencies:
+      pocketbase:
+        specifier: ^0.29.0
+        version: 0.29.0
+    devDependencies:
+      oxfmt:
+        specifier: ^0.79.0
+        version: 0.79.0
+      oxlint:
+        specifier: ^1.94.0
+        version: 1.94.0
+
+  apps/web:
+    dependencies:
       '@chakra-ui/charts':
         specifier: ^3.38.0
         version: 3.38.0(@chakra-ui/react@3.38.0(@emotion/react@11.14.0(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.11.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@16.13.1)(react@19.3.1)(redux@5.0.1))
@@ -48,12 +61,6 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.0
         version: 6.3.0(vite@8.3.8(@types/node@24.19.2)(sass-embedded@1.108.2)(sass@1.108.2))
-      oxfmt:
-        specifier: ^0.79.0
-        version: 0.79.0
-      oxlint:
-        specifier: ^1.94.0
-        version: 1.94.0
       sass-embedded:
         specifier: ^1.108.2
         version: 1.108.2

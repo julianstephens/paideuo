@@ -16,7 +16,9 @@ const { ImportValidationError, normalize } = sourceModule.exports;
 
 const envelope = (kind, data) => ({ schema: "paideuo", version: 1, kind, data });
 const sample = (name) =>
-  JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "docs", "examples", name), "utf8"));
+  JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "..", "..", "docs", "examples", name), "utf8"),
+  );
 
 const program = () =>
   envelope("program", {

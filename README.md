@@ -23,7 +23,7 @@ pnpm run dev
 
 After signing in, Calendar reports whether PocketBase is reachable through the Vite proxy. If the connection fails, check that PocketBase is listening on `127.0.0.1:8090`, then select **Retry connection**.
 
-PocketBase stores local data in `backend/pb_data`. The development launcher uses `backend/pb_migrations` and `backend/pb_hooks` for schema migrations and server logic. PocketBase applies the migrations on startup.
+PocketBase defaults to `backend/pb_data`. If `services/backend/pb_data/data.db` exists, the launcher uses that data directory. It loads the root `.env` when present and runs the hooks in `services/backend/pb_hooks`. PocketBase normally applies the repo migrations on startup. If a restored database already has `paideuo_users` but lacks the repo's collection-prefix migration entry, the launcher uses the restored schema and skips the repo migrations. Leave the `snapshot_migrations` path under the data directory empty.
 
 Open the [PocketBase dashboard](http://127.0.0.1:8090/_/) and follow the superuser setup instructions printed by PocketBase on first launch. In the dashboard, create a record with an email and password in the `paideuo_users` collection. Open [http://localhost:5173](http://localhost:5173) and sign in with that account.
 
@@ -45,7 +45,7 @@ forwards `/api/` requests to that instance.
 The Docker image deploys the frontend and Nginx. For releases that change
 PocketBase hooks, also update the active hooks directory on the PocketBase host
 and restart PocketBase before rolling out the frontend. Apply migration
-[`1760000031_linked_session_templates.js`](backend/pb_migrations/1760000031_linked_session_templates.js)
+[`1760000031_linked_session_templates.js`](services/backend/pb_migrations/1760000031_linked_session_templates.js)
 before deploying the linked-template hooks. Instances managed through the
 collections export can import the updated schema with deletion of missing
 collections and fields disabled.
@@ -55,12 +55,12 @@ collections and fields disabled.
 The hook deployment workflow copies hook files and restarts PocketBase. Apply
 the database schema separately. For an existing installation managed through
 the collections export, import the current
-[collection schema](backend/paideuo-collections.json) with deletion of missing
+[collection schema](services/backend/paideuo-collections.json) with deletion of missing
 collections and fields disabled. For a migration-managed instance, apply the
 pending migrations, including
-[1760000022_aerobic_component_tracking.js](backend/pb_migrations/1760000022_aerobic_component_tracking.js)
+[1760000022_aerobic_component_tracking.js](services/backend/pb_migrations/1760000022_aerobic_component_tracking.js)
 and
-[1760000047_aerobic_measurements.js](backend/pb_migrations/1760000047_aerobic_measurements.js).
+[1760000047_aerobic_measurements.js](services/backend/pb_migrations/1760000047_aerobic_measurements.js).
 
 Verify that `paideuo_training_components` has the `classification` text field and
 the `sampling_protocol` JSON field, and that `paideuo_session_completions` has
@@ -85,9 +85,9 @@ Rebuild and redeploy the PocketBase container, then retry the schedule preview.
 
 For a first install of Paideuo, open **Settings → Import collections** in
 PocketBase, choose **Load from JSON file**, and select
-[paideuo-collections.json](backend/paideuo-collections.json). Click **Review**,
+[paideuo-collections.json](services/backend/paideuo-collections.json). Click **Review**,
 keep deletion of missing collections and fields disabled, then confirm the import.
-Copy the entire contents of [backend/pb_hooks](backend/pb_hooks) into your
+Copy the entire contents of [services/backend/pb_hooks](services/backend/pb_hooks) into your
 instance's active hooks directory and restart PocketBase. Create app accounts
 in `paideuo_users` from the admin dashboard.
 
@@ -101,15 +101,15 @@ MCP program writes use this collection to store import receipts.
 ### Install using migrations
 
 Back up the instance and stop its service before applying the migrations. On
-the PocketBase host, merge the contents of [backend/pb_migrations](backend/pb_migrations)
-and [backend/pb_hooks](backend/pb_hooks) into the instance's active migrations
+the PocketBase host, merge the contents of [services/backend/pb_migrations](services/backend/pb_migrations)
+and [services/backend/pb_hooks](services/backend/pb_hooks) into the instance's active migrations
 and hooks directories. Keep existing files and include the hook helper modules
 alongside the `.pb.js` files. If any filenames overlap, check them before copying.
 
 On a first import, the initial migration creates collections with names such
 as `programs` and `blocks` before the next migration renames them to
 `paideuo_*`. Check the collection names and index names in the
-[initial migration](backend/pb_migrations/1760000000_program_management.js)
+[initial migration](services/backend/pb_migrations/1760000000_program_management.js)
 for conflicts with existing schema before proceeding.
 
 Run the migration as the PocketBase service user, using the same binary, data
@@ -156,7 +156,7 @@ app before they can connect in **Settings → Google Health**.
 ## OpenAI macro estimates
 
 Apply migration
-[`1760000035_openai_settings.js`](backend/pb_migrations/1760000035_openai_settings.js)
+[`1760000035_openai_settings.js`](services/backend/pb_migrations/1760000035_openai_settings.js)
 or import the updated collections export. Set `PAIDEUO_OPENAI_ENCRYPTION_KEY`
 in the PocketBase process environment and restart PocketBase. Generate a
 persistent 32-character secret with `openssl rand -base64 24` and back it up

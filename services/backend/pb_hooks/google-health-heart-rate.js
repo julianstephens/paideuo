@@ -16,9 +16,11 @@ const fetchRecording = ({ window, logDiagnostics, ...transport }) => {
   let earliestReturnedSampleAt = null;
   let latestReturnedSampleAt = null;
   let completed = false;
+  let reconciled = false;
 
   try {
-    providerClient(transport)("heart-rate", filter, pageSize, (dataPoints) => {
+    const fetchPoints = providerClient(transport);
+    const consume = (dataPoints) => {
       dataPointsReturned += dataPoints.length;
       for (const point of dataPoints) {
         const time = Date.parse(point?.heartRate?.sampleTime?.physicalTime);
@@ -34,7 +36,7 @@ const fetchRecording = ({ window, logDiagnostics, ...transport }) => {
         if (time < startedAt || time >= stoppedAt) continue;
         const source = sourceMetadata(point.dataSource);
         const sourceKey = JSON.stringify(source);
-        const key = point.name || JSON.stringify([sourceKey, time, bpm]);
+        const key = point.name || point.dataPointName || JSON.stringify([sourceKey, time, bpm]);
         if (seen.has(key)) continue;
         if (seen.size >= 100000 || sourceKey.length > 1024) throw failure("recording_too_large");
         let group = groups.get(sourceKey);
@@ -50,13 +52,19 @@ const fetchRecording = ({ window, logDiagnostics, ...transport }) => {
         firstSampleAt = Math.min(firstSampleAt ?? time, time);
         lastSampleAt = Math.max(lastSampleAt ?? time, time);
       }
-    });
+    };
+    fetchPoints("heart-rate", filter, pageSize, consume);
+    if (!seen.size) {
+      reconciled = true;
+      fetchPoints("heart-rate", filter, pageSize, consume, { reconcile: true });
+    }
     completed = true;
   } finally {
     logDiagnostics({
       filter,
       pageSize,
       completed,
+      reconciled,
       dataPointsReturned,
       samplesAccepted: seen.size,
       samplesOutsideWorkoutWindow,

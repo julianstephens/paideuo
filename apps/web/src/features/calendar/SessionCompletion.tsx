@@ -1,6 +1,7 @@
 import { AerobicMeasurementEditor } from "./AerobicMeasurementEditor";
 import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
-import type { AerobicLog } from "./aerobicMeasurements";
+import { hasMeasurement, type AerobicLog, type ObservationEntry } from "./aerobicMeasurements";
+import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
 import { loadPoints } from "../compliance/format";
 import { Box, Button, Flex, Grid, Heading, Input, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useEffect, useState } from "react";
@@ -62,6 +63,8 @@ type CompletionDraft = {
   notes: string;
   componentResults: ComponentResultDraft[];
   aerobicMeasurements?: AerobicLog[];
+  inactiveAerobicLogs?: AerobicLog[];
+  observationEntries?: ObservationEntry[];
 };
 
 export const completionDraftKey = (ownerId: string, sessionId: string, revision: string) =>
@@ -84,6 +87,9 @@ const readDraft = (key: string): CompletionDraft | undefined => {
   }
 };
 
+const omitEmptySamples = (logs: AerobicLog[]) =>
+  logs.map((log) => ({ ...log, samples: log.samples.filter(hasMeasurement) }));
+
 const completionDefaults = (session: CalendarSession): CompletionDraft => {
   const today = todayInTimezone(session.timezone);
   return {
@@ -94,7 +100,8 @@ const completionDefaults = (session: CalendarSession): CompletionDraft => {
     rpe: String(session.completion?.sessionRpe ?? ""),
     notes: session.completion?.notes ?? "",
     aerobicMeasurements:
-      session.completion?.aerobicMeasurements ??
+      (session.completion?.aerobicMeasurements &&
+        omitEmptySamples(session.completion.aerobicMeasurements)) ??
       (session.status === "completed"
         ? []
         : session.prescription.components.flatMap((component) =>
@@ -150,9 +157,11 @@ export const CompletionForm = ({
   const [rpe, setRpe] = useState(draft.rpe);
   const [notes, setNotes] = useState(draft.notes);
   const [componentResults, setComponentResults] = useState(draft.componentResults);
-  const [aerobicMeasurements, setAerobicMeasurements] = useState(
-    draft.aerobicMeasurements ?? defaults.aerobicMeasurements ?? [],
+  const [aerobicMeasurements, setAerobicMeasurements] = useState(() =>
+    omitEmptySamples(draft.aerobicMeasurements ?? defaults.aerobicMeasurements ?? []),
   );
+  const [inactiveAerobicLogs, setInactiveAerobicLogs] = useState(draft.inactiveAerobicLogs ?? []);
+  const [observationEntries, setObservationEntries] = useState(draft.observationEntries ?? []);
   const draftValue = JSON.stringify({
     completedDate,
     duration,
@@ -160,6 +169,8 @@ export const CompletionForm = ({
     notes,
     aerobicMeasurements,
     componentResults,
+    ...(inactiveAerobicLogs.length ? { inactiveAerobicLogs } : {}),
+    ...(observationEntries.length ? { observationEntries } : {}),
   });
   const hasChanges = draftValue !== JSON.stringify(defaults);
   useEffect(() => {
@@ -192,18 +203,30 @@ export const CompletionForm = ({
     ({ active, load, unit }) => active && (load === "") !== (unit.trim() === ""),
   );
 
+  const unfinished = observationEntries.find(
+    (entry) =>
+      hasMeasurement(entry.sample) &&
+      aerobicMeasurements.some(
+        ({ componentKey, protocol }) =>
+          componentKey === entry.componentKey && protocol.kind === entry.kind,
+      ),
+  );
+  const unfinishedComponent = prescription.components.find(
+    ({ key }) => key === unfinished?.componentKey,
+  );
+
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || !canSave || invalidLoads || running) return;
+        if (pending || !canSave || invalidLoads || running || unfinished) return;
         save({
           completedDate,
           actualDurationMin: timing ? null : duration === "" ? null : Number(duration),
           ...(timer.timing ? { timing: timer.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
-          aerobicMeasurements,
+          aerobicMeasurements: omitEmptySamples(aerobicMeasurements),
           componentResults: componentResults.flatMap((result) =>
             result.active
               ? [
@@ -243,10 +266,17 @@ export const CompletionForm = ({
           />
         )}
         {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
+        <Disclosure label="Workout details">
+          <PrescriptionSnapshot prescription={prescription} />
+        </Disclosure>
         <AerobicMeasurementEditor
           components={prescription.components}
           logs={aerobicMeasurements}
           change={setAerobicMeasurements}
+          inactiveLogs={inactiveAerobicLogs}
+          changeInactive={setInactiveAerobicLogs}
+          entries={observationEntries}
+          changeEntries={setObservationEntries}
           timer={timer.draft}
         />
         <Grid
@@ -644,7 +674,18 @@ export const CompletionForm = ({
           {invalidLoads && (
             <Notice role="alert">Enter both load and unit, or clear both fields.</Notice>
           )}
-          <Button type="submit" loading={pending} disabled={!canSave || invalidLoads || running}>
+          {unfinished && (
+            <Text role="status" fontSize="sm">
+              Save or discard the open observation
+              {unfinishedComponent ? ` for ${unfinishedComponent.name}` : ""} before saving this
+              workout.
+            </Text>
+          )}
+          <Button
+            type="submit"
+            loading={pending}
+            disabled={!canSave || invalidLoads || running || Boolean(unfinished)}
+          >
             {session.status === "completed" ? "Save completion details" : "Save completion"}
           </Button>
           <Button type="button" variant="outline" disabled={pending} onClick={cancel}>
