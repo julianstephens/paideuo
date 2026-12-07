@@ -1,4 +1,9 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["dist/", "backend/pb_data/", "plan.md"]
+  "ignorePatterns": [
+    "dist/",
+    "backend/pb_data/",
+    "plan.md",
+    "packages/contracts/generated/api.d.ts"
+  ]
 }

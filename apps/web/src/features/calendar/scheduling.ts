@@ -1,6 +1,4 @@
-import type { AerobicLog } from "./aerobicMeasurements";
-import type { WorkoutTiming } from "./WorkoutTimer";
-import type { ComplianceTotals } from "../compliance/compliance";
+import type { components } from "../../../../../packages/contracts/generated/api";
 import { apiRequest } from "../../lib/api/request";
 import type { PrescriptionComponent } from "../prescriptions/components";
 import type { PrescriptionFields } from "../programs/programs";
@@ -28,35 +26,9 @@ export type SchedulePreview = {
   revision: string;
   sessions: (DatedPrescription & { sourcePrescriptionId: string; slotPosition: number })[];
 };
-export type SessionCompletion = {
-  completedDate: string;
-  actualDurationMin: number | null;
-  timing?: WorkoutTiming;
-  aerobicMeasurements?: AerobicLog[];
-  sessionRpe: number | null;
-  notes: string;
-};
-export type ComponentResult = {
-  componentKey: string;
-  load: { value: number; unit: string } | null;
-  sets: number | null;
-  reps: string | null;
-  rpe: number | null;
-  durationMin: number | null;
-  rounds: number | null;
-  runningMin: number | null;
-  walkingMin: number | null;
-  continuousBoutMin: number | null;
-  aerobicModality: string | null;
-  notes: string;
-  observation: ComponentObservation | null;
-};
-export type ComponentObservation = {
-  category: string;
-  severity: "none" | "mild" | "pronounced" | "not_assessed";
-  context: string;
-  notes: string;
-};
+export type SessionCompletion = components["schemas"]["SessionCompletion"];
+export type ComponentResult = components["schemas"]["ComponentResult"];
+export type ComponentObservation = components["schemas"]["ComponentObservation"];
 export type SessionExecution =
   | {
       action: "complete" | "edit-completion";
@@ -64,37 +36,9 @@ export type SessionExecution =
       componentResults: ComponentResult[];
     }
   | { action: "skip" | "restore" };
-export type SessionExecutionState = {
-  revision: string;
-  status: "planned" | "completed" | "skipped" | "rest";
-  completion: SessionCompletion | null;
-  componentResults: ComponentResult[];
-  sessionLoad: number | null;
-};
-export type CalendarSession = DatedPrescription &
-  SessionExecutionState & {
-    id: string;
-    programId: string | null;
-    programName: string | null;
-    originalDate: string;
-    timezone: string;
-    manuallyMoved: boolean;
-  };
-
-type CalendarTrainingWeek = {
-  programId: string;
-  programName: string;
-  blockName: string;
-  week: number;
-  durationWeeks: number;
-  startDate: string;
-};
-
-export type CalendarReport = {
-  sessions: CalendarSession[];
-  summary: ComplianceTotals;
-  trainingWeeks?: CalendarTrainingWeek[];
-};
+export type SessionExecutionState = components["schemas"]["SessionExecutionState"];
+export type CalendarSession = components["schemas"]["CalendarSession"];
+export type CalendarReport = components["schemas"]["CalendarReport"];
 
 const schedulePath = (programId: string) =>
   `/api/paideuo/programs/${encodeURIComponent(programId)}/schedule`;

@@ -26,7 +26,7 @@ export type PrescriptionComponent = {
   instructions: string;
   durationMin: number | null;
   durationMax?: number | null;
-  classification?: "aerobic" | "strength" | "movement" | "mobility" | "other";
+  classification?: "aerobic" | "strength" | "movement" | "mobility" | "other" | null;
   optional?: boolean;
   samplingProtocol?: SamplingProtocol | null;
   targets?: ComponentTargets | null;
@@ -40,7 +40,7 @@ export type ComponentDraft = {
   routine?: RoutinePlacement;
   name: string;
   instructions: string;
-  classification?: "aerobic" | "strength" | "movement" | "mobility" | "other";
+  classification?: "aerobic" | "strength" | "movement" | "mobility" | "other" | null;
   optional?: boolean;
   samplingProtocol?: SamplingProtocol | null;
   targets: TargetDrafts;

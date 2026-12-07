@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Paideuo</string>
+    <style name="Theme.Paideuo" parent="android:style/Theme.Material.Light.NoActionBar" />
+</resources>

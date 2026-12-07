@@ -1,3 +1,4 @@
+import type { components } from "../../../../../packages/contracts/generated/api";
 import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
 import type { AerobicLog } from "./aerobicMeasurements";
 import type { PrescriptionComponent } from "../prescriptions/components";
@@ -23,31 +24,7 @@ const outcomes = {
   recording_too_large: "The recording exceeds the storage limit.",
 };
 
-type RecordingCoverage = {
-  sampleCount: number;
-  firstSampleAt: number;
-  lastSampleAt: number;
-  sources: string[];
-};
-
-type CheckStatus = {
-  available: boolean;
-  connected: boolean;
-  eligible: boolean;
-  nextSyncAt: number | null;
-  recording: (RecordingCoverage & { syncedAt: number; stale: boolean }) | null;
-  summary: {
-    attemptedAt: number;
-    outcome: "samples_found" | keyof typeof outcomes;
-    lastSuccess: {
-      completedAt: number;
-      sampleCount: number;
-      firstSampleAt: number | null;
-      lastSampleAt: number | null;
-      sources: string[];
-    } | null;
-  } | null;
-};
+type CheckStatus = components["schemas"]["HeartRateCheck"];
 
 const recordingTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",

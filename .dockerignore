@@ -16,3 +16,7 @@
 !docs/
 !docs/examples/
 !docs/examples/import-v1-*.json
+!packages/
+!packages/contracts/
+!packages/contracts/generated/
+!packages/contracts/generated/api.d.ts

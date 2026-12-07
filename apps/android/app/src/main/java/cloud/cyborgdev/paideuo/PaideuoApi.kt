@@ -1,0 +1,48 @@
+package cloud.cyborgdev.paideuo
+
+import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Query
+
+private val apiJson = Json { ignoreUnknownKeys = true }
+
+@Serializable
+data class PasswordCredentials(val identity: String, val password: String)
+
+@Serializable
+data class AuthResponse(val token: String, val record: Account)
+
+@Serializable
+data class Account(val id: String)
+
+interface PaideuoApi {
+    @POST("api/collections/paideuo_users/auth-with-password")
+    suspend fun signIn(@Body credentials: PasswordCredentials): AuthResponse
+
+    @POST("api/collections/paideuo_users/auth-refresh")
+    suspend fun refresh(@Header("Authorization") token: String): AuthResponse
+
+    @GET("api/paideuo/calendar")
+    suspend fun schedule(
+        @Header("Authorization") token: String,
+        @Query("start") start: String,
+        @Query("end") end: String,
+    ): List<CalendarSession>
+}
+
+fun createPaideuoApi(origin: String): PaideuoApi =
+    Retrofit.Builder()
+        .baseUrl(origin.trimEnd('/') + "/")
+        .client(OkHttpClient.Builder().followRedirects(false).build())
+        .addConverterFactory(apiJson.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(PaideuoApi::class.java)

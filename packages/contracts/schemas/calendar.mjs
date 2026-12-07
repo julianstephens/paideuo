@@ -1,0 +1,391 @@
+import {
+  array,
+  boolean,
+  choice,
+  date,
+  dateRange,
+  idParameter,
+  integer,
+  noStore,
+  nullable,
+  number,
+  object,
+  operation,
+  parameter,
+  ref,
+  text,
+  timestamp,
+} from "./shared.mjs";
+
+const duration = nullable({ ...integer, minimum: 0 });
+const rpe = nullable({ ...number, minimum: 1, maximum: 10 });
+const intensity = choice("easy", "moderate", "hard", "maximal");
+const workoutType = choice("climbing", "strength", "conditioning", "mobility", "other", "rest");
+const load = object({ value: number, unit: text });
+const prescribedFields = {
+  title: { ...text, minLength: 1, maxLength: 200 },
+  sessionType: workoutType,
+  description: { ...text, maxLength: 10000 },
+  notes: { ...text, maxLength: 10000 },
+  plannedDurationMin: duration,
+  plannedDurationMax: duration,
+  plannedRpeMin: rpe,
+  plannedRpeMax: rpe,
+  plannedIntensity: nullable(intensity),
+  optional: boolean,
+  kind: text,
+  rest: boolean,
+  components: array(ref("PrescriptionComponent")),
+};
+const componentFields = {
+  key: text,
+  name: text,
+  instructions: text,
+  durationMin: duration,
+  durationMax: duration,
+  classification: nullable(choice("aerobic", "strength", "movement", "mobility", "other")),
+  optional: boolean,
+  routine: object({ id: text, name: text, round: integer }),
+  samplingProtocol: nullable(ref("SamplingProtocol")),
+  targets: nullable(ref("ComponentTargets")),
+};
+const resultFields = {
+  componentKey: text,
+  load: nullable(load),
+  sets: nullable(integer),
+  reps: nullable(text),
+  rpe,
+  durationMin: nullable(number),
+  rounds: nullable(integer),
+  runningMin: nullable(number),
+  walkingMin: nullable(number),
+  continuousBoutMin: nullable(number),
+  aerobicModality: nullable(text),
+  notes: text,
+  observation: nullable(ref("ComponentObservation")),
+};
+const completionFields = {
+  completedDate: date,
+  actualDurationMin: duration,
+  timing: ref("WorkoutTiming"),
+  aerobicMeasurements: array(ref("AerobicLog")),
+  sessionRpe: rpe,
+  notes: { ...text, maxLength: 10000 },
+};
+const executionFields = {
+  revision: text,
+  status: choice("planned", "completed", "skipped", "rest"),
+  completion: nullable(ref("SessionCompletion")),
+  componentResults: array(ref("ComponentResult")),
+  sessionLoad: nullable(number),
+};
+const counts = { scheduled: integer, completed: integer, skipped: integer };
+const intensityBucket = object({ sessions: integer, plannedMinutes: nullable(number) });
+
+export const schemas = {
+  PrescriptionInput: object(
+    {
+      ...prescribedFields,
+      components: array(ref("PrescriptionComponentInput")),
+      plannedRpe: nullable(object({ min: rpe, max: rpe }, [])),
+    },
+    ["title", "sessionType"],
+  ),
+  PrescriptionSnapshot: object(prescribedFields, [
+    "title",
+    "sessionType",
+    "description",
+    "notes",
+    "plannedDurationMin",
+    "plannedIntensity",
+    "components",
+  ]),
+  PrescriptionComponent: object(componentFields, ["name", "instructions", "durationMin"]),
+  PrescriptionComponentInput: object(
+    {
+      ...componentFields,
+      trainingClassification: componentFields.classification,
+      routine: nullable(componentFields.routine),
+      key: nullable(text),
+      instructions: nullable(text),
+    },
+    ["name"],
+  ),
+  ComponentTargets: object(
+    {
+      sets: integer,
+      reps: text,
+      repetitions: integer,
+      segments: array(
+        object(
+          {
+            type: choice("warmup", "work", "recovery", "cooldown"),
+            duration_seconds: integer,
+            modality: choice("running", "walking"),
+          },
+          ["type", "duration_seconds"],
+        ),
+      ),
+      load,
+      intensity: object({ value: number, min: number, max: number, scale: choice("RPE") }, [
+        "scale",
+      ]),
+      grade: object({ min: text, max: text }, []),
+      angle_degrees: number,
+      work_seconds: number,
+      rest_seconds: number,
+    },
+    [],
+  ),
+  SamplingProtocol: object(
+    {
+      kind: choice(
+        "cycling_continuous",
+        "cycling_endurance",
+        "cycling_benchmark",
+        "cycling_4x4",
+        "walking",
+        "walking_intervals",
+        "run_walk",
+      ),
+      intervalMinutes: choice(5, 10),
+    },
+    ["kind"],
+  ),
+  BenchmarkSetup: object({ bike: text, resistance: nullable(number), targetRpm: nullable(number) }),
+  AerobicSample: object(
+    {
+      elapsedSeconds: number,
+      sectionStartedAt: nullable(timestamp),
+      cueSeconds: nullable(number),
+      bout: nullable(integer),
+      phase: choice("work", "recovery"),
+      minute: nullable(integer),
+      watts: nullable(number),
+      rpm: nullable(number),
+      resistance: nullable(number),
+      talk: nullable(choice("POS", "EQ", "NEG")),
+    },
+    ["elapsedSeconds"],
+  ),
+  AerobicLog: object(
+    {
+      componentKey: text,
+      protocol: ref("SamplingProtocol"),
+      samples: array(ref("AerobicSample")),
+      consoleWatts: nullable(number),
+      consoleRpm: nullable(number),
+      benchmark: nullable(ref("BenchmarkSetup")),
+      benchmarkSeconds: nullable(number),
+      benchmarkRpe: rpe,
+    },
+    ["componentKey", "protocol", "samples"],
+  ),
+  WorkoutTiming: object({
+    startedAt: timestamp,
+    stoppedAt: timestamp,
+    sections: array(ref("TimedSection")),
+  }),
+  TimedSection: object({
+    target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
+    label: text,
+    startedAt: timestamp,
+    stoppedAt: timestamp,
+  }),
+  TimedComponent: object({ kind: choice("component"), key: text }),
+  TimedRoutine: object({ kind: choice("routine"), id: text, round: integer }),
+  ComponentResult: object(resultFields),
+  ComponentResultInput: object(resultFields, ["componentKey"]),
+  ComponentObservation: object({
+    category: text,
+    severity: choice("none", "mild", "pronounced", "not_assessed"),
+    context: text,
+    notes: text,
+  }),
+  SessionCompletion: object(completionFields, [
+    "completedDate",
+    "actualDurationMin",
+    "sessionRpe",
+    "notes",
+  ]),
+  SessionCompletionInput: object({ ...completionFields, timing: ref("WorkoutTimingInput") }, [
+    "completedDate",
+  ]),
+  WorkoutTimingInput: object({
+    startedAt: timestamp,
+    stoppedAt: timestamp,
+    sections: array(ref("TimedSectionInput")),
+  }),
+  TimedSectionInput: object(
+    {
+      target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
+      label: text,
+      startedAt: timestamp,
+      stoppedAt: timestamp,
+    },
+    ["target", "startedAt", "stoppedAt"],
+  ),
+  ExecutionUpdate: { oneOf: [ref("CompleteSession"), ref("ChangeSkippedSession")] },
+  CompleteSession: object(
+    {
+      revision: text,
+      action: choice("complete", "edit-completion"),
+      completion: ref("SessionCompletionInput"),
+      componentResults: array(ref("ComponentResultInput")),
+    },
+    ["revision", "action", "completion"],
+  ),
+  ChangeSkippedSession: object({ revision: text, action: choice("skip", "restore") }),
+  SessionExecutionState: object(executionFields),
+  CalendarSession: object({
+    ...executionFields,
+    id: text,
+    programId: nullable(text),
+    programName: nullable(text),
+    timezone: text,
+    scheduledDate: date,
+    originalDate: date,
+    manuallyMoved: boolean,
+    prescription: ref("PrescriptionSnapshot"),
+  }),
+  CalendarTrainingWeek: object({
+    programId: text,
+    programName: text,
+    blockName: text,
+    week: integer,
+    durationWeeks: integer,
+    startDate: date,
+  }),
+  CalendarSummary: object({
+    ...counts,
+    required: object(counts),
+    pending: integer,
+    unresolved: integer,
+    shortened: integer,
+    adherence: nullable(number),
+    plannedMinutes: nullable(number),
+    actualMinutes: nullable(number),
+    resolvedPlannedMinutes: number,
+    durationAttainment: nullable(number),
+    measuredCompletions: integer,
+    specifiedDurations: integer,
+    intensity: object({
+      easy: intensityBucket,
+      moderate: intensityBucket,
+      hard: intensityBucket,
+      maximal: intensityBucket,
+      unspecified: intensityBucket,
+    }),
+    aerobicMinutes: nullable(number),
+    plannedAerobicMinutes: nullable(number),
+    plannedRunningMinutes: nullable(number),
+    plannedWalkingMinutes: nullable(number),
+    plannedContinuousBoutMinutes: nullable(number),
+    actualRunningMinutes: nullable(number),
+    actualWalkingMinutes: nullable(number),
+    actualContinuousBoutMinutes: nullable(number),
+    aerobicByModality: { type: "object", additionalProperties: number },
+    aerobicCoverage: object({ measured: integer, specified: integer }),
+  }),
+  CalendarReport: object({
+    sessions: array(ref("CalendarSession")),
+    summary: ref("CalendarSummary"),
+    trainingWeeks: array(ref("CalendarTrainingWeek")),
+  }),
+  SessionId: object({ id: text }),
+  MovedSession: object({ id: text, scheduledDate: date }),
+};
+
+const calendar = "/api/paideuo/calendar";
+const session = calendar + "/sessions/{id}";
+const tag = "Calendar and execution";
+const forSession = { parameters: [idParameter], errors: [400, 404, 409] };
+export const paths = {
+  [calendar]: {
+    get: operation(
+      "listCalendar",
+      tag,
+      "Read an inclusive calendar range of up to 42 days",
+      {
+        oneOf: [array(ref("CalendarSession")), ref("CalendarReport")],
+      },
+      {
+        parameters: [...dateRange, parameter("summary", boolean, "query", false)],
+        errors: [400],
+        description:
+          "Set summary=true for sessions, training weeks and compliance totals. Otherwise the response is a bare session array. Use equal start and end dates for a daily read.",
+      },
+    ),
+  },
+  [calendar + "/sessions"]: {
+    post: operation("createSession", tag, "Create a one-off workout", ref("SessionId"), {
+      body: object({
+        scheduledDate: date,
+        timezone: text,
+        operationId: { ...text, format: "uuid" },
+        prescription: ref("PrescriptionInput"),
+      }),
+      errors: [400, 409],
+    }),
+  },
+  [calendar + "/benchmark-setup"]: {
+    get: operation(
+      "getBenchmarkSetup",
+      tag,
+      "Read the latest saved cycling benchmark setup",
+      nullable(ref("BenchmarkSetup")),
+      {
+        headers: noStore,
+      },
+    ),
+  },
+  [session]: {
+    patch: operation(
+      "moveSession",
+      tag,
+      "Move a planned session to another date",
+      ref("MovedSession"),
+      {
+        ...forSession,
+        errors: [400, 404],
+        body: object({ scheduledDate: date, revision: text }),
+      },
+    ),
+    delete: operation(
+      "deleteSession",
+      tag,
+      "Delete a session and its execution data",
+      ref("SessionId"),
+      {
+        ...forSession,
+        body: object({ revision: text }),
+      },
+    ),
+  },
+  [session + "/prescription"]: {
+    patch: operation(
+      "editSessionPrescription",
+      tag,
+      "Replace a planned workout prescription",
+      ref("SessionId"),
+      {
+        ...forSession,
+        body: object({ revision: text, prescription: ref("PrescriptionInput") }),
+      },
+    ),
+  },
+  [session + "/execution"]: {
+    patch: operation(
+      "updateSessionExecution",
+      tag,
+      "Complete, edit, skip or restore a session",
+      ref("SessionExecutionState"),
+      {
+        ...forSession,
+        body: ref("ExecutionUpdate"),
+        description:
+          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits.",
+      },
+    ),
+  },
+};

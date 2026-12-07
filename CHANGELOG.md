@@ -1,3 +1,7 @@
+## v0.11.6
+
+- Add mobile release infrastructure
+
 ## v0.11.5
 
 - Fix bug where docs workflow needed separate jobs

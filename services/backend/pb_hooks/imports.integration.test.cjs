@@ -34,9 +34,9 @@ const freePort = () =>
   });
 
 const waitForHealth = async (baseUrl, timeoutMs, processRef) => {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   let lastError = null;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     if (processRef.exitCode !== null) {
       throw new Error(`PocketBase exited early with status ${processRef.exitCode}.`);
     }
@@ -3013,6 +3013,69 @@ test("movement observations survive completion edits, import reconciliation and 
   });
 });
 
+test("published contracts validate live calendar, execution, nutrition and check-in responses", async () => {
+  const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "contract-owner");
+    const request = async (path, method = "GET", body) => {
+      const response = await fetch(baseUrl + path, {
+        method,
+        headers: { Authorization: client.authStore.token, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return {
+        status: response.status,
+        body: response.status === 204 ? undefined : await response.json(),
+      };
+    };
+    const expect = async (route, path, method, status, data) => {
+      const response = await request(path, method, data);
+      assert.equal(response.status, status, JSON.stringify(response.body));
+      assertResponse(route, method, status, response.body);
+      return response.body;
+    };
+
+    const day = "2026-01-05";
+    const calendar = "/api/paideuo/calendar";
+    const { id } = await expect(calendar + "/sessions", calendar + "/sessions", "POST", 200, {
+      scheduledDate: day,
+      timezone: "UTC",
+      operationId: crypto.randomUUID(),
+      prescription: {
+        title: "Contract workout",
+        sessionType: "strength",
+        components: [{ name: "Warm-up" }],
+      },
+    });
+    const range = `${calendar}?start=${day}&end=${day}`;
+    const [session] = await expect(calendar, range, "GET", 200);
+    assert.equal(session.id, id);
+    const report = await expect(calendar, range + "&summary=true", "GET", 200);
+    assert.deepEqual(report.sessions, [session]);
+
+    const executionRoute = calendar + "/sessions/{id}/execution";
+    const execution = executionRoute.replace("{id}", id);
+    const completion = { completedDate: day };
+    const saved = await expect(executionRoute, execution, "PATCH", 200, {
+      action: "complete",
+      revision: session.revision,
+      completion,
+    });
+    assert.equal(saved.status, "completed");
+    await expect(executionRoute, execution, "PATCH", 409, {
+      action: "edit-completion",
+      revision: session.revision,
+      completion: { ...completion, notes: "Stale edit" },
+    });
+
+    const summary = "/api/paideuo/v1/nutrition/days/summary";
+    await expect(summary, summary, "POST", 200, { date: day });
+    const checkIns = "/api/paideuo/check-ins";
+    await expect(checkIns + "/{date}", checkIns + "/" + day, "PUT", 200, { fatigue: 2 });
+    await expect(checkIns + "/{date}", checkIns + "/" + day, "DELETE", 204);
+  });
+});
+
 test("calendar training context follows scheduled block weeks even without workouts", async () => {
   await withPocketBase(async ({ admin, baseUrl }) => {
     const { client } = await createAuthedUser(admin, baseUrl, "calendar-context");
@@ -5909,6 +5972,7 @@ test("workout timer persists sections and drives actual duration and session loa
 
 for (const useCollectionsExport of [false, true]) {
   test(`Google Health records and protects workout series (${useCollectionsExport ? "collections export" : "migrations"})`, async () => {
+    const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
     const key = "0123456789abcdefghijklmnopqrstuv";
     const date = "2026-01-05";
     const start = Date.parse(date + "T12:00:00.500Z");
@@ -6020,6 +6084,14 @@ for (const useCollectionsExport of [false, true]) {
         });
         assert.deepEqual((await client.send(endpoint)).summary, summary);
         const first = await read();
+        const recordingRoute = "/api/paideuo/v1/google-health/workouts/{id}/recording";
+        assertResponse(recordingRoute, "GET", 200, first);
+        assertResponse(
+          recordingRoute.replace(/recording$/, "check"),
+          "GET",
+          200,
+          await client.send(endpoint),
+        );
         const recordingTable = admin.collection("paideuo_google_health_recordings");
         const stored = await recordingTable.getFirstListItem(`session = "${id}"`);
         const eraseFingerprint = () =>
@@ -6175,7 +6247,13 @@ for (const useCollectionsExport of [false, true]) {
           largeRecording,
         );
         assert.equal((await client.send(endpoint)).recording.stale, true);
-        await remove();
+        const deletion = await fetch(baseUrl + recordingPath, {
+          method: "DELETE",
+          headers: { Authorization: client.authStore.token },
+        });
+        assert.equal(deletion.status, 204);
+        assert.equal(await deletion.text(), "");
+        assertResponse(recordingRoute, "DELETE", deletion.status);
         await remove();
         await assert.rejects(read(), { status: 404 });
         assert.equal((await readMcp({ id })).structuredContent.status, 404);

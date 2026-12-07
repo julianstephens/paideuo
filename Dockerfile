@@ -8,6 +8,7 @@ RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 RUN --mount=type=cache,id=paideuo-pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --store-dir /pnpm/store
 COPY apps/web ./apps/web
+COPY packages/contracts/generated/api.d.ts ./packages/contracts/generated/api.d.ts
 COPY docs/examples ./docs/examples
 # The preceding install already verified the lockfile.
 RUN pnpm_config_verify_deps_before_run=false pnpm run build
