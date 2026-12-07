@@ -1,3 +1,7 @@
+## v0.11.5
+
+- Fix bug where docs workflow needed separate jobs
+
 ## v0.11.4
 
 - Fix bug where one-off foods could not generate macro predictions
