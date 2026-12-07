@@ -1,6 +1,6 @@
 # Paideuo for Android
 
-Open this directory in Android Studio with JDK 17, Android SDK Platform 36, and Build Tools 36 installed. Put Node.js 24 on the Gradle process's PATH so the build can generate Kotlin models from the repository's OpenAPI contract. The Gradle wrapper also works from a terminal.
+Open this directory in Android Studio with JDK 21, Android SDK Platform 36, and Build Tools 36 installed. Put Node.js 24 on the Gradle process's PATH so the build can generate Kotlin models from the repository's OpenAPI contract. The Gradle wrapper also works from a terminal.
 
 ```sh
 ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
