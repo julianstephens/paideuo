@@ -136,6 +136,11 @@ class PlannerViewModel(
         }
     }
 
+    fun resetExecution(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.reset(account, execution.id)
+        }
+
     fun startSection(execution: WorkoutExecution, key: String, label: String, previousSectionId: String? = null) =
         executeWorkoutAction(execution.sessionId) { account ->
             executions.startSection(

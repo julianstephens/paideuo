@@ -177,6 +177,42 @@ class WorkoutExecutionTest {
     }
 
     @Test
+    fun resetDiscardsAnUnfinishedAttemptAndKeepsTheScheduledWorkout() = runBlocking {
+        Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build().useDatabase { db ->
+            db.workouts().replaceDay(day, listOf(row()))
+            val repository = ExecutionRepository(db) { ExecutionTime(100_000, 50_000, 1) }
+            for (state in listOf(ExecutionState.active, ExecutionState.paused)) {
+                val execution = repository.open(account, "session", day.date)
+                assertEquals(ExecutionState.ready, execution.state)
+                repository.transition(account, execution.id, ExecutionState.active)
+                repository.startSection(account, execution.id, "section", SectionTarget.Component("warmup"), "Warm up")
+                repository.record(account, execution.id, "sample", 100_000, "rpm", JsonPrimitive(72))
+                repository.transition(account, execution.id, state)
+
+                repository.reset(account.copy(ownerId = "other"), execution.id)
+                assertNotNull(repository.unfinished(account).first())
+                repository.reset(account, execution.id)
+                assertNull(repository.session(account, "session").first())
+                assertNull(repository.unfinished(account).first())
+                assertTrue(db.executions().sections(execution.id).isEmpty())
+                assertTrue(db.executions().pending(execution.id).isEmpty())
+                assertEquals(listOf(row()), db.workouts().readDay(day.origin, day.ownerId, day.date))
+
+                val fresh = repository.open(account, "session", day.date)
+                assertTrue(fresh.id != execution.id)
+                assertEquals(0L, fresh.elapsedMs)
+                repository.reset(account, execution.id)
+                assertEquals(fresh, repository.unfinished(account).first())
+            }
+            val execution = checkNotNull(repository.unfinished(account).first())
+            repository.transition(account, execution.id, ExecutionState.active)
+            val finished = repository.transition(account, execution.id, ExecutionState.finished)
+            assertTrue(runCatching { repository.reset(account, execution.id) }.isFailure)
+            assertEquals(finished, repository.session(account, "session").first())
+        }
+    }
+
+    @Test
     fun scheduleRefreshStoresTheCompletePrescriptionAndRevision() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(

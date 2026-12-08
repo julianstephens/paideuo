@@ -141,6 +141,7 @@ internal fun WorkoutTimerScreen(
     var menu by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
+    var confirmReset by rememberSaveable(execution.id) { mutableStateOf(false) }
     val change = { state: ExecutionState -> planner.changeExecution(execution.sessionId, execution.id, state) }
     val timedComponents = remember(prescription) { prescription.components.filter { !it.key.isNullOrBlank() } }
     val componentIndex = timedComponents.indexOfFirst { componentKey != null && it.key == componentKey }
@@ -249,6 +250,13 @@ internal fun WorkoutTimerScreen(
                     TextButton(onClick = { confirmFinish = true }, enabled = !busy) { Text("Finish workout") }
                 }
             }
+            if (active || paused) {
+                TextButton(
+                    onClick = { confirmReset = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Reset workout") }
+            }
         },
     )
 
@@ -269,6 +277,21 @@ internal fun WorkoutTimerScreen(
             confirmButton = { TextButton(onClick = { details = false }) { Text("Done") } },
         )
     }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset workout?") },
+            text = { Text("This clears the timer, recorded sections, and measurements from this attempt. You can start the scheduled workout again.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    planner.resetExecution(execution)
+                }) { Text("Reset workout", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Keep workout") } },
+        )
+    }
+
     if (confirmFinish) {
         AlertDialog(
             onDismissRequest = { confirmFinish = false },

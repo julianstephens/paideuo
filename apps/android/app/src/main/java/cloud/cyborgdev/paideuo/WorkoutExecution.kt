@@ -155,6 +155,9 @@ interface ExecutionDao {
     @Update
     suspend fun update(execution: WorkoutExecution)
 
+    @Query("DELETE FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner AND id = :id")
+    suspend fun delete(origin: String, owner: String, id: String)
+
     @Query("""
         SELECT TimerSection.* FROM TimerSection JOIN WorkoutExecution ON WorkoutExecution.id = executionId
         WHERE origin = :origin AND ownerId = :owner AND executionId = :id AND stoppedAtMs IS NULL
@@ -268,6 +271,16 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         }
         dao.update(updated)
         updated
+    }
+
+    suspend fun reset(account: ExecutionAccount, id: String) {
+        database.withTransaction {
+            val execution = dao.read(account.origin, account.ownerId, id) ?: return@withTransaction
+            check(execution.state == ExecutionState.active || execution.state == ExecutionState.paused) {
+                "Only an active or paused workout can be reset."
+            }
+            dao.delete(account.origin, account.ownerId, id)
+        }
     }
 
     suspend fun startSection(
