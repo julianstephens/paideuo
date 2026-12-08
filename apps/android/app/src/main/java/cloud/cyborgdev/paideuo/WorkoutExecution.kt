@@ -76,7 +76,14 @@ data class TimerSection(
     val label: String,
     val startedAtMs: Long,
     val stoppedAtMs: Long? = null,
-)
+    val workoutElapsedAtStartMs: Long? = null,
+) {
+    fun elapsedAt(execution: WorkoutExecution, now: ExecutionTime): Long {
+        val start = workoutElapsedAtStartMs
+        return (if (start != null) execution.elapsedAt(now) - start else now.wallMs - startedAtMs)
+            .coerceAtLeast(0)
+    }
+}
 
 @Entity(
     primaryKeys = ["executionId", "id"],
@@ -148,6 +155,19 @@ interface ExecutionDao {
     @Update
     suspend fun update(execution: WorkoutExecution)
 
+    @Query("""
+        SELECT TimerSection.* FROM TimerSection JOIN WorkoutExecution ON WorkoutExecution.id = executionId
+        WHERE origin = :origin AND ownerId = :owner AND executionId = :id AND stoppedAtMs IS NULL
+    """)
+    fun observeOpenSection(origin: String, owner: String, id: String): Flow<TimerSection?>
+
+    @Query("""
+        SELECT PendingMeasurement.id FROM PendingMeasurement
+        JOIN WorkoutExecution ON WorkoutExecution.id = executionId
+        WHERE origin = :origin AND ownerId = :owner AND executionId = :id
+    """)
+    fun observeMeasurementIds(origin: String, owner: String, id: String): Flow<List<String>>
+
     @Query("SELECT * FROM TimerSection WHERE executionId = :id ORDER BY startedAtMs, rowid")
     suspend fun sections(id: String): List<TimerSection>
 
@@ -196,6 +216,12 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     fun session(account: ExecutionAccount, session: String) =
         dao.observeSession(account.origin, account.ownerId, session)
 
+    fun openSection(account: ExecutionAccount, id: String) =
+        dao.observeOpenSection(account.origin, account.ownerId, id)
+
+    fun measurementIds(account: ExecutionAccount, id: String) =
+        dao.observeMeasurementIds(account.origin, account.ownerId, id)
+
     fun now() = clock.now()
 
     suspend fun open(account: ExecutionAccount, session: String, date: String): WorkoutExecution =
@@ -231,7 +257,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             ExecutionState.paused, ExecutionState.finished -> {
                 check(execution.state == ExecutionState.active ||
                     (state == ExecutionState.finished && execution.state == ExecutionState.paused))
-                dao.openSection(id)?.let { stop(it, now.wallMs) }
+                if (state == ExecutionState.finished) dao.openSection(id)?.let { stop(it, now.wallMs) }
                 execution.copy(
                     state = state, elapsedMs = execution.elapsedAt(now),
                     finishedAtMs = now.wallMs.takeIf { state == ExecutionState.finished },
@@ -250,7 +276,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         val execution = requireExecution(account, id)
         dao.section(id, sectionId)?.let { return@withTransaction it }
         check(execution.state == ExecutionState.active && dao.openSection(id) == null)
-        TimerSection(id, sectionId, target, label, clock.now().wallMs).also { dao.insert(it) }
+        val now = clock.now()
+        TimerSection(id, sectionId, target, label, now.wallMs, workoutElapsedAtStartMs = execution.elapsedAt(now))
+            .also { dao.insert(it) }
     }
 
     suspend fun stopSection(account: ExecutionAccount, id: String, sectionId: String): TimerSection =

@@ -104,15 +104,17 @@ class WorkoutExecutionTest {
                 assertEquals(paused, repository.transition(account, restored.id, ExecutionState.paused))
                 val section = repository.sections(account, restored.id).single()
                 assertEquals(SectionTarget.Component("warmup"), section.target)
-                assertEquals(111_000L, section.stoppedAtMs)
+                assertNull(section.stoppedAtMs)
                 now = now.copy(wallMs = 121_000, monotonicMs = 10_500)
                 assertEquals(11_000L, paused.elapsedAt(now))
+                assertEquals(9_000L, section.elapsedAt(paused, now))
                 repository.record(account, restored.id, "sample", now.wallMs, "rpm", JsonPrimitive(90))
                 assertEquals(JsonPrimitive(72), repository.pending(account, restored.id).single().payload)
                 repository.transition(account, restored.id, ExecutionState.active)
                 now = now.copy(wallMs = 118_000, monotonicMs = 12_500)
                 val finished = repository.transition(account, restored.id, ExecutionState.finished)
                 assertEquals(13_000L, finished.elapsedMs)
+                assertEquals(118_000L, repository.sections(account, restored.id).single().stoppedAtMs)
                 assertNull(repository.unfinished(account).first())
                 assertNotNull(repository.session(account, "session").first())
                 assertEquals(1, repository.pending(account, restored.id).size)
@@ -160,7 +162,7 @@ class WorkoutExecutionTest {
         }
 
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
-        .addMigrations(SCHEDULE_MIGRATION_1_2).build()
+        .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3).build()
 
     private fun row(sessionId: String = "session") = CachedWorkout(
         day.origin, day.ownerId, day.date, sessionId, 0, "Original", "planned", 45, null, "", "",

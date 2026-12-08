@@ -26,14 +26,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -55,8 +51,6 @@ import androidx.room.Room
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val planner by viewModels<PlannerViewModel> {
@@ -66,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 val api = createPaideuoApi(origin)
                 val database = Room.databaseBuilder(
                     applicationContext, ScheduleDatabase::class.java, "schedule.db",
-                ).addMigrations(SCHEDULE_MIGRATION_1_2).build()
+                ).addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3).build()
                 PlannerViewModel(
                     origin, api, TokenStore(applicationContext, origin), ScheduleRepository(api, database.workouts()),
                     ExecutionRepository(database, AndroidExecutionClock(applicationContext)),
@@ -116,15 +110,25 @@ private fun Planner(planner: PlannerViewModel) {
                         val id = checkNotNull(entry.arguments?.getString("id"))
                         val execution by remember(auth.ownerId, id) { planner.execution(auth.ownerId, id) }
                             .collectAsStateWithLifecycle(initialValue = null)
-                        Workout(
-                            workout = schedule.workouts.find { it.sessionId == id },
-                            execution = execution,
-                            loading = schedule.loading,
-                            action = action.takeIf { it.sessionId == id },
-                            now = planner::executionTime,
-                            onChange = { planner.changeExecution(id, execution?.id, it) },
-                            onBack = { nav.popBackStack() },
-                        )
+                        val current = execution
+                        val currentAction = action.takeIf { it.sessionId == id }
+                        if (current != null && current.state != ExecutionState.ready) {
+                            WorkoutTimerScreen(
+                                execution = current,
+                                action = currentAction,
+                                planner = planner,
+                                onBack = { nav.popBackStack() },
+                            )
+                        } else {
+                            Workout(
+                                workout = schedule.workouts.find { it.sessionId == id },
+                                execution = current,
+                                loading = schedule.loading,
+                                action = currentAction,
+                                onStart = { planner.changeExecution(id, current?.id, ExecutionState.active) },
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
                     }
                 }
             }
@@ -234,8 +238,7 @@ private fun Workout(
     execution: WorkoutExecution?,
     loading: Boolean,
     action: ExecutionActionState?,
-    now: () -> ExecutionTime,
-    onChange: (ExecutionState) -> Unit,
+    onStart: () -> Unit,
     onBack: () -> Unit,
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -264,83 +267,17 @@ private fun Workout(
             Text(notes)
         }
         if (execution != null || workout?.status == "planned") {
-            ExecutionPanel(execution, workout, action, now, onChange)
-        }
-    }
-}
-
-@Composable
-private fun ExecutionPanel(
-    execution: WorkoutExecution?,
-    workout: CachedWorkout?,
-    action: ExecutionActionState?,
-    now: () -> ExecutionTime,
-    onChange: (ExecutionState) -> Unit,
-) {
-    val busy = action?.busy == true
-    val state = execution?.state ?: ExecutionState.ready
-    var elapsed by remember(execution) { mutableLongStateOf(execution?.elapsedAt(now()) ?: 0L) }
-    LaunchedEffect(execution) {
-        if (execution?.state == ExecutionState.active) {
-            while (true) {
-                elapsed = execution.elapsedAt(now())
-                delay(250)
-            }
-        }
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                when (state) {
-                    ExecutionState.ready -> "Ready to start"
-                    ExecutionState.active -> "Workout in progress"
-                    ExecutionState.paused -> "Workout paused"
-                    ExecutionState.finished -> "Workout finished · Saved on this device"
-                    ExecutionState.synced -> "Workout synced"
-                },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (execution != null) {
-                Text(
-                    formatElapsed(elapsed),
-                    style = MaterialTheme.typography.headlineSmall.merge(TextStyle(fontFeatureSettings = "tnum")),
-                )
-            }
-            if (state == ExecutionState.ready || state == ExecutionState.paused) {
-                val available = execution != null || (workout?.prescriptionJson != null && workout.revision != null)
-                Button(
-                    onClick = { onChange(ExecutionState.active) },
-                    enabled = available && !busy,
-                    shape = MaterialTheme.shapes.small,
-                ) { Text(if (state == ExecutionState.paused) "Resume workout" else "Start workout") }
-                if (!available) Text("Refresh the schedule to download this workout.")
-            }
-            if (state == ExecutionState.active) {
-                OutlinedButton(
-                    onClick = { onChange(ExecutionState.paused) },
-                    enabled = !busy,
-                    shape = MaterialTheme.shapes.small,
-                ) { Text("Pause workout") }
-            }
-            if (state == ExecutionState.active || state == ExecutionState.paused) {
-                OutlinedButton(
-                    onClick = { onChange(ExecutionState.finished) },
-                    enabled = !busy,
-                    shape = MaterialTheme.shapes.small,
-                ) { Text("Finish workout") }
-            }
+            val available = execution != null || (workout?.prescriptionJson != null && workout.revision != null)
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onStart,
+                enabled = available && action?.busy != true,
+                shape = MaterialTheme.shapes.small,
+            ) { Text("Start workout") }
+            if (!available) Text("Refresh the schedule to download this workout.")
             action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
-}
-
-private fun formatElapsed(ms: Long): String {
-    val seconds = ms / 1000
-    return String.format(Locale.getDefault(), "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
 
 private fun CachedWorkout.summary(): String = workoutSummary(date, status, durationMin, durationMax)

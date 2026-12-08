@@ -4,12 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 
 sealed interface SessionState {
@@ -121,16 +123,41 @@ class PlannerViewModel(
 
     fun executionTime() = executions.now()
 
+    fun openSection(ownerId: String, id: String) = executions.openSection(ExecutionAccount(origin, ownerId), id)
+
+    fun measurementIds(ownerId: String, id: String) =
+        executions.measurementIds(ExecutionAccount(origin, ownerId), id)
+
     fun changeExecution(sessionId: String, executionId: String?, state: ExecutionState) {
+        val date = mutableSchedule.value.date.toString()
+        executeWorkoutAction(sessionId) { account ->
+            val id = executionId ?: executions.open(account, sessionId, date).id
+            executions.transition(account, id, state)
+        }
+    }
+
+    fun startSection(execution: WorkoutExecution, key: String, label: String) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.startSection(account, execution.id, UUID.randomUUID().toString(), SectionTarget.Component(key), label)
+        }
+
+    fun stopSection(execution: WorkoutExecution, section: TimerSection) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.stopSection(account, execution.id, section.id)
+        }
+
+    fun saveMeasurement(execution: WorkoutExecution, eventId: String, payload: JsonObject) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.record(account, execution.id, eventId, executions.now().wallMs, "aerobic_sample", payload)
+        }
+
+    private fun executeWorkoutAction(sessionId: String, action: suspend (ExecutionAccount) -> Unit) {
         val ownerId = active?.ownerId ?: return
         if (executionJob?.isActive == true) return
-        val account = ExecutionAccount(origin, ownerId)
-        val date = mutableSchedule.value.date.toString()
         mutableExecutionAction.value = ExecutionActionState(sessionId, busy = true)
         executionJob = viewModelScope.launch {
             try {
-                val id = executionId ?: executions.open(account, sessionId, date).id
-                executions.transition(account, id, state)
+                action(ExecutionAccount(origin, ownerId))
                 mutableExecutionAction.value = ExecutionActionState()
             } catch (error: CancellationException) {
                 throw error

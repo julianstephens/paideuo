@@ -61,9 +61,21 @@ val SCHEDULE_MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val SCHEDULE_MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE TimerSection ADD COLUMN workoutElapsedAtStartMs INTEGER")
+        db.execSQL("""
+            UPDATE TimerSection SET workoutElapsedAtStartMs = (
+                SELECT elapsedMs + MAX(0, TimerSection.startedAtMs - activeWallMs)
+                FROM WorkoutExecution WHERE WorkoutExecution.id = TimerSection.executionId
+            ) WHERE stoppedAtMs IS NULL
+        """.trimIndent())
+    }
+}
+
 @Database(
     entities = [CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class],
-    version = 2,
+    version = 3,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
