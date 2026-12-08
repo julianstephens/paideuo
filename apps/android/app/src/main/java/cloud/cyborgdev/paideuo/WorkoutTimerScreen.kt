@@ -148,26 +148,30 @@ internal fun WorkoutTimerScreen(
         }
         BackHandler(onBack = close)
         LaunchedEffect(position, busy, action?.error, pendingJump) {
-            if (pendingJump == position) close()
-            if (!busy && action?.error != null) pendingJump = null
+            if (!busy && pendingJump != null) {
+                if (action?.error != null) pendingJump = null
+                else if (pendingJump == position) close()
+            }
         }
-        val allSections by remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
-            .collectAsStateWithLifecycle(initialValue = emptyList())
-        val inProgress = remember(allSections, components) {
-            allSections.mapNotNull { it.componentPosition(components) }.toSet()
-        }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LargeIconButton(R.drawable.ic_arrow_back, "Back to workout", onClick = close)
-            action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            val jump: ((Int) -> Unit)? = if (busy) null else { index ->
+        WorkoutOverview(
+            prescription = prescription,
+            execution = execution,
+            planner = planner,
+            status = if (active) "In progress" else "Paused",
+            backLabel = "Back to workout",
+            onBack = close,
+            onOpen = close,
+            onSelect = { index ->
                 if (index == position) close()
                 else {
                     pendingJump = index
                     planner.selectComponent(execution, index)
                 }
-            }
-            PrescriptionOverview(prescription, progress, position, jump, inProgress = inProgress)
-        }
+            },
+            position = position.takeIf { it in components.indices },
+            actionEnabled = !busy && pendingJump == null,
+            error = action?.error,
+        )
         return
     }
 

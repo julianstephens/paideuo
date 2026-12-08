@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,6 +134,7 @@ private fun Planner(planner: PlannerViewModel) {
                             Workout(
                                 workout = cached ?: schedule.workouts.find { it.sessionId == id },
                                 execution = current,
+                                planner = planner,
                                 loading = schedule.loading,
                                 action = currentAction,
                                 otherOpen = unfinished?.sessionId?.let { it != id } == true,
@@ -311,6 +313,7 @@ private fun WorkoutCard(
 private fun Workout(
     workout: CachedWorkout?,
     execution: WorkoutExecution?,
+    planner: PlannerViewModel,
     loading: Boolean,
     action: ExecutionActionState?,
     otherOpen: Boolean,
@@ -320,27 +323,76 @@ private fun Workout(
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
         execution?.prescription ?: workout?.prescriptionOrNull()
     }
-    val label = when (execution?.state) {
-        ExecutionState.finished, ExecutionState.synced -> "View results"
-        ExecutionState.active, ExecutionState.paused -> "Open workout"
-        else -> "Start workout"
-    }
     val status = when (execution?.state) {
         ExecutionState.finished -> "Saved on this device · Not synced"
         ExecutionState.synced -> "Synced"
-        ExecutionState.paused -> "Workout paused"
-        ExecutionState.active -> "Workout in progress"
+        ExecutionState.paused -> if (execution.progress.reviewing) "Ready for review" else "Paused"
+        ExecutionState.active -> "In progress"
         else -> workout?.status?.titleLabel()
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val showAction = execution != null || workout?.status == "planned"
+    val downloaded = execution != null || (prescription != null && workout?.revision != null)
+    val blocked = otherOpen && (execution == null || execution.state == ExecutionState.ready)
+    val messages = if (showAction) listOfNotNull(
+        "Refresh the schedule to download this workout.".takeUnless { downloaded },
+        "Finish the open workout before starting another.".takeIf { blocked },
+    ) else emptyList()
+    val busy = action?.busy == true
+
+    if (prescription != null) {
+        val canSelect = execution?.canSelectFromOverview() == true
+        val needsSection = canSelect && execution?.progress?.selected == null
+        val sections = if (execution != null && needsSection) {
+            val flow = remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
+            flow.collectAsStateWithLifecycle(initialValue = null).value
+        } else null
+        val selectionLoaded = !needsSection || sections != null
+        val position = if (selectionLoaded) {
+            overviewPosition(execution, prescription.components, sections?.lastOrNull { it.stoppedAtMs == null })
+        } else null
+        var pendingJump by rememberSaveable(execution?.id) { mutableStateOf<Int?>(null) }
+        LaunchedEffect(position, busy, action?.error, pendingJump) {
+            if (!busy && pendingJump != null) {
+                if (action?.error != null) pendingJump = null
+                else if (position == pendingJump) {
+                    pendingJump = null
+                    onStart()
+                }
+            }
+        }
+        WorkoutOverview(
+            prescription = prescription,
+            execution = execution,
+            planner = planner,
+            status = status,
+            backLabel = "Back to schedule",
+            onBack = onBack,
+            onOpen = onStart,
+            onSelect = execution?.takeIf { canSelect }?.let { current ->
+                { index ->
+                    if (index == position) onStart()
+                    else {
+                        pendingJump = index
+                        planner.selectComponent(current, index)
+                    }
+                }
+            },
+            position = position,
+            actionEnabled = downloaded && !blocked && !busy && selectionLoaded && pendingJump == null,
+            showAction = showAction,
+            messages = messages,
+            error = action?.error,
+        )
+        return
+    }
+
+    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LargeIconButton(R.drawable.ic_arrow_back, "Back to schedule", onClick = onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (prescription != null) {
-                PrescriptionOverview(prescription, execution?.progress, status = status)
-            } else if (workout != null) {
+            if (workout != null) {
                 Text(workout.title, style = MaterialTheme.typography.headlineMedium)
                 val summary = listOfNotNull(workoutDuration(workout.durationMin, workout.durationMax), status)
                 if (summary.isNotEmpty()) Text(summary.joinToString(" · "))
@@ -352,14 +404,9 @@ private fun Workout(
                 Text("Workout unavailable.")
             }
         }
-        if (execution != null || workout?.status == "planned") {
-            val downloaded = execution != null || (prescription != null && workout?.revision != null)
-            val blocked = otherOpen && label == "Start workout"
-            if (!downloaded) Text("Refresh the schedule to download this workout.")
-            if (blocked) Text("Finish the open workout before starting another.")
-            action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            WorkoutPrimaryButton(label, downloaded && !blocked && action?.busy != true, onStart)
-        }
+        messages.forEach { Text(it) }
+        action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (showAction) WorkoutPrimaryButton("Start workout", downloaded && !blocked && !busy, onStart)
     }
 }
 
