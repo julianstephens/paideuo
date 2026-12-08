@@ -119,6 +119,8 @@ jobs:
   build-apk:
     name: Build signed APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       PAIDEUO_KEYSTORE_PASSWORD: ${{ secrets.PAIDEUO_KEYSTORE_PASSWORD }}
       PAIDEUO_KEY_ALIAS: ${{ secrets.PAIDEUO_KEY_ALIAS }}

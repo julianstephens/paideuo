@@ -1,3 +1,7 @@
+## v0.11.11
+
+- Fix build apk job permissions
+
 ## v0.11.10
 
 - Fix use dynamic release path for APK
