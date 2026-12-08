@@ -3,6 +3,7 @@ package cloud.cyborgdev.paideuo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -11,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -66,16 +67,20 @@ internal fun WorkoutReviewScreen(
         LargeIconButton(R.drawable.ic_arrow_back, if (editing) "Back to workout" else "Back to overview",
             enabled = !busy, onClick = close)
         Text(if (editing) "Review workout" else "Workout results", style = MaterialTheme.typography.headlineMedium)
-        Text(execution.prescription.title, style = MaterialTheme.typography.titleLarge)
-        Text("Active time · ${formatSeconds(execution.elapsedMs / 1000)}")
-        if (execution.prescription.exceedsPlannedDuration(execution.elapsedMs)) {
-            Text(
-                "Active time exceeds the planned duration.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (!editing) {
-            Text(if (execution.state == ExecutionState.synced) "Synced" else "Saved on this device · Not synced")
+        PaideuoPanel(highlighted = true) {
+            val prescription = execution.prescription
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                WorkoutTile(prescription.sessionType.value, active = true)
+                Text(prescription.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            }
+            Text("Active time · ${formatSeconds(execution.elapsedMs / 1000)}", color = PaideuoMint)
+            if (prescription.exceedsPlannedDuration(execution.elapsedMs)) {
+                Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!editing) {
+                Text(if (execution.state == ExecutionState.synced) "Synced" else "Saved on this device · Not synced",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val loaded = data
@@ -123,34 +128,35 @@ private fun ReviewResults(
         val measurements = data.measurements.filter {
             component.key != null && (it.payload as? JsonObject)?.field("componentKey") == component.key
         }
-        HorizontalDivider()
-        Text(component.name, style = MaterialTheme.typography.titleMedium)
-        status?.let { Text(it) }
-        SectionDuration(sections, execution, now)
-        result.sets.forEachIndexed { ordinal, original ->
-            Text("Set ${ordinal + 1}", style = MaterialTheme.typography.labelLarge)
-            if (editing) {
-                key(position, ordinal) {
-                    StrengthSetEditor(original, enabled = !busy, onDraft = { sets[position to ordinal] = it })
+        PaideuoPanel {
+            Text(component.name, style = MaterialTheme.typography.titleMedium)
+            status?.let { Text(it, color = PaideuoPale) }
+            SectionDuration(sections, execution, now)
+            result.sets.forEachIndexed { ordinal, original ->
+                Text("Set ${ordinal + 1}", style = MaterialTheme.typography.labelLarge)
+                if (editing) {
+                    key(position, ordinal) {
+                        StrengthSetEditor(original, enabled = !busy, onDraft = { sets[position to ordinal] = it })
+                    }
+                } else {
+                    val recorded = listOfNotNull(
+                        original.load?.let { "${it.targetNumber()} ${original.unit.orEmpty()}".trim() },
+                        original.reps?.let { "$it reps" },
+                        original.rpe?.let { "RPE ${it.targetNumber()}" },
+                    ).joinToString(" · ")
+                    Text(recorded.ifBlank { "Set logged" })
                 }
-            } else {
-                val recorded = listOfNotNull(
-                    original.load?.let { "${it.targetNumber()} ${original.unit.orEmpty()}".trim() },
-                    original.reps?.let { "$it reps" },
-                    original.rpe?.let { "RPE ${it.targetNumber()}" },
-                ).joinToString(" · ")
-                Text(recorded.ifBlank { "Set logged" })
             }
-        }
-        measurements.forEach { sample ->
-            key(sample.id) { ReviewSample(sample, editing, busy) { samples[sample.id] = it } }
-        }
-        if (editing && position in pending) {
-            val isSkipped = position in skipped
-            TextButton(
-                enabled = !busy,
-                onClick = { skipped = ArrayList(if (isSkipped) skipped - position else skipped + position) },
-            ) { Text(if (isSkipped) "Undo skip" else "Mark skipped") }
+            measurements.forEach { sample ->
+                key(sample.id) { ReviewSample(sample, editing, busy) { samples[sample.id] = it } }
+            }
+            if (editing && position in pending) {
+                val isSkipped = position in skipped
+                TextButton(
+                    enabled = !busy,
+                    onClick = { skipped = ArrayList(if (isSkipped) skipped - position else skipped + position) },
+                ) { Text(if (isSkipped) "Undo skip" else "Mark skipped") }
+            }
         }
     }
     data.sections.filter { it.componentPosition(components) == null }.forEach { section ->

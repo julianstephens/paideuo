@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -132,11 +131,15 @@ internal fun WorkoutOverview(
     Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             LargeIconButton(R.drawable.ic_arrow_back, backLabel, onClick = onBack)
-            Text(prescription.title, style = MaterialTheme.typography.headlineSmall)
+            Text(prescription.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PaideuoPanel(highlighted = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WorkoutTile(prescription.sessionType.value, active = true)
+                        Text(meta, Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                     if (aggregate != null || activeMs != null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (aggregate != null) {
@@ -163,13 +166,12 @@ internal fun WorkoutOverview(
                             }
                         }
                     }
-                    if (aggregate != null) OverviewProgressBar(aggregate.fraction)
+                    if (aggregate != null) PaideuoProgress({ aggregate.fraction })
                     if (timeExpanded && now != null) {
                         execution?.wallElapsedAt(now)?.let {
                             Text("Elapsed time · ${formatSeconds(it / 1000)}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (activeMs != null && prescription.exceedsPlannedDuration(activeMs)) {
                         Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -280,7 +282,8 @@ private fun OverviewComponent(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(component.name, style = MaterialTheme.typography.titleMedium)
-                    Text(state, style = MaterialTheme.typography.bodySmall)
+                    Text(state, style = MaterialTheme.typography.bodySmall,
+                        color = if (current) PaideuoMint else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
                     val context = listOfNotNull(
                         component.classification?.value?.titleLabel()?.takeIf { showClassification },
@@ -289,7 +292,7 @@ private fun OverviewComponent(
                     )
                     if (context.isNotEmpty()) Text(context.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     if (target != null && component.isStrength && count > 0) {
-                        OverviewProgressBar(count.toFloat().div(target).coerceAtMost(1f))
+                        PaideuoProgress({ count.toFloat().div(target).coerceAtMost(1f) })
                     }
                 }
                 if (onOpen != null) {
@@ -328,16 +331,6 @@ private fun OverviewComponent(
             }
         }
     }
-}
-
-@Composable
-private fun OverviewProgressBar(fraction: Float) {
-    LinearProgressIndicator(
-        progress = { fraction },
-        modifier = Modifier.fillMaxWidth(),
-        gapSize = 0.dp,
-        drawStopIndicator = {},
-    )
 }
 
 @Composable

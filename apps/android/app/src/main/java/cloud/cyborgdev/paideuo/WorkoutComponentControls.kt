@@ -6,13 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 
@@ -30,8 +28,8 @@ import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 internal fun WorkoutPrimaryButton(label: String, enabled: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = MaterialTheme.shapes.medium,
-    ) { Text(label) }
+        shape = MaterialTheme.shapes.large,
+    ) { Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -116,23 +114,20 @@ internal fun TimedControls(
         duration != null -> (duration - (elapsedMs ?: 0)).coerceAtLeast(0)
         else -> null
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val label = phase?.label() ?: when {
-                elapsedMs != null && remaining == 0L -> "Target reached"
-                elapsedMs == null && next != null -> "Ready for ${next.label().lowercase()}"
-                component.isMobility -> "Mobility"
-                else -> "Aerobic effort"
-            }
-            Text(label, style = MaterialTheme.typography.titleMedium)
-            Text(formatSeconds(if (remaining == null) (elapsedMs ?: 0) / 1000 else (remaining + 999) / 1000),
-                style = MaterialTheme.typography.displaySmall)
-            if (elapsedMs != null && duration != null && duration > 0 && remaining != null) {
-                LinearProgressIndicator(progress = { 1f - (remaining.toFloat() / duration).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth())
-            }
-            if (next != null && elapsedMs != null) Text("Next · ${next.label()} · ${formatSeconds(next.end - next.start)}")
+    PaideuoPanel(highlighted = true) {
+        val label = phase?.label() ?: when {
+            elapsedMs != null && remaining == 0L -> "Target reached"
+            elapsedMs == null && next != null -> "Ready for ${next.label().lowercase()}"
+            component.isMobility -> "Mobility"
+            else -> "Aerobic effort"
         }
+        Text(label, style = MaterialTheme.typography.titleMedium)
+        Text(formatSeconds(if (remaining == null) (elapsedMs ?: 0) / 1000 else (remaining + 999) / 1000),
+            style = MaterialTheme.typography.displaySmall, color = PaideuoMint)
+        if (elapsedMs != null && duration != null && duration > 0 && remaining != null) {
+            PaideuoProgress({ 1f - (remaining.toFloat() / duration).coerceIn(0f, 1f) })
+        }
+        if (next != null && elapsedMs != null) Text("Next · ${next.label()} · ${formatSeconds(next.end - next.start)}")
     }
 }
 

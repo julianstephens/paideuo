@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Paideuo</string>
-    <style name="Theme.Paideuo" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Paideuo" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#2DE3CC</item>
+        <item name="android:windowBackground">#080A0B</item>
+    </style>
 </resources>

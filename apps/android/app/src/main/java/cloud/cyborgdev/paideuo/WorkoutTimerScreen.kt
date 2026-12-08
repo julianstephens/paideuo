@@ -22,8 +22,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,10 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -193,34 +188,30 @@ internal fun WorkoutTimerScreen(
     val scroll = key(execution.id, position) { rememberScrollState() }
     val exercises = components.all { it.isStrength }
     Column(Modifier.fillMaxSize().imePadding().padding(4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to workout" }) {
-                Icon(painterResource(R.drawable.ic_arrow_back), null)
-            }
-            Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    prescription.title.uppercase(Locale.getDefault()),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (component != null) {
-                    Text(
-                        "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    )
+        PaideuoPanel(highlighted = true) {
+            Row(
+                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LargeIconButton(R.drawable.ic_arrow_back, "Back to workout", onClick = onBack)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(prescription.title, style = MaterialTheme.typography.titleMedium)
+                    if (component != null) {
+                        Text(
+                            "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
+                            style = MaterialTheme.typography.bodySmall, color = PaideuoPale,
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(if (active) "Elapsed" else "Paused", style = MaterialTheme.typography.labelMedium,
+                        color = PaideuoPale)
+                    Text(formatSeconds(elapsed / 1000), style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFeatureSettings = "tnum",
+                    ), color = PaideuoMint)
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(if (active) "ELAPSED" else "PAUSED", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatSeconds(elapsed / 1000), style = MaterialTheme.typography.headlineSmall)
-            }
-        }
-        if (component != null) {
-            LinearProgressIndicator(
-                progress = { (position + 1).toFloat() / components.size },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (component != null) PaideuoProgress({ (position + 1).toFloat() / components.size })
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
@@ -449,11 +440,12 @@ private fun FullScreenControls(
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = onBack, enabled = navigationEnabled) { Text(navigationLabel) }
             }
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            PaideuoPanel(
+                Modifier.padding(vertical = 16.dp),
+                highlighted = true,
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) { content() }
+                content = { content() },
+            )
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
         }
     }
@@ -464,6 +456,7 @@ private fun LargeValue(value: String) {
     Text(
         value,
         textAlign = TextAlign.Center,
+        color = PaideuoMint,
         style = MaterialTheme.typography.displayMedium.merge(TextStyle(fontFeatureSettings = "tnum", fontSize = 52.sp)),
     )
 }

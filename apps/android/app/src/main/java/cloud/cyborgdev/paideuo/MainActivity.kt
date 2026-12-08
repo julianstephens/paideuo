@@ -2,6 +2,7 @@ package cloud.cyborgdev.paideuo
 
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -64,7 +64,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             PaideuoTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Planner(planner) }
@@ -85,8 +88,11 @@ private fun Planner(planner: PlannerViewModel) {
         when (val auth = session) {
             SessionState.Checking -> CircularProgressIndicator()
             SessionState.Unavailable -> {
-                Text("Could not verify your session.")
-                Button(onClick = planner::restore) { Text("Retry") }
+                PaideuoBrand()
+                PaideuoPanel {
+                    Text("Could not verify your session.")
+                    WorkoutPrimaryButton("Retry", enabled = true, onClick = planner::restore)
+                }
             }
             is SessionState.SignedOut -> SignIn(auth, planner::signIn)
             is SessionState.SignedIn -> {
@@ -160,27 +166,28 @@ private fun SignIn(state: SessionState.SignedOut, onSignIn: (String, String) -> 
         Modifier.imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Sign in to Paideuo", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(
-            email, { email = it }, Modifier.fillMaxWidth(),
-            label = { Text("Email") }, enabled = !state.busy, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        )
-        OutlinedTextField(
-            password, { password = it }, Modifier.fillMaxWidth(),
-            label = { Text("Password") }, enabled = !state.busy, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        )
-        state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(
-            shape = MaterialTheme.shapes.small,
-            enabled = email.isNotBlank() && password.isNotEmpty() && !state.busy,
-            onClick = {
+        PaideuoBrand()
+        Text("Sign in", style = MaterialTheme.typography.headlineMedium)
+        PaideuoPanel {
+            OutlinedTextField(
+                email, { email = it }, Modifier.fillMaxWidth(),
+                label = { Text("Email") }, enabled = !state.busy, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            )
+            OutlinedTextField(
+                password, { password = it }, Modifier.fillMaxWidth(),
+                label = { Text("Password") }, enabled = !state.busy, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            WorkoutPrimaryButton(
+                if (state.busy) "Signing in…" else "Sign in",
+                enabled = email.isNotBlank() && password.isNotEmpty() && !state.busy,
+            ) {
                 onSignIn(email, password)
                 password = ""
-            },
-        ) { Text(if (state.busy) "Signing in…" else "Sign in") }
+            }
+        }
     }
 }
 
@@ -268,11 +275,13 @@ private fun Workout(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (workout != null) {
-                Text(workout.title, style = MaterialTheme.typography.headlineMedium)
-                val summary = listOfNotNull(workoutDuration(workout.durationMin, workout.durationMax), status)
-                if (summary.isNotEmpty()) Text(summary.joinToString(" · "))
-                if (workout.description.isNotBlank()) Text(workout.description)
-                if (workout.notes.isNotBlank()) Text(workout.notes)
+                PaideuoPanel(highlighted = true) {
+                    Text(workout.title, style = MaterialTheme.typography.headlineMedium)
+                    val summary = listOfNotNull(workoutDuration(workout.durationMin, workout.durationMax), status)
+                    if (summary.isNotEmpty()) Text(summary.joinToString(" · "))
+                    if (workout.description.isNotBlank()) Text(workout.description)
+                    if (workout.notes.isNotBlank()) Text(workout.notes)
+                }
             } else if (loading) {
                 CircularProgressIndicator()
             } else {
