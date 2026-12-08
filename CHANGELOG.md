@@ -1,3 +1,7 @@
+## v0.11.8
+
+- Fix run CI gradle from correct path
+
 ## v0.11.7
 
 - Fix issue with setup-java action version
