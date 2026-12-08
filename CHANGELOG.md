@@ -1,3 +1,7 @@
+## v0.11.9
+
+- Fix issues in release workflow
+
 ## v0.11.8
 
 - Fix run CI gradle from correct path

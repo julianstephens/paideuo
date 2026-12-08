@@ -159,13 +159,16 @@ jobs:
             >> "${GITHUB_ENV}"
 
       - name: Make Gradle wrapper executable
-        run: chmod +x ./apps/android/gradlew
+        working-directory: apps/android
+        run: chmod +x ./gradlew
 
       - name: Run tests
-        run: ./apps/android/gradlew test
+        working-directory: apps/android
+        run: ./gradlew test
 
       - name: Build signed release APK
-        run: ./apps/android/gradlew :app:assembleRelease
+        working-directory: apps/android
+        run: ./gradlew :app:assembleRelease
 
       - name: Prepare release files
         id: release_files
@@ -202,8 +205,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    needs: [deploy]
-    if: always() && needs.deploy.result == 'success'
+    if: always()
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -217,7 +219,6 @@ jobs:
         with:
           tags_pattern: "v*.*.*"
           files: |
-            backend/pb_hooks/**
             services/backend/pb_hooks/**
 
       - name: Setup SSH key
