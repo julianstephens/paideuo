@@ -37,6 +37,22 @@ class WorkoutCuesTest {
         assertNull(cues.due(1020))
     }
 
+    @Test
+    fun runWalkPhasesUsePrescribedBoundariesAndModality() {
+        val runWalk = cues("run_walk", targets = """{"segments":[
+            {"type":"warmup","duration_seconds":30,"modality":"walking"},
+            {"type":"work","duration_seconds":60,"modality":"running"},
+            {"type":"recovery","duration_seconds":45,"modality":"walking"},
+            {"type":"cooldown","duration_seconds":15}
+        ]}""")
+        assertEquals(listOf(0L, 30L, 90L, 135L), runWalk.phases.map { it.start })
+        assertEquals(listOf(30L, 90L, 135L, 150L), runWalk.phases.map { it.end })
+        assertEquals(listOf("walking", "running", "walking", null), runWalk.phases.map { it.modality })
+        assertNull(runWalk.due(90))
+        val repeated = cues("run_walk", targets = """{"work_seconds":60,"rest_seconds":30,"repetitions":2}""")
+        assertEquals(listOf(60L, 90L, 150L), repeated.phases.map { it.end })
+    }
+
     private fun cues(kind: String, protocolFields: String = "", targets: String = "null"): WorkoutCues {
         val protocol = listOf(""""kind":"$kind"""", protocolFields).filter { it.isNotEmpty() }.joinToString(",")
         val component = apiJson.decodeFromString<PrescriptionComponent>(

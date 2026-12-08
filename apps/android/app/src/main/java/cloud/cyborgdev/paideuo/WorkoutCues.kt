@@ -4,7 +4,9 @@ import cloud.cyborgdev.paideuo.contracts.models.ComponentTargetsSegmentsInner.Ty
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 import cloud.cyborgdev.paideuo.contracts.models.SamplingProtocol.Kind
 
-internal data class WorkoutPhase(val type: Type, val start: Long, val end: Long, val bout: Int)
+internal data class WorkoutPhase(
+    val type: Type, val start: Long, val end: Long, val bout: Int, val modality: String? = null,
+)
 
 internal data class MeasurementCue(
     val seconds: Long,
@@ -24,19 +26,21 @@ internal class WorkoutCues(component: PrescriptionComponent) {
     private val warmup = segments.takeWhile { it.type == Type.warmup }.sumOf { it.durationSeconds }
     val phases: List<WorkoutPhase> = buildList {
         val targets = component.targets
-        if (segments.any { it.type == Type.work }) {
+        if (segments.isNotEmpty() && (segments.any { it.type == Type.work } ||
+            !cyclingIntervals && !walkingIntervals && kind != Kind.run_walk)) {
             var start = 0L
             var bout = 0
             for (segment in segments) {
+                if (segment.durationSeconds <= 0) continue
                 if (segment.type == Type.work) bout++
                 if (cyclingIntervals && bout > 4) break
                 val end = start + segment.durationSeconds
-                add(WorkoutPhase(segment.type, start, end, bout))
+                add(WorkoutPhase(segment.type, start, end, bout, segment.modality?.value))
                 start = end
             }
-        } else if (cyclingIntervals || walkingIntervals) {
+        } else if (cyclingIntervals || walkingIntervals || kind == Kind.run_walk || targets?.repetitions != null) {
             val work = targets?.workSeconds?.toLong()?.takeIf { it > 0 } ?: if (cyclingIntervals) 240 else 0
-            val rest = targets?.restSeconds?.toLong() ?: if (cyclingIntervals) 180 else 0
+            val rest = targets?.restSeconds?.toLong()?.coerceAtLeast(0) ?: if (cyclingIntervals) 180 else 0
             val max = if (cyclingIntervals) 4L else 360L
             val count = (targets?.repetitions ?: if (cyclingIntervals) 4 else 0).coerceIn(0, max).toInt()
             if (work > 0) repeat(count) { index ->

@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
@@ -240,6 +241,124 @@ class WorkoutExecutionTest {
         }
     }
 
+    @Test
+    fun migratesLegacySectionsAndMeasurements() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+                old.execSQL("""CREATE TABLE CachedWorkout (
+                    origin TEXT NOT NULL, ownerId TEXT NOT NULL, date TEXT NOT NULL,
+                    sessionId TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL,
+                    status TEXT NOT NULL, durationMin INTEGER, durationMax INTEGER,
+                    description TEXT NOT NULL, notes TEXT NOT NULL, prescriptionJson TEXT, revision TEXT,
+                    PRIMARY KEY (origin, ownerId, date, sessionId))""")
+                executionSchema.forEach { old.execSQL(it) }
+                old.execSQL("ALTER TABLE TimerSection ADD COLUMN workoutElapsedAtStartMs INTEGER")
+                old.execSQL(
+                    "INSERT INTO WorkoutExecution VALUES ('legacy', ?, ?, 'session', ?, ?, 'rev', " +
+                        "'paused', 5000, 1000, NULL, NULL, NULL, NULL)",
+                    arrayOf(day.origin, day.ownerId, day.date, snapshot("Legacy")),
+                )
+                old.execSQL(
+                    "INSERT INTO TimerSection VALUES ('legacy', 'old', ?, 'Warm up', 1000, NULL, 0)",
+                    arrayOf("""{"kind":"component","key":"warmup"}"""),
+                )
+                old.execSQL("INSERT INTO PendingMeasurement VALUES ('legacy', 'old:5', 6000, 'rpm', '72', 1)")
+                old.version = 3
+            }
+            database(name).useDatabase { db ->
+                val now = ExecutionTime(20_000, 20_000, 1)
+                val repository = ExecutionRepository(db) { now }
+                val execution = checkNotNull(repository.unfinished(account).first())
+                val section = repository.sections(account, execution.id).single()
+                assertEquals(0, section.componentPosition(execution.prescription.components))
+                assertEquals(5_000L, section.elapsedAt(execution, now))
+                val withoutOffset = section.copy(workoutElapsedAtStartMs = null)
+                assertEquals(5_000L, withoutOffset.elapsedAt(execution, now.copy(wallMs = 90_000)))
+                assertNull(section.closedElapsedMs)
+                assertEquals(JsonPrimitive(72), repository.pending(account, execution.id).single().payload)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun restoresSetsAndRestAndSavesReviewedWorkAtomically() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        var now = ExecutionTime(100_000, 50_000, 1)
+        val clock = ExecutionClock { now }
+        val set = StrengthSet(135.0, "lb", "5", 7.0)
+        try {
+            val id = database(name).useDatabase { db ->
+                val prescription = """{
+                    "title":"Strength and cardio","sessionType":"strength","description":"","notes":"",
+                    "plannedDurationMin":30,"plannedIntensity":null,
+                    "components":[
+                        {"name":"Squat","instructions":"","durationMin":null,"classification":"strength",
+                         "targets":{"sets":2,"rest_seconds":120}},
+                        {"key":"cycle","name":"Cycling","instructions":"","durationMin":5,"classification":"aerobic"}
+                    ]
+                }"""
+                db.workouts().replaceDay(day, listOf(row().copy(prescriptionJson = prescription)))
+                val repository = ExecutionRepository(db, clock)
+                val ready = repository.open(account, "session", day.date)
+                repository.transition(account, ready.id, ExecutionState.active, selectForExecution = true)
+                assertEquals(0, repository.sections(account, ready.id).single().position)
+                now = ExecutionTime(110_000, 60_000, 1)
+                coroutineScope {
+                    repeat(2) { async { repository.recordSet(account, ready.id, 0, 0, set) } }
+                }
+                repository.transition(account, ready.id, ExecutionState.paused)
+                ready.id
+            }
+            now = ExecutionTime(250_000, 200_000, 1)
+            database(name).useDatabase { db ->
+                val repository = ExecutionRepository(db, clock)
+                val paused = checkNotNull(repository.unfinished(account).first())
+                assertEquals(listOf(set), paused.progress.component(0).sets)
+                assertEquals(120_000L, checkNotNull(paused.progress.restUntilMs) - paused.elapsedAt(now))
+                repository.transition(account, id, ExecutionState.active, selectForExecution = true)
+                assertTrue(runCatching { repository.recordSet(account, id, 0, 1, set) }.isFailure)
+                repository.endRest(account, id)
+                now = ExecutionTime(255_000, 205_000, 1)
+                repository.recordSet(account, id, 0, 1, set)
+                val strength = repository.sections(account, id).single()
+                assertEquals(15_000L, strength.closedElapsedMs)
+                repository.selectComponent(account, id, 1)
+                assertEquals(1, repository.sections(account, id).size)
+                repository.startComponent(account, id, 1)
+                repository.startComponent(account, id, 1)
+                val sample = JsonObject(mapOf("componentKey" to JsonPrimitive("cycle"), "watts" to JsonPrimitive(80)))
+                repository.record(account, id, "sample", now.wallMs, "aerobic_sample", sample)
+                repository.record(account, id, "sample", now.wallMs, "aerobic_sample", sample)
+                repository.beginReview(account, id)
+                val corrected = JsonObject(sample + ("watts" to JsonPrimitive(85)))
+                val edits = WorkoutReviewEdits(
+                    mapOf(0 to ComponentProgress(listOf(set, set.copy(rpe = 8.0)), ComponentStatus.Complete),
+                        1 to ComponentProgress(status = ComponentStatus.Skipped)),
+                    "Finished offline", mapOf("sample" to corrected),
+                )
+                assertTrue(runCatching {
+                    repository.saveReview(account, id, edits.copy(measurements = edits.measurements + ("missing" to sample)))
+                }.isFailure)
+                assertEquals(sample, repository.pending(account, id).single().payload)
+                assertEquals(ExecutionState.paused, repository.session(account, "session").first()?.state)
+                repository.saveReview(account, id, edits)
+                repository.saveReview(account, id, edits)
+                assertNull(repository.unfinished(account).first())
+                val finished = checkNotNull(repository.session(account, "session").first())
+                assertEquals(ExecutionState.finished, finished.state)
+                assertEquals(edits.notes, finished.progress.notes)
+                assertEquals(edits.components, finished.progress.components)
+                assertEquals(corrected, repository.pending(account, id).single().payload)
+                assertEquals(2, repository.sections(account, id).size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     private inline fun <T> ScheduleDatabase.useDatabase(block: (ScheduleDatabase) -> T): T =
         try {
             block(this)
@@ -248,7 +367,7 @@ class WorkoutExecutionTest {
         }
 
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
-        .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3).build()
+        .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4).build()
 
     private fun row(sessionId: String = "session") = CachedWorkout(
         day.origin, day.ownerId, day.date, sessionId, 0, "Original", "planned", 45, null, "", "",

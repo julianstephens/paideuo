@@ -9,9 +9,10 @@ plugins {
 
 val hostedOrigin = "https://paideuo.cyborgdev.cloud"
 val emulatorOrigin = "http://10.0.2.2:8090"
+val localDeviceOrigin = "http://127.0.0.1:8090"
 val debugOrigin = providers.gradleProperty("paideuoDebugOrigin").getOrElse(hostedOrigin)
-require(debugOrigin == hostedOrigin || debugOrigin == emulatorOrigin) {
-    "paideuoDebugOrigin must be the hosted origin or $emulatorOrigin"
+require(debugOrigin == hostedOrigin || debugOrigin == emulatorOrigin || debugOrigin == localDeviceOrigin) {
+    "paideuoDebugOrigin must be the hosted origin, $emulatorOrigin, or $localDeviceOrigin"
 }
 
 val contracts = layout.projectDirectory.dir("../../../packages/contracts")

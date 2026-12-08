@@ -2,9 +2,11 @@ package cloud.cyborgdev.paideuo
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +58,7 @@ import java.util.Locale
 
 private data class MeasurementPrompt(
     val eventId: String,
+    val sectionId: String,
     val cue: MeasurementCue,
     val componentKey: String,
     val componentName: String,
@@ -70,24 +75,31 @@ internal fun WorkoutTimerScreen(
     onBack: () -> Unit,
 ) {
     val active = execution.state == ExecutionState.active
-    val paused = execution.state == ExecutionState.paused
     val busy = action?.busy == true
     val prescription = remember(execution.prescriptionJson) { execution.prescription }
+    val progress = remember(execution.progressJson) { execution.progress }
+    if (progress.reviewing || execution.state in listOf(ExecutionState.finished, ExecutionState.synced)) {
+        WorkoutReviewScreen(execution, progress, action, planner, onBack)
+        return
+    }
+
     val sections = remember(execution.id) { planner.openSection(execution.ownerId, execution.id) }
     val section by sections.collectAsStateWithLifecycle(initialValue = null)
-    val measurements = remember(execution.id) { planner.measurementIds(execution.ownerId, execution.id) }
-    val savedIds by measurements.collectAsStateWithLifecycle(initialValue = null)
-    val componentKey = (section?.target as? SectionTarget.Component)?.key
-    val component = prescription.components.firstOrNull { componentKey != null && it.key == componentKey }
-    val cues = remember(component) { component?.let(::WorkoutCues) }
-    var now by remember(execution.id) { mutableStateOf(planner.executionTime()) }
+    val measurementIds = remember(execution.id) { planner.measurementIds(execution.ownerId, execution.id) }
+    val savedIds by measurementIds.collectAsStateWithLifecycle(initialValue = null)
+    val components = prescription.components
+    val position = progress.selected ?: section?.componentPosition(components) ?: 0
+    val component = components.getOrNull(position)
+    val currentSection = section?.takeIf { it.componentPosition(components) == position }
+    val cues = remember(component) { component?.takeIf { it.isAerobic }?.let(::WorkoutCues) }
+    val elapsedNow = remember(execution.id) { mutableStateOf(planner.executionTime()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(execution.id, active, lifecycle) {
+    LaunchedEffect(execution.id, execution.state, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            now = planner.executionTime()
+            elapsedNow.value = planner.executionTime()
             while (active) {
                 delay(250)
-                now = planner.executionTime()
+                elapsedNow.value = planner.executionTime()
             }
         }
     }
@@ -98,211 +110,172 @@ internal fun WorkoutTimerScreen(
         onDispose { view.keepScreenOn = previous }
     }
 
-    val openSection = section
-    val sectionSeconds = openSection?.elapsedAt(execution, now)?.div(1000)
-    val phases = cues?.phases.orEmpty()
-    val phaseIndex = phases.indexOfFirst { sectionSeconds != null && sectionSeconds in it.start until it.end }
-    val phase = phases.getOrNull(phaseIndex)
-    val nextPhase = phase?.let { phases.getOrNull(phaseIndex + 1) }
-    val duePrompt = if (active && openSection != null && component != null && componentKey != null &&
-        cues != null && sectionSeconds != null
-    ) {
-        cues.due(sectionSeconds)?.let { cue ->
+    val now = elapsedNow.value
+    val elapsed = execution.elapsedAt(now)
+    val sectionMs = currentSection?.elapsedAt(execution, now)
+    val key = component?.key?.takeIf(String::isNotBlank)
+    val due = if (active && currentSection != null && component != null && key != null && cues != null && sectionMs != null) {
+        cues.due(sectionMs / 1000)?.let { cue ->
             val cueSeconds = cues.workSeconds(cue.seconds)
             MeasurementPrompt(
-                "${openSection.id}:${cue.seconds}", cue, componentKey, component.name, openSection.startedAtMs,
-                if (cue.bout != null) cueSeconds else cues.workSeconds(sectionSeconds), cueSeconds,
+                "${currentSection.id}:${cue.seconds}", currentSection.id, cue, key, component.name, currentSection.startedAtMs,
+                if (cue.bout != null) cueSeconds else cues.workSeconds(sectionMs / 1000), cueSeconds,
             )
         }
     } else null
+    var overview by rememberSaveable(execution.id) { mutableStateOf(false) }
+    var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
     var dismissed by rememberSaveable(execution.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(duePrompt?.eventId, savedIds, prompt?.eventId) {
+    LaunchedEffect(due?.eventId, savedIds, currentSection?.id, active, overview) {
+        if (!active || prompt?.sectionId != currentSection?.id) prompt = null
         val saved = savedIds ?: return@LaunchedEffect
         if (prompt?.eventId?.let(saved::contains) == true) prompt = null
-        if (prompt == null && duePrompt != null && duePrompt.eventId != dismissed && duePrompt.eventId !in saved) {
-            prompt = duePrompt
+        if (!overview && prompt == null && due != null && due.eventId != dismissed && due.eventId !in saved) {
+            prompt = due
         }
     }
 
+    if (overview) {
+        val close = {
+            overview = false
+            pendingJump = null
+        }
+        BackHandler(onBack = close)
+        LaunchedEffect(position, busy, action?.error, pendingJump) {
+            if (pendingJump == position) close()
+            if (!busy && action?.error != null) pendingJump = null
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = close) { Text("Back to workout") }
+            action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val jump: ((Int) -> Unit)? = if (busy) null else { index ->
+                if (index == position) close()
+                else {
+                    pendingJump = index
+                    planner.selectComponent(execution, index)
+                }
+            }
+            PrescriptionOverview(prescription, progress, position, jump)
+        }
+        return
+    }
+
     val measurement = prompt
-    if (measurement != null) {
+    if (measurement != null && active && measurement.sectionId == currentSection?.id) {
         val skip = {
             dismissed = measurement.eventId
             prompt = null
         }
-        BackHandler(enabled = !busy, onBack = skip)
-        MeasurementScreen(measurement, busy, action?.error, skip) { payload ->
+        BackHandler(enabled = !busy, onBack = { skip() })
+        MeasurementScreen(measurement, busy, action?.error, { skip() }) { payload ->
             planner.saveMeasurement(execution, measurement.eventId, payload)
         }
         return
     }
 
-    var menu by rememberSaveable { mutableStateOf(false) }
-    var details by rememberSaveable { mutableStateOf(false) }
-    var confirmFinish by rememberSaveable { mutableStateOf(false) }
+    var menu by rememberSaveable(execution.id) { mutableStateOf(false) }
     var confirmReset by rememberSaveable(execution.id) { mutableStateOf(false) }
-    val change = { state: ExecutionState -> planner.changeExecution(execution.sessionId, execution.id, state) }
-    val timedComponents = remember(prescription) { prescription.components.filter { !it.key.isNullOrBlank() } }
-    val componentIndex = timedComponents.indexOfFirst { componentKey != null && it.key == componentKey }
-    val nextComponent = timedComponents.getOrNull(componentIndex + 1).takeIf { componentIndex >= 0 }
-    val elapsed = execution.elapsedAt(now) / 1000
-    val phaseSeconds = phase?.let { (sectionSeconds ?: 0) - it.start }
-    val phaseDuration = phase?.let { it.end - it.start }
-
-    FullScreenControls(
-        title = "Workout timer",
-        onBack = onBack,
-        content = {
-            Text(prescription.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            Text(
-                when {
-                    paused -> "Workout paused"
-                    execution.state == ExecutionState.finished -> "Workout finished · Saved on this device"
-                    execution.state == ExecutionState.synced -> "Workout synced"
-                    phase != null -> listOfNotNull(component?.name, phase.title()).joinToString(" · ")
-                    component != null -> component.name
-                    else -> "Workout in progress"
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            LargeValue(formatSeconds(phaseSeconds ?: sectionSeconds ?: elapsed))
-            if (phaseDuration != null && phaseSeconds != null) {
-                Text("of ${formatSeconds(phaseDuration)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LinearProgressIndicator(
-                    progress = { (phaseSeconds.toFloat() / phaseDuration).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
-            if (openSection != null) Text("Workout time ${formatSeconds(elapsed)}")
-        },
-        controls = {
-            action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            val next = nextPhase?.title() ?: nextComponent?.name
-            if (next != null) Text("Next · $next", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (active || paused) {
-                Button(
-                    onClick = { change(if (active) ExecutionState.paused else ExecutionState.active) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-                    shape = MaterialTheme.shapes.extraLarge,
-                ) { Text(if (active) "Pause workout" else "Resume workout") }
-            }
-            if (active && timedComponents.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = {
-                        val onlyComponent = timedComponents.singleOrNull()
-                        when {
-                            openSection != null && nextComponent != null -> planner.startSection(
-                                execution, checkNotNull(nextComponent.key), nextComponent.name, openSection.id,
-                            )
-                            openSection != null -> planner.stopSection(execution, openSection)
-                            onlyComponent != null ->
-                                planner.startSection(execution, checkNotNull(onlyComponent.key), onlyComponent.name)
-                            else -> menu = true
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = MaterialTheme.shapes.extraLarge,
-                ) {
-                    Text(
-                        when {
-                            nextComponent != null -> "Next component"
-                            openSection != null -> "End section"
-                            else -> "Time a section"
-                        },
-                    )
-                }
-                if (openSection != null && timedComponents.size > 1) {
-                    TextButton(
-                        onClick = { menu = true },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Change component") }
-                }
+    val scroll = key(execution.id, position) { rememberScrollState() }
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("Back") }
+            Spacer(Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { menu = true }) { Text("More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (openSection != null && nextComponent != null) {
-                        DropdownMenuItem(
-                            text = { Text("End section") },
-                            onClick = {
-                                menu = false
-                                planner.stopSection(execution, openSection)
-                            },
-                        )
-                    }
-                    timedComponents.filter { it.key != componentKey }.forEach { item ->
-                        DropdownMenuItem(
-                            text = { Text(item.name) },
-                            onClick = {
-                                menu = false
-                                planner.startSection(execution, checkNotNull(item.key), item.name, openSection?.id)
-                            },
-                        )
+                    DropdownMenuItem(text = { Text("Reset workout") }, enabled = !busy, onClick = {
+                        menu = false
+                        confirmReset = true
+                    })
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(prescription.title, style = MaterialTheme.typography.titleSmall)
+                if (component != null) {
+                    val label = if (components.all { it.isStrength }) "Exercise" else "Component"
+                    Text("$label ${position + 1} of ${components.size}", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(if (active) "Session" else "Session paused", style = MaterialTheme.typography.labelMedium)
+                Text(formatSeconds(elapsed / 1000), style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        if (component != null) {
+            LinearProgressIndicator(
+                progress = { (position + 1).toFloat() / components.size },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            key(position) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(component.name, style = MaterialTheme.typography.headlineMedium)
+                    val summary = component.summary()
+                    if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (component.instructions.isNotBlank()) Text(component.instructions)
+                }
+                val result = progress.component(position)
+                val enabled = active && !busy
+                when {
+                    result.status == ComponentStatus.Complete ->
+                        Text("Completed", style = MaterialTheme.typography.titleMedium)
+                    result.status == ComponentStatus.Skipped ->
+                        Text("Skipped", style = MaterialTheme.typography.titleMedium)
+                    component.isStrength -> StrengthControls(
+                        execution.id, position, component, result, enabled,
+                        restMs = ((progress.restUntilMs ?: 0) - elapsed).coerceAtLeast(0),
+                        onSet = { planner.recordSet(execution, position, result.sets.size, it) },
+                        onEndRest = { planner.endRest(execution) },
+                        onComplete = { planner.completeComponent(execution, position) },
+                    )
+                    component.explicitTimer -> TimedControls(
+                        component, cues?.phases.orEmpty(), sectionMs, enabled,
+                        onStart = { planner.startComponent(execution, position) },
+                        onComplete = { planner.completeComponent(execution, position) },
+                    )
+                    else -> WorkoutPrimaryButton("Complete component", enabled) {
+                        planner.completeComponent(execution, position)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { details = true }) { Text("Workout details") }
-                if (active || paused) {
-                    TextButton(onClick = { confirmFinish = true }, enabled = !busy) { Text("Finish workout") }
-                }
+                val label = if (components.all { it.isStrength }) "Next exercise" else "Next component"
+                TextButton(onClick = { planner.selectComponent(execution, position - 1) },
+                    enabled = !busy && position > 0) { Text("Previous") }
+                TextButton(onClick = { planner.selectComponent(execution, position + 1) },
+                    enabled = !busy && position < components.lastIndex) { Text(label) }
             }
-            if (active || paused) {
-                TextButton(
-                    onClick = { confirmReset = true },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Reset workout") }
-            }
-        },
-    )
-
-    if (details) {
-        AlertDialog(
-            onDismissRequest = { details = false },
-            title = { Text(prescription.title) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (prescription.description.isNotBlank()) Text(prescription.description)
-                    if (prescription.notes.isNotBlank()) Text(prescription.notes)
-                    prescription.components.forEach {
-                        Text(it.name, style = MaterialTheme.typography.titleMedium)
-                        if (it.instructions.isNotBlank()) Text(it.instructions)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { details = false }) { Text("Done") } },
-        )
+        }
+        action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { overview = true }, modifier = Modifier.weight(1f)) { Text("Workout overview") }
+            TextButton(enabled = !busy, onClick = {
+                planner.changeExecution(execution.sessionId, execution.id,
+                    if (active) ExecutionState.paused else ExecutionState.active, execution.scheduledDate)
+            }) { Text(if (active) "Pause" else "Resume") }
+            TextButton(enabled = !busy, onClick = { planner.beginReview(execution) }) { Text("Finish") }
+        }
     }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset workout?") },
-            text = { Text("This clears the timer, recorded sections, and measurements from this attempt. You can start the scheduled workout again.") },
+            text = { Text("This clears the timer, sets, recorded sections, and measurements from this attempt.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
                     planner.resetExecution(execution)
-                }) { Text("Reset workout", color = MaterialTheme.colorScheme.error) }
+                }) {
+                    Text("Reset workout", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Keep workout") } },
-        )
-    }
-
-    if (confirmFinish) {
-        AlertDialog(
-            onDismissRequest = { confirmFinish = false },
-            title = { Text("Finish workout?") },
-            confirmButton = {
-                Button(onClick = {
-                    confirmFinish = false
-                    change(ExecutionState.finished)
-                }) { Text("Finish workout") }
-            },
-            dismissButton = { TextButton(onClick = { confirmFinish = false }) { Text("Keep workout open") } },
         )
     }
 }
@@ -441,13 +414,6 @@ private fun LargeValue(value: String) {
     )
 }
 
-private fun WorkoutPhase.title() = when (type.value) {
-    "work" -> "Work interval $bout"
-    "recovery" -> "Recovery"
-    "warmup" -> "Warm-up"
-    else -> "Cool-down"
-}
-
-private fun formatSeconds(seconds: Long): String =
+internal fun formatSeconds(seconds: Long): String =
     if (seconds < 3600) String.format(Locale.getDefault(), "%02d:%02d", seconds / 60, seconds % 60)
     else String.format(Locale.getDefault(), "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)

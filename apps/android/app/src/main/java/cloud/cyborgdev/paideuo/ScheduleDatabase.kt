@@ -37,6 +37,9 @@ abstract class WorkoutDao {
     @Query("SELECT * FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND date = :date ORDER BY position")
     abstract suspend fun readDay(origin: String, owner: String, date: String): List<CachedWorkout>
 
+    @Query("SELECT * FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND date = :date AND sessionId = :id")
+    abstract fun observeWorkout(origin: String, owner: String, date: String, id: String): kotlinx.coroutines.flow.Flow<CachedWorkout?>
+
     @Query("DELETE FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND date = :date")
     protected abstract suspend fun deleteDay(origin: String, owner: String, date: String)
 
@@ -73,9 +76,17 @@ val SCHEDULE_MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+val SCHEDULE_MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE WorkoutExecution ADD COLUMN progressJson TEXT")
+        db.execSQL("ALTER TABLE TimerSection ADD COLUMN closedElapsedMs INTEGER")
+        db.execSQL("ALTER TABLE TimerSection ADD COLUMN position INTEGER")
+    }
+}
+
 @Database(
     entities = [CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class],
-    version = 3,
+    version = 4,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
@@ -100,6 +111,8 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
         dao.replaceDay(day, workouts)
         return workouts
     }
+
+    fun observe(day: ScheduleDay, id: String) = dao.observeWorkout(day.origin, day.ownerId, day.date, id)
 
     suspend fun cached(day: ScheduleDay) = dao.readDay(day.origin, day.ownerId, day.date)
 

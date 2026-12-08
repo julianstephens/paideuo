@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.time.LocalDate
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -121,6 +120,12 @@ class PlannerViewModel(
     fun execution(ownerId: String, sessionId: String) =
         executions.session(ExecutionAccount(origin, ownerId), sessionId)
 
+    fun executionsForDay(ownerId: String, date: LocalDate) =
+        executions.day(ExecutionAccount(origin, ownerId), date.toString())
+
+    fun cachedWorkout(ownerId: String, date: String, sessionId: String) =
+        repository.observe(ScheduleDay(origin, ownerId, date), sessionId)
+
     fun executionTime() = executions.now()
 
     fun openSection(ownerId: String, id: String) = executions.openSection(ExecutionAccount(origin, ownerId), id)
@@ -128,11 +133,10 @@ class PlannerViewModel(
     fun measurementIds(ownerId: String, id: String) =
         executions.measurementIds(ExecutionAccount(origin, ownerId), id)
 
-    fun changeExecution(sessionId: String, executionId: String?, state: ExecutionState) {
-        val date = mutableSchedule.value.date.toString()
+    fun changeExecution(sessionId: String, executionId: String?, state: ExecutionState, date: String) {
         executeWorkoutAction(sessionId) { account ->
             val id = executionId ?: executions.open(account, sessionId, date).id
-            executions.transition(account, id, state)
+            executions.transition(account, id, state, selectForExecution = true)
         }
     }
 
@@ -141,18 +145,32 @@ class PlannerViewModel(
             executions.reset(account, execution.id)
         }
 
-    fun startSection(execution: WorkoutExecution, key: String, label: String, previousSectionId: String? = null) =
-        executeWorkoutAction(execution.sessionId) { account ->
-            executions.startSection(
-                account, execution.id, UUID.randomUUID().toString(), SectionTarget.Component(key), label,
-                previousSectionId,
-            )
-        }
+    internal fun selectComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.selectComponent(it, execution.id, position) }
 
-    fun stopSection(execution: WorkoutExecution, section: TimerSection) =
-        executeWorkoutAction(execution.sessionId) { account ->
-            executions.stopSection(account, execution.id, section.id)
-        }
+    internal fun startComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.startComponent(it, execution.id, position) }
+
+    internal fun recordSet(execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet) =
+        executeWorkoutAction(execution.sessionId) { executions.recordSet(it, execution.id, position, ordinal, set) }
+
+    internal fun endRest(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.endRest(it, execution.id) }
+
+    internal fun completeComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.completeComponent(it, execution.id, position) }
+
+    internal fun beginReview(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.beginReview(it, execution.id) }
+
+    internal fun leaveReview(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.leaveReview(it, execution.id) }
+
+    internal suspend fun reviewData(execution: WorkoutExecution) =
+        executions.reviewData(ExecutionAccount(execution.origin, execution.ownerId), execution.id)
+
+    internal fun saveReview(execution: WorkoutExecution, edits: WorkoutReviewEdits) =
+        executeWorkoutAction(execution.sessionId) { executions.saveReview(it, execution.id, edits) }
 
     fun saveMeasurement(execution: WorkoutExecution, eventId: String, payload: JsonObject) =
         executeWorkoutAction(execution.sessionId) { account ->
@@ -182,7 +200,10 @@ class PlannerViewModel(
         val auth = active ?: return
         val previous = scheduleJob
         previous?.cancel()
-        mutableSchedule.value = ScheduleState(date, loading = true)
+        mutableSchedule.value = ScheduleState(
+            date, mutableSchedule.value.workouts.takeIf { mutableSchedule.value.date == date }.orEmpty(),
+            loading = true,
+        )
         scheduleJob = viewModelScope.launch {
             previous?.join()
             val day = ScheduleDay(origin, checkNotNull(auth.ownerId), date.toString())
