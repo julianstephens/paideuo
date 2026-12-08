@@ -28,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
@@ -344,9 +343,8 @@ private fun OverviewProgressBar(fraction: Float) {
 @Composable
 private fun DisclosureIcon(expanded: Boolean, label: String? = null) {
     Icon(
-        painterResource(R.drawable.ic_arrow_forward),
-        label,
-        Modifier.rotate(if (expanded) -90f else 90f),
+        painterResource(if (expanded) R.drawable.ic_remove else R.drawable.ic_add),
+        contentDescription = label,
     )
 }
 
