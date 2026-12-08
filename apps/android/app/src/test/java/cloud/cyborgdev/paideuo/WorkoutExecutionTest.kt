@@ -127,6 +127,56 @@ class WorkoutExecutionTest {
     }
 
     @Test
+    fun componentTransitionUsesOneBoundaryAndSurvivesProcessRecovery() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        var now = ExecutionTime(wallMs = 100_000, monotonicMs = 50_000, boot = 1)
+        try {
+            val id = database(name).useDatabase { db ->
+                db.workouts().replaceDay(day, listOf(row()))
+                val repository = ExecutionRepository(db) { now }
+                val execution = repository.open(account, "session", day.date)
+                repository.transition(account, execution.id, ExecutionState.active)
+                repository.startSection(account, execution.id, "strength", SectionTarget.Component("strength"), "Strength")
+                now = now.copy(wallMs = 161_000, monotonicMs = 111_000)
+                val cycling = repository.startSection(
+                    account, execution.id, "cycling", SectionTarget.Component("cycling"), "Cycling",
+                    previousSectionId = "strength",
+                )
+                assertEquals(61_000L, cycling.workoutElapsedAtStartMs)
+                assertEquals(
+                    cycling,
+                    repository.startSection(
+                        account, execution.id, "cycling", SectionTarget.Component("cycling"), "Cycling",
+                        previousSectionId = "strength",
+                    ),
+                )
+                assertTrue(runCatching {
+                    repository.startSection(
+                        account, execution.id, "extra", SectionTarget.Component("extra"), "Extra",
+                        previousSectionId = "strength",
+                    )
+                }.isFailure)
+                execution.id
+            }
+
+            // The wall clock changes while the app is away. The same-boot monotonic clock still advances.
+            now = now.copy(wallMs = 90_000, monotonicMs = 146_000)
+            database(name).useDatabase { db ->
+                val repository = ExecutionRepository(db) { now }
+                val recovered = checkNotNull(repository.unfinished(account).first())
+                val (strength, cycling) = repository.sections(account, id)
+                assertEquals(ExecutionState.active, recovered.state)
+                assertEquals(96_000L, recovered.elapsedAt(now))
+                assertEquals(cycling.startedAtMs, strength.stoppedAtMs)
+                assertEquals(cycling, repository.openSection(account, id).first())
+                assertEquals(35_000L, cycling.elapsedAt(recovered, now))
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun scheduleRefreshStoresTheCompletePrescriptionAndRevision() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(

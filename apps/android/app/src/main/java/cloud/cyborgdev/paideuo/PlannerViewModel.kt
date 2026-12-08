@@ -136,9 +136,12 @@ class PlannerViewModel(
         }
     }
 
-    fun startSection(execution: WorkoutExecution, key: String, label: String) =
+    fun startSection(execution: WorkoutExecution, key: String, label: String, previousSectionId: String? = null) =
         executeWorkoutAction(execution.sessionId) { account ->
-            executions.startSection(account, execution.id, UUID.randomUUID().toString(), SectionTarget.Component(key), label)
+            executions.startSection(
+                account, execution.id, UUID.randomUUID().toString(), SectionTarget.Component(key), label,
+                previousSectionId,
+            )
         }
 
     fun stopSection(execution: WorkoutExecution, section: TimerSection) =

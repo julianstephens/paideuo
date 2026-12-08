@@ -41,7 +41,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -78,11 +81,14 @@ internal fun WorkoutTimerScreen(
     val component = prescription.components.firstOrNull { componentKey != null && it.key == componentKey }
     val cues = remember(component) { component?.let(::WorkoutCues) }
     var now by remember(execution.id) { mutableStateOf(planner.executionTime()) }
-    LaunchedEffect(execution.state) {
-        now = planner.executionTime()
-        while (active) {
-            delay(250)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(execution.id, active, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now = planner.executionTime()
+            while (active) {
+                delay(250)
+                now = planner.executionTime()
+            }
         }
     }
     val view = LocalView.current
@@ -137,6 +143,8 @@ internal fun WorkoutTimerScreen(
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
     val change = { state: ExecutionState -> planner.changeExecution(execution.sessionId, execution.id, state) }
     val timedComponents = remember(prescription) { prescription.components.filter { !it.key.isNullOrBlank() } }
+    val componentIndex = timedComponents.indexOfFirst { componentKey != null && it.key == componentKey }
+    val nextComponent = timedComponents.getOrNull(componentIndex + 1).takeIf { componentIndex >= 0 }
     val elapsed = execution.elapsedAt(now) / 1000
     val phaseSeconds = phase?.let { (sectionSeconds ?: 0) - it.start }
     val phaseDuration = phase?.let { it.end - it.start }
@@ -171,7 +179,8 @@ internal fun WorkoutTimerScreen(
         },
         controls = {
             action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (nextPhase != null) Text("Next: ${nextPhase.title()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val next = nextPhase?.title() ?: nextComponent?.name
+            if (next != null) Text("Next · $next", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (active || paused) {
                 Button(
                     onClick = { change(if (active) ExecutionState.paused else ExecutionState.active) },
@@ -185,6 +194,9 @@ internal fun WorkoutTimerScreen(
                     onClick = {
                         val onlyComponent = timedComponents.singleOrNull()
                         when {
+                            openSection != null && nextComponent != null -> planner.startSection(
+                                execution, checkNotNull(nextComponent.key), nextComponent.name, openSection.id,
+                            )
                             openSection != null -> planner.stopSection(execution, openSection)
                             onlyComponent != null ->
                                 planner.startSection(execution, checkNotNull(onlyComponent.key), onlyComponent.name)
@@ -194,14 +206,38 @@ internal fun WorkoutTimerScreen(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = MaterialTheme.shapes.extraLarge,
-                ) { Text(if (openSection != null) "End section" else "Time a section") }
+                ) {
+                    Text(
+                        when {
+                            nextComponent != null -> "Next component"
+                            openSection != null -> "End section"
+                            else -> "Time a section"
+                        },
+                    )
+                }
+                if (openSection != null && timedComponents.size > 1) {
+                    TextButton(
+                        onClick = { menu = true },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Change component") }
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    timedComponents.forEach { item ->
+                    if (openSection != null && nextComponent != null) {
+                        DropdownMenuItem(
+                            text = { Text("End section") },
+                            onClick = {
+                                menu = false
+                                planner.stopSection(execution, openSection)
+                            },
+                        )
+                    }
+                    timedComponents.filter { it.key != componentKey }.forEach { item ->
                         DropdownMenuItem(
                             text = { Text(item.name) },
                             onClick = {
                                 menu = false
-                                planner.startSection(execution, checkNotNull(item.key), item.name)
+                                planner.startSection(execution, checkNotNull(item.key), item.name, openSection?.id)
                             },
                         )
                     }

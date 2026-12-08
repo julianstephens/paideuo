@@ -272,12 +272,16 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
 
     suspend fun startSection(
         account: ExecutionAccount, id: String, sectionId: String, target: SectionTarget, label: String,
+        previousSectionId: String? = null,
     ): TimerSection = database.withTransaction {
         val execution = requireExecution(account, id)
         dao.section(id, sectionId)?.let { return@withTransaction it }
-        check(execution.state == ExecutionState.active && dao.openSection(id) == null)
+        check(execution.state == ExecutionState.active) { "Resume the workout before changing components." }
+        val previous = dao.openSection(id)
+        check(previous?.id == previousSectionId) { "The active component changed. Try again." }
         val now = clock.now()
-        TimerSection(id, sectionId, target, label, now.wallMs, workoutElapsedAtStartMs = execution.elapsedAt(now))
+        val startedAt = previous?.let { stop(it, now.wallMs).stoppedAtMs } ?: now.wallMs
+        TimerSection(id, sectionId, target, label, startedAt, workoutElapsedAtStartMs = execution.elapsedAt(now))
             .also { dao.insert(it) }
     }
 
