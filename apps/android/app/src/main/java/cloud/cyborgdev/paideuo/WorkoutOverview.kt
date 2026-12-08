@@ -19,7 +19,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -110,13 +110,18 @@ internal fun WorkoutOverview(
         val flow = remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
         flow.collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else emptyList()
-    val started = remember(sections, components) {
-        sections.mapNotNull { it.componentPosition(components) }.toSet()
-    }
     val aggregate = remember(prescription, progress) { prescription.overviewProgress(progress) }
-    val elapsed = if (execution != null && execution.state != ExecutionState.ready) {
-        overviewElapsed(execution, planner)
-    } else null
+    var timeExpanded by rememberSaveable { mutableStateOf(false) }
+    val now = execution?.takeUnless { it.state == ExecutionState.ready }?.let {
+        overviewTime(it, planner, timeExpanded)
+    }
+    val activeMs = if (execution != null && now != null) execution.elapsedAt(now) else null
+    val timedWork = if (execution != null && now != null) {
+        sections.mapNotNull { section ->
+            val index = section.componentPosition(components) ?: return@mapNotNull null
+            index.takeIf { components[index].explicitTimer && section.elapsedAt(execution, now) > 0 }
+        }.toSet()
+    } else emptySet()
     val exercises = components.isNotEmpty() && components.all { it.isStrength }
     val meta = listOfNotNull(
         prescription.sessionType.value.titleLabel(),
@@ -133,23 +138,51 @@ internal fun WorkoutOverview(
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (aggregate != null || elapsed != null) {
+                    if (aggregate != null || activeMs != null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (aggregate != null) {
                                 OverviewStat("Progress", aggregate.label, Modifier.weight(1f))
                             }
-                            if (elapsed != null) {
-                                OverviewStat("Session time", formatSeconds(elapsed / 1000), Modifier.weight(1f))
+                            if (activeMs != null) {
+                                val timeModifier = Modifier.weight(1f)
+                                if (execution?.startedAtMs != null) {
+                                    Row(
+                                        timeModifier.heightIn(min = 48.dp).semantics {
+                                            stateDescription = if (timeExpanded) "Expanded" else "Collapsed"
+                                        }.clickable(
+                                            role = Role.Button,
+                                            onClickLabel = if (timeExpanded) "Hide elapsed time" else "Show elapsed time",
+                                        ) { timeExpanded = !timeExpanded },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OverviewStat("Active time", formatSeconds(activeMs / 1000), Modifier.weight(1f))
+                                        DisclosureIcon(timeExpanded)
+                                    }
+                                } else {
+                                    OverviewStat("Active time", formatSeconds(activeMs / 1000), timeModifier)
+                                }
                             }
                         }
                     }
-                    if (aggregate != null) {
-                        LinearProgressIndicator(progress = { aggregate.fraction }, modifier = Modifier.fillMaxWidth())
+                    if (aggregate != null) OverviewProgressBar(aggregate.fraction)
+                    if (timeExpanded && now != null) {
+                        execution?.wallElapsedAt(now)?.let {
+                            Text("Elapsed time · ${formatSeconds(it / 1000)}", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (activeMs != null && prescription.exceedsPlannedDuration(activeMs)) {
+                        Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
+                    }
                     if (prescription.description.isNotBlank() || prescription.notes.isNotBlank()) {
-                        TextButton(onClick = { notesExpanded = !notesExpanded }) {
-                            Text(if (notesExpanded) "Hide workout notes" else "Workout notes")
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .semantics { stateDescription = if (notesExpanded) "Expanded" else "Collapsed" }
+                                .clickable(role = Role.Button) { notesExpanded = !notesExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Workout notes", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                            DisclosureIcon(notesExpanded)
                         }
                         if (notesExpanded) {
                             if (prescription.description.isNotBlank()) Text(prescription.description)
@@ -164,7 +197,7 @@ internal fun WorkoutOverview(
             items(components.indices.toList(), key = { it }) { index ->
                 OverviewComponent(
                     components[index], progress?.component(index) ?: ComponentProgress(),
-                    current = index == position, started = index in started,
+                    current = index == position, timedWork = index in timedWork,
                     showClassification = !exercises,
                     onOpen = onSelect?.let { { it(index) } },
                     navigationEnabled = actionEnabled,
@@ -188,19 +221,23 @@ private fun OverviewStat(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun overviewElapsed(execution: WorkoutExecution, planner: PlannerViewModel): Long {
+private fun overviewTime(
+    execution: WorkoutExecution,
+    planner: PlannerViewModel,
+    showWallTime: Boolean,
+): ExecutionTime {
     var now by remember(execution.id) { mutableStateOf(planner.executionTime()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(execution.id, execution.state, lifecycle) {
+    LaunchedEffect(execution.id, execution.state, showWallTime, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now = planner.executionTime()
-            while (execution.state == ExecutionState.active) {
+            while (execution.state == ExecutionState.active || (showWallTime && execution.state == ExecutionState.paused)) {
                 delay(1000)
                 now = planner.executionTime()
             }
         }
     }
-    return execution.elapsedAt(now)
+    return now
 }
 
 @Composable
@@ -208,26 +245,16 @@ private fun OverviewComponent(
     component: PrescriptionComponent,
     result: ComponentProgress,
     current: Boolean,
-    started: Boolean,
+    timedWork: Boolean,
     showClassification: Boolean,
     onOpen: (() -> Unit)?,
     navigationEnabled: Boolean,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggle = { expanded = !expanded }
-    val status = when (result.status) {
-        ComponentStatus.Complete -> "Completed"
-        ComponentStatus.Skipped -> "Skipped"
-        ComponentStatus.Pending -> if (started || result.sets.isNotEmpty()) "In progress" else "Not started"
-    }
-    val target = component.setTarget
+    val target = component.setTarget.takeIf { component.isStrength }
     val count = result.sets.size
-    val setLabel = when {
-        component.isStrength && target != null -> "$count/$target sets"
-        count == 1 -> "1 set logged"
-        count > 1 -> "$count sets logged"
-        else -> null
-    }
+    val state = componentOverviewState(result, target, timedWork, current)
     val summary = component.summary(compact = true)
     val detailLabel = if (expanded) "Hide details" else "Show details"
     Surface(
@@ -240,7 +267,10 @@ private fun OverviewComponent(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(
                     Modifier.weight(1f).heightIn(min = 48.dp)
-                        .semantics { selected = current }
+                        .semantics {
+                            selected = current
+                            if (onOpen == null) stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        }
                         .clickable(
                             enabled = onOpen == null || navigationEnabled,
                             role = Role.Button,
@@ -251,7 +281,6 @@ private fun OverviewComponent(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(component.name, style = MaterialTheme.typography.titleMedium)
-                    val state = listOfNotNull("Current".takeIf { current }, status, setLabel).joinToString(" · ")
                     Text(state, style = MaterialTheme.typography.bodySmall)
                     if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
                     val context = listOfNotNull(
@@ -261,19 +290,15 @@ private fun OverviewComponent(
                     )
                     if (context.isNotEmpty()) Text(context.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     if (target != null && component.isStrength && count > 0) {
-                        LinearProgressIndicator(
-                            progress = { count.toFloat().div(target).coerceAtMost(1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        OverviewProgressBar(count.toFloat().div(target).coerceAtMost(1f))
                     }
                 }
                 if (onOpen != null) {
-                    IconButton(onClick = toggle) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_forward),
-                            "$detailLabel for ${component.name}",
-                            Modifier.rotate(if (expanded) -90f else 90f),
-                        )
+                    IconButton(
+                        onClick = toggle,
+                        modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                    ) {
+                        DisclosureIcon(expanded, "$detailLabel for ${component.name}")
                     }
                 }
             }
@@ -304,4 +329,45 @@ private fun OverviewComponent(
             }
         }
     }
+}
+
+@Composable
+private fun OverviewProgressBar(fraction: Float) {
+    LinearProgressIndicator(
+        progress = { fraction },
+        modifier = Modifier.fillMaxWidth(),
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
+}
+
+@Composable
+private fun DisclosureIcon(expanded: Boolean, label: String? = null) {
+    Icon(
+        painterResource(R.drawable.ic_arrow_forward),
+        label,
+        Modifier.rotate(if (expanded) -90f else 90f),
+    )
+}
+
+internal fun componentOverviewState(
+    result: ComponentProgress,
+    target: Long?,
+    timedWork: Boolean,
+    current: Boolean,
+): String {
+    val count = result.sets.size
+    val setLabel = when {
+        count == 0 -> null
+        target != null -> "$count/$target sets"
+        count == 1 -> "1 set logged"
+        else -> "$count sets logged"
+    }
+    val status = when {
+        result.status == ComponentStatus.Skipped -> "Skipped"
+        result.status == ComponentStatus.Complete || (target != null && count.toLong() >= target) -> "Completed"
+        count > 0 || timedWork -> "Partial".takeUnless { current && setLabel != null }
+        else -> "Not started"
+    }
+    return listOfNotNull("Current".takeIf { current }, status, setLabel).joinToString(" · ")
 }

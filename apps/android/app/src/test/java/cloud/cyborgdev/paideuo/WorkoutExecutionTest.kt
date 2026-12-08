@@ -296,7 +296,7 @@ class WorkoutExecutionTest {
                     "plannedDurationMin":30,"plannedIntensity":null,
                     "components":[
                         {"name":"Squat","instructions":"","durationMin":null,"classification":"strength",
-                         "targets":{"sets":2,"rest_seconds":120}},
+                         "targets":{"sets":3,"rest_seconds":120}},
                         {"key":"cycle","name":"Cycling","instructions":"","durationMin":5,"classification":"aerobic"}
                     ]
                 }"""
@@ -324,6 +324,8 @@ class WorkoutExecutionTest {
                 repository.endRest(account, id)
                 now = ExecutionTime(255_000, 205_000, 1)
                 repository.recordSet(account, id, 0, 1, set)
+                assertEquals(ComponentStatus.Pending, repository.unfinished(account).first()?.progress?.component(0)?.status)
+                repository.completeComponent(account, id, 0)
                 val strength = repository.sections(account, id).single()
                 assertEquals(15_000L, strength.closedElapsedMs)
                 repository.selectComponent(account, id, 1)

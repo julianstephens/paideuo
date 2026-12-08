@@ -47,6 +47,9 @@ data class WorkoutExecution(
 
     internal fun withProgress(progress: WorkoutProgress) = copy(progressJson = apiJson.encodeToString(progress))
 
+    internal fun wallElapsedAt(now: ExecutionTime): Long? =
+        startedAtMs?.let { ((finishedAtMs ?: now.wallMs) - it).coerceAtLeast(0) }
+
     fun elapsedAt(now: ExecutionTime): Long {
         val wall = activeWallMs ?: return elapsedMs
         val since = if (activeBoot != null && activeBoot == now.boot && activeMonotonicMs != null) {

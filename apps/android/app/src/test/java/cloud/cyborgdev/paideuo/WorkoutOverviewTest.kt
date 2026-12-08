@@ -68,4 +68,36 @@ class WorkoutOverviewTest {
         assertEquals("View results", overviewAction(review.copy(state = ExecutionState.synced), null))
         assertEquals("Start workout", overviewAction(null, null))
     }
+
+    @Test
+    fun componentStateDependsOnRecordedWorkAndSelectionIndependently() {
+        val empty = ComponentProgress(draft = StrengthSetDraft(0))
+        val partial = ComponentProgress(sets = listOf(StrengthSet(null, null, "5", null)))
+        assertEquals("Not started", componentOverviewState(empty, 5, timedWork = false, current = false))
+        assertEquals("Current · Not started", componentOverviewState(empty, 5, timedWork = false, current = true))
+        assertEquals("Current · 1/5 sets", componentOverviewState(partial, 5, timedWork = false, current = true))
+        assertEquals("Partial · 1/5 sets", componentOverviewState(partial, 5, timedWork = false, current = false))
+        assertEquals("Partial", componentOverviewState(empty, null, timedWork = true, current = false))
+        assertEquals("Completed · 1/5 sets", componentOverviewState(
+            partial.copy(status = ComponentStatus.Complete), 5, timedWork = false, current = false,
+        ))
+        assertEquals("Skipped · 1/5 sets", componentOverviewState(
+            partial.copy(status = ComponentStatus.Skipped), 5, timedWork = false, current = false,
+        ))
+    }
+
+    @Test
+    fun activeTimeExcludesPausesWhileElapsedTimeIncludesThem() {
+        val paused = WorkoutExecution(
+            "execution", "https://paideuo.example", "owner", "session", "2026-12-08", "{}", "rev",
+            state = ExecutionState.paused, elapsedMs = 60_000, startedAtMs = 100_000,
+        )
+        val now = ExecutionTime(220_000, 220_000, 1)
+        assertEquals(60_000L, paused.elapsedAt(now))
+        assertEquals(120_000L, paused.wallElapsedAt(now))
+        assertEquals(90_000L, paused.copy(finishedAtMs = 190_000).wallElapsedAt(now))
+        val planned = prescription.copy(plannedDurationMin = 1, plannedDurationMax = 2)
+        assertEquals(false, planned.exceedsPlannedDuration(120_000))
+        assertEquals(true, planned.exceedsPlannedDuration(120_001))
+    }
 }

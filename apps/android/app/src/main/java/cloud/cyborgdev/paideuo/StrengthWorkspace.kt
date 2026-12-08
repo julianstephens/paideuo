@@ -113,7 +113,7 @@ internal fun StrengthWorkspace(
                 ) { actual?.let(onCompleteSet) }
             }
         }
-        if (target == null) {
+        if (target == null || ordinal > 0) {
             TextButton(onClick = onCompleteExercise, enabled = active && !busy) { Text("Complete exercise") }
         }
         field?.let { current ->

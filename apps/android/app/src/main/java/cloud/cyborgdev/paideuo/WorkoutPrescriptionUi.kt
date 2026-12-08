@@ -1,6 +1,7 @@
 package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
+import cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot
 import java.util.Locale
 
 internal fun String.titleLabel() = replace('_', ' ').replaceFirstChar { it.titlecase(Locale.getDefault()) }
@@ -43,3 +44,6 @@ internal fun PrescriptionComponent.summary(compact: Boolean = false): String {
         target?.angleDegrees?.let { "${it.targetNumber()}°" },
     ).joinToString(" · ")
 }
+
+internal fun PrescriptionSnapshot.exceedsPlannedDuration(activeMs: Long): Boolean =
+    (plannedDurationMax ?: plannedDurationMin)?.let { it > 0 && activeMs / 60_000.0 > it } == true

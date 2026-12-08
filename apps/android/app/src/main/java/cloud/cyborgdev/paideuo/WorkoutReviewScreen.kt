@@ -67,7 +67,13 @@ internal fun WorkoutReviewScreen(
             enabled = !busy, onClick = close)
         Text(if (editing) "Review workout" else "Workout results", style = MaterialTheme.typography.headlineMedium)
         Text(execution.prescription.title, style = MaterialTheme.typography.titleLarge)
-        Text("Session duration · ${formatSeconds(execution.elapsedMs / 1000)}")
+        Text("Active time · ${formatSeconds(execution.elapsedMs / 1000)}")
+        if (execution.prescription.exceedsPlannedDuration(execution.elapsedMs)) {
+            Text(
+                "Active time exceeds the planned duration.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (!editing) {
             Text(if (execution.state == ExecutionState.synced) "Synced" else "Saved on this device · Not synced")
         }
