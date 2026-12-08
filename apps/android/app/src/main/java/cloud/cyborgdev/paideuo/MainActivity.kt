@@ -206,7 +206,7 @@ private fun Schedule(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Schedule", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             Box {
-                TextButton(onClick = { menu = true }) { Text("More") }
+                LargeIconButton(R.drawable.ic_more, "Schedule options") { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Refresh") }, enabled = !state.loading, onClick = {
                         menu = false
@@ -333,7 +333,7 @@ private fun Workout(
         else -> workout?.status?.titleLabel()
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onBack) { Text("Back to schedule") }
+        LargeIconButton(R.drawable.ic_arrow_back, "Back to schedule", onClick = onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),

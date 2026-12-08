@@ -63,7 +63,8 @@ internal fun WorkoutReviewScreen(
         Modifier.fillMaxSize().imePadding().verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(onClick = close, enabled = !busy) { Text(if (editing) "Back to workout" else "Back") }
+        LargeIconButton(R.drawable.ic_arrow_back, if (editing) "Back to workout" else "Back to overview",
+            enabled = !busy, onClick = close)
         Text(if (editing) "Review workout" else "Workout results", style = MaterialTheme.typography.headlineMedium)
         Text(execution.prescription.title, style = MaterialTheme.typography.titleLarge)
         Text("Session duration · ${formatSeconds(execution.elapsedMs / 1000)}")

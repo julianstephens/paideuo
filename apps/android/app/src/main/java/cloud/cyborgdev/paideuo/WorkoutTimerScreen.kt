@@ -38,8 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -147,7 +145,7 @@ internal fun WorkoutTimerScreen(
             if (!busy && action?.error != null) pendingJump = null
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = close) { Text("Back to workout") }
+            LargeIconButton(R.drawable.ic_arrow_back, "Back to workout", onClick = close)
             action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val jump: ((Int) -> Unit)? = if (busy) null else { index ->
                 if (index == position) close()
@@ -182,10 +180,10 @@ internal fun WorkoutTimerScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
+            LargeIconButton(R.drawable.ic_arrow_back, "Back to overview", onClick = onBack)
             Spacer(Modifier.weight(1f))
             Box {
-                TextButton(onClick = { menu = true }) { Text("More") }
+                LargeIconButton(R.drawable.ic_more, "Workout options") { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Reset workout") }, enabled = !busy, onClick = {
                         menu = false
@@ -244,21 +242,32 @@ internal fun WorkoutTimerScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val label = if (components.all { it.isStrength }) "Next exercise" else "Next component"
-                TextButton(onClick = { planner.selectComponent(execution, position - 1) },
-                    enabled = !busy && position > 0) { Text("Previous") }
-                TextButton(onClick = { planner.selectComponent(execution, position + 1) },
-                    enabled = !busy && position < components.lastIndex) { Text(label) }
+                val label = if (components.all { it.isStrength }) "exercise" else "component"
+                LargeIconButton(R.drawable.ic_arrow_back, "Previous $label", enabled = !busy && position > 0) {
+                    planner.selectComponent(execution, position - 1)
+                }
+                LargeIconButton(R.drawable.ic_arrow_forward, "Next $label",
+                    enabled = !busy && position < components.lastIndex) {
+                    planner.selectComponent(execution, position + 1)
+                }
             }
         }
         action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TextButton(onClick = { overview = true }, modifier = Modifier.weight(1f)) { Text("Workout overview") }
-            TextButton(enabled = !busy, onClick = {
+            LargeIconButton(
+                if (active) R.drawable.ic_pause else R.drawable.ic_play,
+                if (active) "Pause workout" else "Resume workout",
+                enabled = !busy,
+            ) {
                 planner.changeExecution(execution.sessionId, execution.id,
                     if (active) ExecutionState.paused else ExecutionState.active, execution.scheduledDate)
-            }) { Text(if (active) "Pause" else "Resume") }
+            }
             TextButton(enabled = !busy, onClick = { planner.beginReview(execution) }) { Text("Finish") }
         }
     }
@@ -309,12 +318,9 @@ private fun MeasurementScreen(
         controls = {
             if (prompt.cue.power) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = { watts = ((power ?: 0) - 5).coerceAtLeast(0).toString() },
-                        modifier = Modifier.heightIn(min = 56.dp).semantics { contentDescription = "Decrease watts" },
-                        enabled = !busy,
-                        shape = MaterialTheme.shapes.extraLarge,
-                    ) { Text("−") }
+                    LargeIconButton(R.drawable.ic_remove, "Decrease watts", enabled = !busy) {
+                        watts = ((power ?: 0) - 5).coerceAtLeast(0).toString()
+                    }
                     OutlinedTextField(
                         value = watts,
                         onValueChange = { watts = it },
@@ -325,12 +331,9 @@ private fun MeasurementScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                     )
-                    OutlinedButton(
-                        onClick = { watts = ((power ?: 0) + 5).coerceAtMost(10_000).toString() },
-                        modifier = Modifier.heightIn(min = 56.dp).semantics { contentDescription = "Increase watts" },
-                        enabled = !busy,
-                        shape = MaterialTheme.shapes.extraLarge,
-                    ) { Text("+") }
+                    LargeIconButton(R.drawable.ic_add, "Increase watts", enabled = !busy) {
+                        watts = ((power ?: 0) + 5).coerceAtMost(10_000).toString()
+                    }
                 }
             }
             if (prompt.cue.talk) {
