@@ -7,6 +7,11 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
+import kotlinx.serialization.json.decodeFromJsonElement
 
 @Entity(primaryKeys = ["origin", "ownerId", "date", "sessionId"])
 data class CachedWorkout(
@@ -21,6 +26,8 @@ data class CachedWorkout(
     val durationMax: Long?,
     val description: String,
     val notes: String,
+    val prescriptionJson: String? = null,
+    val revision: String? = null,
 )
 
 data class ScheduleDay(val origin: String, val ownerId: String, val date: String)
@@ -46,21 +53,36 @@ abstract class WorkoutDao {
     abstract suspend fun clearAccount(origin: String, owner: String)
 }
 
-@Database(entities = [CachedWorkout::class], version = 1)
+val SCHEDULE_MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE CachedWorkout ADD COLUMN prescriptionJson TEXT")
+        db.execSQL("ALTER TABLE CachedWorkout ADD COLUMN revision TEXT")
+        for (statement in executionSchema) db.execSQL(statement)
+    }
+}
+
+@Database(
+    entities = [CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class],
+    version = 2,
+)
+@TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
+    abstract fun executions(): ExecutionDao
 }
 
 class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDao) {
     suspend fun refresh(day: ScheduleDay, token: String): List<CachedWorkout> {
         val workouts = api.schedule(token, day.date, day.date)
-            .filter { it.scheduledDate == day.date }
-            .mapIndexed { position, session ->
+            .map { apiJson.decodeFromJsonElement<CalendarSession>(it) to it }
+            .filter { (session, _) -> session.scheduledDate == day.date }
+            .mapIndexed { position, (session, payload) ->
                 val prescription = session.prescription
                 CachedWorkout(
                     day.origin, day.ownerId, day.date, session.id, position, prescription.title,
                     session.status.value, prescription.plannedDurationMin, prescription.plannedDurationMax,
                     prescription.description, prescription.notes,
+                    payload.getValue("prescription").toString(), session.revision,
                 )
             }
         dao.replaceDay(day, workouts)

@@ -2,6 +2,7 @@ package cloud.cyborgdev.paideuo
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -25,17 +26,27 @@ data class ScheduleState(
     val error: Boolean = false,
 )
 
+data class ExecutionActionState(
+    val sessionId: String? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+)
+
 class PlannerViewModel(
     private val origin: String,
     private val api: PaideuoApi,
     private val tokens: TokenStore,
     private val repository: ScheduleRepository,
+    private val executions: ExecutionRepository,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
     private val mutableSchedule = MutableStateFlow(ScheduleState())
     val schedule = mutableSchedule.asStateFlow()
-    private var active: AuthResponse? = null
+    private var active: SavedSession? = null
+    private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
+    val executionAction = mutableExecutionAction.asStateFlow()
+    private var executionJob: Job? = null
     private var authJob: Job? = null
     private var scheduleJob: Job? = null
 
@@ -48,11 +59,16 @@ class PlannerViewModel(
         mutableSession.value = SessionState.Checking
         authJob = viewModelScope.launch {
             try {
-                val token = tokens.read()
-                if (token == null) {
+                val saved = tokens.read()
+                if (saved == null) {
                     mutableSession.value = SessionState.SignedOut()
                 } else {
-                    activate(api.refresh(token))
+                    try {
+                        activate(api.refresh(saved.token))
+                    } catch (error: IOException) {
+                        if (saved.ownerId == null) throw error
+                        activateLocal(saved)
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -87,10 +103,44 @@ class PlannerViewModel(
     }
 
     private suspend fun activate(auth: AuthResponse) {
-        tokens.save(auth.token)
-        active = auth
-        mutableSession.value = SessionState.SignedIn(auth.record.id)
+        val saved = SavedSession(auth.token, auth.record.id)
+        tokens.save(saved)
+        activateLocal(saved)
+    }
+
+    private fun activateLocal(saved: SavedSession) {
+        active = saved
+        mutableSession.value = SessionState.SignedIn(checkNotNull(saved.ownerId))
         load(LocalDate.now())
+    }
+
+    fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
+
+    fun execution(ownerId: String, sessionId: String) =
+        executions.session(ExecutionAccount(origin, ownerId), sessionId)
+
+    fun executionTime() = executions.now()
+
+    fun changeExecution(sessionId: String, executionId: String?, state: ExecutionState) {
+        val ownerId = active?.ownerId ?: return
+        if (executionJob?.isActive == true) return
+        val account = ExecutionAccount(origin, ownerId)
+        val date = mutableSchedule.value.date.toString()
+        mutableExecutionAction.value = ExecutionActionState(sessionId, busy = true)
+        executionJob = viewModelScope.launch {
+            try {
+                val id = executionId ?: executions.open(account, sessionId, date).id
+                executions.transition(account, id, state)
+                mutableExecutionAction.value = ExecutionActionState()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val message = if (error is IllegalStateException) error.message else null
+                mutableExecutionAction.value = ExecutionActionState(
+                    sessionId, error = message ?: "Could not save the workout. Try again.",
+                )
+            }
+        }
     }
 
     fun load(date: LocalDate = mutableSchedule.value.date) {
@@ -100,7 +150,7 @@ class PlannerViewModel(
         mutableSchedule.value = ScheduleState(date, loading = true)
         scheduleJob = viewModelScope.launch {
             previous?.join()
-            val day = ScheduleDay(origin, auth.record.id, date.toString())
+            val day = ScheduleDay(origin, checkNotNull(auth.ownerId), date.toString())
             try {
                 mutableSchedule.value = ScheduleState(date, repository.refresh(day, auth.token))
             } catch (error: CancellationException) {
@@ -125,13 +175,17 @@ class PlannerViewModel(
     fun signOut() = endSession()
 
     private fun endSession(message: String? = null) {
-        val ownerId = active?.record?.id ?: return
+        val ownerId = active?.ownerId ?: return
         active = null
         mutableSession.value = SessionState.Checking
         mutableSchedule.value = ScheduleState()
         val previous = scheduleJob
+        val execution = executionJob
+        mutableExecutionAction.value = ExecutionActionState()
         authJob = viewModelScope.launch {
             previous?.cancelAndJoin()
+            execution?.cancelAndJoin()
+            mutableExecutionAction.value = ExecutionActionState()
             tokens.clear()
             val notice = try {
                 repository.clearAccount(origin, ownerId)

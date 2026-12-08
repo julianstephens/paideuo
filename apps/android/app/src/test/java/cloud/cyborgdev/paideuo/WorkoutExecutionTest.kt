@@ -1,0 +1,178 @@
+package cloud.cyborgdev.paideuo
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WorkoutExecutionTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val account = ExecutionAccount("https://paideuo.example", "owner")
+    private val day = ScheduleDay(account.origin, account.ownerId, "2026-12-07")
+
+    @Test
+    fun upgradesVersionOneAndPreservesTheCachedSchedule() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+                old.execSQL(
+                    """CREATE TABLE CachedWorkout (
+                        origin TEXT NOT NULL, ownerId TEXT NOT NULL, date TEXT NOT NULL,
+                        sessionId TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL,
+                        status TEXT NOT NULL, durationMin INTEGER, durationMax INTEGER,
+                        description TEXT NOT NULL, notes TEXT NOT NULL,
+                        PRIMARY KEY (origin, ownerId, date, sessionId))""",
+                )
+                old.execSQL(
+                    "INSERT INTO CachedWorkout VALUES (?, ?, ?, 'session', 0, 'Saved', 'planned', 45, 60, '', '')",
+                    arrayOf(day.origin, day.ownerId, day.date),
+                )
+                old.version = 1
+            }
+            database(name).useDatabase { db ->
+                val workout = db.workouts().readDay(day.origin, day.ownerId, day.date).single()
+                assertEquals("Saved", workout.title)
+                assertNull(workout.prescriptionJson)
+                assertNull(workout.revision)
+                val repository = ExecutionRepository(db) { ExecutionTime(0, 0, 1) }
+                assertTrue(runCatching { repository.open(account, "session", day.date) }.isFailure)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun restoresAnActiveWorkoutAndItsEventsAfterDatabaseReopen() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        var now = ExecutionTime(wallMs = 100_000, monotonicMs = 50_000, boot = 1)
+        val clock = ExecutionClock { now }
+        try {
+            val execution = database(name).useDatabase { db ->
+                val workouts = db.workouts()
+                workouts.replaceDay(day, listOf(row(), row(sessionId = "other")))
+                val repository = ExecutionRepository(db, clock)
+                val ready = coroutineScope {
+                    val first = async { repository.open(account, "session", day.date) }
+                    val second = async { repository.open(account, "session", day.date) }
+                    first.await().also { assertEquals(it.id, second.await().id) }
+                }
+                assertEquals(ExecutionState.ready, ready.state)
+                assertTrue(runCatching { repository.open(account, "other", day.date) }.isFailure)
+                val active = repository.transition(account, ready.id, ExecutionState.active)
+                now = now.copy(wallMs = 102_000, monotonicMs = 52_000)
+                repository.startSection(account, ready.id, "section", SectionTarget.Component("warmup"), "Warm up")
+                repository.record(account, ready.id, "sample", now.wallMs, "rpm", JsonPrimitive(72))
+                workouts.replaceDay(day, listOf(row().copy(revision = "rev-2", prescriptionJson = snapshot("Revised"))))
+                workouts.clearAccount(day.origin, day.ownerId)
+                active
+            }
+
+            now = ExecutionTime(wallMs = 111_000, monotonicMs = 500, boot = 2)
+            database(name).useDatabase { db ->
+                val repository = ExecutionRepository(db, clock)
+                val restored = checkNotNull(repository.unfinished(account).first())
+                assertEquals(execution, restored)
+                assertEquals("rev-1", restored.revision)
+                assertEquals("Original", restored.prescription.title)
+                assertEquals("warmup", restored.prescription.components.single().key)
+                assertEquals(11_000L, restored.elapsedAt(now))
+                assertNull(repository.unfinished(account.copy(ownerId = "someone-else")).first())
+                assertNull(repository.unfinished(account.copy(origin = "https://staging.example")).first())
+                assertTrue(runCatching { repository.pending(account.copy(ownerId = "other"), restored.id) }.isFailure)
+
+                assertNull(repository.sections(account, restored.id).single().stoppedAtMs)
+                val paused = repository.transition(account, restored.id, ExecutionState.paused)
+                assertEquals(paused, repository.transition(account, restored.id, ExecutionState.paused))
+                val section = repository.sections(account, restored.id).single()
+                assertEquals(SectionTarget.Component("warmup"), section.target)
+                assertEquals(111_000L, section.stoppedAtMs)
+                now = now.copy(wallMs = 121_000, monotonicMs = 10_500)
+                assertEquals(11_000L, paused.elapsedAt(now))
+                repository.record(account, restored.id, "sample", now.wallMs, "rpm", JsonPrimitive(90))
+                assertEquals(JsonPrimitive(72), repository.pending(account, restored.id).single().payload)
+                repository.transition(account, restored.id, ExecutionState.active)
+                now = now.copy(wallMs = 118_000, monotonicMs = 12_500)
+                val finished = repository.transition(account, restored.id, ExecutionState.finished)
+                assertEquals(13_000L, finished.elapsedMs)
+                assertNull(repository.unfinished(account).first())
+                assertNotNull(repository.session(account, "session").first())
+                assertEquals(1, repository.pending(account, restored.id).size)
+                assertTrue(runCatching { repository.transition(account, restored.id, ExecutionState.active) }.isFailure)
+                assertTrue(runCatching { repository.transition(account, restored.id, ExecutionState.synced) }.isFailure)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun scheduleRefreshStoresTheCompletePrescriptionAndRevision() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setHeader("Content-Type", "application/json").setBody(
+                    """[{
+                        "id":"session","scheduledDate":"${day.date}","originalDate":"${day.date}",
+                        "timezone":"UTC","manuallyMoved":false,"programId":null,"programName":null,
+                        "status":"planned","revision":"rev-1","completion":null,"componentResults":[],
+                        "sessionLoad":null,"prescription":${snapshot("Original")}
+                    }]""",
+                ),
+            )
+            Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build().useDatabase { db ->
+                val schedule = ScheduleRepository(createPaideuoApi(server.url("/").toString()), db.workouts())
+                schedule.refresh(day, "token")
+                val executions = ExecutionRepository(db) { ExecutionTime(0, 0, 1) }
+                val execution = executions.open(account, "session", day.date)
+                assertEquals("rev-1", execution.revision)
+                val component = execution.prescription.components.single()
+                assertEquals("Warm up", component.name)
+                assertEquals(5, component.samplingProtocol?.intervalMinutes)
+                val savedSnapshot = apiJson.parseToJsonElement(execution.prescriptionJson).jsonObject
+                assertEquals(JsonPrimitive(true), savedSnapshot["futureField"])
+            }
+        }
+    }
+
+    private inline fun <T> ScheduleDatabase.useDatabase(block: (ScheduleDatabase) -> T): T =
+        try {
+            block(this)
+        } finally {
+            close()
+        }
+
+    private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
+        .addMigrations(SCHEDULE_MIGRATION_1_2).build()
+
+    private fun row(sessionId: String = "session") = CachedWorkout(
+        day.origin, day.ownerId, day.date, sessionId, 0, "Original", "planned", 45, null, "", "",
+        snapshot("Original"), "rev-1",
+    )
+
+    private fun snapshot(title: String) = """{
+        "title":"$title","sessionType":"climbing","description":"","notes":"",
+        "plannedDurationMin":45,"plannedIntensity":null,"futureField":true,
+        "components":[{
+            "key":"warmup","name":"Warm up","instructions":"","durationMin":null,
+            "samplingProtocol":{"kind":"walking","intervalMinutes":5}
+        }]
+    }"""
+}

@@ -16,6 +16,9 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@kotlinx.serialization.Serializable
+data class SavedSession(val token: String, val ownerId: String? = null)
+
 class TokenStore(context: Context, private val origin: String) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "paideuo-session"))
     private val alias = "paideuo-session-key"
@@ -39,14 +42,16 @@ class TokenStore(context: Context, private val origin: String) {
         }
     }
 
-    suspend fun read(): String? = withContext(Dispatchers.IO) {
+    suspend fun read(): SavedSession? = withContext(Dispatchers.IO) {
         try {
             val bytes = file.readFully()
             requireCiphertext(bytes)
             Cipher.getInstance("AES/GCM/NoPadding").run {
                 init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
                 updateAAD(origin.encodeToByteArray())
-                doFinal(bytes, 12, bytes.size - 12).decodeToString()
+                val plaintext = doFinal(bytes, 12, bytes.size - 12).decodeToString()
+                if (plaintext.startsWith("{")) apiJson.decodeFromString<SavedSession>(plaintext)
+                else SavedSession(plaintext)
             }
         } catch (_: FileNotFoundException) {
             null
@@ -56,11 +61,11 @@ class TokenStore(context: Context, private val origin: String) {
         }
     }
 
-    suspend fun save(token: String) = withContext(Dispatchers.IO) {
+    suspend fun save(session: SavedSession) = withContext(Dispatchers.IO) {
         val ciphertext = Cipher.getInstance("AES/GCM/NoPadding").run {
             init(Cipher.ENCRYPT_MODE, key())
             updateAAD(origin.encodeToByteArray())
-            iv + doFinal(token.encodeToByteArray())
+            iv + doFinal(apiJson.encodeToString(SavedSession.serializer(), session).encodeToByteArray())
         }
         val output = file.startWrite()
         try {
