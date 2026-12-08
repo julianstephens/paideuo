@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +21,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,7 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -144,6 +151,11 @@ internal fun WorkoutTimerScreen(
             if (pendingJump == position) close()
             if (!busy && action?.error != null) pendingJump = null
         }
+        val allSections by remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val inProgress = remember(allSections, components) {
+            allSections.mapNotNull { it.componentPosition(components) }.toSet()
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LargeIconButton(R.drawable.ic_arrow_back, "Back to workout", onClick = close)
             action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -154,7 +166,7 @@ internal fun WorkoutTimerScreen(
                     planner.selectComponent(execution, index)
                 }
             }
-            PrescriptionOverview(prescription, progress, position, jump)
+            PrescriptionOverview(prescription, progress, position, jump, inProgress = inProgress)
         }
         return
     }
@@ -175,34 +187,29 @@ internal fun WorkoutTimerScreen(
     var menu by rememberSaveable(execution.id) { mutableStateOf(false) }
     var confirmReset by rememberSaveable(execution.id) { mutableStateOf(false) }
     val scroll = key(execution.id, position) { rememberScrollState() }
-    Column(
-        Modifier.fillMaxSize().imePadding().verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LargeIconButton(R.drawable.ic_arrow_back, "Back to overview", onClick = onBack)
-            Spacer(Modifier.weight(1f))
-            Box {
-                LargeIconButton(R.drawable.ic_more, "Workout options") { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Reset workout") }, enabled = !busy, onClick = {
-                        menu = false
-                        confirmReset = true
-                    })
-                }
+    val exercises = components.all { it.isStrength }
+    Column(Modifier.fillMaxSize().imePadding().padding(4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to workout" }) {
+                Icon(painterResource(R.drawable.ic_arrow_back), null)
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(prescription.title, style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    prescription.title.uppercase(Locale.getDefault()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (component != null) {
-                    val label = if (components.all { it.isStrength }) "Exercise" else "Component"
-                    Text("$label ${position + 1} of ${components.size}", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(if (active) "Session" else "Session paused", style = MaterialTheme.typography.labelMedium)
-                Text(formatSeconds(elapsed / 1000), style = MaterialTheme.typography.titleLarge)
+                Text(if (active) "ELAPSED" else "PAUSED", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(formatSeconds(elapsed / 1000), style = MaterialTheme.typography.headlineSmall)
             }
         }
         if (component != null) {
@@ -210,65 +217,105 @@ internal fun WorkoutTimerScreen(
                 progress = { (position + 1).toFloat() / components.size },
                 modifier = Modifier.fillMaxWidth(),
             )
-            key(position) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(component.name, style = MaterialTheme.typography.headlineMedium)
-                    val summary = component.summary()
-                    if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (component.instructions.isNotBlank()) Text(component.instructions)
-                }
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (component != null) {
                 val result = progress.component(position)
                 val enabled = active && !busy
-                when {
-                    result.status == ComponentStatus.Complete ->
-                        Text("Completed", style = MaterialTheme.typography.titleMedium)
-                    result.status == ComponentStatus.Skipped ->
-                        Text("Skipped", style = MaterialTheme.typography.titleMedium)
-                    component.isStrength -> StrengthControls(
-                        execution.id, position, component, result, enabled,
-                        restMs = ((progress.restUntilMs ?: 0) - elapsed).coerceAtLeast(0),
-                        onSet = { planner.recordSet(execution, position, result.sets.size, it) },
-                        onEndRest = { planner.endRest(execution) },
-                        onComplete = { planner.completeComponent(execution, position) },
-                    )
-                    component.explicitTimer -> TimedControls(
-                        component, cues?.phases.orEmpty(), sectionMs, enabled,
-                        onStart = { planner.startComponent(execution, position) },
-                        onComplete = { planner.completeComponent(execution, position) },
-                    )
-                    else -> WorkoutPrimaryButton("Complete component", enabled) {
-                        planner.completeComponent(execution, position)
+                val restMs = ((progress.restUntilMs ?: 0) - elapsed).coerceAtLeast(0)
+                key(position) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(component.name, style = MaterialTheme.typography.headlineMedium)
+                        val summary = component.summary()
+                        if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (component.instructions.isNotBlank()) Text(component.instructions)
                     }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val label = if (components.all { it.isStrength }) "exercise" else "component"
-                LargeIconButton(R.drawable.ic_arrow_back, "Previous $label", enabled = !busy && position > 0) {
-                    planner.selectComponent(execution, position - 1)
-                }
-                LargeIconButton(R.drawable.ic_arrow_forward, "Next $label",
-                    enabled = !busy && position < components.lastIndex) {
-                    planner.selectComponent(execution, position + 1)
+                    when {
+                        component.isStrength -> {
+                            var draft by remember(execution.id, position, result.sets.size) {
+                                mutableStateOf(component.nextSetDraft(result))
+                            }
+                            StrengthWorkspace(
+                                component, result, draft, active, busy, restMs, action?.error,
+                                onDraft = {
+                                    draft = it
+                                    planner.saveSetDraft(execution, position, it)
+                                },
+                                onEdit = { ordinal, set, done -> planner.editSet(execution, position, ordinal, set, done) },
+                                onEndRest = { planner.endRest(execution) },
+                                onCompleteSet = { planner.recordSet(execution, position, result.sets.size, it) },
+                                onCompleteExercise = { planner.completeComponent(execution, position) },
+                            )
+                        }
+                        result.status == ComponentStatus.Complete ->
+                            Text("Completed", style = MaterialTheme.typography.titleMedium)
+                        result.status == ComponentStatus.Skipped ->
+                            Text("Skipped", style = MaterialTheme.typography.titleMedium)
+                        component.explicitTimer -> {
+                            TimedControls(component, cues?.phases.orEmpty(), sectionMs)
+                            if (sectionMs == null) {
+                                WorkoutPrimaryButton("Start", enabled) { planner.startComponent(execution, position) }
+                            } else {
+                                WorkoutPrimaryButton("Complete component", enabled) {
+                                    planner.completeComponent(execution, position)
+                                }
+                            }
+                        }
+                        else -> WorkoutPrimaryButton("Complete component", enabled) {
+                            planner.completeComponent(execution, position)
+                        }
+                    }
                 }
             }
         }
         action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        HorizontalDivider()
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = { overview = true }, modifier = Modifier.weight(1f)) { Text("Workout overview") }
-            LargeIconButton(
-                if (active) R.drawable.ic_pause else R.drawable.ic_play,
-                if (active) "Pause workout" else "Resume workout",
-                enabled = !busy,
-            ) {
-                planner.changeExecution(execution.sessionId, execution.id,
-                    if (active) ExecutionState.paused else ExecutionState.active, execution.scheduledDate)
+        if (!active) {
+            WorkoutPrimaryButton("Resume workout", !busy) {
+                planner.changeExecution(execution.sessionId, execution.id, ExecutionState.active, execution.scheduledDate)
             }
-            TextButton(enabled = !busy, onClick = { planner.beginReview(execution) }) { Text("Finish") }
+        }
+        if (component != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(enabled = !busy && position > 0, onClick = { planner.selectComponent(execution, position - 1) }) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("Previous")
+                }
+                TextButton(enabled = !busy && position < components.lastIndex,
+                    onClick = { planner.selectComponent(execution, position + 1) }) {
+                    Text("Next ${if (exercises) "exercise" else "component"}")
+                    Spacer(Modifier.size(4.dp))
+                    Icon(painterResource(R.drawable.ic_arrow_forward), null, Modifier.size(18.dp))
+                }
+            }
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { overview = true }) { Text("Overview") }
+            Box {
+                TextButton(onClick = { menu = true }) { Text("Session options") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (active) {
+                        DropdownMenuItem(text = { Text("Pause workout") }, enabled = !busy, onClick = {
+                            menu = false
+                            planner.changeExecution(execution.sessionId, execution.id,
+                                ExecutionState.paused, execution.scheduledDate)
+                        })
+                    }
+                    DropdownMenuItem(text = { Text("Finish workout") }, enabled = !busy, onClick = {
+                        menu = false
+                        planner.beginReview(execution)
+                    })
+                    DropdownMenuItem(text = { Text("Reset workout") }, enabled = !busy, onClick = {
+                        menu = false
+                        confirmReset = true
+                    })
+                }
+            }
         }
     }
     if (confirmReset) {

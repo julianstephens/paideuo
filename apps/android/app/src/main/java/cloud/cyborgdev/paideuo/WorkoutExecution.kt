@@ -186,6 +186,12 @@ interface ExecutionDao {
     """)
     fun observeDay(origin: String, owner: String, date: String): Flow<List<WorkoutExecution>>
 
+    @Query("""
+        SELECT TimerSection.* FROM TimerSection JOIN WorkoutExecution ON WorkoutExecution.id = executionId
+        WHERE origin = :origin AND ownerId = :owner AND executionId = :id
+    """)
+    fun observeSections(origin: String, owner: String, id: String): Flow<List<TimerSection>>
+
     @Query("SELECT * FROM TimerSection WHERE executionId = :id ORDER BY startedAtMs, rowid")
     suspend fun sections(id: String): List<TimerSection>
 
@@ -239,6 +245,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
 
     fun openSection(account: ExecutionAccount, id: String) =
         dao.observeOpenSection(account.origin, account.ownerId, id)
+
+    fun observedSections(account: ExecutionAccount, id: String) =
+        dao.observeSections(account.origin, account.ownerId, id)
 
     fun measurementIds(account: ExecutionAccount, id: String) =
         dao.observeMeasurementIds(account.origin, account.ownerId, id)
@@ -337,6 +346,35 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             dao.update(execution.withProgress(progress.copy(selected = position)))
         }
 
+    internal suspend fun saveSetDraft(
+        account: ExecutionAccount, id: String, position: Int, draft: StrengthSetDraft,
+    ) = database.withTransaction {
+        val execution = requireOpenExecution(account, id)
+        check(execution.prescription.components.getOrNull(position)?.isStrength == true)
+        val progress = execution.progress
+        val result = progress.component(position)
+        if (result.status != ComponentStatus.Pending || draft.ordinal < result.sets.size) return@withTransaction
+        check(draft.ordinal == result.sets.size)
+        if (result.draft == draft) return@withTransaction
+        dao.update(execution.withProgress(progress.copy(
+            components = progress.components + (position to result.copy(draft = draft)),
+        )))
+    }
+
+    internal suspend fun editSet(
+        account: ExecutionAccount, id: String, position: Int, ordinal: Int, set: StrengthSet,
+    ) = database.withTransaction {
+        val execution = requireOpenExecution(account, id)
+        check(execution.prescription.components.getOrNull(position)?.isStrength == true)
+        val progress = execution.progress
+        val result = progress.component(position)
+        check(ordinal in result.sets.indices && set.isValid()) { "Check the set values." }
+        val sets = result.sets.toMutableList().apply { this[ordinal] = set }
+        dao.update(execution.withProgress(progress.copy(
+            components = progress.components + (position to result.copy(sets = sets)),
+        )))
+    }
+
     internal suspend fun recordSet(
         account: ExecutionAccount, id: String, position: Int, ordinal: Int, set: StrengthSet,
     ) = database.withTransaction {
@@ -379,7 +417,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             section?.let { stop(it, execution, clock.now()) }
             dao.update(execution.withProgress(progress.copy(
                 selected = position,
-                components = progress.components + (position to result.copy(status = ComponentStatus.Complete)),
+                components = progress.components + (position to result.copy(status = ComponentStatus.Complete, draft = null)),
                 restUntilMs = null,
             )))
         }
@@ -425,7 +463,8 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             }
             val finished = transition(account, id, ExecutionState.finished)
             dao.update(finished.withProgress(progress.copy(
-                components = edits.components, notes = edits.notes, reviewing = false, restUntilMs = null,
+                components = edits.components.mapValues { (_, result) -> result.copy(draft = null) },
+                notes = edits.notes, reviewing = false, restUntilMs = null,
             )))
         }
 

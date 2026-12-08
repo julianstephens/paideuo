@@ -317,6 +317,7 @@ class WorkoutExecutionTest {
                 val repository = ExecutionRepository(db, clock)
                 val paused = checkNotNull(repository.unfinished(account).first())
                 assertEquals(listOf(set), paused.progress.component(0).sets)
+                assertNull(paused.progress.component(0).draft)
                 assertEquals(120_000L, checkNotNull(paused.progress.restUntilMs) - paused.elapsedAt(now))
                 repository.transition(account, id, ExecutionState.active, selectForExecution = true)
                 assertTrue(runCatching { repository.recordSet(account, id, 0, 1, set) }.isFailure)
@@ -353,6 +354,66 @@ class WorkoutExecutionTest {
                 assertEquals(edits.components, finished.progress.components)
                 assertEquals(corrected, repository.pending(account, id).single().payload)
                 assertEquals(2, repository.sections(account, id).size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun recordsCorrectsAndRecoversStrengthSetDrafts() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        var now = ExecutionTime(100_000, 50_000, 1)
+        val clock = ExecutionClock { now }
+        val first = StrengthSet(135.0, "lb", "5", 7.0)
+        try {
+            val id = database(name).useDatabase { db ->
+                val prescription = """{
+                    "title":"Strength basics","sessionType":"strength","description":"","notes":"",
+                    "plannedDurationMin":30,"plannedIntensity":null,
+                    "components":[
+                        {"name":"Back Squat","instructions":"","durationMin":null,"classification":"strength",
+                         "targets":{"sets":5,"reps":"5","load":{"value":100.0,"unit":"lb"},"rest_seconds":60}},
+                        {"name":"Bench","instructions":"","durationMin":null,"classification":"strength",
+                         "targets":{"reps":"8"}}
+                    ]
+                }"""
+                db.workouts().replaceDay(day, listOf(row().copy(prescriptionJson = prescription)))
+                val repository = ExecutionRepository(db, clock)
+                val ready = repository.open(account, "session", day.date)
+                repository.transition(account, ready.id, ExecutionState.active, selectForExecution = true)
+
+                repository.saveSetDraft(account, ready.id, 0, StrengthSetDraft(0, load = "135", reps = "5", rpe = "7"))
+                now = ExecutionTime(110_000, 60_000, 1)
+                coroutineScope {
+                    repeat(2) { async { repository.recordSet(account, ready.id, 0, 0, first) } }
+                }
+                repository.recordSet(account, ready.id, 0, 0, first.copy(load = 999.0))
+                val logged = checkNotNull(repository.unfinished(account).first()).progress.component(0)
+                assertEquals(listOf(first), logged.sets)
+                assertNull(logged.draft)
+
+                repository.editSet(account, ready.id, 0, 0, first.copy(load = 140.0))
+                assertTrue(runCatching { repository.editSet(account, ready.id, 0, 1, first) }.isFailure)
+                repository.saveSetDraft(account, ready.id, 0, StrengthSetDraft(1, load = "150", reps = ""))
+                repository.endRest(account, ready.id)
+                repository.selectComponent(account, ready.id, 1)
+                repository.transition(account, ready.id, ExecutionState.paused)
+                ready.id
+            }
+
+            now = ExecutionTime(200_000, 150_000, 1)
+            database(name).useDatabase { db ->
+                val repository = ExecutionRepository(db, clock)
+                val restored = checkNotNull(repository.unfinished(account).first())
+                assertEquals(ExecutionState.paused, restored.state)
+                assertEquals(1, restored.progress.selected)
+                val squat = restored.progress.component(0)
+                assertEquals(listOf(first.copy(load = 140.0)), squat.sets)
+                assertEquals(ComponentStatus.Pending, squat.status)
+                assertEquals(StrengthSetDraft(1, load = "150", reps = ""), squat.draft)
+                val open = repository.sections(account, restored.id).single { it.stoppedAtMs == null }
+                assertEquals(1, open.position)
             }
         } finally {
             context.deleteDatabase(name)

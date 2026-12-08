@@ -14,11 +14,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,48 +32,6 @@ internal fun WorkoutPrimaryButton(label: String, enabled: Boolean, onClick: () -
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         shape = MaterialTheme.shapes.medium,
     ) { Text(label) }
-}
-
-@Composable
-internal fun StrengthControls(
-    executionId: String,
-    position: Int,
-    component: PrescriptionComponent,
-    result: ComponentProgress,
-    enabled: Boolean,
-    restMs: Long,
-    onSet: (StrengthSet) -> Unit,
-    onEndRest: () -> Unit,
-    onComplete: () -> Unit,
-) {
-    val target = component.targets
-    val targetRpe = target?.intensity?.let { it.value ?: it.min?.takeIf { min -> min == it.max } }
-    val concreteReps = target?.reps?.takeIf { it.toIntOrNull() != null }
-    val defaults = StrengthSet(target?.load?.value, target?.load?.unit, concreteReps, targetRpe)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Text(
-            "Set ${result.sets.size + 1}" + (component.setTarget?.let { " of $it" } ?: ""),
-            style = MaterialTheme.typography.titleLarge,
-        )
-        val rest = target?.restSeconds?.takeIf { it > 0 }
-        if (restMs > 0) {
-            Text("Rest ${formatSeconds((restMs + 999) / 1000)}", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = onEndRest, enabled = enabled) { Text("End rest") }
-        } else if (rest != null) {
-            Text("Rest target ${formatSeconds(rest.toLong())}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        key(executionId, position, result.sets.size) {
-            StrengthSetEditor(defaults, enabled = enabled, showUnit = target?.load == null) { value ->
-                WorkoutPrimaryButton(
-                    if (component.setTarget == null) "Log set" else "Complete set",
-                    enabled && restMs == 0L && value != null,
-                ) { value?.let(onSet) }
-            }
-        }
-        if (component.setTarget == null) {
-            TextButton(onClick = onComplete, enabled = enabled) { Text("Complete exercise") }
-        }
-    }
 }
 
 @Composable
@@ -143,16 +99,11 @@ private fun MeasurementField(
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard))
 }
 
-private fun String.decimalOrNull() = trim().replace(',', '.').toDoubleOrNull()
-
 @Composable
 internal fun TimedControls(
     component: PrescriptionComponent,
     phases: List<WorkoutPhase>,
     elapsedMs: Long?,
-    enabled: Boolean,
-    onStart: () -> Unit,
-    onComplete: () -> Unit,
 ) {
     val phaseIndex = phases.indexOfFirst { elapsedMs != null && elapsedMs / 1000 in it.start until it.end }
     val phase = phases.getOrNull(phaseIndex)
@@ -182,11 +133,6 @@ internal fun TimedControls(
             }
             if (next != null && elapsedMs != null) Text("Next · ${next.label()} · ${formatSeconds(next.end - next.start)}")
         }
-    }
-    if (elapsedMs == null) {
-        WorkoutPrimaryButton("Start", enabled, onStart)
-    } else {
-        WorkoutPrimaryButton("Complete component", enabled, onComplete)
     }
 }
 

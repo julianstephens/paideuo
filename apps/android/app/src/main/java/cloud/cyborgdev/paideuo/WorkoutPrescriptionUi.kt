@@ -1,16 +1,23 @@
 package cloud.cyborgdev.paideuo
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot
@@ -57,6 +64,7 @@ internal fun PrescriptionOverview(
     selected: Int? = null,
     onSelect: ((Int) -> Unit)? = null,
     status: String? = null,
+    inProgress: Set<Int> = emptySet(),
 ) {
     Text(prescription.title, style = MaterialTheme.typography.headlineMedium)
     val summary = listOfNotNull(
@@ -76,18 +84,27 @@ internal fun PrescriptionOverview(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(component.name, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (index == selected) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    }
+                    Text(component.name, style = MaterialTheme.typography.titleMedium)
+                }
                 val result = progress?.component(index)
+                val setCount = result?.sets?.size ?: 0
+                val started = setCount > 0 || result?.draft != null || index in inProgress
                 val componentStatus = when {
                     result?.status == ComponentStatus.Complete -> "Completed"
                     result?.status == ComponentStatus.Skipped -> "Skipped"
-                    index == selected -> "Current"
-                    result?.sets?.isNotEmpty() == true -> "${result.sets.size} sets logged"
-                    else -> null
+                    progress == null -> null
+                    started -> "In progress"
+                    else -> "Not started"
                 }
+                val setLabel = setCount.takeIf { it > 0 && result?.status != ComponentStatus.Skipped }
+                    ?.let { if (it == 1) "1 set logged" else "$it sets logged" }
                 val details = listOfNotNull(
                     component.classification?.value?.titleLabel(), "Optional".takeIf { component.optional == true },
-                    componentStatus, component.routine?.let { "${it.name} · Round ${it.round}" },
+                    componentStatus, setLabel, component.routine?.let { "${it.name} · Round ${it.round}" },
                 ).joinToString(" · ")
                 if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
                 val targets = component.summary()

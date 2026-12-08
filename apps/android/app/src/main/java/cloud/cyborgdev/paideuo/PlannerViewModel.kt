@@ -47,7 +47,11 @@ class PlannerViewModel(
     private var active: SavedSession? = null
     private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
     val executionAction = mutableExecutionAction.asStateFlow()
+    private data class DraftKey(val executionId: String, val position: Int, val ordinal: Int)
+
     private var executionJob: Job? = null
+    private var draftJob: Job? = null
+    private val pendingDrafts = linkedMapOf<DraftKey, StrengthSetDraft>()
     private var authJob: Job? = null
     private var scheduleJob: Job? = null
 
@@ -130,6 +134,9 @@ class PlannerViewModel(
 
     fun openSection(ownerId: String, id: String) = executions.openSection(ExecutionAccount(origin, ownerId), id)
 
+    internal fun observedSections(ownerId: String, id: String) =
+        executions.observedSections(ExecutionAccount(origin, ownerId), id)
+
     fun measurementIds(ownerId: String, id: String) =
         executions.measurementIds(ExecutionAccount(origin, ownerId), id)
 
@@ -150,6 +157,40 @@ class PlannerViewModel(
 
     internal fun startComponent(execution: WorkoutExecution, position: Int) =
         executeWorkoutAction(execution.sessionId) { executions.startComponent(it, execution.id, position) }
+
+    internal fun saveSetDraft(execution: WorkoutExecution, position: Int, draft: StrengthSetDraft) {
+        val ownerId = active?.ownerId ?: return
+        if (execution.ownerId != ownerId) return
+        pendingDrafts[DraftKey(execution.id, position, draft.ordinal)] = draft
+        if (draftJob?.isActive == true || executionJob?.isActive == true) return
+        draftJob = viewModelScope.launch {
+            try {
+                flushSetDrafts(ExecutionAccount(origin, ownerId))
+                if (mutableExecutionAction.value.error == draftError) {
+                    mutableExecutionAction.value = ExecutionActionState()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableExecutionAction.value = ExecutionActionState(execution.sessionId, error = draftError)
+            }
+        }
+    }
+
+    private suspend fun flushSetDrafts(account: ExecutionAccount) {
+        while (pendingDrafts.isNotEmpty()) {
+            val (key, value) = pendingDrafts.entries.first().toPair()
+            executions.saveSetDraft(account, key.executionId, key.position, value)
+            if (pendingDrafts[key] == value) pendingDrafts.remove(key)
+        }
+    }
+
+    internal fun editSet(
+        execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet, onSaved: () -> Unit,
+    ) = executeWorkoutAction(execution.sessionId) {
+        executions.editSet(it, execution.id, position, ordinal, set)
+        onSaved()
+    }
 
     internal fun recordSet(execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet) =
         executeWorkoutAction(execution.sessionId) { executions.recordSet(it, execution.id, position, ordinal, set) }
@@ -183,7 +224,10 @@ class PlannerViewModel(
         mutableExecutionAction.value = ExecutionActionState(sessionId, busy = true)
         executionJob = viewModelScope.launch {
             try {
-                action(ExecutionAccount(origin, ownerId))
+                draftJob?.join()
+                val account = ExecutionAccount(origin, ownerId)
+                flushSetDrafts(account)
+                action(account)
                 mutableExecutionAction.value = ExecutionActionState()
             } catch (error: CancellationException) {
                 throw error
@@ -237,10 +281,13 @@ class PlannerViewModel(
         mutableSchedule.value = ScheduleState()
         val previous = scheduleJob
         val execution = executionJob
+        val drafts = draftJob
         mutableExecutionAction.value = ExecutionActionState()
         authJob = viewModelScope.launch {
             previous?.cancelAndJoin()
             execution?.cancelAndJoin()
+            drafts?.cancelAndJoin()
+            pendingDrafts.clear()
             mutableExecutionAction.value = ExecutionActionState()
             tokens.clear()
             val notice = try {
@@ -255,3 +302,5 @@ class PlannerViewModel(
         }
     }
 }
+
+private const val draftError = "Could not save the set draft. Try again."

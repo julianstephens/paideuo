@@ -14,12 +14,46 @@ data class StrengthSet(val load: Double?, val unit: String?, val reps: String?, 
 }
 
 @Serializable
+data class StrengthSetDraft(
+    val ordinal: Int,
+    val load: String = "",
+    val unit: String = "",
+    val reps: String = "",
+    val rpe: String = "",
+) {
+    internal fun actual(): StrengthSet? {
+        val weight = load.decimalOrNull()
+        val effort = rpe.decimalOrNull()
+        if ((load.isNotBlank() && weight == null) || (rpe.isNotBlank() && effort == null)) return null
+        return StrengthSet(weight, unit.trim().takeIf { weight != null }, reps.trim().ifBlank { null }, effort)
+            .takeIf(StrengthSet::isValid)
+    }
+}
+
+internal fun String.decimalOrNull() = trim().replace(',', '.').toDoubleOrNull()
+
+internal fun PrescriptionComponent.nextSetDraft(result: ComponentProgress): StrengthSetDraft {
+    val ordinal = result.sets.size
+    result.draft?.takeIf { it.ordinal == ordinal }?.let { return it }
+    val previous = result.sets.lastOrNull()
+    val load = if (previous == null) targets?.load?.value else previous.load
+    val unit = if (previous == null) targets?.load?.unit else previous.unit
+    val intensity = targets?.intensity?.let { it.value ?: it.min?.takeIf { min -> min == it.max } }
+    return StrengthSetDraft(
+        ordinal, load?.targetNumber().orEmpty(), unit.orEmpty(),
+        targets?.reps?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }.orEmpty(),
+        intensity?.targetNumber().orEmpty(),
+    )
+}
+
+@Serializable
 enum class ComponentStatus { Pending, Complete, Skipped }
 
 @Serializable
 data class ComponentProgress(
     val sets: List<StrengthSet> = emptyList(),
     val status: ComponentStatus = ComponentStatus.Pending,
+    val draft: StrengthSetDraft? = null,
 )
 
 @Serializable

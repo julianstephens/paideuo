@@ -1,0 +1,302 @@
+package cloud.cyborgdev.paideuo
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
+
+private enum class SetField { Load, Reps, Rpe }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StrengthWorkspace(
+    component: PrescriptionComponent,
+    result: ComponentProgress,
+    draft: StrengthSetDraft,
+    active: Boolean,
+    busy: Boolean,
+    restMs: Long,
+    error: String?,
+    onDraft: (StrengthSetDraft) -> Unit,
+    onEdit: (Int, StrengthSet, () -> Unit) -> Unit,
+    onEndRest: () -> Unit,
+    onCompleteSet: (StrengthSet) -> Unit,
+    onCompleteExercise: () -> Unit,
+) {
+    val pending = result.status == ComponentStatus.Pending
+    val ordinal = result.sets.size
+    val target = component.setTarget
+    var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
+    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    SetTracker(result, target, !busy) { editing = it }
+    if (pending) {
+        val actual = draft.actual()
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""),
+                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    component.targets?.reps?.takeIf(String::isNotBlank)?.let {
+                        Text("Target: $it reps", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (restMs > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Rest ${formatSeconds((restMs + 999) / 1000)}", modifier = Modifier.weight(1f))
+                        TextButton(onClick = onEndRest, enabled = active && !busy) { Text("End rest") }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 255.dp && LocalDensity.current.fontScale <= 1.3f) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SetMeasurementTiles(draft, !busy, Modifier.weight(1f)) { field = it }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SetMeasurementTiles(draft, !busy, Modifier.fillMaxWidth()) { field = it }
+                        }
+                    }
+                }
+                if (actual == null) {
+                    Text("Check the set values before logging.", color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                WorkoutPrimaryButton(
+                    if (target == null) "Log set" else "Complete set",
+                    active && !busy && restMs == 0L && actual != null,
+                ) { actual?.let(onCompleteSet) }
+            }
+        }
+        if (target == null) {
+            TextButton(onClick = onCompleteExercise, enabled = active && !busy) { Text("Complete exercise") }
+        }
+        field?.let { current ->
+            key(current) {
+                SetFieldSheet(current, draft, onDraft) { field = null }
+            }
+        }
+    } else {
+        Text(if (result.status == ComponentStatus.Complete) "Completed" else "Skipped",
+            style = MaterialTheme.typography.titleMedium)
+    }
+
+    val editIndex = editing
+    val loggedSet = editIndex?.let(result.sets::getOrNull)
+    if (editIndex != null && loggedSet != null) {
+        ModalBottomSheet(onDismissRequest = { if (!busy) editing = null }) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Edit set ${editIndex + 1}", style = MaterialTheme.typography.titleLarge)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                key(editIndex) {
+                    StrengthSetEditor(loggedSet, enabled = !busy) { value ->
+                        WorkoutPrimaryButton("Save changes", !busy && value != null) {
+                            value?.let { onEdit(editIndex, it) { editing = null } }
+                        }
+                    }
+                }
+                TextButton(onClick = { editing = null }, enabled = !busy) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetTracker(result: ComponentProgress, target: Long?, enabled: Boolean, onEdit: (Int) -> Unit) {
+    val logged = result.sets.size
+    val pending = result.status == ComponentStatus.Pending
+    val count = maxOf(logged.toLong(), target ?: (logged.toLong() + if (pending) 1 else 0))
+        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    if (count == 0) return
+    val state = rememberLazyListState()
+    LaunchedEffect(logged, count) {
+        val current = minOf(logged, count - 1)
+        if (current >= 4) state.scrollToItem((current - 2).coerceAtLeast(0))
+    }
+    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(count) { index ->
+            val complete = index < logged
+            val current = pending && index == logged
+            val label = when {
+                complete -> "Set ${index + 1}, completed. Edit set"
+                current -> "Set ${index + 1}, current"
+                else -> "Set ${index + 1}, upcoming"
+            }
+            val background = when {
+                current -> MaterialTheme.colorScheme.primaryContainer
+                complete -> MaterialTheme.colorScheme.surfaceVariant
+                else -> MaterialTheme.colorScheme.surface
+            }
+            val modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+                .semantics { contentDescription = label }
+            val content: @Composable () -> Unit = {
+                Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(if (complete) "✓ ${index + 1}" else "${index + 1}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = when {
+                            current -> MaterialTheme.colorScheme.onPrimaryContainer
+                            complete -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        })
+                }
+            }
+            if (complete) {
+                Surface(onClick = { onEdit(index) }, enabled = enabled, modifier = modifier,
+                    shape = MaterialTheme.shapes.medium, color = background, content = content)
+            } else {
+                Surface(modifier = modifier, shape = MaterialTheme.shapes.medium,
+                    color = background, content = content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetMeasurementTiles(
+    draft: StrengthSetDraft, enabled: Boolean, modifier: Modifier, onField: (SetField) -> Unit,
+) {
+    MeasurementTile("Load", draft.load, draft.unit, enabled, modifier) { onField(SetField.Load) }
+    MeasurementTile("Reps", draft.reps, "reps", enabled, modifier) { onField(SetField.Reps) }
+    MeasurementTile("RPE", draft.rpe, "/ 10", enabled, modifier) { onField(SetField.Rpe) }
+}
+
+@Composable
+private fun MeasurementTile(
+    label: String, value: String, unit: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
+    Surface(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 76.dp),
+        shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value.ifBlank { "—" }, style = MaterialTheme.typography.titleLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (unit.isNotBlank()) {
+                Text(unit, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SetFieldSheet(
+    field: SetField, draft: StrengthSetDraft, onDraft: (StrengthSetDraft) -> Unit, close: () -> Unit,
+) {
+    val requester = remember { FocusRequester() }
+    var textReps by rememberSaveable { mutableStateOf(draft.reps.any { !it.isDigit() }) }
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (field) {
+                SetField.Load -> {
+                    Text("Set load", style = MaterialTheme.typography.titleLarge)
+                    SetInput("Load", draft.load, KeyboardType.Decimal, Modifier.focusRequester(requester), close) {
+                        onDraft(draft.copy(load = it.take(24)))
+                    }
+                    OutlinedTextField(draft.unit, { onDraft(draft.copy(unit = it.take(32))) },
+                        label = { Text("Load unit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                SetField.Reps -> {
+                    Text("Set reps", style = MaterialTheme.typography.titleLarge)
+                    SetInput("Reps", draft.reps, if (textReps) KeyboardType.Text else KeyboardType.Number,
+                        Modifier.focusRequester(requester), close) {
+                        onDraft(draft.copy(reps = it.take(200)))
+                    }
+                    TextButton(onClick = { textReps = !textReps }) {
+                        Text(if (textReps) "Use numeric keypad" else "Enter free-form reps")
+                    }
+                }
+                SetField.Rpe -> {
+                    Text("Set RPE", style = MaterialTheme.typography.titleLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..10).forEach { score ->
+                            val selected = draft.rpe.decimalOrNull() == score.toDouble()
+                            Surface(
+                                onClick = {
+                                    onDraft(draft.copy(rpe = score.toString()))
+                                    close()
+                                },
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+                                    .semantics { contentDescription = "RPE $score" },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) { Text(score.toString()) }
+                            }
+                        }
+                    }
+                    SetInput("RPE (decimal)", draft.rpe, KeyboardType.Decimal, Modifier, close) {
+                        onDraft(draft.copy(rpe = it.take(12)))
+                    }
+                }
+            }
+            TextButton(onClick = close) { Text("Done") }
+        }
+        LaunchedEffect(field) {
+            if (field != SetField.Rpe) requester.requestFocus()
+        }
+    }
+}
+
+@Composable
+private fun SetInput(
+    label: String, value: String, keyboard: KeyboardType, modifier: Modifier,
+    onDone: () -> Unit, onChange: (String) -> Unit,
+) {
+    OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true,
+        modifier = modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(
+            keyboardType = keyboard, imeAction = ImeAction.Done,
+        ), keyboardActions = KeyboardActions(onDone = { onDone() }),
+    )
+}
