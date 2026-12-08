@@ -1,3 +1,7 @@
+## v0.11.10
+
+- Fix use dynamic release path for APK
+
 ## v0.11.9
 
 - Fix issues in release workflow

@@ -176,12 +176,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          SOURCE_APK="apps/android/app/build/outputs/apk/release/app-release.apk"
+          APK_DIR="apps/android/app/build/outputs/apk/release"
+          SOURCE_APK=$(find "${APK_DIR}" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1 || true)
           RELEASE_APK="paideuo-${GITHUB_REF_NAME}.apk"
           CHECKSUM_FILE="${RELEASE_APK}.sha256"
 
-          if [[ ! -f "${SOURCE_APK}" ]]; then
-            echo "Expected APK not found: ${SOURCE_APK}"
+          if [[ -z "${SOURCE_APK}" || ! -f "${SOURCE_APK}" ]]; then
+            echo "Expected APK not found in ${APK_DIR}"
+            ls -la "${APK_DIR}" || true
             exit 1
           fi
 
