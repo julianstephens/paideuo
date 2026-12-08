@@ -51,9 +51,9 @@ private val shapes = Shapes(
 )
 
 @Composable
-fun PaideuoTheme(content: @Composable () -> Unit) {
+fun PaideuoTheme(forceDark: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) dark else light,
+        colorScheme = if (forceDark || isSystemInDarkTheme()) dark else light,
         shapes = shapes,
         typography = Typography(),
         content = content,
