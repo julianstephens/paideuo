@@ -20,7 +20,7 @@ const coverage = { sampleCount: integer, firstSampleAt: timestamp, lastSampleAt:
 const series = { ...coverage, source, averageBpm: number, maxBpm: number };
 const recording = {
   ...coverage,
-  provider: choice("google-health"),
+  provider: choice("google-health", "health-connect"),
   startedAt: timestamp,
   stoppedAt: timestamp,
   syncedAt: timestamp,
@@ -46,6 +46,20 @@ const exerciseChange = { expectedRevision: nullable(text), moveRevision: nullabl
 const rangeChange = { basis: ref("RecordingBasis"), revision: nullable(text) };
 
 export const schemas = {
+  HealthConnectWindow: object({ startedAt: timestamp, stoppedAt: timestamp }, ["startedAt", "stoppedAt"]),
+  HealthConnectSource: object({
+    packageName: text,
+    samples: { ...array(ref("HeartRateSample")), maxItems: 15000 },
+  }, ["packageName", "samples"]),
+  HealthConnectUpload: object({
+    startedAt: timestamp,
+    stoppedAt: timestamp,
+    sources: { ...array(ref("HealthConnectSource")), minItems: 1, maxItems: 16 },
+  }, ["startedAt", "stoppedAt", "sources"]),
+  HealthConnectImportResult: object({
+    status: choice("created", "updated", "unchanged"),
+    recording: ref("HeartRateRecordingMetadata"),
+  }, ["status", "recording"]),
   HeartRateSample: {
     type: "array",
     minItems: 2,
@@ -167,10 +181,20 @@ export const schemas = {
 };
 
 const workout = "/api/paideuo/v1/google-health/workouts/{id}";
+const localWorkout = "/api/paideuo/v1/health-connect/workouts/{id}";
+
 const tag = "Health recording";
 const read = { parameters: [idParameter], headers: noStore, errors: [404] };
 const write = { ...read, errors: [400, 404, 409] };
 export const paths = {
+  [localWorkout + "/window"]: {
+    get: operation("getHealthConnectWorkoutWindow", tag, "Read a completed workout’s authoritative timing window", ref("HealthConnectWindow"), read),
+  },
+  [localWorkout + "/recording"]: {
+    post: operation("importHealthConnectRecording", tag, "Upload a user-approved on-device heart-rate recording", ref("HealthConnectImportResult"), {
+      ...write, body: ref("HealthConnectUpload"), errors: [400, 404, 409, 413],
+    }),
+  },
   [workout + "/check"]: {
     get: operation(
       "getHeartRateCheck",
