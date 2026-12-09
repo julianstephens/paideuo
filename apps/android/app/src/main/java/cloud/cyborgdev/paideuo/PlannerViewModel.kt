@@ -38,7 +38,7 @@ data class ExecutionActionState(
     val error: String? = null,
 )
 
-class PlannerViewModel(
+internal class PlannerViewModel(
     private val origin: String,
     private val api: PaideuoApi,
     private val tokens: TokenStore,
@@ -46,12 +46,16 @@ class PlannerViewModel(
     private val executions: ExecutionRepository,
     private val onWorkoutAccountChanged: (ExecutionAccount?) -> Unit,
     savedStateHandle: SavedStateHandle,
+    nutrition: NutritionRepository,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
     private val mutableSchedule = MutableStateFlow(ScheduleState())
     val schedule = mutableSchedule.asStateFlow()
     private var active: SavedSession? = null
+    val meals = MealsController(origin, nutrition, viewModelScope, { active }) {
+        endSession("Your session expired. Sign in again. Pending meal saves are kept.")
+    }
     private val trainState = TrainSavedState(savedStateHandle)
     private val workoutSync = WorkoutSync(api, executions)
     private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
@@ -349,6 +353,7 @@ class PlannerViewModel(
     private fun endSession(message: String? = null) {
         val ownerId = active?.ownerId ?: return
         active = null
+        meals.reset()
         trainState.clear()
         onWorkoutAccountChanged(null)
         mutableSession.value = SessionState.Checking

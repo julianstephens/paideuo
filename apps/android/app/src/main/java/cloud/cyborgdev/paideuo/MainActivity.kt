@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 val app = application as PaideuoApplication
                 PlannerViewModel(
                     origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
-                    app.executions, app::setWorkoutAccount, createSavedStateHandle(),
+                    app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
                 )
             }
         }
@@ -178,7 +178,7 @@ private fun Train(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (route != WORKOUT_ROUTE) TrainNavigationBar(selectedTab, nav::selectTrainTab)
+            if (route != WORKOUT_ROUTE && route != MEAL_FORM_ROUTE) TrainNavigationBar(selectedTab, nav::selectTrainTab)
         },
     ) { padding ->
         NavHost(
@@ -199,9 +199,51 @@ private fun Train(
                     onWorkout = nav::openTrainWorkout,
                     onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
                     onTab = nav::selectTrainTab,
+                    onLogMeal = { nav.openMealForm(schedule.date, MealFormAction.Add, MealKind.Logged) },
                 )
             }
-            TrainTab.entries.filter { it != TrainTab.Today }.forEach { tab ->
+            composable(TrainTab.Meals.route) {
+                MealsScreen(
+                    controller = planner.meals,
+                    ownerId = ownerId,
+                    onAdd = { date, kind -> nav.openMealForm(date, MealFormAction.Add, kind) },
+                    onEntry = { meal, eat ->
+                        nav.openMealForm(LocalDate.parse(meal.date), if (eat) MealFormAction.Eat else MealFormAction.Edit,
+                            meal.kind, meal.id)
+                    },
+                    onReview = { write ->
+                        val kind = MealKind.entries.first { it.path == write.kind }
+                        nav.openMealForm(LocalDate.parse(write.date), MealFormAction.Review, kind, write.operationId)
+                    },
+                )
+            }
+            composable(
+                MEAL_FORM_ROUTE,
+                arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) { entry ->
+                val args = checkNotNull(entry.arguments)
+                val date = LocalDate.parse(checkNotNull(args.getString("date")))
+                val formAction = MealFormAction.valueOf(checkNotNull(args.getString("action")))
+                val kind = MealKind.valueOf(checkNotNull(args.getString("kind")))
+                val context = LocalContext.current
+                val saved by entry.savedStateHandle.getStateFlow<String?>("meal-save-notice", null).collectAsStateWithLifecycle()
+                LaunchedEffect(saved) {
+                    saved?.let {
+                        if (nav.currentBackStackEntry == entry) {
+                            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+                            nav.popBackStack()
+                        }
+                    }
+                }
+                val from = nav.previousBackStackEntry?.destination?.route
+                MealFormScreen(
+                    planner.meals, date, formAction, kind, args.getString("id"),
+                    onBack = { nav.popBackStack() },
+                    onSaved = { entry.savedStateHandle["meal-save-notice"] = it },
+                    backLabel = if (from == TrainTab.Today.route || from == RECOVERY_ROUTE) "Today" else "Meals",
+                )
+            }
+            TrainTab.entries.filter { it == TrainTab.CheckIn || it == TrainTab.Measure }.forEach { tab ->
                 composable(tab.route) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
                         PaideuoHeader()
@@ -221,6 +263,7 @@ private fun Train(
                             restSessions = listOf(workout),
                             header = { PaideuoHeader("Back to Today", { nav.popBackStack() }) },
                             onTab = nav::selectTrainTab,
+                            onLogMeal = { nav.openMealForm(LocalDate.parse(date), MealFormAction.Add, MealKind.Logged) },
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
