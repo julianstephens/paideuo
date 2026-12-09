@@ -5,6 +5,7 @@ const { fetchRecording } = require("./google-health-heart-rate.js");
 
 const recordings = require("./google-health-recordings.js");
 const healthConnect = require("./health-connect-recordings.js");
+const { select: selectRecording } = require("./health-recording-selection.js");
 
 const ingestion = require("./google-health-ingestion.js");
 const autoSync = require("./google-health-auto-sync.js");
@@ -68,10 +69,14 @@ const status = (event) => {
     eligible: Boolean(window),
     summary: existing && window ? summaryFor(existing, window) : null,
     nextSyncAt: window ? existing?.getInt("auto_next_at") || null : null,
-    recording: recordings.metadata(
-      healthConnect.read(event.app, owner, id) ?? recordings.read(event.app, owner, id, window?.exerciseId),
-      window,
-    ),
+    recording: (() => {
+      const selected = selectRecording(
+        healthConnect.read(event.app, owner, id),
+        recordings.read(event.app, owner, id, window?.exerciseId),
+        window,
+      );
+      return selected ? recordings.metadata(selected.recording, window) : null;
+    })(),
   });
 };
 
@@ -249,9 +254,13 @@ const check = (event) => {
 
 const readWorkoutRecording = (db, owner, id) => {
   const window = workoutWindow(db, id, owner, false);
-  const recording = healthConnect.read(db, owner, id) ?? recordings.read(db, owner, id, window?.exerciseId);
-  if (!recording) throw new NotFoundError("No heart-rate recording is saved for this workout.");
-  return { ...recording, stale: recordings.metadata(recording, window).stale };
+  const selected = selectRecording(
+    healthConnect.read(db, owner, id),
+    recordings.read(db, owner, id, window?.exerciseId),
+    window,
+  );
+  if (!selected) throw new NotFoundError("No heart-rate recording is saved for this workout.");
+  return { ...selected.recording, stale: selected.stale };
 };
 
 const getRecording = (event) => {

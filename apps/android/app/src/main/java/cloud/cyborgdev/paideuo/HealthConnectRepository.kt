@@ -12,10 +12,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-internal val healthConnectReadPermissions = setOf(
-    HealthPermission.getReadPermission(HeartRateRecord::class),
-    HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-)
+internal val healthConnectHeartRatePermission = HealthPermission.getReadPermission(HeartRateRecord::class)
+internal val healthConnectExercisePermission = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+internal val healthConnectReadPermissions = setOf(healthConnectHeartRatePermission, healthConnectExercisePermission)
+
+internal fun canReadHeartRate(granted: Set<String>): Boolean = healthConnectHeartRatePermission in granted
+internal fun canReadExercise(granted: Set<String>): Boolean = healthConnectExercisePermission in granted
 
 internal data class LocalHeartRateSource(
     val packageName: String,
@@ -66,7 +68,7 @@ internal class HealthConnectRepository(private val context: Context) {
     suspend fun permissions(client: HealthConnectClient): Set<String> =
         client.permissionController.getGrantedPermissions()
 
-    suspend fun preview(client: HealthConnectClient, startMs: Long, stopMs: Long): LocalHeartRatePreview {
+    suspend fun preview(client: HealthConnectClient, startMs: Long, stopMs: Long, includeExercise: Boolean): LocalHeartRatePreview {
         require(startMs > 0 && stopMs > startMs && stopMs - startMs <= 6 * 60 * 60 * 1000L)
         val start = Instant.ofEpochMilli(startMs)
         val stop = Instant.ofEpochMilli(stopMs)
@@ -97,30 +99,38 @@ internal class HealthConnectRepository(private val context: Context) {
         } while (!pageToken.isNullOrEmpty())
 
         val matches = mutableListOf<LocalExerciseMatch>()
-        pageToken = null
-        pages = 0
-        do {
-            val page = client.readRecords(ReadRecordsRequest(
-                recordType = ExerciseSessionRecord::class,
-                timeRangeFilter = window,
-                pageToken = pageToken,
-                pageSize = 1000,
-            ))
-            for (record in page.records) {
-                val overlap = minOf(stopMs, record.endTime.toEpochMilli()) -
-                    maxOf(startMs, record.startTime.toEpochMilli())
-                if (overlap > 0) {
-                    matches.add(LocalExerciseMatch(
-                        record.metadata.dataOrigin.packageName,
-                        record.startTime,
-                        record.endTime,
-                        overlap,
+        if (includeExercise) {
+            var exerciseToken: String? = null
+            var exercisePages = 0
+            try {
+                do {
+                    val page = client.readRecords(ReadRecordsRequest(
+                        recordType = ExerciseSessionRecord::class,
+                        timeRangeFilter = window,
+                        pageToken = exerciseToken,
+                        pageSize = 1000,
                     ))
-                }
+                    for (record in page.records) {
+                        val overlap = minOf(stopMs, record.endTime.toEpochMilli()) -
+                            maxOf(startMs, record.startTime.toEpochMilli())
+                        if (overlap > 0) {
+                            matches.add(LocalExerciseMatch(
+                                record.metadata.dataOrigin.packageName,
+                                record.startTime,
+                                record.endTime,
+                                overlap,
+                            ))
+                        }
+                    }
+                    exerciseToken = page.pageToken
+                    check(++exercisePages < 1000) { "Too many exercise-session pages" }
+                } while (!exerciseToken.isNullOrEmpty())
+            } catch (_: SecurityException) {
+                // Exercise access was revoked during the optional query.
+                // Preserve the already-read heart-rate series.
+                matches.clear()
             }
-            pageToken = page.pageToken
-            check(++pages < 1000) { "Too many exercise-session pages" }
-        } while (!pageToken.isNullOrEmpty())
+        }
 
         val sources = groups.entries.filter { it.value.isNotEmpty() }.map { (name, values) ->
             LocalHeartRateSource(name, values.sortedWith(compareBy({ it.first }, { it.second })))
