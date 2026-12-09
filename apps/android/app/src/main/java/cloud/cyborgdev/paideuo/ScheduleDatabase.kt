@@ -118,15 +118,16 @@ internal fun CachedWorkout.recordedStrengthProgress(components: List<Prescriptio
 @Database(
     entities = [
         CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class,
-        PendingNutritionWrite::class, RecentMealFood::class,
+        PendingNutritionWrite::class, RecentMealFood::class, PendingLogWrite::class,
     ],
-    version = 7,
+    version = 8,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
     abstract fun executions(): ExecutionDao
     internal abstract fun nutrition(): NutritionDao
+    internal abstract fun logWrites(): LogWriteDao
 }
 
 class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDao) {
