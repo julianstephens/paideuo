@@ -2,7 +2,6 @@
 // Separate from Google Health's exercise/connection store: never overwrite cloud recordings.
 const collection = "paideuo_health_connect_recordings";
 const { ownSession } = require("./calendar-sessions.js");
-const { workoutWindow } = require("./google-health-workout-check.js");
 const { hash } = require("./google-health-ingestion.js");
 const { serialize } = require("./google-health-recordings.js");
 
@@ -16,7 +15,7 @@ const read = (db, owner, session) => {
 const error = (message) => { throw new BadRequestError(message); };
 const inputWindow = (db, owner, id) => {
   ownSession(db, id, owner);
-  return workoutWindow(db, id, owner);
+  return require("./google-health-workout-check.js").workoutWindow(db, id, owner);
 };
 const windowStatus = (event) => {
   event.response.header().set("Cache-Control", "no-store");
