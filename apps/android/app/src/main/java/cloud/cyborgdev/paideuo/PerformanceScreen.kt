@@ -108,10 +108,10 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     LaunchedEffect(log, ownerId, retryCatalog) {
         catalogError = false
         try {
-            val definitions = log.definitions(ownerId)
-            catalog = definitions
             val saved = log.pendingPerformance(ownerId).firstOrNull()
             pendingRecord = saved
+            val definitions = log.definitions(ownerId)
+            catalog = definitions
             if (saved != null) {
                 val write = apiJson.decodeFromString<PerformanceWrite>(saved.payload)
                 val definition = definitions.firstOrNull { it.id == write.definitionId }
@@ -218,7 +218,41 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
         when {
             catalogError -> {
                 LogStatus("Could not load measurement definitions.", error = true)
-                WorkoutSecondaryButton("Retry") { retryCatalog++ }
+                pendingRecord?.let { saved ->
+                    val rejected = saved.state == WriteState.Rejected.name
+                    LogStatus(writeStateMessage(if (rejected) WriteState.Rejected else WriteState.Pending),
+                        error = rejected)
+                    if (!busy && rejected) {
+                        WorkoutSecondaryButton("Discard rejected save") {
+                            scope.launch {
+                                log.discardPending(saved)
+                                pendingRecord = null
+                                pendingJson = null
+                            }
+                        }
+                    } else if (!busy) {
+                        WorkoutSecondaryButton("Retry saved measurement") {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    log.record(ownerId, apiJson.decodeFromString<PerformanceWrite>(saved.payload))
+                                    pendingRecord = null
+                                    pendingJson = null
+                                    confirmation = true
+                                    retryCatalog++
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    pendingRecord = log.pendingPerformance(ownerId)
+                                        .firstOrNull { it.key == saved.key }
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                }
+                WorkoutSecondaryButton("Retry loading definitions") { retryCatalog++ }
             }
             catalog == null -> CircularProgressIndicator()
             catalog.orEmpty().isEmpty() -> Text("No measurement definitions are available.")
