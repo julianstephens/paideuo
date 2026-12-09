@@ -115,7 +115,10 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
         }
     }
 
-    val pending = remember(pendingJson) { pendingJson?.let { apiJson.decodeFromString<PendingPerformance>(it) } }
+    val pending = remember(pendingJson) { pendingJson?.let { runCatching { apiJson.decodeFromString<PendingPerformance>(it) }.getOrNull() } }
+    LaunchedEffect(pendingJson, pending) {
+        if (pendingJson != null && pending == null) pendingJson = null // Old pre-migration drafts cannot be replayed as new API writes.
+    }
     val definition = pending?.definition ?: catalog?.let { list ->
         list.firstOrNull { it.id == selectedKey } ?: list.singleOrNull()
     }
@@ -253,7 +256,7 @@ private fun PerformanceEditor(
     val draft = remember(draftJson) { apiJson.decodeFromString<JsonObject>(draftJson) }
     val fields = remember(definition, draft) { performanceValues(definition, draft) }
 
-    LaunchedEffect(log, ownerId, definition.key, definition.version, date, refreshPrevious, retryPrevious) {
+    LaunchedEffect(log, ownerId, definition.id, definition.version, date, refreshPrevious, retryPrevious) {
         previous = null
         previous = try {
             Result.success(log.previous(ownerId, definition, date))
@@ -332,7 +335,7 @@ private fun PerformanceEditor(
             }
         }
         val firstPair = definition.fields.take(2)
-        val pairNumbers = firstPair.size == 2 && firstPair.none { it.type == PerformanceField.Type.choice }
+        val pairNumbers = firstPair.size == 2 && firstPair.all { it.type == "number" || it.type == "duration" }
         if (pairNumbers) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.25f) {
