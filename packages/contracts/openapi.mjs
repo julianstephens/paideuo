@@ -1,9 +1,9 @@
 import * as calendar from "./schemas/calendar.mjs";
-import * as nutrition from "./schemas/nutrition.mjs";
-import * as measurements from "./schemas/performance-measurements.mjs";
-import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
-import * as recovery from "./schemas/recovery.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
+import * as nutrition from "./schemas/nutrition.mjs";
+import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
+import * as measurements from "./schemas/performance-measurements.mjs";
+import * as recovery from "./schemas/recovery.mjs";
 import { integer, json, object, ref, text } from "./schemas/shared.mjs";
 
 const errorResponse = (description) => ({ description, content: json(ref("PocketBaseError")) });
