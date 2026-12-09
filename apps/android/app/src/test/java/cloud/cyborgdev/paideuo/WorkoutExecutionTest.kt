@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -211,6 +212,48 @@ class WorkoutExecutionTest {
             val finished = repository.transition(account, execution.id, ExecutionState.finished)
             assertTrue(runCatching { repository.reset(account, execution.id) }.isFailure)
             assertEquals(finished, repository.session(account, "session").first())
+        }
+    }
+
+    @Test
+    fun expiresAStaleTimerAfterSixHoursAndKeepsTheScheduledWorkout() = runBlocking {
+        var now = ExecutionTime(wallMs = 100_000, monotonicMs = 50_000, boot = 1)
+        Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build().useDatabase { db ->
+            db.workouts().replaceDay(day, listOf(row()))
+            val repository = ExecutionRepository(db) { now }
+            val active = repository.open(account, "session", day.date)
+            repository.transition(account, active.id, ExecutionState.active)
+            repository.startSection(account, active.id, "section", SectionTarget.Component("warmup"), "Warm up")
+            repository.record(account, active.id, "sample", 100_000, "rpm", JsonPrimitive(72))
+
+            now = now.copy(wallMs = 100_000 + EXECUTION_EXPIRY_MS - 1)
+            assertFalse(repository.expireIfStale(account, active.id))
+            assertNotNull(repository.unfinished(account).first())
+
+            now = now.copy(wallMs = 100_000 + EXECUTION_EXPIRY_MS)
+            assertFalse(repository.expireIfStale(account.copy(ownerId = "other"), active.id))
+            assertNotNull(repository.unfinished(account).first())
+
+            assertTrue(repository.expireIfStale(account, active.id))
+            assertNull(repository.unfinished(account).first())
+            assertNull(repository.session(account, "session").first())
+            assertTrue(db.executions().sections(active.id).isEmpty())
+            assertTrue(db.executions().pending(active.id).isEmpty())
+            assertEquals(listOf(row()), db.workouts().readDay(day.origin, day.ownerId, day.date))
+
+            val paused = repository.open(account, "session", day.date)
+            repository.transition(account, paused.id, ExecutionState.active)
+            repository.transition(account, paused.id, ExecutionState.paused)
+            assertFalse(repository.expireIfStale(account, paused.id))
+            now = now.copy(wallMs = now.wallMs + EXECUTION_EXPIRY_MS)
+            assertTrue(repository.expireIfStale(account, paused.id))
+            assertNull(repository.unfinished(account).first())
+
+            val ready = repository.open(account, "session", day.date)
+            now = now.copy(wallMs = now.wallMs + EXECUTION_EXPIRY_MS * 2)
+            assertFalse(ready.isExpired(now))
+            assertFalse(repository.expireIfStale(account, ready.id))
+            assertNotNull(repository.unfinished(account).first())
         }
     }
 
