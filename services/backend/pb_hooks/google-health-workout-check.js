@@ -273,6 +273,7 @@ const deleteRecording = (event) => {
       throw new ApiError(409, "A Google Health sync is running. Try again shortly.");
     }
     recordings.remove(tx, owner, id, window?.exerciseId);
+    healthConnect.remove(tx, owner, id);
     const job = connection && findCheck(tx, connection.id, id);
     if (job?.getInt("auto_next_at")) {
       autoSync.setNext(job, 0);
