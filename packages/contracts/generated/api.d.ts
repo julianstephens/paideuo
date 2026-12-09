@@ -1970,6 +1970,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/measurement-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the latest version of each measurement definition */
+        get: operations["listMeasurementDefinitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/measurements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the owner's attempts for a protocol
+         * @description Newest date, recording time and ID first. Use nextCursor as before with the same filters.
+         */
+        get: operations["listMeasurementAttempts"];
+        put?: never;
+        /**
+         * Record an attempt with a specific protocol version
+         * @description Replay the same submissionId and values to recover a previous response. Reusing the ID for a different attempt returns 409.
+         */
+        post: operations["recordMeasurementAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/v1/google-health/workouts/{id}/check": {
         parameters: {
             query?: never;
@@ -4838,6 +4879,65 @@ export interface components {
             key?: string;
             keys: string[];
             enabled: boolean;
+        };
+        MeasurementField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            type: "decimal" | "integer" | "choice";
+            unit?: string;
+            required: boolean;
+            minimum?: number;
+            maximum?: number;
+            exclusiveMinimum?: number;
+            choices?: {
+                value: string;
+                label: string;
+            }[];
+        };
+        MeasurementDefinition: {
+            key: string;
+            /** Format: int64 */
+            version: number;
+            title: string;
+            setup: {
+                label: string;
+                value: string;
+            }[];
+            fields: components["schemas"]["MeasurementField"][];
+        };
+        MeasurementWrite: {
+            definitionKey: string;
+            /** Format: int64 */
+            version: number;
+            /** Format: date */
+            date: string;
+            submissionId: string;
+            /** @description Values keyed by the definition's fields. Omit unanswered optional fields. */
+            values: {
+                [key: string]: number | string;
+            };
+            notes?: string;
+        };
+        MeasurementAttempt: {
+            id: string;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            recordedAt: number;
+            definition: components["schemas"]["MeasurementDefinition"];
+            /** @description Values keyed by the definition's fields. Omit unanswered optional fields. */
+            values: {
+                [key: string]: number | string;
+            };
+            notes: string;
+        };
+        MeasurementHistory: {
+            items: components["schemas"]["MeasurementAttempt"][];
+            nextCursor: string | null;
         };
         /** @description Two-element array containing Unix milliseconds and beats per minute. */
         HeartRateSample: [
@@ -8404,6 +8504,84 @@ export interface operations {
             };
             400: components["responses"]["400"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listMeasurementDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementDefinition"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listMeasurementAttempts: {
+        parameters: {
+            query: {
+                definitionKey: string;
+                version?: number;
+                throughDate?: string;
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementHistory"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    recordMeasurementAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasurementWrite"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementAttempt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
         };
     };
     getHeartRateCheck: {

@@ -119,7 +119,7 @@ internal class MealsController(
                 } catch (error: Exception) {
                     val rejected = error is HttpException && error.code() in setOf(400, 404, 409, 422)
                     val detail = when {
-                        rejected -> (error as HttpException).nutritionMessage()
+                        rejected -> (error as HttpException).paideuoMessage()
                             ?: "Paideuo could not apply this change."
                         error is HttpException && error.code() == 429 -> "Too many requests. Wait a minute and retry."
                         error is HttpException && error.code() == 403 -> "This account could not save the entry."
@@ -167,7 +167,3 @@ internal class MealsController(
         }
     }
 }
-
-private fun HttpException.nutritionMessage(): String? = runCatching {
-    response()?.errorBody()?.string()?.let { (apiJson.parseToJsonElement(it) as? JsonObject)?.string("message") }
-}.getOrNull()

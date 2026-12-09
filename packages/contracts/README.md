@@ -1,6 +1,6 @@
 # Paideuo HTTP contracts
 
-The OpenAPI 3.1 entry point is [openapi.mjs](openapi.mjs). The schema modules describe the existing PocketBase HTTP routes for calendar and workout execution, nutrition, recovery and Google Health workout recordings. The nutrition paths and payload schemas use the backend operation catalog. See [Nutrition contracts v1](../../docs/nutrition-contracts-v1.md) for nutrition behavior and MCP usage.
+The OpenAPI 3.1 entry point is [openapi.mjs](openapi.mjs). The schema modules describe the existing PocketBase HTTP routes for calendar and workout execution, nutrition, recovery, standalone performance measurements and Google Health workout recordings. The nutrition paths and payload schemas use the backend operation catalog. See [Nutrition contracts v1](../../docs/nutrition-contracts-v1.md) for nutrition behavior and MCP usage.
 
 The bundled document uses paths relative to the Paideuo origin. Use a raw PocketBase session token in the `Authorization` header for web and mobile operations. Nutrition service endpoints take a Bearer credential with the grant documented for each operation.
 

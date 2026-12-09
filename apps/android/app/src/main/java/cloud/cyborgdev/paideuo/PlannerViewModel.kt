@@ -56,6 +56,9 @@ internal class PlannerViewModel(
     val meals = MealsController(origin, nutrition, viewModelScope, { active }) {
         endSession("Your session expired. Sign in again. Pending meal saves are kept.")
     }
+    val trainingLog = TrainingLog(api, { active }) {
+        endSession("Your session expired. Sign in again.")
+    }
     private val trainState = TrainSavedState(savedStateHandle)
     private val workoutSync = WorkoutSync(api, executions)
     private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
