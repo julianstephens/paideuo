@@ -112,16 +112,16 @@ class TrainingLogScreenTest {
             server.dispatcher = responses { request ->
                 val url = checkNotNull(request.requestUrl)
                 when (url.encodedPath) {
-                    "/api/paideuo/measurement-definitions" -> json("[$first,$second]")
-                    "/api/paideuo/measurements" -> {
-                        when (url.queryParameter("definitionKey") to url.queryParameter("throughDate")) {
-                            "first" to firstDay.toString() -> attempt(first, firstDay, 11)
-                            "second" to firstDay.toString() -> {
+                    "/api/paideuo/v1/performance-measurements/definitions" -> json("""{"definitions":[$first,$second],"schemaVersion":1}""")
+                    "/api/paideuo/v1/performance-measurements/records" -> {
+                        when (url.queryParameter("definitionId") to url.queryParameter("end")) {
+                            "firstdef0000001" to firstDay.toString() -> attempt(first, firstDay, 11)
+                            "seconddef000001" to firstDay.toString() -> {
                                 secondRequested.countDown()
                                 check(releaseSecond.await(10, TimeUnit.SECONDS))
                                 attempt(second, firstDay, 22)
                             }
-                            "second" to nextDay.toString() -> {
+                            "seconddef000001" to nextDay.toString() -> {
                                 nextRequested.countDown()
                                 check(releaseNext.await(10, TimeUnit.SECONDS))
                                 attempt(second, nextDay, 33)
@@ -158,11 +158,20 @@ class TrainingLogScreenTest {
         }
     }
 
-    private fun definition(key: String, title: String) =
-        """{"key":"$key","version":1,"title":"$title","setup":[],"fields":[{"key":"result","label":"Result","type":"integer","required":true}]}"""
+    private fun definition(key: String, title: String): String {
+        val id = if (key == "first") "firstdef0000001" else "seconddef000001"
+        return """{"id":"$id","slug":"$key","version":1,"name":"$title",
+            "description":"","status":"published",
+            "fields":[{"key":"result","label":"Result","type":"duration","required":true}]}"""
+    }
 
-    private fun attempt(definition: String, date: LocalDate, value: Int) =
-        json("""{"items":[{"id":"attempt","date":"$date","recordedAt":1796774400000,"definition":$definition,"values":{"result":$value},"notes":""}],"nextCursor":null}""")
+    private fun attempt(definition: String, date: LocalDate, value: Int): MockResponse {
+        val id = if (definition.contains("firstdef0000001")) "firstdef0000001" else "seconddef000001"
+        val record = """{"id":"attempt","definitionId":"$id","definitionVersion":1,
+            "recordedAt":"${date}T15:00:00Z","localDate":"$date",
+            "definitionSnapshot":$definition,"values":{"result":$value},"notes":""}"""
+        return json("""{"records":[$record],"nextCursor":null,"hasMore":false}""")
+    }
 
     private fun log(server: MockWebServer) =
         TrainingLog(createPaideuoApi(server.url("/").toString()), { SavedSession("token", "owner") }) {}
