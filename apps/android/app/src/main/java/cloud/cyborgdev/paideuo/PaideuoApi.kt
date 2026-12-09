@@ -1,10 +1,6 @@
 package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementAttempt
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementDefinition
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementHistory
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementWrite
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -72,24 +68,23 @@ interface PaideuoApi {
         @Body fields: JsonObject,
     ): JsonObject
 
-    @GET("api/paideuo/measurement-definitions")
-    suspend fun measurementDefinitions(@Header("Authorization") token: String): List<MeasurementDefinition>
+    @GET("api/paideuo/v1/performance-measurements/definitions")
+    suspend fun performanceDefinitions(@Header("Authorization") token: String): PerformanceCatalog
 
-    @GET("api/paideuo/measurements")
-    suspend fun measurements(
+    @GET("api/paideuo/v1/performance-measurements/records")
+    suspend fun performanceRecords(
         @Header("Authorization") token: String,
-        @Query("definitionKey") key: String,
-        @Query("version") version: Long?,
-        @Query("throughDate") throughDate: String?,
-        @Query("before") before: String?,
+        @Query("definitionId") definitionId: String,
+        @Query("end") end: String?,
+        @Query("cursor") cursor: String?,
         @Query("limit") limit: Int,
-    ): MeasurementHistory
+    ): PerformanceRecords
 
-    @POST("api/paideuo/measurements")
-    suspend fun recordMeasurement(
+    @POST("api/paideuo/v1/performance-measurements/records")
+    suspend fun savePerformanceRecord(
         @Header("Authorization") token: String,
-        @Body attempt: MeasurementWrite,
-    ): MeasurementAttempt
+        @Body record: PerformanceWrite,
+    ): PerformanceRecord
 
     @GET("api/paideuo/v1/health-connect/workouts/{id}/window")
     suspend fun healthConnectWindow(
