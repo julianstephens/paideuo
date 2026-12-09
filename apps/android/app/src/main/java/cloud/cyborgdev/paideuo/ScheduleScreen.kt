@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -153,6 +155,7 @@ internal fun TodayScreen(
     var lastDayLabel by rememberSaveable { mutableStateOf("") }
     SideEffect { summary.dayLabel?.let { lastDayLabel = it } }
     val listState = rememberLazyListState()
+    val refreshState = rememberPullToRefreshState()
     var upNextExpanded by rememberSaveable(date) { mutableStateOf(false) }
     val selectDate: (LocalDate) -> Unit = { selectedDate ->
         if (selectedDate != state.date) listState.requestScrollToItem(0)
@@ -163,7 +166,10 @@ internal fun TodayScreen(
         isRefreshing = state.loading,
         onRefresh = { onDate(state.date) },
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
+        state = refreshState,
+        indicator = {},
     ) {
+        val pullProgress = refreshState.distanceFraction.coerceIn(0f, 1f)
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
@@ -188,6 +194,15 @@ internal fun TodayScreen(
                         showDate = open.scheduledDate != date,
                         onResume = { onWorkout(open.scheduledDate, open.sessionId, true) },
                     )
+                }
+            }
+            if (state.loading || pullProgress > 0f) item(key = "today-loading") {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.loading) CircularProgressIndicator(Modifier.size(28.dp))
+                    else CircularProgressIndicator(progress = { pullProgress }, modifier = Modifier.size(28.dp))
                 }
             }
             if (state.error) item(key = "today-schedule-error") {
