@@ -48,12 +48,22 @@ internal fun HealthConnectImportScreen(
 
     val requestPermission = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
-    ) { granted ->
-        permissions = granted
+    ) { _ ->
         preview = null
-        error = if (!canReadHeartRate(granted)) {
-            "Heart-rate read permission is required. You can grant it in Health Connect settings."
-        } else null
+        scope.launch {
+            try {
+                val current = client?.let { repository.permissions(it) }.orEmpty()
+                permissions = current
+                error = if (!canReadHeartRate(current)) {
+                    "Heart-rate read permission is required. You can grant it in Health Connect settings."
+                } else null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                permissions = emptySet()
+                error = "Could not verify Health Connect permissions. Retry from this screen."
+            }
+        }
     }
 
     LaunchedEffect(ownerId, sessionId, client) {
@@ -78,7 +88,7 @@ internal fun HealthConnectImportScreen(
 
     val canRead = client != null && canReadHeartRate(permissions)
     val result = preview
-    val canImport = result != null && result.sampleCount in 1..15000 &&
+    val canImport = canRead && result != null && result.sampleCount in 1..15000 &&
         result.sources.size <= 16 && !busy && success == null
 
     PaideuoScreen(
@@ -90,6 +100,13 @@ internal fun HealthConnectImportScreen(
                     error = null
                     scope.launch {
                         try {
+                            val current = client?.let { repository.permissions(it) }.orEmpty()
+                            permissions = current
+                            if (!canReadHeartRate(current)) {
+                                preview = null
+                                error = "Heart-rate permission was revoked. Regrant access and preview again."
+                                return@launch
+                            }
                             val response = log.importHealthRecording(ownerId, sessionId, result.upload())
                             success = "Recording ${response["status"]?.jsonPrimitive?.content ?: "saved"}. It is now available in Paideuo."
                         } catch (cancelled: CancellationException) {
@@ -142,7 +159,13 @@ internal fun HealthConnectImportScreen(
                     preview = null
                     scope.launch {
                         try {
-                            preview = repository.preview(checkNotNull(client), start, stop, canReadExercise(repository.permissions(checkNotNull(client))))
+                            val current = repository.permissions(checkNotNull(client))
+                            permissions = current
+                            if (!canReadHeartRate(current)) {
+                                error = "Heart-rate permission was revoked. Grant it before previewing."
+                            } else {
+                                preview = repository.preview(checkNotNull(client), start, stop, canReadExercise(current))
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (exception: Exception) {
