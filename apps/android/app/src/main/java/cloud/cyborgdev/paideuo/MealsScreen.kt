@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +41,7 @@ import java.time.format.FormatStyle
 internal fun MealsScreen(
     controller: MealsController,
     ownerId: String,
-    onAdd: (LocalDate, MealKind) -> Unit,
+    onAdd: (LocalDate, MealKind, String?) -> Unit,
     onEntry: (MealEntry, Boolean) -> Unit,
     onReview: (PendingNutritionWrite) -> Unit,
 ) {
@@ -111,12 +113,15 @@ internal fun MealsScreen(
                 item {
                     MealKindPicker(kind, "Logged · ${day.consumedCount}", "Planned · $plannedCount") { kind = it }
                 }
-                item { Text(if (kind == MealKind.Logged) "Meal log" else "Daily plan", style = MaterialTheme.typography.titleLarge) }
-                if (shown.isEmpty()) item {
+                item {
                     Text(
-                        if (kind == MealKind.Logged) "Nothing logged for this day." else "Nothing planned for this day.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (kind == MealKind.Logged) "Meal log" else "Daily plan",
+                        modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.titleLarge,
                     )
+                }
+                if (shown.isEmpty()) item(key = "empty-meals") {
+                    EmptyMealShortcuts(kind, enabled = !save.busy) { meal -> onAdd(date, kind, meal) }
                 }
                 val groups = shown.groupBy { it.meal?.trim()?.takeIf(String::isNotEmpty) }.entries.sortedWith(
                     compareBy({ mealLabels.indexOf(it.key).takeIf { index -> index >= 0 } ?: mealLabels.size },
@@ -145,9 +150,42 @@ internal fun MealsScreen(
                 }
             }
         }
-        val label = if (kind == MealKind.Logged) "Add to meals" else "Plan a meal"
-        Box(Modifier.padding(top = 8.dp)) {
-            WorkoutPrimaryButton(label, !save.busy, PaideuoIcon.Plus) { onAdd(date, kind) }
+        if (data == null || shown.isNotEmpty()) {
+            val label = if (kind == MealKind.Logged) "Add to meals" else "Plan a meal"
+            Box(Modifier.padding(top = 8.dp)) {
+                WorkoutPrimaryButton(label, !save.busy, PaideuoIcon.Plus) { onAdd(date, kind, null) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyMealShortcuts(kind: MealKind, enabled: Boolean, onAdd: (String) -> Unit) {
+    PaideuoPanel {
+        Text(
+            if (kind == MealKind.Logged) "No food logged for this day" else "No food planned for this day",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            if (kind == MealKind.Logged) "Choose a meal to log food." else "Choose a meal to plan food.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        mealLabels.chunked(2).forEach { meals ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                meals.forEach { meal ->
+                    OutlinedButton(
+                        onClick = { onAdd(meal) },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        PaideuoGlyph(PaideuoIcon.Plus)
+                        Text(meal, Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
         }
     }
 }

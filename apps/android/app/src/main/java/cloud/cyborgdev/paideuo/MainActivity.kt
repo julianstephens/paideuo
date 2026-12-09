@@ -206,7 +206,7 @@ private fun Train(
                 MealsScreen(
                     controller = planner.meals,
                     ownerId = ownerId,
-                    onAdd = { date, kind -> nav.openMealForm(date, MealFormAction.Add, kind) },
+                    onAdd = { date, kind, meal -> nav.openMealForm(date, MealFormAction.Add, kind, meal = meal) },
                     onEntry = { meal, eat ->
                         nav.openMealForm(LocalDate.parse(meal.date), if (eat) MealFormAction.Eat else MealFormAction.Edit,
                             meal.kind, meal.id)
@@ -241,6 +241,7 @@ private fun Train(
                     onBack = { nav.popBackStack() },
                     onSaved = { entry.savedStateHandle["meal-save-notice"] = it },
                     backLabel = if (from == TrainTab.Today.route || from == RECOVERY_ROUTE) "Today" else "Meals",
+                    initialMeal = entry.savedStateHandle[MEAL_FORM_INITIAL_MEAL],
                 )
             }
             TrainTab.entries.filter { it == TrainTab.CheckIn || it == TrainTab.Measure }.forEach { tab ->

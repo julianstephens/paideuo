@@ -84,6 +84,22 @@ class TrainNavigationTest {
         assertEquals(TrainTab.Meals.route, recreated.currentDestination?.route)
     }
 
+    @Test
+    fun mealShortcutRestoresTheSelectedMealAndDay() {
+        val nav = controller()
+        val date = LocalDate.parse("2026-12-08")
+        nav.selectTrainTab(TrainTab.Meals)
+        nav.openMealForm(date, MealFormAction.Add, MealKind.Logged, meal = "Lunch")
+
+        val restored = controller(nav.saveState())
+        val args = restored.currentBackStackEntry?.arguments
+        assertEquals(date.toString(), args?.getString("date"))
+        assertEquals("Lunch", restored.currentBackStackEntry?.savedStateHandle?.get<String>(MEAL_FORM_INITIAL_MEAL))
+        assertEquals(MealKind.Logged.name, args?.getString("kind"))
+        assertTrue(restored.popBackStack())
+        assertEquals(TrainTab.Meals.route, restored.currentDestination?.route)
+    }
+
     private fun controller(state: Bundle? = null): NavHostController {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val lifecycleOwner = object : LifecycleOwner {

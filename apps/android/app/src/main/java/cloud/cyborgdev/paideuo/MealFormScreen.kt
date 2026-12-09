@@ -54,11 +54,12 @@ internal fun MealFormScreen(
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
     backLabel: String = "Meals",
+    initialMeal: String? = null,
 ) {
     val save by controller.save.collectAsStateWithLifecycle()
     var stored by rememberSaveable {
         mutableStateOf(if (action != MealFormAction.Add) null else apiJson.encodeToString(
-            MealDraft(date.toString(), kind, if (kind == MealKind.Planned) "Dinner" else "Snack"),
+            MealDraft(date.toString(), kind, initialMeal ?: if (kind == MealKind.Planned) "Dinner" else "Snack"),
         ))
     }
     val operationId = rememberSaveable { UUID.randomUUID().toString() }
@@ -141,6 +142,7 @@ internal fun MealFormScreen(
                         MealKindPicker(draft.kind, "Log now", "Plan for later") { mode ->
                             if (mode != draft.kind && !save.busy) {
                                 val meal = when {
+                                    initialMeal != null -> draft.meal
                                     mode == MealKind.Planned && draft.meal == "Snack" -> "Dinner"
                                     mode == MealKind.Logged && draft.meal == "Dinner" -> "Snack"
                                     else -> draft.meal
