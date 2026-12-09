@@ -1,5 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- These permissions and package visibility are debug-only; release builds never request health data. -->
     <application android:networkSecurityConfig="@xml/debug_network_security">
         <activity
             android:name=".HealthConnectProbeActivity"
