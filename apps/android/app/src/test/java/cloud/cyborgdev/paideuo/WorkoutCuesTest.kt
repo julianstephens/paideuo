@@ -68,6 +68,29 @@ class WorkoutCuesTest {
         assertEquals(listOf(60L, 90L, 150L), repeated.phases.map { it.end })
     }
 
+    @Test
+    fun notificationCueDeadlinesUseActiveTimeAcrossAPause() {
+        val prescription = """{
+            "title":"Intervals","sessionType":"climbing","description":"","notes":"",
+            "plannedDurationMin":null,"plannedIntensity":null,
+            "components":[{"key":"run","name":"Run","instructions":"","durationMin":null,"classification":"aerobic",
+            "samplingProtocol":{"kind":"run_walk"},
+            "targets":{"work_seconds":60,"rest_seconds":30,"repetitions":2}}]
+        }"""
+        val execution = WorkoutExecution(
+            "exec", "origin", "owner", "session", "2026-12-07", prescription, "revision",
+            state = ExecutionState.active, startedAtMs = 100_000L, elapsedMs = 20_000L,
+            activeWallMs = 300_000L, activeMonotonicMs = 250_000L, activeBoot = 1,
+        )
+        val section = TimerSection(
+            "exec", "run", SectionTarget.Component("run"), "Run", 105_000L,
+            workoutElapsedAtStartMs = 5_000L,
+        )
+        val now = ExecutionTime(320_000L, 270_000L, 1)
+        assertEquals(listOf(65_000L, 95_000L, 155_000L), ActiveWorkoutTimer(execution, section, null).cueTimes(now))
+        assertEquals(listOf(75_000L), ActiveWorkoutTimer(execution, null, 75_000L).cueTimes(now))
+    }
+
     private fun cues(kind: String, protocolFields: String = "", targets: String = "null"): WorkoutCues {
         val protocol = listOf(""""kind":"$kind"""", protocolFields).filter { it.isNotEmpty() }.joinToString(",")
         val component = apiJson.decodeFromString<PrescriptionComponent>(

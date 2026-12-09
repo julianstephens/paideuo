@@ -17,6 +17,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,10 +31,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,7 +84,7 @@ internal fun WorkoutTimerScreen(
     val position = progress.selected ?: section?.componentPosition(components) ?: 0
     val component = components.getOrNull(position)
     val currentSection = section?.takeIf { it.componentPosition(components) == position }
-    val cues = remember(component) { component?.takeIf { it.isAerobic }?.let(::WorkoutCues) }
+    val cues = remember(component) { component?.takeIf { it.explicitTimer }?.let(::WorkoutCues) }
     val elapsedNow = remember(execution.id) { mutableStateOf(planner.executionTime()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(execution.id, execution.state, lifecycle) {
@@ -93,10 +96,14 @@ internal fun WorkoutTimerScreen(
             }
         }
     }
+    var overview by rememberSaveable(execution.id) { mutableStateOf(false) }
     val view = LocalView.current
-    DisposableEffect(view, active) {
+    val settings = LocalContext.current.getSharedPreferences(WORKOUT_SETTINGS, android.content.Context.MODE_PRIVATE)
+    var keepScreenAwake by remember { mutableStateOf(settings.getBoolean(KEEP_SCREEN_AWAKE, true)) }
+    val keepTimerVisible = active && !overview && keepScreenAwake
+    DisposableEffect(view, keepTimerVisible) {
         val previous = view.keepScreenOn
-        if (active) view.keepScreenOn = true
+        view.keepScreenOn = keepTimerVisible
         onDispose { view.keepScreenOn = previous }
     }
 
@@ -123,7 +130,6 @@ internal fun WorkoutTimerScreen(
         }.distinctBy { it.eventId }
     } else emptyList()
     var manualPrompt by remember(execution.id, position) { mutableStateOf<MeasurementPrompt?>(null) }
-    var overview by rememberSaveable(execution.id) { mutableStateOf(false) }
     var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
     var dismissed by rememberSaveable(execution.id) { mutableStateOf<String?>(null) }
@@ -217,6 +223,14 @@ internal fun WorkoutTimerScreen(
                             menu = false
                             overview = true
                         })
+                        DropdownMenuItem(
+                            text = { Text("Keep screen awake") },
+                            trailingIcon = { Switch(checked = keepScreenAwake, onCheckedChange = null) },
+                            onClick = {
+                                keepScreenAwake = !keepScreenAwake
+                                settings.edit { putBoolean(KEEP_SCREEN_AWAKE, keepScreenAwake) }
+                            },
+                        )
                         if (active) {
                             DropdownMenuItem(text = { Text("Pause workout") }, enabled = !busy, onClick = {
                                 menu = false

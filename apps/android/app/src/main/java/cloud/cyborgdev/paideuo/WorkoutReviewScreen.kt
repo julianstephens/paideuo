@@ -81,7 +81,11 @@ internal fun WorkoutReviewScreen(
                 Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
             }
             if (!editing) {
-                Text(if (execution.state == ExecutionState.synced) "Synced" else "Saved on this device · Not synced",
+                Text(when {
+                    execution.state == ExecutionState.synced -> "Synced"
+                    busy -> "Syncing workout…"
+                    else -> "Saved on this device · Not synced"
+                },
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -90,7 +94,7 @@ internal fun WorkoutReviewScreen(
                 Text("This session changed on Paideuo. Your local measurements are saved.")
                 WorkoutSecondaryButton("Review sync conflict", enabled = !busy) { confirmReplace = true }
             } else if (execution.state == ExecutionState.finished) {
-                WorkoutPrimaryButton(if (progress.syncPayload == null) "Sync workout" else "Retry sync", !busy) {
+                WorkoutPrimaryButton(if (busy) "Syncing…" else "Retry sync", !busy) {
                     planner.syncWorkout(execution)
                 }
             }
@@ -100,7 +104,13 @@ internal fun WorkoutReviewScreen(
             AlertDialog(
                 onDismissRequest = { confirmReplace = false },
                 title = { Text("Use this device’s results?") },
-                text = { Text("The next sync will replace the workout results currently on Paideuo with the results shown here.") },
+                text = {
+                    Text(if (progress.remoteCompleted) {
+                        "The next sync will replace the workout results currently on Paideuo with the results shown here."
+                    } else {
+                        "The next sync will save the results shown here against the updated Paideuo session."
+                    })
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         planner.acceptSyncConflict(execution)

@@ -17,6 +17,7 @@ import cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot
 import java.util.UUID
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -251,6 +252,33 @@ data class ExecutionAccount(val origin: String, val ownerId: String)
 
 class ExecutionRepository(private val database: ScheduleDatabase, private val clock: ExecutionClock) {
     private val dao = database.executions()
+
+    internal fun observeActiveTimer(account: ExecutionAccount, id: String) =
+        database.invalidationTracker.createFlow("WorkoutExecution", "TimerSection")
+            .map { activeTimer(account, id) }
+            .distinctUntilChanged()
+
+    internal suspend fun activeTimer(account: ExecutionAccount, id: String): ActiveWorkoutTimer? =
+        database.withTransaction {
+            val execution = read(account, id)?.takeIf { it.state == ExecutionState.active }
+                ?: return@withTransaction null
+            ActiveWorkoutTimer(
+                execution.copy(progressJson = null), dao.openSection(id), execution.progress.restUntilMs,
+            )
+        }
+
+    internal suspend fun pauseFromNotification(account: ExecutionAccount, id: String, generation: Long) =
+        database.withTransaction {
+            val execution = read(account, id) ?: return@withTransaction
+            if (execution.state == ExecutionState.active && execution.activeMonotonicMs == generation &&
+                !execution.isExpired(clock.now())
+            ) {
+                transition(account, id, ExecutionState.paused)
+            }
+        }
+
+    internal suspend fun read(account: ExecutionAccount, id: String) =
+        dao.read(account.origin, account.ownerId, id)
 
     fun unfinished(account: ExecutionAccount) = dao.observeUnfinished(account.origin, account.ownerId)
 

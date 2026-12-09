@@ -468,13 +468,6 @@ class WorkoutExecutionTest {
         }
     }
 
-    private inline fun <T> ScheduleDatabase.useDatabase(block: (ScheduleDatabase) -> T): T =
-        try {
-            block(this)
-        } finally {
-            close()
-        }
-
     @Test
     fun persistsSparseStrengthHistoryAndRetriesTheSameCompletion() = runBlocking {
         val name = UUID.randomUUID().toString()
@@ -542,6 +535,27 @@ class WorkoutExecutionTest {
         }
     }
 
+    @Test
+    fun notificationPauseIgnoresAnEarlierRunOfTheSameWorkout() = runBlocking {
+        var now = ExecutionTime(100_000, 50_000, 1)
+        Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build().useDatabase { db ->
+            db.workouts().replaceDay(day, listOf(row()))
+            val repository = ExecutionRepository(db) { now }
+            val id = repository.open(account, "session", day.date).id
+            val first = repository.transition(account, id, ExecutionState.active)
+            repository.transition(account, id, ExecutionState.paused)
+            now = now.copy(wallMs = 140_000, monotonicMs = 90_000)
+            val current = repository.transition(account, id, ExecutionState.active)
+
+            repository.pauseFromNotification(account, id, checkNotNull(first.activeMonotonicMs))
+            assertEquals(ExecutionState.active, repository.read(account, id)?.state)
+            repository.pauseFromNotification(account.copy(ownerId = "other"), id, checkNotNull(current.activeMonotonicMs))
+            assertEquals(ExecutionState.active, repository.read(account, id)?.state)
+            repository.pauseFromNotification(account, id, checkNotNull(current.activeMonotonicMs))
+            assertEquals(ExecutionState.paused, repository.read(account, id)?.state)
+        }
+    }
+
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
         .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4, SCHEDULE_MIGRATION_4_5).build()
 
@@ -559,3 +573,10 @@ class WorkoutExecutionTest {
         }]
     }"""
 }
+
+internal inline fun <T> ScheduleDatabase.useDatabase(block: (ScheduleDatabase) -> T): T =
+    try {
+        block(this)
+    } finally {
+        close()
+    }

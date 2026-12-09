@@ -331,6 +331,15 @@ routerAdd(
       if ((action === "complete" || action === "restore") && today === null) {
         throw new ApiError(503, "The workout’s timezone is unavailable on the server.");
       }
+      const conflict = () => new ApiError(409, "This session changed. Reload it before saving.");
+      const validateAgainstRevision = (validate) => {
+        try {
+          return validate();
+        } catch (error) {
+          if (current.revision !== revision && error instanceof BadRequestError) throw conflict();
+          throw error;
+        }
+      };
       let details = null;
       let savedResults = currentResults;
       if (to === "completed") {
@@ -341,23 +350,19 @@ routerAdd(
           notes = "",
         } = completion ?? {};
         if (!parse(completedDate) || completedDate > today) {
+          if (current.revision !== revision) throw conflict();
           throw new BadRequestError(
             "Choose a valid completion date through today in the session’s timezone.",
           );
         }
         const snapshot = JSON.parse(row.getString("prescription_snapshot"));
         const { parseTiming, timingData } = require(__hooks + "/workout-timing.js");
-        let timing = current.completion?.timing;
-        if (completion?.timing !== undefined) {
-          try {
-            timing = timingData(parseTiming(completion.timing, snapshot.components ?? []));
-          } catch (error) {
-            if (current.revision !== revision) {
-              throw new ApiError(409, "This session changed. Reload it before saving.");
-            }
-            throw error;
-          }
-        }
+        const timing =
+          completion?.timing === undefined
+            ? current.completion?.timing
+            : validateAgainstRevision(() =>
+                timingData(parseTiming(completion.timing, snapshot.components ?? [])),
+              );
         const actualDurationMin = timing
           ? Math.round((timing.stoppedAt - timing.startedAt) / 60000)
           : manualDuration;
@@ -384,11 +389,10 @@ routerAdd(
           const { benchmarkHistory, workOffset } = require(__hooks + "/aerobic-review.js");
           const components = snapshot.components ?? [];
           let previousSetup;
-          aerobicMeasurements = parseLogs(
-            completion.aerobicMeasurements,
-            components,
-            aerobicMeasurements,
-          ).map((log, index) => {
+          const logs = validateAgainstRevision(() =>
+            parseLogs(completion.aerobicMeasurements, components, aerobicMeasurements),
+          );
+          aerobicMeasurements = logs.map((log, index) => {
             if (log.protocol.kind !== "cycling_benchmark") return log;
             const component = components.find(({ key }) => key === log.componentKey);
             const section = timing?.sections.find(
@@ -428,7 +432,7 @@ routerAdd(
           ...(timing ? { timing } : {}),
           ...(aerobicMeasurements.length ? { aerobicMeasurements } : {}),
         };
-        const parsed = parseResults(componentResults, snapshot);
+        const parsed = validateAgainstRevision(() => parseResults(componentResults, snapshot));
         if (parsed !== undefined) savedResults = parsed;
       }
       const { serialize } = require(__hooks + "/schedule-revisions.js");
@@ -441,9 +445,7 @@ routerAdd(
         result = current;
         return;
       }
-      if (current.revision !== revision) {
-        throw new ApiError(409, "This session changed. Reload it before saving.");
-      }
+      if (current.revision !== revision) throw conflict();
       if (action === "restore" && row.getString("scheduled_date") < today) {
         throw new BadRequestError("Past workouts can be marked complete.");
       }

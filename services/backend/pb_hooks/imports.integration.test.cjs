@@ -5922,11 +5922,16 @@ test("workout timer persists sections and drives actual duration and session loa
     };
     const path = `${root}/sessions/${id}/execution`;
     const completion = { completedDate: date, actualDurationMin: 99, sessionRpe: 5 };
-    const complete = (timer, revision = initial.revision) =>
+    const componentResults = [
+      { componentKey: "squat-1", sets: 2, reps: "5", load: { value: 60, unit: "kg" } },
+      { componentKey: "squat-2", sets: 1, reps: "5" },
+    ];
+    const complete = (timer, revision = initial.revision, results = componentResults) =>
       request(path, "PATCH", {
         action: "complete",
         revision,
         completion: { ...completion, timing: timer },
+        componentResults: results,
       });
     for (const invalid of [
       { ...timing, startedAt: String(start) },
@@ -5945,6 +5950,10 @@ test("workout timer persists sections and drives actual duration and session loa
       () => complete(timing, "stale"),
       (error) => error.status === 409,
     );
+    await assert.rejects(
+      () => complete(timing, "stale", [{ componentKey: "old-key", sets: 1 }]),
+      (error) => error.status === 409,
+    );
     const saved = await complete(timing);
     assert.equal(saved.completion.actualDurationMin, 2);
     assert.equal(saved.sessionLoad, 10);
@@ -5958,7 +5967,16 @@ test("workout timer persists sections and drives actual duration and session loa
       ],
     );
     assert.deepEqual(await complete(timing), saved);
-    assert.deepEqual((await calendarSession()).completion, saved.completion);
+    const fetched = await calendarSession();
+    assert.deepEqual(fetched.completion, saved.completion);
+    assert.deepEqual(fetched.componentResults, saved.componentResults);
+    assert.deepEqual(
+      fetched.componentResults.map(({ componentKey, sets }) => [componentKey, sets]),
+      [
+        ["squat-1", 2],
+        ["squat-2", 1],
+      ],
+    );
 
     const edited = await request(path, "PATCH", {
       action: "edit-completion",

@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 
@@ -42,12 +43,14 @@ class PlannerViewModel(
     private val tokens: TokenStore,
     private val repository: ScheduleRepository,
     private val executions: ExecutionRepository,
+    private val onWorkoutAccountChanged: (ExecutionAccount?) -> Unit,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
     private val mutableSchedule = MutableStateFlow(ScheduleState())
     val schedule = mutableSchedule.asStateFlow()
     private var active: SavedSession? = null
+    private val workoutSync = WorkoutSync(api, executions)
     private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
     val executionAction = mutableExecutionAction.asStateFlow()
     private data class DraftKey(val executionId: String, val position: Int, val ordinal: Int)
@@ -118,7 +121,9 @@ class PlannerViewModel(
 
     private fun activateLocal(saved: SavedSession) {
         active = saved
-        mutableSession.value = SessionState.SignedIn(checkNotNull(saved.ownerId))
+        val ownerId = checkNotNull(saved.ownerId)
+        onWorkoutAccountChanged(ExecutionAccount(origin, ownerId))
+        mutableSession.value = SessionState.SignedIn(ownerId)
         load(LocalDate.now())
     }
 
@@ -238,51 +243,33 @@ class PlannerViewModel(
         executions.reviewData(ExecutionAccount(execution.origin, execution.ownerId), execution.id)
 
     internal fun saveReview(execution: WorkoutExecution, edits: WorkoutReviewEdits) =
-        executeWorkoutAction(execution.sessionId) { executions.saveReview(it, execution.id, edits) }
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.saveReview(account, execution.id, edits)
+            syncSavedWorkout(account, execution.id)
+        }
 
     internal fun syncWorkout(execution: WorkoutExecution) =
-        executeWorkoutAction(execution.sessionId) { account ->
-            val session = checkNotNull(active)
-            suspend fun refreshRemote() = api.schedule(session.token, execution.scheduledDate, execution.scheduledDate)
-                .firstOrNull { it.string("id") == execution.sessionId }
-            val timezone = if (execution.progress.timezone == null && execution.progress.syncPayload == null) {
-                refreshRemote()?.string("timezone")
-            } else null
-            suspend fun submit(payload: JsonObject): Boolean {
-                val response = try {
-                    api.submitExecution(session.token, execution.sessionId, payload)
-                } catch (failure: HttpException) {
-                    when (failure.code()) {
-                        409 -> {
-                            val remote = refreshRemote()
-                            val revision = remote?.string("revision")
-                                ?: error("The session is no longer on its original date. The workout remains saved on this device.")
-                            executions.flagSyncConflict(account, execution.id, revision, remote.string("status") == "completed")
-                            error("The session changed on Paideuo. Review the conflict before syncing.")
-                        }
-                        400, 404 -> {
-                            executions.rejectSync(account, execution.id)
-                            val responseBody = failure.response()?.errorBody()?.string()
-                            val message = responseBody?.let {
-                                (runCatching { apiJson.parseToJsonElement(it) }.getOrNull() as? JsonObject)?.string("message")
-                            }
-                            error(message?.takeIf { it.isNotBlank() }
-                                ?: "Paideuo rejected this completion. Check the recorded results.")
-                        }
-                        401, 403 -> error("Sign in again to sync this workout. Your measurements are saved.")
-                        else -> error("Could not sync the workout. Your measurements are saved.")
-                    }
-                } catch (_: java.io.IOException) {
-                    error("Could not reach Paideuo. Your measurements are saved.")
-                }
-                val revision = checkNotNull(response.string("revision")) { "Paideuo did not return a revision. Retry sync." }
-                return executions.markSynced(account, execution.id, payload, revision)
+        executeWorkoutAction(execution.sessionId) { syncSavedWorkout(it, execution.id) }
+
+    private suspend fun syncSavedWorkout(account: ExecutionAccount, id: String) {
+        val auth = checkNotNull(active)
+        val date = workoutSync.submit(account, id, auth.token) ?: return
+        if (mutableSchedule.value.date == date) {
+            load(date)
+        } else {
+            try {
+                repository.refresh(ScheduleDay(origin, account.ownerId, date.toString()), auth.token)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: HttpException) {
+                if (error.isExpiredSession()) throw error
+            } catch (_: IOException) {
+                // The completion has already been acknowledged.
+            } catch (_: SerializationException) {
+                // A later schedule refresh can still update the cache.
             }
-            if (submit(executions.prepareSync(account, execution.id, timezone))) {
-                submit(executions.prepareSync(account, execution.id))
-            }
-            load()
         }
+    }
 
     internal fun acceptSyncConflict(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) { executions.acceptSyncConflict(it, execution.id) }
@@ -306,6 +293,10 @@ class PlannerViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (error is HttpException && error.isExpiredSession()) {
+                    endSession("Your session expired. Sign in again. Saved workouts are kept on this device.")
+                    return@launch
+                }
                 val message = if (error is IllegalStateException) error.message else null
                 mutableExecutionAction.value = ExecutionActionState(
                     sessionId, error = message ?: "Could not save the workout. Try again.",
@@ -330,7 +321,7 @@ class PlannerViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (error is HttpException && error.code() in listOf(401, 403)) {
+                if (error is HttpException && error.isExpiredSession()) {
                     endSession("Your session expired. Sign in again.")
                 } else {
                     val cached = try {
@@ -351,6 +342,7 @@ class PlannerViewModel(
     private fun endSession(message: String? = null) {
         val ownerId = active?.ownerId ?: return
         active = null
+        onWorkoutAccountChanged(null)
         mutableSession.value = SessionState.Checking
         mutableSchedule.value = ScheduleState()
         val previous = scheduleJob

@@ -1,13 +1,21 @@
 package cloud.cyborgdev.paideuo
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +40,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
@@ -43,22 +56,22 @@ import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.room.Room
 import java.time.LocalDate
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 
 class MainActivity : ComponentActivity() {
+    private var notificationWorkout by mutableStateOf<String?>(null)
+
     private val planner by viewModels<PlannerViewModel> {
         viewModelFactory {
             initializer {
                 val origin = BuildConfig.BACKEND_ORIGIN
                 val api = createPaideuoApi(origin)
-                val database = Room.databaseBuilder(
-                    applicationContext, ScheduleDatabase::class.java, "schedule.db",
-                ).addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4, SCHEDULE_MIGRATION_4_5).build()
+                val app = application as PaideuoApplication
                 PlannerViewModel(
-                    origin, api, TokenStore(applicationContext, origin), ScheduleRepository(api, database.workouts()),
-                    ExecutionRepository(database, AndroidExecutionClock(applicationContext)),
+                    origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
+                    app.executions, app::setWorkoutAccount,
                 )
             }
         }
@@ -66,20 +79,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        notificationWorkout = if (savedInstanceState == null) workoutFrom(intent)
+            else savedInstanceState.getString(WORKOUT_EXECUTION_ID)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
             PaideuoTheme {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Planner(planner) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Planner(planner, notificationWorkout) { notificationWorkout = null }
+                }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        notificationWorkout = workoutFrom(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(WORKOUT_EXECUTION_ID, notificationWorkout)
+    }
+
+    private fun workoutFrom(intent: Intent): String? = intent.data?.schemeSpecificPart
+        ?.takeIf { intent.action == OPEN_WORKOUT_TIMER && intent.data?.scheme == "paideuo-workout" }
 }
 
 @Composable
-private fun Planner(planner: PlannerViewModel) {
+private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onNotificationOpened: () -> Unit) {
     val session by planner.session.collectAsStateWithLifecycle()
     val schedule by planner.schedule.collectAsStateWithLifecycle()
     val contentPadding = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)
@@ -108,8 +138,17 @@ private fun Planner(planner: PlannerViewModel) {
                         planner.expireIfStale(stale)
                     }
                 }
+                TrackActiveWorkout(planner, auth.ownerId)
                 val action by planner.executionAction.collectAsStateWithLifecycle()
                 val nav = rememberNavController()
+                LaunchedEffect(auth.ownerId, notificationWorkout, unfinished?.id) {
+                    val workout = unfinished?.takeIf { it.id == notificationWorkout } ?: return@LaunchedEffect
+                    onNotificationOpened()
+                    nav.navigate("workout/${Uri.encode(workout.scheduledDate)}/${Uri.encode(workout.sessionId)}?resume=true") {
+                        popUpTo("schedule")
+                        launchSingleTop = true
+                    }
+                }
                 NavHost(nav, startDestination = "schedule") {
                     composable("schedule") {
                         val executions by remember(auth.ownerId, schedule.date) {
@@ -177,6 +216,40 @@ private fun Planner(planner: PlannerViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TrackActiveWorkout(planner: PlannerViewModel, ownerId: String) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(ownerId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            planner.unfinished(ownerId)
+                .distinctUntilChangedBy { Triple(it?.id, it?.state, it?.activeMonotonicMs) }
+                .collect { execution ->
+                    if (execution?.state != ExecutionState.active || execution.isExpired(planner.executionTime())) {
+                        return@collect
+                    }
+                    try {
+                        WorkoutTimerService.start(context, execution)
+                    } catch (_: IllegalStateException) {
+                        Toast.makeText(context, "Background workout controls are unavailable.", Toast.LENGTH_SHORT).show()
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "Background workout controls are unavailable.", Toast.LENGTH_SHORT).show()
+                    }
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        val settings = context.getSharedPreferences(WORKOUT_SETTINGS, Context.MODE_PRIVATE)
+                        if (!settings.getBoolean("notification-requested", false)) {
+                            settings.edit { putBoolean("notification-requested", true) }
+                            requestPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
         }
     }
 }
