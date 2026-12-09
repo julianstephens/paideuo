@@ -113,14 +113,8 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
             catalog = definitions
             if (saved != null) {
                 val archived = apiJson.decodeFromString<PendingPerformance>(saved.payload)
-                val write = archived.write
-                val definition = archived.definition
-                if (definition != null) {
-                    pendingJson = apiJson.encodeToString(PendingPerformance(definition, write))
-                    selectedKey = definition.id
-                } else {
-                    saveError = "The saved measurement's definition is not available. Its payload remains on this device."
-                }
+                pendingJson = apiJson.encodeToString(archived)
+                selectedKey = archived.definition.id
             } else if (pendingJson != null) {
                 pendingJson = null
             }
@@ -194,7 +188,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (http: HttpException) {
-                            if (http.code() in 400..499 && http.code() !in setOf(408, 429)) {
+                            if (classifyWriteFailure(http) == WriteState.Rejected) {
                                 saveError = http.paideuoMessage() ?: "Paideuo could not save this measurement."
                             } else {
                                 saveError = "Could not confirm the save. Retry when connected."
