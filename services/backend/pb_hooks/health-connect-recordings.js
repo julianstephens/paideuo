@@ -20,7 +20,8 @@ const inputWindow = (db, owner, id) => {
 };
 const windowStatus = (event) => {
   event.response.header().set("Cache-Control", "no-store");
-  return event.json(200, inputWindow(event.app, event.auth.id, event.request.pathValue("id")));
+  const { startedAt, stoppedAt } = inputWindow(event.app, event.auth.id, event.request.pathValue("id"));
+  return event.json(200, { startedAt, stoppedAt });
 };
 const normalize = (body, window) => {
   if (!body || typeof body !== "object" || Array.isArray(body) ||
@@ -92,8 +93,17 @@ const upload = (event) => {
     }
     if (previous) {
       const old = JSON.parse(previous.getString("recording"));
-      if (old.sampleCount > recording.sampleCount)
-        throw new ApiError(409, "The saved recording contains more samples. It was preserved.");
+      if (old.startedAt === recording.startedAt && old.stoppedAt === recording.stoppedAt) {
+        const expected = new Set(old.series.flatMap(s =>
+          s.samples.map(([time, bpm]) => [s.source.app, time, bpm].join(":"))
+        ));
+        const supplied = new Set(recording.series.flatMap(s =>
+          s.samples.map(([time, bpm]) => [s.source.app, time, bpm].join(":"))
+        ));
+        if ([...expected].some(value => !supplied.has(value))) {
+          throw new ApiError(409, "The saved recording includes samples absent from this import. It was preserved.");
+        }
+      }
     }
     const json = serialize(recording);
     if (!json) throw new ApiError(413, "The recording exceeds the storage limit.");
