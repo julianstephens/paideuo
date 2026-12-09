@@ -3,6 +3,11 @@ package cloud.cyborgdev.paideuo
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import java.time.LocalDate
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -53,6 +58,29 @@ class LogWriteJournalTest {
         }.isFailure)
         journal.acknowledged(first)
         assertNull(journal.read("owner", "performance", "operation-1"))
+    }
+
+    @Test fun checkInNetworkRetryReusesDurablePayloadAndRequiresServerConfirmation() = runBlocking {
+        val dao = FakeDao()
+        val journal = LogWriteJournal(dao, "http://local")
+        MockWebServer().use { server ->
+            val api = createPaideuoApi(server.url("/").toString())
+            val log = TrainingLog(api, { SavedSession("token", "owner") }, journal) {}
+            val date = LocalDate.parse("2026-12-08")
+            val fields = JsonObject(mapOf("energy" to JsonPrimitive(4)))
+            server.enqueue(MockResponse().setResponseCode(503).setBody("{}"))
+            val failed = runCatching { log.saveCheckIn("owner", date, fields) }
+            assertTrue(failed.exceptionOrNull() is HttpException)
+            val stored = log.pendingCheckIn("owner", date)
+            assertEquals(fields.toString(), stored?.payload)
+            assertEquals(WriteState.Pending.name, stored?.state)
+            val initial = server.takeRequest().body.readUtf8()
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(fields.toString()))
+            assertEquals(fields, log.saveCheckIn("owner", date, fields))
+            assertEquals(initial, server.takeRequest().body.readUtf8())
+            assertNull(log.pendingCheckIn("owner", date))
+        }
     }
 
     @Test fun partitionsSavedWritesByServerAndOwner() = runBlocking {
