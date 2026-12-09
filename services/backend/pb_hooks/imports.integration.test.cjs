@@ -7395,5 +7395,7 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
     await assert.rejects(athlete.send(uploadPath, { method: "POST", body: payload }), { status: 409 });
     assert.equal((await athlete.send(recordedPath)).sampleCount, 3);
     await assert.rejects(stranger.send(recordedPath), { status: 404 });
+    await athlete.send(recordedPath, { method: "DELETE" });
+    await assert.rejects(athlete.send(recordedPath), { status: 404 });
   });
 });
