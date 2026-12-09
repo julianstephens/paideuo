@@ -100,30 +100,36 @@ internal class HealthConnectRepository(private val context: Context) {
 
         val matches = mutableListOf<LocalExerciseMatch>()
         if (includeExercise) {
-        pageToken = null
-        pages = 0
-        do {
-            val page = client.readRecords(ReadRecordsRequest(
-                recordType = ExerciseSessionRecord::class,
-                timeRangeFilter = window,
-                pageToken = pageToken,
-                pageSize = 1000,
-            ))
-            for (record in page.records) {
-                val overlap = minOf(stopMs, record.endTime.toEpochMilli()) -
-                    maxOf(startMs, record.startTime.toEpochMilli())
-                if (overlap > 0) {
-                    matches.add(LocalExerciseMatch(
-                        record.metadata.dataOrigin.packageName,
-                        record.startTime,
-                        record.endTime,
-                        overlap,
+            var exerciseToken: String? = null
+            var exercisePages = 0
+            try {
+                do {
+                    val page = client.readRecords(ReadRecordsRequest(
+                        recordType = ExerciseSessionRecord::class,
+                        timeRangeFilter = window,
+                        pageToken = exerciseToken,
+                        pageSize = 1000,
                     ))
-                }
+                    for (record in page.records) {
+                        val overlap = minOf(stopMs, record.endTime.toEpochMilli()) -
+                            maxOf(startMs, record.startTime.toEpochMilli())
+                        if (overlap > 0) {
+                            matches.add(LocalExerciseMatch(
+                                record.metadata.dataOrigin.packageName,
+                                record.startTime,
+                                record.endTime,
+                                overlap,
+                            ))
+                        }
+                    }
+                    exerciseToken = page.pageToken
+                    check(++exercisePages < 1000) { "Too many exercise-session pages" }
+                } while (!exerciseToken.isNullOrEmpty())
+            } catch (_: SecurityException) {
+                // Exercise access was revoked during the optional query.
+                // Preserve the already-read heart-rate series.
+                matches.clear()
             }
-            pageToken = page.pageToken
-            check(++pages < 1000) { "Too many exercise-session pages" }
-        } while (!pageToken.isNullOrEmpty())
         }
 
         val sources = groups.entries.filter { it.value.isNotEmpty() }.map { (name, values) ->
