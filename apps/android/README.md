@@ -17,3 +17,10 @@ Open this directory in Android Studio with JDK 21, Android SDK Platform 36, and 
 ## Hosted smoke test
 
 Install with `./gradlew :app:installDebug` to use the hosted HTTPS origin. On a device that can reach the service, sign in with an existing account, select a date with a scheduled workout, and compare the list and detail with the same workout on the web. Use your own account credentials at sign-in.
+
+## Workout execution smoke test
+
+1. Create a workout with a strength component and a timed interval component on the disposable backend. Record sets, time the intervals, save the completion review, and compare the timing and component results in the web calendar.
+2. Repeat with the device offline at review save. Relaunch, reconnect, and retry from the saved workout. Confirm the web shows one completion and one result per recorded component. Complete a matching session differently on the web and check that Android asks for confirmation before replacing it.
+3. On API 26 and API 36, start a timer and open the notification drawer. Tap the notification to return to the timer and use its Pause action. Check that the notification goes away on pause, review, reset, and sign-out. On API 36, repeat with notifications denied and verify that the timer remains usable.
+4. On a physical device, lock the screen with an interval or strength rest timer running and check for the tone and vibration. Check that **Keep screen awake** persists across relaunch and applies only on the active timer screen. Stop the app through Android’s Active apps controls, then reopen it and verify that the recorded workout is recoverable.

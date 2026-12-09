@@ -2,6 +2,7 @@ package cloud.cyborgdev.paideuo
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -9,6 +10,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 
 sealed interface SessionState {
@@ -23,6 +26,15 @@ data class ScheduleState(
     val workouts: List<CachedWorkout> = emptyList(),
     val loading: Boolean = false,
     val error: Boolean = false,
+) {
+    internal val isPrescribedRestDay: Boolean
+        get() = workouts.isNotEmpty() && workouts.all { it.status == "rest" }
+}
+
+data class ExecutionActionState(
+    val sessionId: String? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
 )
 
 class PlannerViewModel(
@@ -30,12 +42,22 @@ class PlannerViewModel(
     private val api: PaideuoApi,
     private val tokens: TokenStore,
     private val repository: ScheduleRepository,
+    private val executions: ExecutionRepository,
+    private val onWorkoutAccountChanged: (ExecutionAccount?) -> Unit,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
     private val mutableSchedule = MutableStateFlow(ScheduleState())
     val schedule = mutableSchedule.asStateFlow()
-    private var active: AuthResponse? = null
+    private var active: SavedSession? = null
+    private val workoutSync = WorkoutSync(api, executions)
+    private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
+    val executionAction = mutableExecutionAction.asStateFlow()
+    private data class DraftKey(val executionId: String, val position: Int, val ordinal: Int)
+
+    private var executionJob: Job? = null
+    private var draftJob: Job? = null
+    private val pendingDrafts = linkedMapOf<DraftKey, StrengthSetDraft>()
     private var authJob: Job? = null
     private var scheduleJob: Job? = null
 
@@ -48,11 +70,16 @@ class PlannerViewModel(
         mutableSession.value = SessionState.Checking
         authJob = viewModelScope.launch {
             try {
-                val token = tokens.read()
-                if (token == null) {
+                val saved = tokens.read()
+                if (saved == null) {
                     mutableSession.value = SessionState.SignedOut()
                 } else {
-                    activate(api.refresh(token))
+                    try {
+                        activate(api.refresh(saved.token))
+                    } catch (error: IOException) {
+                        if (saved.ownerId == null) throw error
+                        activateLocal(saved)
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -87,26 +114,214 @@ class PlannerViewModel(
     }
 
     private suspend fun activate(auth: AuthResponse) {
-        tokens.save(auth.token)
-        active = auth
-        mutableSession.value = SessionState.SignedIn(auth.record.id)
+        val saved = SavedSession(auth.token, auth.record.id)
+        tokens.save(saved)
+        activateLocal(saved)
+    }
+
+    private fun activateLocal(saved: SavedSession) {
+        active = saved
+        val ownerId = checkNotNull(saved.ownerId)
+        onWorkoutAccountChanged(ExecutionAccount(origin, ownerId))
+        mutableSession.value = SessionState.SignedIn(ownerId)
         load(LocalDate.now())
+    }
+
+    fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
+
+    fun execution(ownerId: String, sessionId: String) =
+        executions.session(ExecutionAccount(origin, ownerId), sessionId)
+
+    fun executionsForDay(ownerId: String, date: LocalDate) =
+        executions.day(ExecutionAccount(origin, ownerId), date.toString())
+
+    fun cachedWorkout(ownerId: String, date: String, sessionId: String) =
+        repository.observe(ScheduleDay(origin, ownerId, date), sessionId)
+
+    fun executionTime() = executions.now()
+
+    fun openSection(ownerId: String, id: String) = executions.openSection(ExecutionAccount(origin, ownerId), id)
+
+    internal fun observedSections(ownerId: String, id: String) =
+        executions.observedSections(ExecutionAccount(origin, ownerId), id)
+
+    fun measurementIds(ownerId: String, id: String) =
+        executions.measurementIds(ExecutionAccount(origin, ownerId), id)
+
+    fun changeExecution(sessionId: String, executionId: String?, state: ExecutionState, date: String) {
+        executeWorkoutAction(sessionId) { account ->
+            val id = executionId ?: executions.open(account, sessionId, date).id
+            executions.transition(account, id, state, selectForExecution = true)
+        }
+    }
+
+    fun resetExecution(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.reset(account, execution.id)
+        }
+
+    fun expireIfStale(execution: WorkoutExecution) {
+        val ownerId = active?.ownerId ?: return
+        if (execution.ownerId != ownerId) return
+        viewModelScope.launch {
+            runCatching { executions.expireIfStale(ExecutionAccount(origin, ownerId), execution.id) }
+        }
+    }
+
+    internal fun selectComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.selectComponent(it, execution.id, position) }
+
+    internal fun startComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.startComponent(it, execution.id, position) }
+
+    internal fun saveSetDraft(execution: WorkoutExecution, position: Int, draft: StrengthSetDraft) {
+        val ownerId = active?.ownerId ?: return
+        if (execution.ownerId != ownerId) return
+        pendingDrafts[DraftKey(execution.id, position, draft.ordinal)] = draft
+        if (draftJob?.isActive == true || executionJob?.isActive == true) return
+        draftJob = viewModelScope.launch {
+            try {
+                flushSetDrafts(ExecutionAccount(origin, ownerId))
+                if (mutableExecutionAction.value.error == draftError) {
+                    mutableExecutionAction.value = ExecutionActionState()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableExecutionAction.value = ExecutionActionState(execution.sessionId, error = draftError)
+            }
+        }
+    }
+
+    private suspend fun flushSetDrafts(account: ExecutionAccount) {
+        while (pendingDrafts.isNotEmpty()) {
+            val (key, value) = pendingDrafts.entries.first().toPair()
+            executions.saveSetDraft(account, key.executionId, key.position, value)
+            if (pendingDrafts[key] == value) pendingDrafts.remove(key)
+        }
+    }
+
+    internal fun editSet(
+        execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet, onSaved: () -> Unit,
+    ) = executeWorkoutAction(execution.sessionId) {
+        executions.editSet(it, execution.id, position, ordinal, set)
+        onSaved()
+    }
+
+    internal fun recordSet(execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet, eventId: String) =
+        executeWorkoutAction(execution.sessionId) { executions.recordSet(it, execution.id, position, ordinal, set, eventId) }
+
+    internal fun deleteSet(execution: WorkoutExecution, position: Int, setId: String, done: () -> Unit) =
+        executeWorkoutAction(execution.sessionId) {
+            executions.deleteSet(it, execution.id, position, setId)
+            done()
+        }
+
+    internal fun stopComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.stopComponent(it, execution.id, position) }
+
+    internal fun updateComponent(
+        execution: WorkoutExecution, position: Int, value: ComponentProgress, done: () -> Unit,
+    ) = executeWorkoutAction(execution.sessionId) {
+        executions.updateComponent(it, execution.id, position, value.durationMin, value.rounds, value.notes, value.rpe)
+        done()
+    }
+
+    internal fun endRest(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.endRest(it, execution.id) }
+
+    internal fun completeComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.completeComponent(it, execution.id, position) }
+
+    internal fun beginReview(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.beginReview(it, execution.id) }
+
+    internal fun leaveReview(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.leaveReview(it, execution.id) }
+
+    internal suspend fun reviewData(execution: WorkoutExecution) =
+        executions.reviewData(ExecutionAccount(execution.origin, execution.ownerId), execution.id)
+
+    internal fun saveReview(execution: WorkoutExecution, edits: WorkoutReviewEdits) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.saveReview(account, execution.id, edits)
+            syncSavedWorkout(account, execution.id)
+        }
+
+    internal fun syncWorkout(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { syncSavedWorkout(it, execution.id) }
+
+    private suspend fun syncSavedWorkout(account: ExecutionAccount, id: String) {
+        val auth = checkNotNull(active)
+        val date = workoutSync.submit(account, id, auth.token) ?: return
+        if (mutableSchedule.value.date == date) {
+            load(date)
+        } else {
+            try {
+                repository.refresh(ScheduleDay(origin, account.ownerId, date.toString()), auth.token)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: HttpException) {
+                if (error.isExpiredSession()) throw error
+            } catch (_: IOException) {
+                // The completion has already been acknowledged.
+            } catch (_: SerializationException) {
+                // A later schedule refresh can still update the cache.
+            }
+        }
+    }
+
+    internal fun acceptSyncConflict(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.acceptSyncConflict(it, execution.id) }
+
+    fun saveMeasurement(execution: WorkoutExecution, eventId: String, payload: JsonObject) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.record(account, execution.id, eventId, executions.now().wallMs, "aerobic_sample", payload)
+        }
+
+    private fun executeWorkoutAction(sessionId: String, action: suspend (ExecutionAccount) -> Unit) {
+        val ownerId = active?.ownerId ?: return
+        if (executionJob?.isActive == true) return
+        mutableExecutionAction.value = ExecutionActionState(sessionId, busy = true)
+        executionJob = viewModelScope.launch {
+            try {
+                draftJob?.join()
+                val account = ExecutionAccount(origin, ownerId)
+                flushSetDrafts(account)
+                action(account)
+                mutableExecutionAction.value = ExecutionActionState()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error is HttpException && error.isExpiredSession()) {
+                    endSession("Your session expired. Sign in again. Saved workouts are kept on this device.")
+                    return@launch
+                }
+                val message = if (error is IllegalStateException) error.message else null
+                mutableExecutionAction.value = ExecutionActionState(
+                    sessionId, error = message ?: "Could not save the workout. Try again.",
+                )
+            }
+        }
     }
 
     fun load(date: LocalDate = mutableSchedule.value.date) {
         val auth = active ?: return
         val previous = scheduleJob
         previous?.cancel()
-        mutableSchedule.value = ScheduleState(date, loading = true)
+        mutableSchedule.value = ScheduleState(
+            date, mutableSchedule.value.workouts.takeIf { mutableSchedule.value.date == date }.orEmpty(),
+            loading = true,
+        )
         scheduleJob = viewModelScope.launch {
             previous?.join()
-            val day = ScheduleDay(origin, auth.record.id, date.toString())
+            val day = ScheduleDay(origin, checkNotNull(auth.ownerId), date.toString())
             try {
                 mutableSchedule.value = ScheduleState(date, repository.refresh(day, auth.token))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (error is HttpException && error.code() in listOf(401, 403)) {
+                if (error is HttpException && error.isExpiredSession()) {
                     endSession("Your session expired. Sign in again.")
                 } else {
                     val cached = try {
@@ -125,13 +340,21 @@ class PlannerViewModel(
     fun signOut() = endSession()
 
     private fun endSession(message: String? = null) {
-        val ownerId = active?.record?.id ?: return
+        val ownerId = active?.ownerId ?: return
         active = null
+        onWorkoutAccountChanged(null)
         mutableSession.value = SessionState.Checking
         mutableSchedule.value = ScheduleState()
         val previous = scheduleJob
+        val execution = executionJob
+        val drafts = draftJob
+        mutableExecutionAction.value = ExecutionActionState()
         authJob = viewModelScope.launch {
             previous?.cancelAndJoin()
+            execution?.cancelAndJoin()
+            drafts?.cancelAndJoin()
+            pendingDrafts.clear()
+            mutableExecutionAction.value = ExecutionActionState()
             tokens.clear()
             val notice = try {
                 repository.clearAccount(origin, ownerId)
@@ -145,3 +368,5 @@ class PlannerViewModel(
         }
     }
 }
+
+private const val draftError = "Could not save the set draft. Try again."

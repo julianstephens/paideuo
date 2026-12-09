@@ -1,7 +1,9 @@
 cronAdd("paideuo-skip-overdue-workouts", "* * * * *", () => {
-  const { statusFor, todayIn } = require(__hooks + "/calendar-sessions.js");
+  const { statusFor, calendarTodayIn } = require(__hooks + "/calendar-sessions.js");
   const now = new DateTime();
-  const latest = todayIn("Pacific/Kiritimati", now);
+  const latest =
+    calendarTodayIn("Pacific/Kiritimati", now) ??
+    new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   $app.runInTransaction((tx) => {
     const rows = tx.findRecordsByFilter(
       "paideuo_scheduled_sessions",
@@ -15,7 +17,7 @@ cronAdd("paideuo-skip-overdue-workouts", "* * * * *", () => {
     const dates = new Map();
     for (const row of rows) {
       const timezone = (row.expandedOne("schedule") ?? row).getString("timezone");
-      if (!dates.has(timezone)) dates.set(timezone, todayIn(timezone, now));
+      if (!dates.has(timezone)) dates.set(timezone, calendarTodayIn(timezone, now));
       if (statusFor(row, dates.get(timezone)) === "skipped") {
         row.set("status", "skipped");
         tx.save(row);
@@ -55,7 +57,7 @@ routerAdd(
       ownerFilter,
       state,
       statusFor,
-      todayIn,
+      calendarTodayIn,
       trainingWeeks,
     } = require(__hooks + "/calendar-sessions.js");
     const query = event.request.url.query();
@@ -114,7 +116,7 @@ routerAdd(
         const program = schedule?.expandedOne("program");
         const timezone = (schedule ?? row).getString("timezone");
         if (!todayByTimezone.has(timezone)) {
-          todayByTimezone.set(timezone, todayIn(timezone, now));
+          todayByTimezone.set(timezone, calendarTodayIn(timezone, now));
         }
         return {
           id: row.id,
@@ -169,7 +171,7 @@ routerAdd(
       sessionSchedule,
       state,
       statusFor,
-      todayIn,
+      calendarTodayIn,
     } = require(__hooks + "/calendar-sessions.js");
     const id = event.request.pathValue("id");
     const { revision } = event.requestInfo().body;
@@ -194,7 +196,7 @@ routerAdd(
         { id },
       );
       const { resultData } = require(__hooks + "/component-results.js");
-      const today = todayIn(sessionSchedule(tx, row).getString("timezone"));
+      const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (
         state(row, completionData(completion), statusFor(row, today), resultRecords.map(resultData))
           .revision !== revision
@@ -219,7 +221,7 @@ routerAdd(
   "/api/paideuo/calendar/sessions/{id}",
   (event) => {
     const dates = require(__hooks + "/calendar-dates.js");
-    const { ownSession, sessionSchedule, state, statusFor, todayIn } = require(
+    const { ownSession, sessionSchedule, state, statusFor, calendarTodayIn } = require(
       __hooks + "/calendar-sessions.js",
     );
     const { scheduledDate, revision } = event.requestInfo().body;
@@ -227,7 +229,7 @@ routerAdd(
     if (!dates.parse(scheduledDate)) throw new BadRequestError("Choose a valid calendar date.");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
-      const today = todayIn(sessionSchedule(tx, row).getString("timezone"));
+      const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (statusFor(row, today) !== "planned") {
         throw new BadRequestError("Only planned sessions can be moved.");
       }
@@ -248,14 +250,14 @@ routerAdd(
   "PATCH",
   "/api/paideuo/calendar/sessions/{id}/prescription",
   (event) => {
-    const { ownSession, sessionSchedule, state, statusFor, todayIn } = require(
+    const { ownSession, sessionSchedule, state, statusFor, calendarTodayIn } = require(
       __hooks + "/calendar-sessions.js",
     );
     const { prescription, revision } = event.requestInfo().body;
     const id = event.request.pathValue("id");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
-      const today = todayIn(sessionSchedule(tx, row).getString("timezone"));
+      const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (statusFor(row, today) !== "planned") {
         throw new ApiError(409, "Only planned workouts can be edited.");
       }
@@ -289,7 +291,7 @@ routerAdd(
       sessionSchedule,
       state,
       statusFor,
-      todayIn,
+      calendarTodayIn,
     } = require(__hooks + "/calendar-sessions.js");
     const { action, revision, completion, componentResults } = event.requestInfo().body;
     const transitions = {
@@ -323,8 +325,21 @@ routerAdd(
       );
       const { parseResults, resultData } = require(__hooks + "/component-results.js");
       const currentResults = resultRecords.map(resultData);
-      const today = todayIn(sessionSchedule(tx, row).getString("timezone"));
+      const timezone = sessionSchedule(tx, row).getString("timezone");
+      const today = calendarTodayIn(timezone);
       const current = state(row, completionData(record), statusFor(row, today), currentResults);
+      if ((action === "complete" || action === "restore") && today === null) {
+        throw new ApiError(503, "The workout’s timezone is unavailable on the server.");
+      }
+      const conflict = () => new ApiError(409, "This session changed. Reload it before saving.");
+      const validateAgainstRevision = (validate) => {
+        try {
+          return validate();
+        } catch (error) {
+          if (current.revision !== revision && error instanceof BadRequestError) throw conflict();
+          throw error;
+        }
+      };
       let details = null;
       let savedResults = currentResults;
       if (to === "completed") {
@@ -335,23 +350,19 @@ routerAdd(
           notes = "",
         } = completion ?? {};
         if (!parse(completedDate) || completedDate > today) {
+          if (current.revision !== revision) throw conflict();
           throw new BadRequestError(
             "Choose a valid completion date through today in the session’s timezone.",
           );
         }
         const snapshot = JSON.parse(row.getString("prescription_snapshot"));
         const { parseTiming, timingData } = require(__hooks + "/workout-timing.js");
-        let timing = current.completion?.timing;
-        if (completion?.timing !== undefined) {
-          try {
-            timing = timingData(parseTiming(completion.timing, snapshot.components ?? []));
-          } catch (error) {
-            if (current.revision !== revision) {
-              throw new ApiError(409, "This session changed. Reload it before saving.");
-            }
-            throw error;
-          }
-        }
+        const timing =
+          completion?.timing === undefined
+            ? current.completion?.timing
+            : validateAgainstRevision(() =>
+                timingData(parseTiming(completion.timing, snapshot.components ?? [])),
+              );
         const actualDurationMin = timing
           ? Math.round((timing.stoppedAt - timing.startedAt) / 60000)
           : manualDuration;
@@ -378,11 +389,10 @@ routerAdd(
           const { benchmarkHistory, workOffset } = require(__hooks + "/aerobic-review.js");
           const components = snapshot.components ?? [];
           let previousSetup;
-          aerobicMeasurements = parseLogs(
-            completion.aerobicMeasurements,
-            components,
-            aerobicMeasurements,
-          ).map((log, index) => {
+          const logs = validateAgainstRevision(() =>
+            parseLogs(completion.aerobicMeasurements, components, aerobicMeasurements),
+          );
+          aerobicMeasurements = logs.map((log, index) => {
             if (log.protocol.kind !== "cycling_benchmark") return log;
             const component = components.find(({ key }) => key === log.componentKey);
             const section = timing?.sections.find(
@@ -422,7 +432,9 @@ routerAdd(
           ...(timing ? { timing } : {}),
           ...(aerobicMeasurements.length ? { aerobicMeasurements } : {}),
         };
-        const parsed = parseResults(componentResults, snapshot);
+        const parsed = validateAgainstRevision(() =>
+          parseResults(componentResults, snapshot, currentResults),
+        );
         if (parsed !== undefined) savedResults = parsed;
       }
       const { serialize } = require(__hooks + "/schedule-revisions.js");
@@ -430,14 +442,12 @@ routerAdd(
         current.status === to &&
         (current.status === from || current.revision !== revision) &&
         serialize(current.completion) === serialize(details) &&
-        JSON.stringify(current.componentResults) === JSON.stringify(savedResults)
+        serialize(current.componentResults) === serialize(savedResults)
       ) {
         result = current;
         return;
       }
-      if (current.revision !== revision) {
-        throw new ApiError(409, "This session changed. Reload it before saving.");
-      }
+      if (current.revision !== revision) throw conflict();
       if (action === "restore" && row.getString("scheduled_date") < today) {
         throw new BadRequestError("Past workouts can be marked complete.");
       }
@@ -479,6 +489,7 @@ routerAdd(
             result.set("completed", true);
             result.set("actual_duration_min", values.durationMin);
             result.set("sets_completed", values.sets);
+            result.set("strength_sets", values.strengthSets ?? null);
             result.set("reps_completed", values.reps ?? "");
             result.set("actual_load", values.load);
             result.set("rpe", values.rpe);

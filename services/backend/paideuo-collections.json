@@ -3589,6 +3589,17 @@
       {
         "help": "",
         "hidden": false,
+        "id": "json480048sets",
+        "maxSize": 2097152,
+        "name": "strength_sets",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
         "id": "json160016sets",
         "maxSize": 32,
         "name": "sets_completed",

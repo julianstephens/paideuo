@@ -1,0 +1,136 @@
+package cloud.cyborgdev.paideuo
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import retrofit2.HttpException
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WorkoutSyncTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val account = ExecutionAccount("https://paideuo.example", "owner")
+    private val date = "2026-12-07"
+    private val id = "execution"
+    private val snapshot = """{
+        "title":"Training","sessionType":"strength","description":"","notes":"",
+        "plannedDurationMin":null,"plannedIntensity":null,"components":[]
+    }"""
+    private val start = 1_796_690_000_000
+    private val clock = ExecutionClock { ExecutionTime(start + 60_000, 80_000, 1) }
+
+    @Test
+    fun retriesIdenticalRequestAfterDatabaseReopenThenSendsNewerEdits() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                val api = createPaideuoApi(server.url("/").toString())
+                val initialRequest = database(name).useDatabase { db ->
+                    val repo = ExecutionRepository(db, clock)
+                    saveWorkout(db, repo)
+                    server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                    val failure = runCatching { WorkoutSync(api, repo).submit(account, id, "token") }.exceptionOrNull()
+                    assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("Could not reach"))
+                    val request = server.request().body.readUtf8()
+                    assertEquals(json(request), repo.read(account, id)?.progress?.syncPayload)
+                    repo.beginReview(account, id)
+                    repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Updated offline", emptyMap()))
+                    request
+                }
+                database(name).useDatabase { db ->
+                    val repo = ExecutionRepository(db, clock)
+                    server.enqueue(ack("accepted"))
+                    server.enqueue(ack("edited"))
+                    assertEquals(LocalDate.parse(date), WorkoutSync(api, repo).submit(account, id, "token"))
+                    assertEquals(initialRequest, server.request().body.readUtf8())
+                    val edit = json(server.request().body.readUtf8())
+                    assertEquals("accepted", edit.string("revision"))
+                    assertEquals("edit-completion", edit.string("action"))
+                    assertEquals("Updated offline", edit.getValue("completion").jsonObject.string("notes"))
+                    assertEquals(ExecutionState.synced, repo.read(account, id)?.state)
+                    assertNull(repo.read(account, id)?.progress?.syncPayload)
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun confirmsLatestCompatibleConflictBeforeRebasingAndKeepsPayloadOnAuthFailure() = runBlocking {
+        database().useDatabase { db ->
+            val repo = ExecutionRepository(db, clock)
+            saveWorkout(db, repo)
+            MockWebServer().use { server ->
+                server.start()
+                val sync = WorkoutSync(createPaideuoApi(server.url("/").toString()), repo)
+                server.enqueue(MockResponse().setResponseCode(409))
+                server.enqueue(MockResponse().setBody("""[
+                    {"id":"session","status":"completed","revision":"web",
+                    "timezone":"UTC","prescription":$snapshot}
+                ]"""))
+                assertTrue(runCatching { sync.submit(account, id, "old") }.isFailure)
+                assertEquals("PATCH", server.request().method)
+                assertEquals("GET", server.request().method)
+                assertEquals("web", repo.read(account, id)?.progress?.conflictRevision)
+                assertNull(sync.submit(account, id, "old"))
+                assertEquals(2, server.requestCount)
+                repo.acceptSyncConflict(account, id)
+
+                server.enqueue(MockResponse().setResponseCode(401))
+                val failure = runCatching { sync.submit(account, id, "old") }.exceptionOrNull()
+                assertTrue(failure is HttpException && failure.isExpiredSession())
+                val rejected = server.request()
+                val payload = json(rejected.body.readUtf8())
+                assertEquals("web", payload.string("revision"))
+                assertEquals("edit-completion", payload.string("action"))
+                assertEquals(payload, repo.read(account, id)?.progress?.syncPayload)
+                assertNull(repo.read(account.copy(ownerId = "other"), id))
+
+                server.enqueue(ack("replacement"))
+                sync.submit(account, id, "new")
+                val retried = server.request()
+                assertEquals("new", retried.getHeader("Authorization"))
+                assertEquals(payload, json(retried.body.readUtf8()))
+                assertEquals(ExecutionState.synced, repo.read(account, id)?.state)
+            }
+        }
+    }
+
+    private fun database(name: String? = null) = if (name == null) {
+        Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+    } else Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build()
+
+    private suspend fun saveWorkout(db: ScheduleDatabase, repo: ExecutionRepository) {
+        db.executions().insert(WorkoutExecution(
+            id, account.origin, account.ownerId, "session", date, snapshot, "original",
+            state = ExecutionState.paused, elapsedMs = 60_000, startedAtMs = start,
+        ).withProgress(WorkoutProgress(reviewing = true, timezone = "UTC")))
+        repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Saved", emptyMap()))
+    }
+
+    private fun MockWebServer.request() = checkNotNull(takeRequest(5, TimeUnit.SECONDS))
+
+    private fun ack(revision: String) = MockResponse().setBody(
+        """{"revision":"$revision","status":"completed","completion":{},"componentResults":[]}""",
+    )
+
+    private fun json(body: String): JsonObject = apiJson.parseToJsonElement(body).jsonObject
+}

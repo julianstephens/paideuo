@@ -51,8 +51,9 @@ const componentFields = {
 };
 const resultFields = {
   componentKey: text,
-  load: nullable(load),
+  load: nullable(ref("ComponentResultLoad")),
   sets: nullable(integer),
+  strengthSets: { ...array(ref("StrengthSetResult")), maxItems: 1000 },
   reps: nullable(text),
   rpe,
   durationMin: nullable(number),
@@ -194,7 +195,22 @@ export const schemas = {
   }),
   TimedComponent: object({ kind: choice("component"), key: text }),
   TimedRoutine: object({ kind: choice("routine"), id: text, round: integer }),
-  ComponentResult: object(resultFields),
+  ComponentResult: object(
+    resultFields,
+    Object.keys(resultFields).filter((key) => key !== "strengthSets"),
+  ),
+  ComponentResultLoad: load,
+  StrengthSetLoad: object({
+    value: { ...number, minimum: 0 },
+    unit: { ...text, minLength: 1, maxLength: 32 },
+  }),
+  StrengthSetResult: object({
+    setNumber: { ...integer, minimum: 1, maximum: 2_147_483_648 },
+    load: nullable(ref("StrengthSetLoad")),
+    reps: nullable({ ...text, maxLength: 200 }),
+    rpe,
+    recordedAt: nullable({ ...timestamp, minimum: 0 }),
+  }),
   ComponentResultInput: object(resultFields, ["componentKey"]),
   ComponentObservation: object({
     category: text,
@@ -384,7 +400,7 @@ export const paths = {
         ...forSession,
         body: ref("ExecutionUpdate"),
         description:
-          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits.",
+          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.",
       },
     ),
   },

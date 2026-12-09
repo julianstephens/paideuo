@@ -1,8 +1,8 @@
 package cloud.cyborgdev.paideuo
 
-import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -10,10 +10,12 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
+import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.Query
 
-private val apiJson = Json { ignoreUnknownKeys = true }
+internal val apiJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
 data class PasswordCredentials(val identity: String, val password: String)
@@ -31,12 +33,19 @@ interface PaideuoApi {
     @POST("api/collections/paideuo_users/auth-refresh")
     suspend fun refresh(@Header("Authorization") token: String): AuthResponse
 
+    @PATCH("api/paideuo/calendar/sessions/{id}/execution")
+    suspend fun submitExecution(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+        @Body payload: JsonObject,
+    ): JsonObject
+
     @GET("api/paideuo/calendar")
     suspend fun schedule(
         @Header("Authorization") token: String,
         @Query("start") start: String,
         @Query("end") end: String,
-    ): List<CalendarSession>
+    ): List<JsonObject>
 }
 
 fun createPaideuoApi(origin: String): PaideuoApi =

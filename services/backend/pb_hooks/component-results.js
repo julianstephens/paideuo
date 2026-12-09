@@ -80,7 +80,39 @@ const resultLoad = (load) => {
   return { value: load.value, unit: load.unit.trim() };
 };
 
-const parseResults = (values, snapshot) => {
+const strengthSetResults = (values) => {
+  if (!Array.isArray(values) || values.length > 1000) {
+    throw new BadRequestError("Enter up to 1,000 recorded sets per component.");
+  }
+  const allowed = ["setNumber", "load", "reps", "rpe", "recordedAt"];
+  const seen = new Set();
+  return values
+    .map((set) => {
+      if (
+        !set ||
+        typeof set !== "object" ||
+        Array.isArray(set) ||
+        Object.keys(set).some((key) => !allowed.includes(key)) ||
+        !Number.isSafeInteger(set.setNumber) ||
+        set.setNumber < 1 ||
+        set.setNumber > 2_147_483_648 ||
+        seen.has(set.setNumber)
+      ) {
+        throw new BadRequestError("Each recorded set must have a unique positive set number.");
+      }
+      seen.add(set.setNumber);
+      return {
+        setNumber: set.setNumber,
+        load: resultLoad(set.load),
+        reps: nullableText(set.reps, 200, "Set reps"),
+        rpe: nullableRpe(set.rpe),
+        recordedAt: nullableWhole(set.recordedAt, "set time in Unix milliseconds"),
+      };
+    })
+    .sort((left, right) => left.setNumber - right.setNumber);
+};
+
+const parseResults = (values, snapshot, previous = []) => {
   if (values === undefined) return undefined;
   if (!Array.isArray(values)) throw new BadRequestError("Enter a valid component result list.");
   const components = new Map(
@@ -90,6 +122,9 @@ const parseResults = (values, snapshot) => {
     ]),
   );
   const { aerobicDurationError } = require(__hooks + "/import-schemas.js");
+  const savedSets = new Map(
+    previous.map(({ componentKey, strengthSets }) => [componentKey, strengthSets]),
+  );
   const seen = new Set();
   const results = values.map((value, index) => {
     const label = `Component result ${index + 1}`;
@@ -100,6 +135,7 @@ const parseResults = (values, snapshot) => {
       "componentKey",
       "load",
       "sets",
+      "strengthSets",
       "reps",
       "rpe",
       "durationMin",
@@ -125,6 +161,10 @@ const parseResults = (values, snapshot) => {
     if (typeof notes !== "string" || notes.trim().length > 10000) {
       throw new BadRequestError("Component notes must be 10,000 characters or fewer.");
     }
+    const strengthSets =
+      value.strengthSets === undefined
+        ? savedSets.get(value.componentKey)
+        : strengthSetResults(value.strengthSets);
     const result = {
       componentKey: value.componentKey,
       load: resultLoad(value.load),
@@ -139,6 +179,7 @@ const parseResults = (values, snapshot) => {
       aerobicModality: nullableModality(value.aerobicModality ?? value.modality),
       notes: notes.trim(),
       observation: resultObservation(value.observation),
+      ...(strengthSets?.length ? { strengthSets } : {}),
     };
     const error = aerobicDurationError(result);
     if (error) throw new BadRequestError(`${label}. ${error}`);
@@ -153,6 +194,7 @@ const parseResults = (values, snapshot) => {
 const resultData = (record) => {
   const load = JSON.parse(record.getString("actual_load") || "null");
   const observation = JSON.parse(record.getString("observation") || "null");
+  const strengthSets = JSON.parse(record.getString("strength_sets") || "null");
   return {
     componentKey: record.getString("component_key"),
     load: load === null ? null : { value: load.value, unit: load.unit },
@@ -167,6 +209,7 @@ const resultData = (record) => {
     aerobicModality: record.getString("aerobic_modality") || null,
     notes: record.getString("notes"),
     observation: observationData(observation),
+    ...(strengthSets?.length ? { strengthSets } : {}),
   };
 };
 

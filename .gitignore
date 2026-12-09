@@ -7,5 +7,10 @@ dist/
 !.env.example
 /backend/pb_data/
 /services/backend/pb_data/
+/services/backend/pb_data_*/
 /pb_data/
 .idea/
+*.pdf
+auth.json
+screenshots/
+!scripts/screenshots/

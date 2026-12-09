@@ -1,35 +1,39 @@
 package cloud.cyborgdev.paideuo
 
-import android.app.DatePickerDialog
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.clickable
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,28 +44,34 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.room.Room
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 
 class MainActivity : ComponentActivity() {
+    private var notificationWorkout by mutableStateOf<String?>(null)
+
     private val planner by viewModels<PlannerViewModel> {
         viewModelFactory {
             initializer {
                 val origin = BuildConfig.BACKEND_ORIGIN
                 val api = createPaideuoApi(origin)
-                val database = Room.databaseBuilder(
-                    applicationContext, ScheduleDatabase::class.java, "schedule.db",
-                ).build()
+                val app = application as PaideuoApplication
                 PlannerViewModel(
-                    origin, api, TokenStore(applicationContext, origin), ScheduleRepository(api, database.workouts()),
+                    origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
+                    app.executions, app::setWorkoutAccount,
                 )
             }
         }
@@ -69,46 +79,178 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        notificationWorkout = if (savedInstanceState == null) workoutFrom(intent)
+            else savedInstanceState.getString(WORKOUT_EXECUTION_ID)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) { Planner(planner) }
+            PaideuoTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Planner(planner, notificationWorkout) { notificationWorkout = null }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        notificationWorkout = workoutFrom(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(WORKOUT_EXECUTION_ID, notificationWorkout)
+    }
+
+    private fun workoutFrom(intent: Intent): String? = intent.data?.schemeSpecificPart
+        ?.takeIf { intent.action == OPEN_WORKOUT_TIMER && intent.data?.scheme == "paideuo-workout" }
+}
+
+@Composable
+private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onNotificationOpened: () -> Unit) {
+    val session by planner.session.collectAsStateWithLifecycle()
+    val schedule by planner.schedule.collectAsStateWithLifecycle()
+    val contentPadding = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)
+    Column(
+        if (session is SessionState.SignedIn) Modifier.fillMaxSize() else contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when (val auth = session) {
+            SessionState.Checking -> CircularProgressIndicator()
+            SessionState.Unavailable -> {
+                PaideuoBrand()
+                PaideuoPanel {
+                    Text("Could not verify your session.")
+                    WorkoutPrimaryButton("Retry", enabled = true, onClick = planner::restore)
+                }
+            }
+            is SessionState.SignedOut -> SignIn(auth, planner::signIn)
+            is SessionState.SignedIn -> {
+                val unfinished by remember(auth.ownerId) { planner.unfinished(auth.ownerId) }
+                    .collectAsStateWithLifecycle(initialValue = null)
+                unfinished?.takeIf { it.state == ExecutionState.active }?.let { active ->
+                    LaunchedEffect(active.id, active.activeWallMs, active.activeMonotonicMs) {
+                        val remaining = active.remainingActiveMs(planner.executionTime())
+                        if (remaining > 0) delay(remaining)
+                        planner.expireIfStale(active)
+                    }
+                }
+                TrackActiveWorkout(planner, auth.ownerId)
+                val action by planner.executionAction.collectAsStateWithLifecycle()
+                val nav = rememberNavController()
+                LaunchedEffect(auth.ownerId, notificationWorkout, unfinished?.id) {
+                    val workout = unfinished?.takeIf { it.id == notificationWorkout } ?: return@LaunchedEffect
+                    onNotificationOpened()
+                    nav.navigate("workout/${Uri.encode(workout.scheduledDate)}/${Uri.encode(workout.sessionId)}?resume=true") {
+                        popUpTo("schedule")
+                        launchSingleTop = true
+                    }
+                }
+                NavHost(nav, startDestination = "schedule") {
+                    composable("schedule") {
+                        val executions by remember(auth.ownerId, schedule.date) {
+                            planner.executionsForDay(auth.ownerId, schedule.date)
+                        }.collectAsStateWithLifecycle(initialValue = emptyList())
+                        ScheduleScreen(schedule, unfinished, executions, planner::load, planner::signOut) { date, id, resume ->
+                            nav.navigate("workout/${Uri.encode(date)}/${Uri.encode(id)}?resume=$resume")
+                        }
+                    }
+                    composable(
+                        "workout/{date}/{id}?resume={resume}",
+                        arguments = listOf(navArgument("resume") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        }),
+                    ) { entry ->
+                        val id = checkNotNull(entry.arguments?.getString("id"))
+                        val date = checkNotNull(entry.arguments?.getString("date"))
+                        val execution by remember(auth.ownerId, id) { planner.execution(auth.ownerId, id) }
+                            .collectAsStateWithLifecycle(initialValue = null)
+                        val cached by remember(auth.ownerId, date, id) {
+                            planner.cachedWorkout(auth.ownerId, date, id)
+                        }.collectAsStateWithLifecycle(initialValue = null)
+                        val current = execution
+                        val currentAction = action.takeIf { it.sessionId == id }
+                        val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
+                        if (workout?.status == "rest" && (current == null || current.state == ExecutionState.ready)) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                RestDayScreen(
+                                    date = LocalDate.parse(workout.date),
+                                    restSessions = listOf(workout),
+                                    header = { PaideuoHeader() },
+                                    onWeekAction = { nav.popBackStack() },
+                                    restOnly = schedule.date.toString() == date && schedule.isPrescribedRestDay,
+                                )
+                            }
+                            return@composable
+                        }
+                        var showExecution by rememberSaveable {
+                            mutableStateOf(entry.arguments?.getBoolean("resume") == true)
+                        }
+                        val closeExecution = { showExecution = false }
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                            if (showExecution && current != null && current.state != ExecutionState.ready) {
+                                BackHandler(onBack = closeExecution)
+                                WorkoutTimerScreen(current, currentAction, planner, closeExecution)
+                            } else {
+                                Workout(
+                                    workout = workout,
+                                    execution = current,
+                                    planner = planner,
+                                    loading = schedule.loading,
+                                    action = currentAction,
+                                    otherOpen = unfinished?.sessionId?.let { it != id } == true,
+                                    onStart = {
+                                        showExecution = true
+                                        if (current == null || current.state == ExecutionState.ready) {
+                                            planner.changeExecution(id, current?.id, ExecutionState.active, date)
+                                        }
+                                    },
+                                    onBack = { nav.popBackStack() },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Planner(planner: PlannerViewModel) {
-    val session by planner.session.collectAsStateWithLifecycle()
-    val schedule by planner.schedule.collectAsStateWithLifecycle()
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        when (val auth = session) {
-            SessionState.Checking -> CircularProgressIndicator()
-            SessionState.Unavailable -> {
-                Text("Could not verify your session.")
-                Button(onClick = planner::restore) { Text("Retry") }
-            }
-            is SessionState.SignedOut -> SignIn(auth, planner::signIn)
-            is SessionState.SignedIn -> {
-                val nav = rememberNavController()
-                NavHost(nav, startDestination = "schedule") {
-                    composable("schedule") {
-                        Schedule(schedule, planner::load, planner::signOut) { id ->
-                            nav.navigate("workout/${Uri.encode(id)}")
+private fun TrackActiveWorkout(planner: PlannerViewModel, ownerId: String) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(ownerId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            planner.unfinished(ownerId)
+                .distinctUntilChangedBy { Triple(it?.id, it?.state, it?.activeMonotonicMs) }
+                .collect { execution ->
+                    if (execution?.state != ExecutionState.active) return@collect
+                    if (execution.isExpired(planner.executionTime())) {
+                        planner.expireIfStale(execution)
+                        return@collect
+                    }
+                    try {
+                        WorkoutTimerService.start(context, execution)
+                    } catch (_: IllegalStateException) {
+                        Toast.makeText(context, "Background workout controls are unavailable.", Toast.LENGTH_SHORT).show()
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "Background workout controls are unavailable.", Toast.LENGTH_SHORT).show()
+                    }
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        val settings = context.getSharedPreferences(WORKOUT_SETTINGS, Context.MODE_PRIVATE)
+                        if (!settings.getBoolean("notification-requested", false)) {
+                            settings.edit { putBoolean("notification-requested", true) }
+                            requestPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
-                    composable("workout/{id}") { entry ->
-                        Workout(
-                            schedule.workouts.find { it.sessionId == entry.arguments?.getString("id") },
-                            schedule.loading,
-                        ) { nav.popBackStack() }
-                    }
                 }
-            }
         }
     }
 }
@@ -121,99 +263,139 @@ private fun SignIn(state: SessionState.SignedOut, onSignIn: (String, String) -> 
         Modifier.imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Sign in to Paideuo", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(
-            email, { email = it }, Modifier.fillMaxWidth(),
-            label = { Text("Email") }, enabled = !state.busy, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        )
-        OutlinedTextField(
-            password, { password = it }, Modifier.fillMaxWidth(),
-            label = { Text("Password") }, enabled = !state.busy, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        )
-        state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(
-            enabled = email.isNotBlank() && password.isNotEmpty() && !state.busy,
-            onClick = {
+        PaideuoBrand()
+        Text("Sign in", style = MaterialTheme.typography.headlineMedium)
+        PaideuoPanel {
+            OutlinedTextField(
+                email, { email = it }, Modifier.fillMaxWidth(),
+                label = { Text("Email") }, enabled = !state.busy, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            )
+            OutlinedTextField(
+                password, { password = it }, Modifier.fillMaxWidth(),
+                label = { Text("Password") }, enabled = !state.busy, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            WorkoutPrimaryButton(
+                if (state.busy) "Signing in…" else "Sign in",
+                enabled = email.isNotBlank() && password.isNotEmpty() && !state.busy,
+            ) {
                 onSignIn(email, password)
                 password = ""
-            },
-        ) { Text(if (state.busy) "Signing in…" else "Sign in") }
+            }
+        }
     }
 }
 
 @Composable
-private fun Schedule(
-    state: ScheduleState,
-    onDate: (LocalDate) -> Unit,
-    onSignOut: () -> Unit,
-    onWorkout: (String) -> Unit,
+private fun Workout(
+    workout: CachedWorkout?,
+    execution: WorkoutExecution?,
+    planner: PlannerViewModel,
+    loading: Boolean,
+    action: ExecutionActionState?,
+    otherOpen: Boolean,
+    onStart: () -> Unit,
+    onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Schedule", style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = onSignOut) { Text("Sign out") }
-        }
-        TextButton(onClick = {
-            val date = state.date
-            DatePickerDialog(context, { _, year, month, day ->
-                onDate(LocalDate.of(year, month + 1, day))
-            }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-        }) { Text(state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))) }
-        if (state.loading) {
-            CircularProgressIndicator()
-        } else if (state.error) {
-            Text(if (state.workouts.isEmpty()) "Could not load workouts." else "Showing saved workouts. Refresh failed.")
-        } else if (state.workouts.isEmpty()) {
-            Text("No workouts scheduled.")
-        }
-        if (!state.loading) {
-            TextButton(onClick = { onDate(state.date) }) { Text(if (state.error) "Retry" else "Refresh") }
-        }
-        LazyColumn {
-            items(state.workouts, key = { it.sessionId }) { workout ->
-                Column(
-                    Modifier.fillMaxWidth().clickable { onWorkout(workout.sessionId) }.padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(workout.title, style = MaterialTheme.typography.titleMedium)
-                    Text(workout.summary())
+    val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
+        execution?.prescription ?: workout?.prescriptionOrNull()
+    }
+    val status = when (execution?.state) {
+        ExecutionState.finished -> "Saved on this device · Not synced"
+        ExecutionState.synced -> "Synced"
+        ExecutionState.paused -> if (execution.progress.reviewing) "Ready for review" else "Paused"
+        ExecutionState.active -> "In progress"
+        else -> workout?.status?.titleLabel()
+    }
+    val showAction = execution != null || workout?.status == "planned"
+    val downloaded = execution != null || (prescription != null && workout?.revision != null)
+    val blocked = otherOpen && (execution == null || execution.state == ExecutionState.ready)
+    val messages = if (showAction) listOfNotNull(
+        "Refresh the schedule to download this workout.".takeUnless { downloaded },
+        "Finish the open workout before starting another.".takeIf { blocked },
+    ) else emptyList()
+    val busy = action?.busy == true
+
+    if (prescription != null) {
+        val canSelect = execution?.canSelectFromOverview() == true
+        val needsSection = canSelect && execution?.progress?.selected == null
+        val sections = if (execution != null && needsSection) {
+            val flow = remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
+            flow.collectAsStateWithLifecycle(initialValue = null).value
+        } else null
+        val selectionLoaded = !needsSection || sections != null
+        val position = if (selectionLoaded) {
+            overviewPosition(execution, prescription.components, sections?.lastOrNull { it.stoppedAtMs == null })
+        } else null
+        var pendingJump by rememberSaveable(execution?.id) { mutableStateOf<Int?>(null) }
+        LaunchedEffect(position, busy, action?.error, pendingJump) {
+            if (!busy && pendingJump != null) {
+                if (action?.error != null) pendingJump = null
+                else if (position == pendingJump) {
+                    pendingJump = null
+                    onStart()
                 }
-                HorizontalDivider()
             }
         }
+        val recordedProgress = remember(workout?.componentResultsJson, prescription.components) {
+            workout?.recordedStrengthProgress(prescription.components)
+        }
+        WorkoutOverview(
+            prescription = prescription,
+            execution = execution,
+            planner = planner,
+            status = status,
+            backLabel = "Back to schedule",
+            onBack = onBack,
+            onOpen = onStart,
+            onSelect = execution?.takeIf { canSelect }?.let { current ->
+                { index ->
+                    if (index == position) onStart()
+                    else {
+                        pendingJump = index
+                        planner.selectComponent(current, index)
+                    }
+                }
+            },
+            position = position,
+            actionEnabled = downloaded && !blocked && !busy && selectionLoaded && pendingJump == null,
+            showAction = showAction,
+            messages = messages,
+            error = action?.error,
+            recordedProgress = recordedProgress,
+        )
+        return
+    }
+
+    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LargeIconButton(R.drawable.ic_arrow_back, "Back to schedule", onClick = onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (workout != null) {
+                PaideuoPanel(highlighted = true) {
+                    Text(workout.title, style = MaterialTheme.typography.headlineMedium)
+                    val summary = listOfNotNull(workoutDuration(workout.durationMin, workout.durationMax), status)
+                    if (summary.isNotEmpty()) Text(summary.joinToString(" · "))
+                    if (workout.description.isNotBlank()) Text(workout.description)
+                    if (workout.notes.isNotBlank()) Text(workout.notes)
+                }
+            } else if (loading) {
+                CircularProgressIndicator()
+            } else {
+                Text("Workout unavailable.")
+            }
+        }
+        messages.forEach { Text(it) }
+        action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (showAction) WorkoutPrimaryButton("Start workout", downloaded && !blocked && !busy, onClick = onStart)
     }
 }
 
-@Composable
-private fun Workout(workout: CachedWorkout?, loading: Boolean, onBack: () -> Unit) {
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) { Text("Back to schedule") }
-        if (workout == null) {
-            if (loading) CircularProgressIndicator() else Text("Workout unavailable.")
-        } else {
-            Text(workout.title, style = MaterialTheme.typography.headlineMedium)
-            Text(workout.summary())
-            if (workout.description.isNotBlank()) Text(workout.description)
-            if (workout.notes.isNotBlank()) {
-                Text("Notes", style = MaterialTheme.typography.titleMedium)
-                Text(workout.notes)
-            }
-        }
-    }
+internal fun CachedWorkout.prescriptionOrNull() = prescriptionJson?.let {
+    runCatching { apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(it) }
+        .getOrNull()
 }
-
-private fun CachedWorkout.summary(): String = listOfNotNull(
-    date,
-    status.replaceFirstChar { it.titlecase() },
-    when {
-        durationMin != null && durationMax != null && durationMin != durationMax ->
-            "$durationMin–$durationMax min"
-        durationMin != null -> "$durationMin min"
-        durationMax != null -> "Up to $durationMax min"
-        else -> null
-    },
-).joinToString(" · ")

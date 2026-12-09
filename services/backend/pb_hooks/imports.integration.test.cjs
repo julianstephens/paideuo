@@ -5922,11 +5922,32 @@ test("workout timer persists sections and drives actual duration and session loa
     };
     const path = `${root}/sessions/${id}/execution`;
     const completion = { completedDate: date, actualDurationMin: 99, sessionRpe: 5 };
-    const complete = (timer, revision = initial.revision) =>
+    const strengthSets = [
+      {
+        setNumber: 1,
+        load: { value: 60, unit: "kg" },
+        reps: "5",
+        rpe: 7,
+        recordedAt: start + 5000,
+      },
+      {
+        setNumber: 3,
+        load: { value: 65, unit: "kg" },
+        reps: "3",
+        rpe: 8,
+        recordedAt: start + 10000,
+      },
+    ];
+    const componentResults = [
+      { componentKey: "squat-1", sets: 2, strengthSets: [...strengthSets].reverse() },
+      { componentKey: "squat-2", sets: 1, reps: "5" },
+    ];
+    const complete = (timer, revision = initial.revision, results = componentResults) =>
       request(path, "PATCH", {
         action: "complete",
         revision,
         completion: { ...completion, timing: timer },
+        componentResults: results,
       });
     for (const invalid of [
       { ...timing, startedAt: String(start) },
@@ -5945,7 +5966,22 @@ test("workout timer persists sections and drives actual duration and session loa
       () => complete(timing, "stale"),
       (error) => error.status === 409,
     );
+    await assert.rejects(
+      () => complete(timing, "stale", [{ componentKey: "old-key", sets: 1 }]),
+      (error) => error.status === 409,
+    );
+    await assert.rejects(
+      () =>
+        complete(timing, initial.revision, [
+          {
+            componentKey: "squat-1",
+            strengthSets: [strengthSets[0], strengthSets[0]],
+          },
+        ]),
+      (error) => error.status === 400,
+    );
     const saved = await complete(timing);
+    assert.deepEqual(saved.componentResults[0].strengthSets, strengthSets);
     assert.equal(saved.completion.actualDurationMin, 2);
     assert.equal(saved.sessionLoad, 10);
     assert.deepEqual(
@@ -5958,15 +5994,36 @@ test("workout timer persists sections and drives actual duration and session loa
       ],
     );
     assert.deepEqual(await complete(timing), saved);
-    assert.deepEqual((await calendarSession()).completion, saved.completion);
+    const fetched = await calendarSession();
+    assert.deepEqual(fetched.completion, saved.completion);
+    assert.deepEqual(fetched.componentResults, saved.componentResults);
+    assert.deepEqual(
+      fetched.componentResults.map(({ componentKey, sets }) => [componentKey, sets]),
+      [
+        ["squat-1", 2],
+        ["squat-2", 1],
+      ],
+    );
 
     const edited = await request(path, "PATCH", {
       action: "edit-completion",
       revision: saved.revision,
       completion: { ...completion, notes: "Review complete" },
+      componentResults: [
+        { componentKey: "squat-1", sets: 2, notes: "Edited on web" },
+        componentResults[1],
+      ],
     });
     assert.equal(edited.completion.actualDurationMin, 2);
     assert.deepEqual(edited.completion.timing, saved.completion.timing);
+    assert.deepEqual(edited.componentResults[0].strengthSets, strengthSets);
+    const cleared = await request(path, "PATCH", {
+      action: "edit-completion",
+      revision: edited.revision,
+      completion,
+      componentResults: [{ componentKey: "squat-1", strengthSets: [] }],
+    });
+    assert.equal(cleared.componentResults[0].strengthSets, undefined);
   });
 });
 

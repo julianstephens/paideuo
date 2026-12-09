@@ -828,6 +828,18 @@ export const CompletionResults = ({
                   <Box key={result.componentKey} borderTopWidth="1px" pt="2">
                     <Text fontWeight="medium">{name}</Text>
                     {summary && <Text fontSize="sm">{summary}</Text>}
+                    {result.strengthSets?.map((set) => (
+                      <Text key={set.setNumber} fontSize="sm">
+                        {[
+                          `Set ${set.setNumber}`,
+                          set.load && `${set.load.value} ${set.load.unit}`,
+                          set.reps && `${set.reps} reps`,
+                          set.rpe != null && `RPE ${set.rpe}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                    ))}
                     {result.notes && <Text whiteSpace="pre-wrap">{result.notes}</Text>}
                     {result.observation && (
                       <Text fontSize="sm">

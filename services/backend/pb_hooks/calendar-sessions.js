@@ -40,12 +40,20 @@ const completionData = (record) => {
 const todayIn = (timezone, now = new DateTime()) =>
   now.time().in(new Timezone(timezone)).format("2006-01-02");
 
+const calendarTodayIn = (timezone, now = new DateTime()) => {
+  const location = new Timezone(timezone);
+  // PocketBase silently uses UTC when the configured timezone cannot be loaded.
+  return location.string() === timezone ? now.time().in(location).format("2006-01-02") : null;
+};
+
 const statusFor = (row, today) => {
   const prescription = JSON.parse(row.getString("prescription_snapshot") || "{}");
   const { isRestPrescription } = require(__hooks + "/training-prescription.cjs");
   if (isRestPrescription(prescription)) return "rest";
   const status = row.getString("status");
-  return status === "planned" && row.getString("scheduled_date") < today ? "skipped" : status;
+  return status === "planned" && today && row.getString("scheduled_date") < today
+    ? "skipped"
+    : status;
 };
 
 const state = (row, completion, status = row.getString("status"), componentResults = []) => ({
@@ -71,7 +79,9 @@ const state = (row, completion, status = row.getString("status"), componentResul
             ),
           }
         : completion,
-      componentResults,
+      componentResults.some(({ strengthSets }) => strengthSets?.length)
+        ? require(__hooks + "/schedule-revisions.js").serialize(componentResults)
+        : componentResults,
     ]),
   ),
 });
@@ -135,4 +145,5 @@ module.exports = {
   statusFor,
   trainingWeeks,
   todayIn,
+  calendarTodayIn,
 };

@@ -3,6 +3,7 @@ package cloud.cyborgdev.paideuo
 import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -38,7 +39,7 @@ class PaideuoApiTest {
             val auth = api.signIn(PasswordCredentials("owner@example.test", "test-password"))
             val refreshed = api.refresh(auth.token)
             val day = "2026-12-07"
-            val row = api.schedule(refreshed.token, day, day).single()
+            val row = apiJson.decodeFromJsonElement<CalendarSession>(api.schedule(refreshed.token, day, day).single())
             assertEquals("owner", refreshed.record.id)
             assertEquals(CalendarSession.Status.planned, row.status)
             assertEquals("Limit bouldering", row.prescription.title)
