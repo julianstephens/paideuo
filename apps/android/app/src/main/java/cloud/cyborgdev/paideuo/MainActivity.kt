@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 PlannerViewModel(
                     origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
                     app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
+                    LogWriteJournal(app.database.logWrites(), origin),
                 )
             }
         }
