@@ -49,6 +49,7 @@ private val typography = Typography().run {
     copy(
         displayMedium = displayMedium.copy(fontWeight = FontWeight.Bold),
         displaySmall = displaySmall.copy(fontWeight = FontWeight.Bold),
+        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold),
         headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold),
         headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
         titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),

@@ -36,15 +36,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun PaideuoBrand(modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ScheduleGlyph("brand", PaideuoMint, Modifier.size(24.dp))
-        Text("Paideuo", fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text("Paideuo", fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
     }
 }
 
@@ -54,16 +56,20 @@ internal fun PaideuoPanel(
     highlighted: Boolean = false,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     decoration: Modifier = Modifier,
+    bordered: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.large
+    val shape = if (bordered) MaterialTheme.shapes.large else MaterialTheme.shapes.extraLarge
     val colors = MaterialTheme.colorScheme
+    val border = if (bordered) {
+        Modifier.border(1.dp, if (highlighted) Color(0xFF245653) else colors.outlineVariant, shape)
+    } else Modifier
     Column(
         modifier.fillMaxWidth().clip(shape)
             .background(if (highlighted) colors.primaryContainer else colors.surface)
             .then(decoration)
-            .border(1.dp, if (highlighted) Color(0xFF245653) else colors.outlineVariant, shape)
-            .padding(14.dp),
+            .then(border)
+            .padding(if (bordered) 14.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = horizontalAlignment,
         content = content,
@@ -145,11 +151,19 @@ internal fun PaideuoHeader(
 }
 
 @Composable
-internal fun PaideuoTitle(title: String, context: String, subtitle: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+internal fun PaideuoTitle(
+    title: String,
+    context: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    titleStyle: TextStyle = MaterialTheme.typography.headlineLarge,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(context.uppercase(Locale.getDefault()), color = PaideuoMint, style = MaterialTheme.typography.labelLarge)
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
-        subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(title, Modifier.semantics { heading() }, style = titleStyle)
+        subtitle?.let {
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -158,17 +172,19 @@ internal fun PaideuoScreen(
     header: @Composable () -> Unit,
     footer: (@Composable () -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
+    footerDivider: Boolean = true,
+    contentSpacing: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().imePadding()) {
         header()
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(contentSpacing),
             content = content,
         )
         if (footer != null) {
-            HorizontalDivider()
+            if (footerDivider) HorizontalDivider()
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { footer() }
         }
     }

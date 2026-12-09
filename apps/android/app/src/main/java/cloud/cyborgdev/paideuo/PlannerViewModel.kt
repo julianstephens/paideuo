@@ -25,7 +25,10 @@ data class ScheduleState(
     val workouts: List<CachedWorkout> = emptyList(),
     val loading: Boolean = false,
     val error: Boolean = false,
-)
+) {
+    internal val isPrescribedRestDay: Boolean
+        get() = workouts.isNotEmpty() && workouts.all { it.status == "rest" }
+}
 
 data class ExecutionActionState(
     val sessionId: String? = null,

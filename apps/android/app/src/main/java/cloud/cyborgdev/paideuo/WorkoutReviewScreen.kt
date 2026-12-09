@@ -63,7 +63,7 @@ internal fun WorkoutReviewScreen(
         PaideuoHeader(if (editing && !finished) "Workout" else "Overview", close, enabled = !busy)
     }
     val summary: @Composable () -> Unit = {
-        PaideuoTitle(if (editing) "Finish workout" else "Workout results",
+        WorkoutScreenTitle(if (editing) "Finish workout" else "Workout results",
             if (editing) "Completion review" else "Training log", execution.prescription.title)
         PaideuoPanel(highlighted = true) {
             val prescription = execution.prescription
@@ -88,15 +88,13 @@ internal fun WorkoutReviewScreen(
         if (finished && !editing) {
             if (progress.conflictRevision != null) {
                 Text("This session changed on Paideuo. Your local measurements are saved.")
-                TextButton(onClick = { confirmReplace = true }, enabled = !busy) { Text("Review sync conflict") }
+                WorkoutSecondaryButton("Review sync conflict", enabled = !busy) { confirmReplace = true }
             } else if (execution.state == ExecutionState.finished) {
                 WorkoutPrimaryButton(if (progress.syncPayload == null) "Sync workout" else "Retry sync", !busy) {
                     planner.syncWorkout(execution)
                 }
             }
-            TextButton(onClick = { planner.beginReview(execution) }, enabled = !busy) {
-                Text("Edit workout results")
-            }
+            WorkoutSecondaryButton("Edit workout results", enabled = !busy) { planner.beginReview(execution) }
         }
         if (confirmReplace) {
             AlertDialog(
@@ -125,7 +123,7 @@ internal fun WorkoutReviewScreen(
             summary()
             if (failed) {
                 Text("Could not load recorded work.", color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { attempt++ }) { Text("Retry") }
+                WorkoutSecondaryButton("Retry") { attempt++ }
             } else CircularProgressIndicator()
         }
     }
@@ -156,6 +154,7 @@ private fun ReviewResults(
     PaideuoScreen(
         header = header,
         scroll = scroll,
+        contentSpacing = 18.dp,
         footer = if (editing) ({
             val valid = sets.values.none { it == null } && samples.values.none { it == null } &&
                 actuals.values.none { it == null }
@@ -180,7 +179,7 @@ private fun ReviewResults(
     ) {
         summary()
         if (editing && pending.any { it !in skipped }) {
-            TextButton(onClick = { skipped = ArrayList(pending) }, enabled = !busy) { Text("Skip all unfinished") }
+            WorkoutSecondaryButton("Skip all unfinished", enabled = !busy) { skipped = ArrayList(pending) }
         }
         components.forEachIndexed { position, component ->
             val result = progress.component(position)

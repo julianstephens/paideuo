@@ -44,6 +44,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.room.Room
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -134,17 +135,30 @@ private fun Planner(planner: PlannerViewModel) {
                         }.collectAsStateWithLifecycle(initialValue = null)
                         val current = execution
                         val currentAction = action.takeIf { it.sessionId == id }
+                        val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
+                        if (workout?.status == "rest" && (current == null || current.state == ExecutionState.ready)) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                RestDayScreen(
+                                    date = LocalDate.parse(workout.date),
+                                    restSessions = listOf(workout),
+                                    header = { PaideuoHeader() },
+                                    onWeekAction = { nav.popBackStack() },
+                                    restOnly = schedule.date.toString() == date && schedule.isPrescribedRestDay,
+                                )
+                            }
+                            return@composable
+                        }
                         var showExecution by rememberSaveable {
                             mutableStateOf(entry.arguments?.getBoolean("resume") == true)
                         }
                         val closeExecution = { showExecution = false }
-                        Box(contentPadding) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                             if (showExecution && current != null && current.state != ExecutionState.ready) {
                                 BackHandler(onBack = closeExecution)
                                 WorkoutTimerScreen(current, currentAction, planner, closeExecution)
                             } else {
                                 Workout(
-                                    workout = cached ?: schedule.workouts.find { it.sessionId == id },
+                                    workout = workout,
                                     execution = current,
                                     planner = planner,
                                     loading = schedule.loading,

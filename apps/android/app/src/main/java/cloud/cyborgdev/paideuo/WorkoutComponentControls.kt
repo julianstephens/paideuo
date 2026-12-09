@@ -3,14 +3,17 @@ package cloud.cyborgdev.paideuo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,21 +21,51 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 
 @Composable
 internal fun WorkoutPrimaryButton(label: String, enabled: Boolean, icon: PaideuoIcon? = null, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.medium,
     ) {
         if (icon != null) PaideuoGlyph(icon, Modifier.padding(end = 6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
+}
+
+@Composable
+internal fun WorkoutSecondaryButton(
+    label: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    icon: PaideuoIcon? = null,
+    onClick: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        if (icon != null) PaideuoGlyph(icon, Modifier.padding(end = 6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+internal fun WorkoutScreenTitle(title: String, context: String, subtitle: String? = null) {
+    PaideuoTitle(
+        title, context, subtitle,
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 39.sp),
+    )
 }
 
 @Composable
@@ -105,6 +138,7 @@ internal fun TimedControls(
     component: PrescriptionComponent,
     phases: List<WorkoutPhase>,
     elapsedMs: Long?,
+    controls: @Composable () -> Unit,
 ) {
     val phaseIndex = phases.indexOfFirst { elapsedMs != null && elapsedMs / 1000 in it.start until it.end }
     val phase = phases.getOrNull(phaseIndex)
@@ -117,22 +151,48 @@ internal fun TimedControls(
         duration != null -> (duration - (elapsedMs ?: 0)).coerceAtLeast(0)
         else -> null
     }
-    PaideuoPanel(highlighted = true) {
-        val label = phase?.label() ?: when {
-            elapsedMs != null && remaining == 0L -> "Target reached"
-            elapsedMs == null && next != null -> "Ready for ${next.label().lowercase()}"
-            component.isMobility -> "Mobility"
-            component.isAerobic -> "Aerobic effort"
-            else -> "Activity timer"
+    val label = phase?.label() ?: when {
+        elapsedMs != null && remaining == 0L -> "Target reached"
+        elapsedMs == null && next != null -> "Ready for ${next.label().lowercase()}"
+        component.isMobility -> "Mobility timer"
+        component.isAerobic -> "Aerobic timer"
+        else -> "Activity timer"
+    }
+    PaideuoPanel(bordered = false) {
+        val secondsLeft = remaining?.let { (it + 999) / 1000 }
+        if (phase != null && secondsLeft != null && duration != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text(phase.label(), Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelLarge, color = PaideuoMint)
+                }
+                Text("${formatSeconds(secondsLeft)} remaining", style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            PaideuoStatus(label, PaideuoIcon.Clock)
         }
-        PaideuoStatus(label, PaideuoIcon.Clock)
-        Text(formatSeconds(if (remaining == null) (elapsedMs ?: 0) / 1000 else (remaining + 999) / 1000),
-            style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
-        if (elapsedMs != null && duration != null && duration > 0 && remaining != null) {
+        val mainSeconds = if (phase != null && duration != null) duration / 1000
+            else secondsLeft ?: (elapsedMs ?: 0) / 1000
+        Text(
+            formatSeconds(mainSeconds),
+            style = MaterialTheme.typography.displayMedium.copy(
+                fontSize = 48.sp, lineHeight = 54.sp, fontFeatureSettings = "tnum",
+            ),
+        )
+        if (component.instructions.isNotBlank()) {
+            Text(component.instructions, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge)
+        }
+        if (duration != null && duration > 0 && remaining != null) {
             PaideuoProgress({ 1f - (remaining.toFloat() / duration).coerceIn(0f, 1f) })
         }
+        controls()
     }
-    if (next != null && elapsedMs != null) PaideuoPanel {
+    if (next != null && elapsedMs != null) PaideuoPanel(bordered = false) {
         PaideuoStatus("Next")
         Text("${next.label()} · ${formatSeconds(next.end - next.start)}", style = MaterialTheme.typography.titleLarge)
     }

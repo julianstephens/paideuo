@@ -4,7 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +13,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -189,6 +193,9 @@ internal fun WorkoutTimerScreen(
     val exercises = components.all { it.isStrength }
     val result = progress.component(position)
     val enabled = active && !busy
+    val pauseWorkout = {
+        planner.changeExecution(execution.sessionId, execution.id, ExecutionState.paused, execution.scheduledDate)
+    }
     val restMs = ((progress.restUntilMs ?: 0) - elapsed).coerceAtLeast(0)
     var draft by remember(execution.id, position, result.records) {
         mutableStateOf(component?.takeIf { it.isStrength }?.nextSetDraft(result))
@@ -201,40 +208,19 @@ internal fun WorkoutTimerScreen(
             PaideuoHeader("Workout", onBack, showTrain = false) {
                 Text(formatSeconds(elapsed / 1000), color = PaideuoMint,
                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
-            }
-        },
-        scroll = scroll,
-        footer = {
-            action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (component != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(enabled = !busy && position > 0, onClick = { planner.selectComponent(execution, position - 1) }) {
-                        PaideuoGlyph(PaideuoIcon.Back)
-                        Spacer(Modifier.size(4.dp))
-                        Text("Previous")
+                Box(Modifier.padding(start = 12.dp)) {
+                    FilledTonalIconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(painterResource(PaideuoIcon.More.drawable), "Session options", Modifier.size(20.dp))
                     }
-                    TextButton(enabled = !busy && position < components.lastIndex,
-                        onClick = { planner.selectComponent(execution, position + 1) }) {
-                        Text("Next ${if (exercises) "exercise" else "component"}")
-                        Spacer(Modifier.size(4.dp))
-                        PaideuoGlyph(PaideuoIcon.Forward)
-                    }
-                }
-            }
-            PaideuoProgress({ if (components.isEmpty()) 0f else components.indices.count {
-                progress.component(it).status != ComponentStatus.Pending
-            }.toFloat() / components.size })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { overview = true }) { Text("Overview") }
-                Box {
-                    TextButton(onClick = { menu = true }) { Text("Session options") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Workout overview") }, onClick = {
+                            menu = false
+                            overview = true
+                        })
                         if (active) {
                             DropdownMenuItem(text = { Text("Pause workout") }, enabled = !busy, onClick = {
                                 menu = false
-                                planner.changeExecution(execution.sessionId, execution.id,
-                                    ExecutionState.paused, execution.scheduledDate)
+                                pauseWorkout()
                             })
                         }
                         DropdownMenuItem(text = { Text("Finish workout") }, enabled = !busy, onClick = {
@@ -248,7 +234,11 @@ internal fun WorkoutTimerScreen(
                     }
                 }
             }
-
+        },
+        scroll = scroll,
+        contentSpacing = 18.dp,
+        footer = {
+            action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val set = draft
             val actual = set?.actual()
             when {
@@ -278,14 +268,22 @@ internal fun WorkoutTimerScreen(
     ) {
         if (component != null) {
             key(position) {
-                PaideuoTitle(
+                val showsTimer = component.explicitTimer && !component.isStrength && result.status == ComponentStatus.Pending
+                val context = if (component.isStrength) "Active workout" else {
+                    "Active component · ${prescription.sessionType.value.titleLabel()}"
+                }
+                WorkoutScreenTitle(
                     if (component.isStrength) prescription.title else component.name,
-                    if (component.isStrength) "Active workout" else "Active component",
+                    context,
                     "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
                 )
                 if (!component.isStrength) {
                     val summary = component.summary()
-                    if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val duration = workoutDuration(component.durationMin, component.durationMax)
+                    if (summary.isNotBlank() && (!showsTimer || summary != duration)) {
+                        Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge)
+                    }
                     if (component.isMobility && component.targets?.workSeconds == null) {
                         component.targets?.repetitions?.let { Text("Target · $it rounds") }
                     }
@@ -313,30 +311,53 @@ internal fun WorkoutTimerScreen(
                     result.status == ComponentStatus.Skipped ->
                         Text("Skipped", style = MaterialTheme.typography.titleMedium)
                     component.explicitTimer -> {
-                        TimedControls(component, cues?.phases.orEmpty(), sectionMs)
-                        if (sectionMs != null) TextButton(
-                            enabled = enabled, onClick = { planner.stopComponent(execution, position) },
-                        ) { Text("Stop timer") }
-                        else TextButton(
-                            enabled = enabled, onClick = { planner.completeComponent(execution, position) },
-                        ) { Text("Complete component") }
+                        TimedControls(component, cues?.phases.orEmpty(), sectionMs) {
+                            if (sectionMs != null) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WorkoutSecondaryButton("Pause workout", enabled = enabled,
+                                        modifier = Modifier.weight(1f), icon = PaideuoIcon.Pause, onClick = pauseWorkout)
+                                    WorkoutSecondaryButton("Stop timer", enabled = enabled, modifier = Modifier.weight(1f)) {
+                                        planner.stopComponent(execution, position)
+                                    }
+                                }
+                            } else {
+                                WorkoutSecondaryButton("Complete without timer", enabled = enabled, icon = PaideuoIcon.Check) {
+                                    planner.completeComponent(execution, position)
+                                }
+                            }
+                        }
                     }
                 }
-                if (component.instructions.isNotBlank()) PaideuoPanel {
-                    Text("Instructions", style = MaterialTheme.typography.titleMedium)
-                    Text(component.instructions, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (component.instructions.isNotBlank() && !showsTimer) PaideuoPanel(bordered = false) {
+                    Text("Instructions", style = MaterialTheme.typography.titleLarge)
+                    Text(component.instructions, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge)
                 }
                 if (component.explicitTimer && result.status != ComponentStatus.Skipped) {
                     var editActuals by rememberSaveable { mutableStateOf(false) }
-                    TextButton(onClick = { editActuals = !editActuals }, enabled = !busy) {
-                        Text(if (editActuals) "Close measurements" else "Edit duration, rounds and notes")
-                    }
-                    if (editActuals) {
-                        val timedMinutes = history.filter { it.componentPosition(components) == position }
-                            .recordedMinutes(execution, now)
-                        ComponentActualEditor(result, !busy, true, component.isAerobic, timedMinutes) { value ->
-                            WorkoutPrimaryButton("Save measurements", !busy && value != null) {
-                                value?.let { planner.updateComponent(execution, position, it) { editActuals = false } }
+                    PaideuoPanel(bordered = false) {
+                        Text(if (component.isAerobic) "Workout observation" else "Recorded work",
+                            style = MaterialTheme.typography.titleLarge)
+                        if (!editActuals) {
+                            val actuals = listOfNotNull(
+                                result.durationMin?.let { "$it min" },
+                                result.rounds?.let { "$it rounds" },
+                                result.rpe?.let { "RPE ${it.targetNumber()}" },
+                            )
+                            if (actuals.isNotEmpty()) Text(actuals.joinToString(" · "))
+                            if (result.notes.isNotBlank()) Text(result.notes, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        WorkoutSecondaryButton(
+                            if (editActuals) "Close measurements" else "Edit measurements",
+                            enabled = !busy,
+                        ) { editActuals = !editActuals }
+                        if (editActuals) {
+                            val timedMinutes = history.filter { it.componentPosition(components) == position }
+                                .recordedMinutes(execution, now)
+                            ComponentActualEditor(result, !busy, true, component.isAerobic, timedMinutes) { value ->
+                                WorkoutPrimaryButton("Save measurements", !busy && value != null) {
+                                    value?.let { planner.updateComponent(execution, position, it) { editActuals = false } }
+                                }
                             }
                         }
                     }
@@ -350,26 +371,43 @@ internal fun WorkoutTimerScreen(
                         Text("$captured scheduled observations saved", color = PaideuoPale)
                     }
                     if (open.isNotEmpty()) {
-                        TextButton(onClick = { showOpportunities = !showOpportunities }, enabled = !busy) {
-                            Text("Measurement opportunities (${open.size})")
-                        }
+                        WorkoutSecondaryButton(
+                            if (showOpportunities) "Hide measurement opportunities" else "Measurement opportunities (${open.size})",
+                            enabled = !busy,
+                        ) { showOpportunities = !showOpportunities }
                         if (showOpportunities) open.forEach { opportunity ->
                             val label = opportunity.cue.bout?.let { "Interval $it · " }.orEmpty()
-                            TextButton(onClick = { manualPrompt = opportunity }, enabled = !busy) {
-                                Text("$label${formatSeconds(opportunity.elapsedSeconds)}")
+                            WorkoutSecondaryButton("$label${formatSeconds(opportunity.elapsedSeconds)}", enabled = !busy) {
+                                manualPrompt = opportunity
                             }
                         }
                     }
                     val latest = currentSection ?: history.lastOrNull { it.componentPosition(components) == position }
                     if (latest != null && cues.kind?.value in listOf("cycling_continuous", "cycling_endurance")) {
                         val seconds = cues.workSeconds(latest.elapsedAt(execution, now) / 1000)
-                        TextButton(enabled = !busy && seconds <= 21_600, onClick = {
+                        WorkoutSecondaryButton("Enter observation", enabled = !busy && seconds <= 21_600) {
                             manualPrompt = MeasurementPrompt(java.util.UUID.randomUUID().toString(), latest.id,
                                 MeasurementCue(seconds, power = true, talk = true), key, component.name,
                                 latest.startedAtMs, seconds, 0)
-                        }) { Text("Enter observation") }
+                        }
                     }
                 }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WorkoutSecondaryButton("Previous", enabled = !busy && position > 0,
+                        modifier = Modifier.weight(1f), icon = PaideuoIcon.Back) {
+                        planner.selectComponent(execution, position - 1)
+                    }
+                    WorkoutSecondaryButton("Next", enabled = !busy && position < components.lastIndex,
+                        modifier = Modifier.weight(1f), icon = PaideuoIcon.Forward) {
+                        planner.selectComponent(execution, position + 1)
+                    }
+                }
+                PaideuoProgress({
+                    components.indices.count { progress.component(it).status != ComponentStatus.Pending }
+                        .toFloat() / components.size
+                })
             }
         }
     }
@@ -411,6 +449,7 @@ private fun MeasurementScreen(
     val invalidWatts = watts.isNotBlank() && power == null
     PaideuoScreen(
         header = { PaideuoHeader("Skip", onSkip, enabled = !busy) },
+        contentSpacing = 18.dp,
         footer = {
             WorkoutPrimaryButton("Save observation",
                 !busy && !invalidWatts && !invalidBike &&
@@ -436,7 +475,7 @@ private fun MeasurementScreen(
     ) {
         val timing = listOfNotNull(prompt.cue.bout?.let { "Interval $it" },
             prompt.cue.minute?.let { "Minute $it" }, formatSeconds(prompt.elapsedSeconds)).joinToString(" · ")
-        PaideuoTitle("Log observation", prompt.componentName, timing)
+        WorkoutScreenTitle("Log observation", prompt.componentName, timing)
         if (prompt.cue.power || bikeFields) PaideuoPanel {
             Text("Workload", style = MaterialTheme.typography.titleLarge)
             Text("Record the values you can measure.", color = MaterialTheme.colorScheme.onSurfaceVariant)

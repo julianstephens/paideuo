@@ -3,8 +3,6 @@ package cloud.cyborgdev.paideuo
 import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,15 +20,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,7 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -54,6 +50,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +61,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 private data class ScheduleEntry(
     val id: String,
@@ -85,10 +83,42 @@ internal fun ScheduleScreen(
     onSignOut: () -> Unit,
     onWorkout: (String, String, Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
-    var menu by rememberSaveable { mutableStateOf(false) }
     val date = state.date.toString()
     val refresh = { onDate(state.date) }
+    val header: @Composable () -> Unit = { ScheduleHeader(state.date, state.loading, onDate, onSignOut) }
+    val restDay = state.isPrescribedRestDay &&
+        unfinished?.scheduledDate != date && executions.none {
+            it.scheduledDate == date && it.state != ExecutionState.ready
+        }
+    var showWeek by rememberSaveable { mutableStateOf(false) }
+    if (restDay) {
+        PullToRefreshBox(
+            isRefreshing = state.loading,
+            onRefresh = refresh,
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            RestDayScreen(
+                date = state.date,
+                restSessions = state.workouts,
+                header = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        header()
+                        if (showWeek) ScheduleWeek(state.date, onDate)
+                    }
+                },
+                weekActionLabel = if (showWeek) "Hide week" else "View the week",
+                onWeekAction = { showWeek = !showWeek },
+            ) {
+                if (state.error) Text("Showing saved schedule. Refresh failed.", color = MaterialTheme.colorScheme.error)
+                if (unfinished != null) {
+                    OpenWorkoutCard(unfinished, showDate = true) {
+                        onWorkout(unfinished.scheduledDate, unfinished.sessionId, true)
+                    }
+                }
+            }
+        }
+        return
+    }
     val entries = remember(state.workouts, executions, date, unfinished?.sessionId) {
         val local = executions.filter { it.scheduledDate == date }.associateBy { it.sessionId }
         val cachedIds = state.workouts.map { it.sessionId }.toSet()
@@ -116,7 +146,9 @@ internal fun ScheduleScreen(
         }
         (cached + localOnly).filter { it.id != unfinished?.sessionId }
     }
-    val planned = entries.count { it.status == "Planned" }
+    val featured = if (unfinished == null) entries.firstOrNull { it.status == "Planned" } else null
+    val remaining = if (featured == null) entries else entries.filterNot { it.id == featured.id }
+    val planned = remaining.count { it.status == "Planned" }
     val isToday = state.date == LocalDate.now()
 
     PullToRefreshBox(
@@ -126,53 +158,22 @@ internal fun ScheduleScreen(
     ) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                PaideuoHeader {
-                    Box {
-                        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(PaideuoIcon.More.drawable), "Schedule options", tint = PaideuoPale)
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Refresh") }, enabled = !state.loading, onClick = {
-                                menu = false
-                                refresh()
-                            })
-                            DropdownMenuItem(text = { Text("Sign out") }, onClick = {
-                                menu = false
-                                onSignOut()
-                            })
-                        }
-                    }
-                }
+                header()
                 PaideuoTitle(
-                    if (isToday) "Today" else "Schedule",
-                    if (entries.isNotEmpty() || unfinished?.scheduledDate == date) "Training day" else "Training schedule",
+                    title = if (isToday) "Today" else "Schedule",
+                    context = if (entries.any { it.status != "Rest" } || unfinished?.scheduledDate == date) {
+                        "Training day"
+                    } else "Training schedule",
+                    subtitle = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                    modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+                    titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 40.sp),
                 )
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(start = 8.dp, end = 2.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.Center,
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable(
-                            onClickLabel = "Change schedule date",
-                        ) {
-                            DatePickerDialog(context, { _, year, month, day ->
-                                onDate(LocalDate.of(year, month + 1, day))
-                            }, state.date.year, state.date.monthValue - 1, state.date.dayOfMonth).show()
-                        }.padding(end = 6.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
-                            color = Color(0xFF89EEE3), fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
             }
-            item { ScheduleWeek(state.date, onDate) }
+            item { ScheduleWeek(state.date, onDate, modifier = Modifier.padding(bottom = 6.dp)) }
             if (unfinished != null) {
                 item {
                     OpenWorkoutCard(
@@ -194,19 +195,172 @@ internal fun ScheduleScreen(
                     }
                 }
             }
-            if (entries.isNotEmpty()) {
+            if (featured != null) {
+                item(key = featured.id) {
+                    FeaturedWorkoutCard(featured) { onWorkout(featured.date, featured.id, false) }
+                }
+            }
+            if (remaining.isNotEmpty()) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text("Up next", Modifier.weight(1f).semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge)
-                        if (planned > 0) Text("$planned planned", color = PaideuoMint)
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        if (planned > 0) {
+                            Text("$planned planned", color = PaideuoMint, style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
-            itemsIndexed(entries, key = { _, entry -> entry.id }) { _, entry ->
+            itemsIndexed(remaining, key = { _, entry -> entry.id }) { _, entry ->
                 ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
             }
         }
+    }
+}
+
+@Composable
+private fun ScheduleHeader(date: LocalDate, loading: Boolean, onDate: (LocalDate) -> Unit, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    var menu by rememberSaveable { mutableStateOf(false) }
+    PaideuoHeader(showTrain = false) {
+        Box {
+            TextButton(onClick = { menu = true }, contentPadding = PaddingValues(start = 8.dp, end = 4.dp)) {
+                PaideuoGlyph(PaideuoIcon.Train, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "TRAIN",
+                    Modifier.padding(start = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
+                )
+                Icon(
+                    painterResource(PaideuoIcon.More.drawable),
+                    contentDescription = "Schedule options",
+                    modifier = Modifier.padding(start = 6.dp).size(16.dp),
+                )
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Change date") }, onClick = {
+                    menu = false
+                    DatePickerDialog(context, { _, year, month, day ->
+                        onDate(LocalDate.of(year, month + 1, day))
+                    }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+                })
+                DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = {
+                    menu = false
+                    onDate(date)
+                })
+                DropdownMenuItem(text = { Text("Sign out") }, onClick = {
+                    menu = false
+                    onSignOut()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RestDayScreen(
+    date: LocalDate,
+    restSessions: List<CachedWorkout>,
+    header: @Composable () -> Unit,
+    onWeekAction: () -> Unit,
+    weekActionLabel: String = "View the week",
+    restOnly: Boolean = true,
+    extraContent: @Composable () -> Unit = {},
+) {
+    val isToday = date == LocalDate.now()
+    val dateLabel = date.format(DateTimeFormatter.ofPattern("EEEE · MMMM d", Locale.getDefault()))
+    val notes = restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }
+        .filter { it.isNotEmpty() }.distinct()
+    PaideuoScreen(
+        header = header,
+        footer = { WorkoutPrimaryButton(weekActionLabel, enabled = true, onClick = onWeekAction) },
+        footerDivider = false,
+    ) {
+        PaideuoTitle(
+            title = "Rest day",
+            context = dateLabel,
+            subtitle = "Recovery is scheduled training.",
+            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+        )
+        PaideuoPanel(highlighted = true, bordered = false) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) { PaideuoStatus("Rest day") }
+                Text("Prescribed", style = MaterialTheme.typography.labelMedium, color = PaideuoMint)
+            }
+            Text(
+                when {
+                    !restOnly -> "Scheduled recovery"
+                    isToday -> "No workout today"
+                    else -> "No workout scheduled"
+                },
+                modifier = Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(
+                if (restOnly) {
+                    "Your schedule reserves this day for recovery. There are no sets or aerobic targets to complete."
+                } else "This scheduled entry is reserved for recovery.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (notes.isNotEmpty()) PaideuoPanel(bordered = false) {
+            Text("Schedule notes", style = MaterialTheme.typography.titleMedium)
+            notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        Text(
+            "Rest is not a missed session.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        extraContent()
+    }
+}
+
+@Composable
+private fun HighlightedWorkoutCard(
+    title: String,
+    type: String?,
+    duration: String?,
+    status: String,
+    icon: PaideuoIcon,
+    content: @Composable () -> Unit,
+) {
+    PaideuoPanel(highlighted = true, decoration = Modifier.scheduleWave()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaideuoGlyph(icon, tint = PaideuoMint)
+            Text(
+                status.uppercase(Locale.getDefault()),
+                color = PaideuoMint,
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.8.sp),
+            )
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 34.sp),
+            modifier = Modifier.semantics { heading() },
+        )
+        WorkoutMetadata(type, duration, style = MaterialTheme.typography.bodyMedium)
+        content()
+    }
+}
+
+@Composable
+private fun FeaturedWorkoutCard(entry: ScheduleEntry, onOpen: () -> Unit) {
+    HighlightedWorkoutCard(entry.title, entry.type, entry.duration, "Next workout", PaideuoIcon.Clock) {
+        entry.sessionLabel?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        WorkoutPrimaryButton("View workout", enabled = true, icon = PaideuoIcon.Forward, onClick = onOpen)
     }
 }
 
@@ -216,20 +370,18 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
     val progress = remember(execution.progressJson) { execution.progress }
     val targetSets = snapshot.components.sumOf { if (it.isStrength) it.setTarget ?: 0 else 0 }
     val completedSets = progress.components.values.sumOf { it.sets.size }
-    PaideuoPanel(highlighted = true, decoration = Modifier.scheduleWave()) {
-        val status = when {
-            progress.reviewing -> "Ready for review"
-            execution.state == ExecutionState.paused -> "Paused"
-            else -> "In progress"
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PaideuoGlyph(if (execution.state == ExecutionState.paused) PaideuoIcon.Pause else PaideuoIcon.Play,
-                tint = PaideuoMint)
-            Text(status.uppercase(), color = PaideuoMint, style = MaterialTheme.typography.labelLarge)
-        }
-        Text(snapshot.title, style = MaterialTheme.typography.headlineSmall)
-        WorkoutMetadata(snapshot.sessionType.value,
-            workoutDuration(snapshot.plannedDurationMin, snapshot.plannedDurationMax))
+    val status = when {
+        progress.reviewing -> "Ready for review"
+        execution.state == ExecutionState.paused -> "Paused"
+        else -> "In progress"
+    }
+    HighlightedWorkoutCard(
+        title = snapshot.title,
+        type = snapshot.sessionType.value,
+        duration = workoutDuration(snapshot.plannedDurationMin, snapshot.plannedDurationMax),
+        status = status,
+        icon = if (execution.state == ExecutionState.paused) PaideuoIcon.Pause else PaideuoIcon.Play,
+    ) {
         if (showDate) {
             Text(LocalDate.parse(execution.scheduledDate).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
         }
@@ -253,9 +405,9 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
 }
 
 @Composable
-private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit) {
+private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
     val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val minimum = 48.dp * LocalDensity.current.fontScale
         val gap = if (maxWidth >= minimum * 7 + 36.dp) 6.dp else 2.dp
         val dayWidth = ((maxWidth - gap * 6) / 7).coerceAtLeast(minimum)
@@ -272,7 +424,7 @@ private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit) {
                 val picked = day == date
                 Surface(
                     onClick = { onDate(day) },
-                    modifier = Modifier.width(dayWidth).heightIn(min = 50.dp).semantics {
+                    modifier = Modifier.width(dayWidth).heightIn(min = 52.dp).semantics {
                         contentDescription = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
                         selected = picked
                     },
@@ -280,10 +432,15 @@ private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit) {
                     color = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, if (picked) Color(0xFF286C66) else MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
-                            style = MaterialTheme.typography.labelSmall)
-                        Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (picked) PaideuoPale else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                             color = if (picked) PaideuoMint else MaterialTheme.colorScheme.onSurface)
                     }
                 }
@@ -309,7 +466,7 @@ private fun ScheduledWorkout(entry: ScheduleEntry, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             WorkoutTile(entry.type)
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleMedium)
                 WorkoutMetadata(entry.type, entry.duration)
                 if (entry.status != "Planned") Text(entry.status, color = PaideuoPale)
@@ -320,15 +477,20 @@ private fun ScheduledWorkout(entry: ScheduleEntry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkoutMetadata(type: String?, duration: String?) {
+private fun WorkoutMetadata(
+    type: String?,
+    duration: String?,
+    style: TextStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+) {
     if (type == null && duration == null) return
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        type?.let { Text(it.titleLabel(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp) }
+        type?.let { Text(it.titleLabel(), color = color, style = style) }
         if (duration != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (type != null) Text("·", color = PaideuoPale, fontSize = 12.sp, lineHeight = 16.sp)
-                ScheduleGlyph("clock", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(12.dp))
-                Text(duration, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+                if (type != null) Text("·", color = PaideuoPale, style = style)
+                ScheduleGlyph("clock", color, Modifier.size(12.dp))
+                Text(duration, color = color, style = style)
             }
         }
     }

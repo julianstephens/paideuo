@@ -100,7 +100,7 @@ internal fun StrengthWorkspace(
                 Text(prescribed, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            PaideuoTitle("Record set", component.name, "Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""))
+            WorkoutScreenTitle("Record set", component.name, "Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""))
             PaideuoPanel(highlighted = true) {
                 PaideuoStatus("Prescribed")
                 Text(prescribed, style = MaterialTheme.typography.titleMedium)
@@ -128,9 +128,10 @@ internal fun StrengthWorkspace(
                         ) { onDraft(draft.copy(rpe = score.toString())) }
                     }
                 }
-                TextButton(onClick = { field = SetField.Rpe }, enabled = !busy) {
-                    Text(if (draft.rpe.isBlank()) "Enter decimal RPE" else "Edit or clear RPE · ${draft.rpe}")
-                }
+                WorkoutSecondaryButton(
+                    if (draft.rpe.isBlank()) "Enter decimal RPE" else "Edit or clear RPE · ${draft.rpe}",
+                    enabled = !busy,
+                ) { field = SetField.Rpe }
                 if (draft.actual() == null) {
                     Text("Check the set values before logging.", color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
@@ -138,7 +139,7 @@ internal fun StrengthWorkspace(
             }
         }
         if (result.status == ComponentStatus.Pending) {
-            TextButton(onClick = onCompleteExercise, enabled = active && !busy) { Text("Complete exercise") }
+            WorkoutSecondaryButton("Complete exercise", enabled = active && !busy, onClick = onCompleteExercise)
         }
         if (result.status == ComponentStatus.Complete) {
             Text("Completed · Additional sets can still be recorded", style = MaterialTheme.typography.bodySmall)

@@ -130,8 +130,8 @@ internal fun WorkoutOverview(
 
     Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PaideuoHeader(backLabel, onBack)
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { PaideuoTitle(prescription.title, "Workout overview") }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item { WorkoutScreenTitle(prescription.title, "Workout overview") }
             item {
                 PaideuoPanel(highlighted = true) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
