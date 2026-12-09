@@ -96,6 +96,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     var retryCatalog by remember { mutableIntStateOf(0) }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRecord by remember { mutableStateOf<PendingLogWrite?>(null) }
     var confirmation by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
@@ -107,7 +108,22 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     LaunchedEffect(log, ownerId, retryCatalog) {
         catalogError = false
         try {
-            catalog = log.definitions(ownerId)
+            val definitions = log.definitions(ownerId)
+            catalog = definitions
+            val saved = log.pendingPerformance(ownerId).firstOrNull()
+            pendingRecord = saved
+            if (saved != null) {
+                val write = apiJson.decodeFromString<PerformanceWrite>(saved.payload)
+                val definition = definitions.firstOrNull { it.id == write.definitionId }
+                if (definition != null) {
+                    pendingJson = apiJson.encodeToString(PendingPerformance(definition, write))
+                    selectedKey = definition.id
+                } else {
+                    saveError = "The saved measurement's definition is not available. Its payload remains on this device."
+                }
+            } else if (pendingJson != null) {
+                pendingJson = null
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -135,12 +151,22 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
             PerformanceEditor(
                 log, ownerId, date, definition, catalog.orEmpty(), busy, pending != null, saveError,
                 confirmation, refreshPrevious, onBack,
+                pendingState = pendingRecord?.state,
                 onSelect = {
                     selectedKey = it
                     confirmation = false
                     saveError = null
                 },
                 onHistory = { historyOpen = true },
+                onDiscardRejected = {
+                    val saved = pendingRecord
+                    if (saved != null) scope.launch {
+                        log.discardPending(saved)
+                        pendingRecord = null
+                        pendingJson = null
+                        saveError = null
+                    }
+                },
                 onEdit = { confirmation = false; saveError = null },
             ) { values, notes, onSaved ->
                 if (!busy) {
@@ -163,12 +189,12 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                             onSaved()
                             confirmation = true
                             pendingJson = null
+                            pendingRecord = null
                             refreshPrevious++
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (http: HttpException) {
                             if (http.code() in 400..499 && http.code() !in setOf(408, 429)) {
-                                pendingJson = null
                                 saveError = http.paideuoMessage() ?: "Paideuo could not save this measurement."
                             } else {
                                 saveError = "Could not confirm the save. Retry when connected."
@@ -176,6 +202,8 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                         } catch (_: Exception) {
                             saveError = "Could not confirm the save. Retry when connected."
                         } finally {
+                            pendingRecord = log.pendingPerformance(ownerId)
+                                .firstOrNull { it.key == write.operationId }
                             busy = false
                         }
                     }
@@ -240,8 +268,10 @@ private fun PerformanceEditor(
     confirmation: Boolean,
     refreshPrevious: Int,
     onBack: () -> Unit,
+    pendingState: String?,
     onSelect: (String) -> Unit,
     onHistory: () -> Unit,
+    onDiscardRejected: () -> Unit,
     onEdit: () -> Unit,
     onSubmit: (JsonObject, String, () -> Unit) -> Unit,
 ) {
@@ -271,9 +301,15 @@ private fun PerformanceEditor(
     PaideuoScreen(
         header = { PaideuoHeader("Today", onBack, enabled = !busy) },
         footer = {
-            if (confirmation) LogStatus("Measurement saved.")
+            if (confirmation) LogStatus(writeStateMessage(WriteState.Confirmed))
+            if (pending && !busy) {
+                val rejected = pendingState == WriteState.Rejected.name
+                LogStatus(writeStateMessage(if (rejected) WriteState.Rejected else WriteState.Pending), error = rejected)
+                if (rejected) {
+                    WorkoutSecondaryButton("Discard rejected save and edit", onClick = onDiscardRejected)
+                }
+            }
             if (saveError != null) LogStatus(saveError, error = true)
-            else if (pending && !busy) LogStatus("The save is awaiting confirmation. Retry when connected.")
             WorkoutPrimaryButton(
                 when {
                     busy -> "Saving…"
@@ -281,7 +317,7 @@ private fun PerformanceEditor(
                     confirmation -> "Record another"
                     else -> "Save measurement"
                 },
-                enabled = !busy,
+                enabled = !busy && (!pending || pendingState != WriteState.Rejected.name),
                 icon = if (confirmation) PaideuoIcon.Plus else PaideuoIcon.Check,
             ) {
                 if (confirmation) {
