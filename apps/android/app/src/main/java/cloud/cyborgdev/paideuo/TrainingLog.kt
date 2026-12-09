@@ -48,12 +48,12 @@ internal class TrainingLog(
         return try {
             val result = authorized(ownerId) { api.saveCheckIn(it, date.toString(), fields) }
             // The server may omit/ignore fields disabled by settings; callers inspect the response.
-            if (stored != null) journal.acknowledged(stored)
+            if (stored != null) journal?.acknowledged(stored)
             result
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (stored != null) journal.failure(stored, classifyWriteFailure(failure), failure.message?.take(300))
+            if (stored != null) journal?.failure(stored, classifyWriteFailure(failure), failure.message?.take(300))
             throw failure
         }
     }
@@ -84,12 +84,12 @@ internal class TrainingLog(
         val stored = journal?.stage(ownerId, "performance", write.operationId, payload)
         return try {
             val result = authorized(ownerId) { api.savePerformanceRecord(it, write) }
-            if (stored != null) journal.acknowledged(stored)
+            if (stored != null) journal?.acknowledged(stored)
             result
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (stored != null) journal.failure(stored, classifyWriteFailure(failure), failure.message?.take(300))
+            if (stored != null) journal?.failure(stored, classifyWriteFailure(failure), failure.message?.take(300))
             throw failure
         }
     }
