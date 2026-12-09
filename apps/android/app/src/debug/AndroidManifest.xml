@@ -3,12 +3,7 @@
         <activity
             android:name=".HealthConnectProbeActivity"
             android:exported="true"
-            android:label="HC Probe">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:label="HC Probe" />
         <activity
             android:name=".HealthConnectProbeRationaleActivity"
             android:exported="true">
