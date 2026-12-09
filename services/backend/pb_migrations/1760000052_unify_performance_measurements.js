@@ -1,11 +1,13 @@
-/*
- * One-way, non-destructive reconciliation of MOB-08 measurements with PLAN-MEAS-01.
- * Do not delete legacy collections in this migration: rollback, auditing and
- * pre-migration mobile clients still depend on their original records.
- */
+// Remove superseded, unreleased Android measurement collections from existing dev databases.
+// No migration of measurements is required: Android was never released.
 migrate(
-  (app) => require(__hooks + "/performance-measurement-reconcile.js").reconcile(app),
+  (app) => {
+    const names = new Set(app.findAllCollections().map((collection) => collection.name));
+    for (const name of ["paideuo_measurement_attempts", "paideuo_measurement_definitions"]) {
+      if (names.has(name)) app.delete(app.findCollectionByNameOrId(name));
+    }
+  },
   () => {
-    // Preserve both original and canonical records on rollback.
+    // The old schema is intentionally retired. Do not restore obsolete collections.
   },
 );
