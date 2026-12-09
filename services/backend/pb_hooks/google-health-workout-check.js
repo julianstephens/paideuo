@@ -4,6 +4,7 @@ const { ownSession, completionCollection } = require("./calendar-sessions.js");
 const { fetchRecording } = require("./google-health-heart-rate.js");
 
 const recordings = require("./google-health-recordings.js");
+const healthConnect = require("./health-connect-recordings.js");
 
 const ingestion = require("./google-health-ingestion.js");
 const autoSync = require("./google-health-auto-sync.js");
@@ -68,7 +69,7 @@ const status = (event) => {
     summary: existing && window ? summaryFor(existing, window) : null,
     nextSyncAt: window ? existing?.getInt("auto_next_at") || null : null,
     recording: recordings.metadata(
-      recordings.read(event.app, owner, id, window?.exerciseId),
+      healthConnect.read(event.app, owner, id) ?? recordings.read(event.app, owner, id, window?.exerciseId),
       window,
     ),
   });
@@ -248,7 +249,7 @@ const check = (event) => {
 
 const readWorkoutRecording = (db, owner, id) => {
   const window = workoutWindow(db, id, owner, false);
-  const recording = recordings.read(db, owner, id, window?.exerciseId);
+  const recording = healthConnect.read(db, owner, id) ?? recordings.read(db, owner, id, window?.exerciseId);
   if (!recording) throw new NotFoundError("No heart-rate recording is saved for this workout.");
   return { ...recording, stale: recordings.metadata(recording, window).stale };
 };
