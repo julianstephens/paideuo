@@ -35,4 +35,20 @@ The debug APK includes a separate **HC Probe** launcher entry. It requests only 
 4. Select **Run probe**. Review HR record count, individual sample count, exercise-session count, first/last in-window timestamps, and sample counts by source package. All pages are read, not just the first page. There is no Wahoo-only filter; record the actual source package.
 5. Repeat after a fresh Wahoo workout and compare when data first appears locally with the Google Health API using the same interval. Do not share raw BPM values, tokens, or health records in public issues.
 
-This is deliberately a feasibility probe, not the MOB-10 ingestion bridge. Its UI and permissions are excluded from release builds. The Health Connect permission rationale says the results remain on the device; the feature does not perform network requests.
+The HC Probe activity remains debug-only; the production workout import uses the same read permissions and explicitly offers to upload selected samples to the authenticated Paideuo backend. Only the debug probe itself makes no network requests.
+
+## MOB-10: Import heart rate into a completed workout
+
+1. Complete and **synchronize** a workout with actual timer start/stop timestamps. Refresh the schedule if needed.
+2. From the completed workout overview, select **Import heart rate from Health Connect**.
+3. Grant Heart rate and Exercise read access when requested. No Health Connect write or background access is requested.
+4. Select **Preview on-device recording**. Compare the returned source packages, timestamp coverage, sample counts, and overlapping exercise sessions against the workout's server-supplied timing window. A matching exercise-session record is useful but is not required when heart-rate samples overlap the timed workout.
+5. Select **Import** only after inspecting the preview. Samples are then sent over the authenticated Paideuo HTTPS connection and stored in an owner-scoped collection. This is a deliberate upload, not background synchronization.
+6. The existing workout-recording read endpoint resolves a saved Health Connect recording first, falling back to the previous Google Health recording if none is present. Each provider keeps its own stored recording and samples are **not** concatenated across providers. Retries of identical samples are idempotent; changed imports cannot silently remove previously stored samples.
+7. Verify the recording through `GET /api/paideuo/v1/google-health/workouts/{id}/recording` and check the `provider` field (`health-connect`). Re-importing the same payload must be reported as `unchanged`.
+
+The new backend migration `1760000050_health_connect_recordings.js` is required **before** deploying the updated hooks. The `paideuo_health_connect_recordings` collection is also included in the checked-in collections export. The API contract describes `GET /api/paideuo/v1/health-connect/workouts/{id}/window` and `POST /api/paideuo/v1/health-connect/workouts/{id}/recording`.
+
+**Limits:** A single import accepts at most 15,000 unique samples across up to 16 source origins and must match a completed workout of at most 6 hours. Missing/denied permissions, absent samples, over-limit payloads, and stale workout timing are errors, not zero-value recordings.
+
+**Remaining future work:** background imports, automatic pairing of multiple provider recordings, and a dedicated provenance/range-review interface (MOB-11/12). The current implementation is intentionally manual and user-initiated.
