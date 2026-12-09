@@ -39,16 +39,12 @@ import java.time.format.FormatStyle
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
-
-@Serializable
-private data class PendingPerformance(val definition: PerformanceDefinition, val write: PerformanceWrite)
 
 internal data class PerformanceValues(val values: JsonObject, val invalid: Set<String>)
 
@@ -109,15 +105,16 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
         catalogError = false
         try {
             val saved = log.pendingPerformance(ownerId).firstOrNull { queued ->
-                runCatching { apiJson.decodeFromString<PerformanceWrite>(queued.payload).localDate == date.toString() }
+                runCatching { apiJson.decodeFromString<PendingPerformance>(queued.payload).write.localDate == date.toString() }
                     .getOrDefault(false)
             }
             pendingRecord = saved
             val definitions = log.definitions(ownerId)
             catalog = definitions
             if (saved != null) {
-                val write = apiJson.decodeFromString<PerformanceWrite>(saved.payload)
-                val definition = definitions.firstOrNull { it.id == write.definitionId }
+                val archived = apiJson.decodeFromString<PendingPerformance>(saved.payload)
+                val write = archived.write
+                val definition = archived.definition
                 if (definition != null) {
                     pendingJson = apiJson.encodeToString(PendingPerformance(definition, write))
                     selectedKey = definition.id
@@ -188,7 +185,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                     saveError = null
                     scope.launch {
                         try {
-                            log.record(ownerId, write)
+                            log.record(ownerId, write, definition)
                             onSaved()
                             confirmation = true
                             pendingJson = null
@@ -238,7 +235,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                             busy = true
                             scope.launch {
                                 try {
-                                    log.record(ownerId, apiJson.decodeFromString<PerformanceWrite>(saved.payload))
+                                    log.record(ownerId, apiJson.decodeFromString<PendingPerformance>(saved.payload).write)
                                     pendingRecord = null
                                     pendingJson = null
                                     confirmation = true
