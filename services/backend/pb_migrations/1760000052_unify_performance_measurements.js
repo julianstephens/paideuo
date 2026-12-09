@@ -72,8 +72,8 @@ migrate(
     });
 
     const slugFor = (key) => {
-      const safe = key.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "");
-      return "legacy_" + (safe || "measurement").slice(0, 85);
+      const encoded = key.toLowerCase().replace(/_/g, "_5f").replace(/-/g, "_2d");
+      return "legacy_" + encoded.slice(0, 90);
     };
 
     const legacyDefinition = (key, version, protocol) => {
@@ -102,6 +102,16 @@ migrate(
       defCache.set(cacheKey, target);
       return target;
     };
+
+    // Carry forward user-visible legacy protocols even when nobody has logged an attempt.
+    // The old catalog was globally authored, so these remain system definitions until
+    // athletes choose to clone or replace them through Plan.
+    for (const item of legacyDefs) {
+      const key = item.getString("protocol_key");
+      const version = item.getInt("version");
+      if (key !== "max-hang-20mm-two-hands" || version !== 1)
+        legacyDefinition(key, version, json(item, "protocol"));
+    }
 
     for (const attempt of legacyRecords) {
       // Preserve original IDs across collections to make repeated backfills idempotent.
