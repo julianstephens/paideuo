@@ -124,4 +124,8 @@ const upload = (event) => {
     },
   });
 };
-module.exports = { read, windowStatus, upload, normalize };
+const remove = (db, owner, session) => {
+  const record = find(db, owner, session);
+  if (record) db.delete(record);
+};
+module.exports = { read, remove, windowStatus, upload, normalize };
