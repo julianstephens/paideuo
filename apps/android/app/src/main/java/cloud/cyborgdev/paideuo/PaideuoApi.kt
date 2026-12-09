@@ -10,6 +10,8 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
+import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.Query
 
@@ -30,6 +32,13 @@ interface PaideuoApi {
 
     @POST("api/collections/paideuo_users/auth-refresh")
     suspend fun refresh(@Header("Authorization") token: String): AuthResponse
+
+    @PATCH("api/paideuo/calendar/sessions/{id}/execution")
+    suspend fun submitExecution(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+        @Body payload: JsonObject,
+    ): JsonObject
 
     @GET("api/paideuo/calendar")
     suspend fun schedule(

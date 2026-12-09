@@ -1,0 +1,145 @@
+package cloud.cyborgdev.paideuo
+
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToLong
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+internal fun WorkoutExecution.completionDate(): String {
+    val zone = progress.timezone?.let(ZoneId::of) ?: ZoneId.systemDefault()
+    return Instant.ofEpochMilli(checkNotNull(finishedAtMs)).atZone(zone).toLocalDate().toString()
+}
+
+internal fun List<TimerSection>.recordedMinutes(execution: WorkoutExecution, now: ExecutionTime): Long? =
+    takeIf { it.isNotEmpty() }?.sumOf { it.elapsedAt(execution, now) }?.let { (it / 60_000.0).roundToLong() }
+
+private fun <T : Any> List<StrengthSet>.uniform(value: (StrengthSet) -> T?): T? =
+    firstOrNull()?.let(value)?.takeIf { first -> all { value(it) == first } }
+
+internal fun ComponentProgress.deviceOnlyStrengthFields(): List<String> = buildList {
+    if (sets.any { it.load != null } && sets.uniform { it.load?.let { load -> load to it.unit } } == null) add("load")
+    if (sets.any { it.reps != null } && sets.uniform { it.reps } == null) add("reps")
+    if (sets.any { it.rpe != null } && sets.uniform { it.rpe } == null) add("RPE")
+}
+
+internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonObject {
+    val components = prescription.components
+    val progress = progress
+    val sectionsByPosition = data.sections.groupBy { it.componentPosition(components) }
+    val observations = data.measurements.filter { it.type == "aerobic_sample" }.map {
+        it.payload as JsonObject
+    }.groupBy { it.string("componentKey") }
+    val results = components.mapIndexedNotNull { position, component ->
+        val result = progress.component(position)
+        val duration = result.durationMin ?: if (component.explicitTimer) {
+            sectionsByPosition[position].orEmpty().recordedMinutes(this, data.now)
+        } else null
+        if (result.sets.isEmpty() && duration == null && result.rounds == null &&
+            result.notes.isBlank() && result.rpe == null) return@mapIndexedNotNull null
+        buildJsonObject {
+            put("componentKey", checkNotNull(component.key) { "A recorded component has no server key." })
+            if (result.sets.isNotEmpty()) put("sets", result.sets.size)
+            result.sets.uniform { set -> set.load?.let { it to set.unit } }?.let { (load, unit) ->
+                put("load", buildJsonObject {
+                    put("value", load)
+                    put("unit", unit)
+                })
+            }
+            result.sets.uniform { it.reps }?.let { put("reps", it) }
+            (result.rpe ?: result.sets.uniform { it.rpe })?.let { put("rpe", it) }
+            duration?.let { put("durationMin", it) }
+            result.rounds?.let { put("rounds", it) }
+            if (result.notes.isNotBlank()) put("notes", result.notes)
+        }
+    }
+    check(observations.keys.all { key -> key != null && components.any {
+        it.key == key && it.classification?.value == "aerobic" && it.samplingProtocol != null
+    } }) { "An aerobic observation has no matching server protocol." }
+    val logs = components.mapNotNull { component ->
+        val samples = observations[component.key] ?: return@mapNotNull null
+        val protocol = checkNotNull(component.samplingProtocol)
+        val normalized = samples.map { sample ->
+            JsonObject(sample.toMutableMap().apply {
+                remove("componentKey")
+                remove("sectionId")
+                sample.string("sectionStartedAt")?.let { timestamp ->
+                    val millis = timestamp.toLongOrNull() ?: Instant.parse(timestamp).toEpochMilli()
+                    put("sectionStartedAt", JsonPrimitive(millis))
+                }
+            })
+        }
+        check(normalized.size <= 360) { "Use up to 360 observations per aerobic component." }
+        if (protocol.kind.value == "cycling_4x4") {
+            val minutes = normalized.mapNotNull { sample ->
+                sample.string("minute")?.let { sample.string("bout") to it }
+            }
+            val bikeObservations = normalized.filter { it.string("rpm") != null || it.string("resistance") != null }
+            check(minutes.size == minutes.distinct().size) {
+                "Review ${component.name} and keep one power observation per interval minute."
+            }
+            check(bikeObservations.distinctBy { it.string("bout") }.size == bikeObservations.size) {
+                "Review ${component.name} and keep one cadence or resistance observation per interval."
+            }
+        }
+        buildJsonObject {
+            put("componentKey", component.key)
+            put("protocol", buildJsonObject {
+                put("kind", protocol.kind.value)
+                protocol.intervalMinutes?.let { put("intervalMinutes", it) }
+            })
+            put("samples", JsonArray(normalized))
+        }
+    }
+    val started = checkNotNull(startedAtMs)
+    val stopped = checkNotNull(finishedAtMs)
+    val sections = data.sections.sortedBy { it.startedAtMs }
+    check(started > 0 && stopped >= started && sections.size <= 1000) { "Check the workout timing before syncing." }
+    var previousEnd = started
+    val timed = sections.map { section ->
+        val end = checkNotNull(section.stoppedAtMs)
+        check(section.startedAtMs >= previousEnd && end >= section.startedAtMs && end <= stopped) {
+            "The recorded sections fall outside the workout timer."
+        }
+        previousEnd = end
+        buildJsonObject {
+            put("startedAt", section.startedAtMs)
+            put("stoppedAt", end)
+            put("target", buildJsonObject {
+                when (val target = section.target) {
+                    is SectionTarget.Component -> {
+                        check(components.any { it.key == target.key }) { "A timed component has no server key." }
+                        put("kind", "component")
+                        put("key", target.key)
+                    }
+                    is SectionTarget.Routine -> {
+                        put("kind", "routine")
+                        put("id", target.id)
+                        put("round", target.round)
+                    }
+                }
+            })
+        }
+    }
+    return buildJsonObject {
+        put("revision", revision)
+        put("action", if (progress.remoteCompleted) "edit-completion" else "complete")
+        put("componentResults", JsonArray(results))
+        put("completion", buildJsonObject {
+            put("completedDate", progress.completedDate ?: completionDate())
+            put("notes", progress.notes)
+            put("aerobicMeasurements", JsonArray(logs))
+            put("timing", buildJsonObject {
+                put("startedAt", started)
+                put("stoppedAt", stopped)
+                put("sections", JsonArray(timed))
+            })
+        })
+    }
+}
+
+internal fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull

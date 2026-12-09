@@ -15,7 +15,9 @@ import androidx.room.Update
 import androidx.room.withTransaction
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot
 import java.util.UUID
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -23,6 +25,9 @@ import kotlinx.serialization.json.JsonElement
 
 @Suppress("EnumEntryName")
 enum class ExecutionState { ready, active, paused, finished, synced }
+
+internal const val EXECUTION_EXPIRY_MS = 6L * 60 * 60 * 1000
+private val expirableStates = listOf(ExecutionState.active, ExecutionState.paused)
 
 @Entity(indices = [Index("origin", "ownerId", "sessionId")])
 data class WorkoutExecution(
@@ -49,6 +54,9 @@ data class WorkoutExecution(
 
     internal fun wallElapsedAt(now: ExecutionTime): Long? =
         startedAtMs?.let { ((finishedAtMs ?: now.wallMs) - it).coerceAtLeast(0) }
+
+    internal fun isExpired(now: ExecutionTime): Boolean =
+        state in expirableStates && (wallElapsedAt(now) ?: 0L) >= EXECUTION_EXPIRY_MS
 
     fun elapsedAt(now: ExecutionTime): Long {
         val wall = activeWallMs ?: return elapsedMs
@@ -177,11 +185,11 @@ interface ExecutionDao {
     fun observeOpenSection(origin: String, owner: String, id: String): Flow<TimerSection?>
 
     @Query("""
-        SELECT PendingMeasurement.id FROM PendingMeasurement
+        SELECT PendingMeasurement.* FROM PendingMeasurement
         JOIN WorkoutExecution ON WorkoutExecution.id = executionId
         WHERE origin = :origin AND ownerId = :owner AND executionId = :id
     """)
-    fun observeMeasurementIds(origin: String, owner: String, id: String): Flow<List<String>>
+    fun observeMeasurements(origin: String, owner: String, id: String): Flow<List<PendingMeasurement>>
 
     @Query("""
         SELECT WorkoutExecution.* FROM WorkoutExecution
@@ -221,6 +229,9 @@ interface ExecutionDao {
 
     @Update
     suspend fun update(measurement: PendingMeasurement)
+
+    @Query("DELETE FROM PendingMeasurement WHERE executionId = :execution AND id = :id")
+    suspend fun deleteMeasurement(execution: String, id: String)
 }
 
 data class ExecutionTime(val wallMs: Long, val monotonicMs: Long, val boot: Int?)
@@ -253,7 +264,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         dao.observeSections(account.origin, account.ownerId, id)
 
     fun measurementIds(account: ExecutionAccount, id: String) =
-        dao.observeMeasurementIds(account.origin, account.ownerId, id)
+        dao.observeMeasurements(account.origin, account.ownerId, id).map { records ->
+            records.flatMap { record -> listOfNotNull(record.id, legacyCyclingSlot(record)) }.distinct()
+        }
 
     fun day(account: ExecutionAccount, date: String) = dao.observeDay(account.origin, account.ownerId, date)
 
@@ -272,7 +285,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             WorkoutExecution(
                 UUID.randomUUID().toString(), account.origin, account.ownerId, session, date,
                 workout.prescriptionJson, workout.revision,
-            ).also { dao.insert(it) }
+            ).withProgress(WorkoutProgress(timezone = workout.timezone)).also { dao.insert(it) }
         }
 
     suspend fun transition(
@@ -356,8 +369,8 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         check(execution.prescription.components.getOrNull(position)?.isStrength == true)
         val progress = execution.progress
         val result = progress.component(position)
-        if (result.status != ComponentStatus.Pending || draft.ordinal < result.sets.size) return@withTransaction
-        check(draft.ordinal == result.sets.size)
+        if (result.status == ComponentStatus.Skipped || draft.ordinal in result.setsByOrdinal) return@withTransaction
+        check(draft.ordinal >= 0)
         if (result.draft == draft) return@withTransaction
         dao.update(execution.withProgress(progress.copy(
             components = progress.components + (position to result.copy(draft = draft)),
@@ -378,8 +391,24 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         )))
     }
 
+    internal suspend fun deleteSet(account: ExecutionAccount, id: String, position: Int, setId: String) =
+        database.withTransaction {
+            val execution = requireOpenExecution(account, id)
+            val progress = execution.progress
+            val result = progress.component(position)
+            if (result.records.none { it.id == setId }) return@withTransaction
+            var updated = result.withSets(result.records.zip(result.sets).filter { it.first.id != setId })
+            if (result.autoCompleted && updated.sets.size < (execution.prescription.components[position].setTarget ?: 0)) {
+                updated = updated.copy(status = ComponentStatus.Pending, autoCompleted = false)
+            }
+            dao.update(execution.withProgress(progress.copy(
+                components = progress.components + (position to updated),
+                restUntilMs = null,
+            )))
+        }
+
     internal suspend fun recordSet(
-        account: ExecutionAccount, id: String, position: Int, ordinal: Int, set: StrengthSet,
+        account: ExecutionAccount, id: String, position: Int, ordinal: Int, set: StrengthSet, eventId: String? = null,
     ) = database.withTransaction {
         val execution = requireOpenExecution(account, id)
         val section = dao.openSection(id)
@@ -387,19 +416,24 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         val component = execution.prescription.components[position]
         val progress = execution.progress
         val result = progress.component(position)
-        if (result.status != ComponentStatus.Pending || ordinal < result.sets.size) return@withTransaction
-        check(component.isStrength && ordinal == result.sets.size && set.isValid()) { "Check the set values." }
+        if (result.status == ComponentStatus.Skipped || ordinal in result.setsByOrdinal ||
+            result.records.any { it.id == eventId }) return@withTransaction
+        check(component.isStrength && ordinal >= 0 && set.isValid()) { "Check the set values." }
         val now = clock.now()
         val elapsed = execution.elapsedAt(now)
         check(elapsed >= (progress.restUntilMs ?: 0)) { "End the rest period before logging another set." }
-        val sets = result.sets + set
-        val complete = component.setTarget?.let { sets.size.toLong() >= it } == true
-        if (complete) section?.let { stop(it, execution, now) }
+        if (section == null) insertComponentSection(execution, position, now)
+        val record = SetRecord(ordinal, eventId ?: UUID.randomUUID().toString(), now.wallMs)
+        val updated = result.withSets(result.records.zip(result.sets) + (record to set))
+        val reachedTarget = component.setTarget?.let { updated.sets.size.toLong() >= it } == true
+        val complete = reachedTarget || result.status == ComponentStatus.Complete
+        if (complete) dao.openSection(id)?.let { stop(it, execution, now) }
         val restUntil = component.targets?.restSeconds?.takeIf { !complete && it > 0 }
             ?.let { elapsed + (it * 1000).toLong() }
         val status = if (complete) ComponentStatus.Complete else ComponentStatus.Pending
         dao.update(execution.withProgress(progress.copy(
-            selected = position, components = progress.components + (position to ComponentProgress(sets, status)),
+            selected = position, components = progress.components + (position to updated.copy(status = status, draft = null,
+                autoCompleted = result.autoCompleted || (reachedTarget && result.status == ComponentStatus.Pending))),
             restUntilMs = restUntil,
         )))
     }
@@ -416,27 +450,99 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             check(execution.state == ExecutionState.active && selectedPosition(execution, section) == position)
             val progress = execution.progress
             val result = progress.component(position)
-            if (result.status != ComponentStatus.Pending) return@withTransaction
+            if (result.status == ComponentStatus.Skipped) return@withTransaction
             section?.let { stop(it, execution, clock.now()) }
             dao.update(execution.withProgress(progress.copy(
                 selected = position,
-                components = progress.components + (position to result.copy(status = ComponentStatus.Complete, draft = null)),
+                components = progress.components + (position to result.copy(status = ComponentStatus.Complete, draft = null, autoCompleted = false)),
                 restUntilMs = null,
             )))
         }
 
+    internal suspend fun stopComponent(account: ExecutionAccount, id: String, position: Int) =
+        database.withTransaction {
+            val execution = requireOpenExecution(account, id)
+            val section = dao.openSection(id) ?: return@withTransaction
+            check(selectedPosition(execution, section) == position)
+            stop(section, execution, clock.now())
+        }
+
+    internal suspend fun updateComponent(
+        account: ExecutionAccount, id: String, position: Int, durationMin: Long?, rounds: Long?, notes: String, rpe: Double?,
+    ) = database.withTransaction {
+        val execution = requireOpenExecution(account, id)
+        check(position in execution.prescription.components.indices)
+        val progress = execution.progress
+        val result = progress.component(position).copy(durationMin = durationMin, rounds = rounds, notes = notes, rpe = rpe)
+        check(result.validActuals())
+        dao.update(execution.withProgress(progress.copy(components = progress.components + (position to result))))
+    }
+
     internal suspend fun beginReview(account: ExecutionAccount, id: String) = database.withTransaction {
         val execution = requireExecution(account, id)
         if (execution.progress.reviewing) return@withTransaction
+        if (execution.state == ExecutionState.finished || execution.state == ExecutionState.synced) {
+            dao.update(execution.withProgress(execution.progress.copy(reviewing = true)))
+            return@withTransaction
+        }
         val paused = transition(account, id, ExecutionState.paused)
         dao.update(paused.withProgress(paused.progress.copy(reviewing = true)))
     }
 
     internal suspend fun leaveReview(account: ExecutionAccount, id: String) = database.withTransaction {
         val execution = requireExecution(account, id)
-        if (execution.state == ExecutionState.paused) {
+        if (execution.progress.reviewing) {
             dao.update(execution.withProgress(execution.progress.copy(reviewing = false)))
         }
+    }
+
+    internal suspend fun prepareSync(account: ExecutionAccount, id: String, timezone: String? = null): JsonObject =
+        database.withTransaction {
+            val execution = requireExecution(account, id)
+            val progress = execution.progress
+            check(execution.state == ExecutionState.finished && !progress.reviewing)
+            check(progress.conflictRevision == null) { "Review the server changes before syncing again." }
+            (progress.syncPayload as? JsonObject)?.let { return@withTransaction it }
+            val dated = if (progress.timezone == null && timezone != null) {
+                execution.withProgress(progress.copy(timezone = timezone))
+            } else execution
+            val date = dated.progress.completedDate ?: dated.completionDate()
+            val payload = dated.completionPayload(reviewData(account, id))
+            dao.update(dated.withProgress(dated.progress.copy(syncPayload = payload, completedDate = date)))
+            payload
+        }
+
+    internal suspend fun markSynced(account: ExecutionAccount, id: String, payload: JsonObject, revision: String) =
+        database.withTransaction {
+            val execution = requireExecution(account, id)
+            check(execution.progress.syncPayload == payload)
+            val newerEdits = execution.progress.editsAfterSyncAttempt
+            val state = if (newerEdits) ExecutionState.finished else ExecutionState.synced
+            dao.update(execution.copy(state = state, revision = revision).withProgress(
+                execution.progress.copy(syncPayload = null, remoteCompleted = true, editsAfterSyncAttempt = false),
+            ))
+            newerEdits
+        }
+
+    internal suspend fun rejectSync(account: ExecutionAccount, id: String) = database.withTransaction {
+        val execution = requireExecution(account, id)
+        dao.update(execution.withProgress(execution.progress.copy(syncPayload = null, editsAfterSyncAttempt = false)))
+    }
+
+    internal suspend fun flagSyncConflict(
+        account: ExecutionAccount, id: String, revision: String, completed: Boolean,
+    ) = database.withTransaction {
+        val execution = requireExecution(account, id)
+        dao.update(execution.withProgress(execution.progress.copy(
+            syncPayload = null, editsAfterSyncAttempt = false, conflictRevision = revision, remoteCompleted = completed,
+        )))
+    }
+
+    internal suspend fun acceptSyncConflict(account: ExecutionAccount, id: String) = database.withTransaction {
+        val execution = requireExecution(account, id)
+        val progress = execution.progress
+        val revision = progress.conflictRevision ?: return@withTransaction
+        dao.update(execution.copy(revision = revision).withProgress(progress.copy(conflictRevision = null)))
     }
 
     internal suspend fun reviewData(account: ExecutionAccount, id: String): WorkoutReviewData =
@@ -445,9 +551,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     internal suspend fun saveReview(account: ExecutionAccount, id: String, edits: WorkoutReviewEdits) =
         database.withTransaction {
             val execution = requireExecution(account, id)
-            if (execution.state == ExecutionState.finished) return@withTransaction
             val progress = execution.progress
-            check(execution.state == ExecutionState.paused && progress.reviewing)
+            if (!progress.reviewing) return@withTransaction
+            check(execution.state in listOf(ExecutionState.paused, ExecutionState.finished, ExecutionState.synced))
             check(edits.notes.length <= 10_000) { "Use 10,000 characters or fewer for notes." }
             val positions = execution.prescription.components.indices
             check(edits.components.keys == positions.toSet())
@@ -457,16 +563,30 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
                 check(result.status == expected) {
                     "Mark unfinished components as skipped before saving."
                 }
-                check(result.sets.size == original.sets.size && result.sets.all(StrengthSet::isValid))
+                check(result.sets.all(StrengthSet::isValid) && result.validActuals())
+                check(if (result.setRecords.isEmpty() && result.sets.isNotEmpty()) {
+                    result.sets.size == original.sets.size
+                } else result.records.all { it in original.records } && result.records.size == result.sets.size)
             }
             for ((eventId, payload) in edits.measurements) {
                 val event = checkNotNull(dao.measurement(id, eventId))
-                check(event.type == "aerobic_sample" && event.pending)
+                check(event.type == "aerobic_sample")
                 dao.update(event.copy(payload = payload))
             }
-            val finished = transition(account, id, ExecutionState.finished)
+            for (eventId in edits.deletedMeasurements) dao.deleteMeasurement(id, eventId)
+            val finished = if (execution.state == ExecutionState.paused) {
+                transition(account, id, ExecutionState.finished)
+            } else execution.copy(state = ExecutionState.finished)
             dao.update(finished.withProgress(progress.copy(
-                components = edits.components.mapValues { (_, result) -> result.copy(draft = null) },
+                remoteCompleted = progress.remoteCompleted || execution.state == ExecutionState.synced,
+                editsAfterSyncAttempt = progress.syncPayload != null,
+                completedDate = progress.completedDate ?: finished.takeIf { progress.timezone != null }?.completionDate(),
+                components = edits.components.mapValues { (position, result) ->
+                    val original = progress.component(position)
+                    val records = if (result.setRecords.isEmpty() && result.sets.isNotEmpty()) original.records
+                        else result.setRecords
+                    result.copy(draft = null, setRecords = records)
+                },
                 notes = edits.notes, reviewing = false, restUntilMs = null,
             )))
         }
@@ -480,6 +600,14 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             dao.delete(account.origin, account.ownerId, id)
         }
     }
+
+    suspend fun expireIfStale(account: ExecutionAccount, id: String): Boolean =
+        database.withTransaction {
+            val execution = dao.read(account.origin, account.ownerId, id) ?: return@withTransaction false
+            if (!execution.isExpired(clock.now())) return@withTransaction false
+            dao.delete(account.origin, account.ownerId, id)
+            true
+        }
 
     suspend fun startSection(
         account: ExecutionAccount, id: String, sectionId: String, target: SectionTarget, label: String,
@@ -510,6 +638,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         val execution = requireExecution(account, id)
         dao.measurement(id, eventId)?.let { return@withTransaction it }
         check(execution.state in listOf(ExecutionState.active, ExecutionState.paused))
+        if (eventId.startsWith("4x4:")) {
+            dao.pending(id).firstOrNull { legacyCyclingSlot(it) == eventId }?.let { return@withTransaction it }
+        }
         PendingMeasurement(id, eventId, capturedAtMs, type, payload, pending = true).also { dao.insert(it) }
     }
 
@@ -545,4 +676,12 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             stoppedAtMs = now.wallMs.coerceAtLeast(section.startedAtMs),
             closedElapsedMs = section.workoutElapsedAtStartMs?.let { section.elapsedAt(execution, now) },
         ).also { dao.update(it) }
+}
+
+private fun legacyCyclingSlot(record: PendingMeasurement): String? {
+    val sample = record.payload as? JsonObject ?: return null
+    val key = sample.string("componentKey") ?: return null
+    val bout = sample.string("bout") ?: return null
+    val minute = sample.string("minute") ?: return null
+    return "4x4:$key:$bout:$minute"
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +44,8 @@ internal fun WorkoutReviewScreen(
     onBack: () -> Unit,
 ) {
     val editing = progress.reviewing
+    val finished = execution.state == ExecutionState.finished || execution.state == ExecutionState.synced
+    var confirmReplace by rememberSaveable(execution.id) { mutableStateOf(false) }
     val busy = action?.busy == true
     val close: () -> Unit = if (editing) ({ planner.leaveReview(execution) }) else onBack
     BackHandler { if (!busy) close() }
@@ -64,7 +67,7 @@ internal fun WorkoutReviewScreen(
         Modifier.fillMaxSize().imePadding().verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LargeIconButton(R.drawable.ic_arrow_back, if (editing) "Back to workout" else "Back to overview",
+        LargeIconButton(R.drawable.ic_arrow_back, if (editing && !finished) "Back to workout" else "Back to overview",
             enabled = !busy, onClick = close)
         Text(if (editing) "Review workout" else "Workout results", style = MaterialTheme.typography.headlineMedium)
         PaideuoPanel(highlighted = true) {
@@ -81,6 +84,33 @@ internal fun WorkoutReviewScreen(
                 Text(if (execution.state == ExecutionState.synced) "Synced" else "Saved on this device · Not synced",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        if (finished && !editing) {
+            if (progress.conflictRevision != null) {
+                Text("This session changed on Paideuo. Your local measurements are saved.")
+                TextButton(onClick = { confirmReplace = true }, enabled = !busy) { Text("Review sync conflict") }
+            } else if (execution.state == ExecutionState.finished) {
+                WorkoutPrimaryButton(if (progress.syncPayload == null) "Sync workout" else "Retry sync", !busy) {
+                    planner.syncWorkout(execution)
+                }
+            }
+            TextButton(onClick = { planner.beginReview(execution) }, enabled = !busy) {
+                Text("Edit workout results")
+            }
+        }
+        if (confirmReplace) {
+            AlertDialog(
+                onDismissRequest = { confirmReplace = false },
+                title = { Text("Use this device’s results?") },
+                text = { Text("The next sync will replace the workout results currently on Paideuo with the results shown here.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        planner.acceptSyncConflict(execution)
+                        confirmReplace = false
+                    }) { Text("Use local results") }
+                },
+                dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Cancel") } },
+            )
         }
         action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val loaded = data
@@ -112,6 +142,9 @@ private fun ReviewResults(
     var notes by rememberSaveable { mutableStateOf(progress.notes) }
     val sets = remember { mutableStateMapOf<Pair<Int, Int>, StrengthSet?>() }
     val samples = remember { mutableStateMapOf<String, JsonObject?>() }
+    val actuals = remember { mutableStateMapOf<Int, ComponentProgress?>() }
+    var deletedSets by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var deletedSamples by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val now = data.now
     if (editing && pending.any { it !in skipped }) {
         TextButton(onClick = { skipped = ArrayList(pending) }, enabled = !busy) { Text("Skip all unfinished") }
@@ -132,12 +165,38 @@ private fun ReviewResults(
             Text(component.name, style = MaterialTheme.typography.titleMedium)
             status?.let { Text(it, color = PaideuoPale) }
             SectionDuration(sections, execution, now)
+            if (editing) {
+                ComponentActualEditor(result, !busy, component.explicitTimer, component.isAerobic,
+                    sections.recordedMinutes(execution, now)) { draft ->
+                    LaunchedEffect(draft) { actuals[position] = draft }
+                }
+            } else {
+                result.durationMin?.let { Text("Recorded duration · $it min") }
+                result.rounds?.let { Text("Rounds · $it") }
+                result.rpe?.let { Text("Component RPE · ${it.targetNumber()}") }
+                if (result.notes.isNotBlank()) Text(result.notes)
+            }
+            if (result.sets.isNotEmpty()) {
+                Text("Individual sets stay on this device.", style = MaterialTheme.typography.bodySmall)
+                val fields = result.deviceOnlyStrengthFields()
+                if (fields.isNotEmpty()) {
+                    Text("Mixed or partial ${fields.joinToString()} stay with the individual sets.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
             result.sets.forEachIndexed { ordinal, original ->
-                Text("Set ${ordinal + 1}", style = MaterialTheme.typography.labelLarge)
+                val record = result.records[ordinal]
+                val token = "$position:${record.id}"
+                val deleted = token in deletedSets
+                Text("Set ${record.ordinal + 1}", style = MaterialTheme.typography.labelLarge)
                 if (editing) {
-                    key(position, ordinal) {
+                    if (!deleted) key(position, record.id) {
                         StrengthSetEditor(original, enabled = !busy, onDraft = { sets[position to ordinal] = it })
                     }
+                    TextButton(enabled = !busy, onClick = {
+                        deletedSets = ArrayList(if (deleted) deletedSets - token else deletedSets + token)
+                        if (!deleted) sets.remove(position to ordinal)
+                    }) { Text(if (deleted) "Undo set deletion" else "Delete set") }
                 } else {
                     val recorded = listOfNotNull(
                         original.load?.let { "${it.targetNumber()} ${original.unit.orEmpty()}".trim() },
@@ -148,7 +207,14 @@ private fun ReviewResults(
                 }
             }
             measurements.forEach { sample ->
-                key(sample.id) { ReviewSample(sample, editing, busy) { samples[sample.id] = it } }
+                key(sample.id) {
+                    val deleted = sample.id in deletedSamples
+                    if (!deleted) ReviewSample(sample, editing, busy) { samples[sample.id] = it }
+                    if (editing) TextButton(enabled = !busy, onClick = {
+                        deletedSamples = ArrayList(if (deleted) deletedSamples - sample.id else deletedSamples + sample.id)
+                        if (!deleted) samples.remove(sample.id)
+                    }) { Text(if (deleted) "Undo observation deletion" else "Delete observation") }
+                }
             }
             if (editing && position in pending) {
                 val isSkipped = position in skipped
@@ -172,12 +238,15 @@ private fun ReviewResults(
             value = notes, onValueChange = { notes = it.take(10_000) }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Workout notes") }, enabled = !busy, minLines = 2,
         )
-        val valid = sets.values.none { it == null } && samples.values.none { it == null }
+        val valid = sets.values.none { it == null } && samples.values.none { it == null } &&
+            actuals.values.none { it == null }
         WorkoutPrimaryButton("Save workout", !busy && valid && pending.all { it in skipped }) {
             val results = components.indices.associateWith { position ->
                 val original = progress.component(position)
-                original.copy(
-                    sets = original.sets.mapIndexed { ordinal, set -> sets[position to ordinal] ?: set },
+                val entries = original.records.zip(original.sets).mapIndexedNotNull { ordinal, (record, set) ->
+                    if ("$position:${record.id}" in deletedSets) null else record to (sets[position to ordinal] ?: set)
+                }
+                (actuals[position] ?: original).withSets(entries).copy(
                     status = if (position in skipped) ComponentStatus.Skipped else original.status,
                 )
             }
@@ -185,7 +254,7 @@ private fun ReviewResults(
                 value?.takeIf { updated -> data.measurements.any { it.id == id && it.payload != updated } }
                     ?.let { id to it }
             }.toMap()
-            onSave(WorkoutReviewEdits(results, notes, corrections))
+            onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet()))
         }
         if (pending.any { it !in skipped }) {
             Text("Mark unfinished components as skipped before saving.", style = MaterialTheme.typography.bodySmall)
@@ -208,7 +277,11 @@ private fun SectionDuration(sections: List<TimerSection>, execution: WorkoutExec
 private fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boolean, onDraft: (JsonObject?) -> Unit) {
     val payload = sample.payload as? JsonObject ?: return
     val seconds = payload.field("elapsedSeconds")?.toDoubleOrNull()?.toLong()
-    val caption = if (seconds == null) "Aerobic measurement" else "Measurement · ${formatSeconds(seconds)}"
+    val caption = listOfNotNull(
+        payload.field("bout")?.let { "Interval $it" } ?: "Observation",
+        payload.field("minute")?.let { "Minute $it" },
+        seconds?.let { formatSeconds(it) },
+    ).joinToString(" · ")
     val talkOptions = listOf("POS" to "Comfortable", "EQ" to "Borderline", "NEG" to "Difficult")
     Text(caption, style = MaterialTheme.typography.labelLarge)
     if (!editing || sample.type != "aerobic_sample") {
@@ -222,29 +295,39 @@ private fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boo
     }
     val hasPower = payload.field("watts") != null
     val hasTalk = payload.field("talk") != null
+    val bikeFields = payload.field("rpm") != null || payload.field("resistance") != null
     var watts by rememberSaveable { mutableStateOf(payload.field("watts").orEmpty()) }
+    var rpm by rememberSaveable { mutableStateOf(payload.field("rpm").orEmpty()) }
+    var resistance by rememberSaveable { mutableStateOf(payload.field("resistance").orEmpty()) }
     var talk by rememberSaveable { mutableStateOf(payload.field("talk").orEmpty()) }
     var talkChoices by rememberSaveable { mutableStateOf(false) }
-    val powerValid = watts.isBlank() || watts.toIntOrNull()?.let { it in 0..10_000 } == true
-    val hasValue = watts.isNotBlank() || talk.isNotBlank() ||
-        payload.field("rpm") != null || payload.field("resistance") != null
-    val corrected = remember(payload, watts, talk, powerValid, hasValue) {
-        if (!powerValid || !hasValue) null else JsonObject(payload.toMutableMap().apply {
-            if (watts != payload.field("watts").orEmpty()) {
-                if (watts.isBlank()) remove("watts") else put("watts", JsonPrimitive(watts.toInt()))
-            }
-            if (talk != payload.field("talk").orEmpty()) {
-                if (talk.isBlank()) remove("talk") else put("talk", JsonPrimitive(talk))
-            }
-        })
-    }
-    LaunchedEffect(corrected) { if (hasPower || hasTalk) onDraft(corrected) }
+    val power = watts.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
+    val cadence = rpm.decimalOrNull()?.takeIf { it in 0.0..1000.0 }
+    val level = resistance.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
+    val valid = (watts.isBlank() || power != null) && (rpm.isBlank() || cadence != null) &&
+        (resistance.isBlank() || level != null)
+    val hasValue = power != null || cadence != null || level != null || talk.isNotBlank()
+    val corrected = if (!valid || !hasValue) null else JsonObject(payload.toMutableMap().apply {
+        listOf("watts" to power, "rpm" to cadence, "resistance" to level).forEach { (key, value) ->
+            if (value == null) remove(key) else put(key, JsonPrimitive(value))
+        }
+        if (talk.isBlank()) remove("talk") else put("talk", JsonPrimitive(talk))
+    })
+    LaunchedEffect(corrected) { if (hasPower || hasTalk || bikeFields) onDraft(corrected) }
     if (hasPower) {
         OutlinedTextField(
-            watts, { watts = it.take(6) }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Power (W)") }, enabled = !busy, isError = !powerValid, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            watts, { watts = it.take(12) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Power (W)") }, enabled = !busy, isError = watts.isNotBlank() && power == null,
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
+    }
+    if (bikeFields) {
+        OutlinedTextField(rpm, { rpm = it.take(12) }, label = { Text("Cadence (RPM)") },
+            enabled = !busy, isError = rpm.isNotBlank() && cadence == null, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        OutlinedTextField(resistance, { resistance = it.take(12) }, label = { Text("Resistance") },
+            enabled = !busy, isError = resistance.isNotBlank() && level == null, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
     }
     if (hasTalk) {
         TextButton(onClick = { talkChoices = !talkChoices }, enabled = !busy) {
@@ -252,8 +335,7 @@ private fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boo
             Text(current?.let { "Talk test · $it" } ?: "Talk test")
         }
         if (talkChoices) {
-            val choices = talkOptions + listOfNotNull(("" to "Clear talk test").takeIf { hasPower })
-            choices.forEach { (code, label) ->
+            (talkOptions + ("" to "Clear talk test")).forEach { (code, label) ->
                 TextButton(onClick = {
                     talk = code
                     talkChoices = false
@@ -261,8 +343,8 @@ private fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boo
             }
         }
     }
-    if (!hasValue && (hasPower || hasTalk)) {
-        Text("Keep at least one value for this measurement.", color = MaterialTheme.colorScheme.error)
+    if (!hasValue && (hasPower || hasTalk || bikeFields)) {
+        Text("Keep at least one value or delete this observation.", color = MaterialTheme.colorScheme.error)
     }
 }
 

@@ -119,7 +119,8 @@ internal fun TimedControls(
             elapsedMs != null && remaining == 0L -> "Target reached"
             elapsedMs == null && next != null -> "Ready for ${next.label().lowercase()}"
             component.isMobility -> "Mobility"
-            else -> "Aerobic effort"
+            component.isAerobic -> "Aerobic effort"
+            else -> "Activity timer"
         }
         Text(label, style = MaterialTheme.typography.titleMedium)
         Text(formatSeconds(if (remaining == null) (elapsedMs ?: 0) / 1000 else (remaining + 999) / 1000),
@@ -136,4 +137,38 @@ private fun WorkoutPhase.label() = when (type.value) {
     "recovery" -> modality?.let { "${it.titleLabel()} · Recovery" } ?: "Recovery"
     "warmup" -> "Warm-up"
     else -> "Cool-down"
+}
+
+@Composable
+internal fun ComponentActualEditor(
+    value: ComponentProgress,
+    enabled: Boolean,
+    timed: Boolean,
+    aerobic: Boolean,
+    estimatedMinutes: Long? = null,
+    controls: @Composable (ComponentProgress?) -> Unit,
+) {
+    var minutes by rememberSaveable { mutableStateOf(value.durationMin?.toString().orEmpty()) }
+    var rounds by rememberSaveable { mutableStateOf(value.rounds?.toString().orEmpty()) }
+    var notes by rememberSaveable { mutableStateOf(value.notes) }
+    var rpe by rememberSaveable { mutableStateOf(value.rpe?.targetNumber().orEmpty()) }
+    val actual = value.copy(durationMin = minutes.toLongOrNull(), rounds = rounds.toLongOrNull(),
+        notes = notes, rpe = rpe.decimalOrNull())
+    val validMinutes = minutes.isBlank() || actual.durationMin?.let { it in 0..MAX_WHOLE_ACTUAL } == true
+    val validRounds = rounds.isBlank() || actual.rounds?.let { it in 0..MAX_WHOLE_ACTUAL } == true
+    val validRpe = rpe.isBlank() || actual.rpe?.let { it in 1.0..10.0 } == true
+    if (timed) {
+        val label = estimatedMinutes?.let { "Duration (minutes) · Timer: $it" } ?: "Duration (minutes)"
+        MeasurementField(label, minutes, { minutes = it.take(16) }, enabled,
+            !validMinutes, Modifier.fillMaxWidth(), KeyboardType.Number)
+        MeasurementField("Rounds", rounds, { rounds = it.take(16) }, enabled,
+            !validRounds, Modifier.fillMaxWidth(), KeyboardType.Number)
+    }
+    if (aerobic) {
+        MeasurementField("Component RPE", rpe, { rpe = it.take(12) }, enabled,
+            !validRpe, Modifier.fillMaxWidth(), KeyboardType.Decimal)
+    }
+    OutlinedTextField(notes, { notes = it.take(10_000) }, label = { Text("Component notes") },
+        enabled = enabled, modifier = Modifier.fillMaxWidth())
+    controls(actual.takeIf { validMinutes && validRounds && validRpe && it.validActuals() })
 }

@@ -20,6 +20,21 @@ class WorkoutCuesTest {
     }
 
     @Test
+    fun retainsMissedCyclingSlotsAndOffersOneBikeObservationPerBout() {
+        val continuous = cues("cycling_continuous")
+        assertNull(continuous.due(370))
+        assertEquals(listOf(300L), continuous.available(370).map { it.seconds })
+        assertTrue(continuous.available(370).single().bikeFields)
+
+        val intervals = cues("cycling_4x4")
+        val available = intervals.available(250)
+        assertEquals(listOf(1, 2, 3, 4), available.mapNotNull { it.minute })
+        val bike = available.single { it.bikeFields }
+        assertTrue(bike.talk)
+        assertEquals(intervals.eventId("old", "bike", bike), intervals.eventId("new", "bike", bike))
+    }
+
+    @Test
     fun walkingPromptsUseThePrescriptionAndExcludeWarmupAndCooldown() {
         val cues = cues(
             "walking",

@@ -59,17 +59,21 @@ internal fun StrengthWorkspace(
     restMs: Long,
     error: String?,
     onDraft: (StrengthSetDraft) -> Unit,
+    onSelect: (Int) -> Unit,
+    onDelete: (String, () -> Unit) -> Unit,
     onEdit: (Int, StrengthSet, () -> Unit) -> Unit,
     onEndRest: () -> Unit,
     onCompleteSet: (StrengthSet) -> Unit,
     onCompleteExercise: () -> Unit,
 ) {
-    val pending = result.status == ComponentStatus.Pending
-    val ordinal = result.sets.size
+    val pending = result.status != ComponentStatus.Skipped
+    val ordinal = draft.ordinal
     val target = component.setTarget
     var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    SetTracker(result, target, !busy) { editing = it }
+    Text(target?.let { "${result.sets.size}/$it sets" } ?: "${result.sets.size} sets",
+        style = MaterialTheme.typography.labelLarge)
+    SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
     if (pending) {
         val actual = draft.actual()
         Surface(
@@ -81,9 +85,17 @@ internal fun StrengthWorkspace(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""),
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    component.targets?.reps?.takeIf(String::isNotBlank)?.let {
-                        Text("Target: $it reps", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val targetFields = listOfNotNull(
+                        component.targets?.reps?.takeIf(String::isNotBlank)?.let { "$it reps" },
+                        component.targets?.intensity?.let { intensity ->
+                            val range = listOfNotNull(intensity.min, intensity.max).distinct()
+                                .joinToString("–") { it.targetNumber() }
+                            (intensity.value?.targetNumber() ?: range).takeIf(String::isNotBlank)?.let { "RPE $it" }
+                        },
+                    )
+                    if (targetFields.isNotEmpty()) {
+                        Text(targetFields.joinToString(", ", prefix = "Target · "), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     }
                 }
                 if (restMs > 0) {
@@ -108,13 +120,16 @@ internal fun StrengthWorkspace(
                         style = MaterialTheme.typography.bodySmall)
                 }
                 WorkoutPrimaryButton(
-                    if (target == null) "Log set" else "Complete set",
+                    "Record set",
                     active && !busy && restMs == 0L && actual != null,
                 ) { actual?.let(onCompleteSet) }
             }
         }
-        if (target == null || ordinal > 0) {
+        if (result.status == ComponentStatus.Pending) {
             TextButton(onClick = onCompleteExercise, enabled = active && !busy) { Text("Complete exercise") }
+        }
+        if (result.status == ComponentStatus.Complete) {
+            Text("Completed · Additional sets can still be recorded", style = MaterialTheme.typography.bodySmall)
         }
         field?.let { current ->
             key(current) {
@@ -126,6 +141,19 @@ internal fun StrengthWorkspace(
             style = MaterialTheme.typography.titleMedium)
     }
 
+    if (result.sets.isNotEmpty()) {
+        Text("Recorded sets", style = MaterialTheme.typography.titleMedium)
+        result.sets.forEachIndexed { index, set ->
+            val number = result.records[index].ordinal + 1
+            val load = set.load?.let { "${it.targetNumber()} ${set.unit.orEmpty()}" }
+            val values = listOfNotNull(load, set.reps?.let { "$it reps" }, set.rpe?.let { "RPE ${it.targetNumber()}" })
+            TextButton(onClick = { editing = index }, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text((listOf("Set $number") + values).joinToString(" · "), Modifier.fillMaxWidth())
+            }
+        }
+    }
+
     val editIndex = editing
     val loggedSet = editIndex?.let(result.sets::getOrNull)
     if (editIndex != null && loggedSet != null) {
@@ -134,7 +162,7 @@ internal fun StrengthWorkspace(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Edit set ${editIndex + 1}", style = MaterialTheme.typography.titleLarge)
+                Text("Edit set ${result.records[editIndex].ordinal + 1}", style = MaterialTheme.typography.titleLarge)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 key(editIndex) {
                     StrengthSetEditor(loggedSet, enabled = !busy) { value ->
@@ -143,6 +171,9 @@ internal fun StrengthWorkspace(
                         }
                     }
                 }
+                TextButton(onClick = { onDelete(result.records[editIndex].id) { editing = null } }, enabled = !busy) {
+                    Text("Delete set", color = MaterialTheme.colorScheme.error)
+                }
                 TextButton(onClick = { editing = null }, enabled = !busy) { Text("Cancel") }
             }
         }
@@ -150,21 +181,23 @@ internal fun StrengthWorkspace(
 }
 
 @Composable
-private fun SetTracker(result: ComponentProgress, target: Long?, enabled: Boolean, onEdit: (Int) -> Unit) {
-    val logged = result.sets.size
-    val pending = result.status == ComponentStatus.Pending
-    val count = maxOf(logged.toLong(), target ?: (logged.toLong() + if (pending) 1 else 0))
+private fun SetTracker(
+    result: ComponentProgress, target: Long?, ordinal: Int, enabled: Boolean,
+    onSelect: (Int) -> Unit, onEdit: (Int) -> Unit,
+) {
+    val recorded = result.records.mapIndexed { index, record -> record.ordinal to index }.toMap()
+    val count = maxOf(ordinal.toLong() + 1, (recorded.keys.maxOrNull() ?: -1).toLong() + 1, target ?: 0)
         .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     if (count == 0) return
     val state = rememberLazyListState()
-    LaunchedEffect(logged, count) {
-        val current = minOf(logged, count - 1)
+    LaunchedEffect(ordinal, count) {
+        val current = minOf(ordinal, count - 1)
         if (current >= 4) state.scrollToItem((current - 2).coerceAtLeast(0))
     }
     LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(count) { index ->
-            val complete = index < logged
-            val current = pending && index == logged
+            val complete = index in recorded
+            val current = index == ordinal
             val label = when {
                 complete -> "Set ${index + 1}, completed. Edit set"
                 current -> "Set ${index + 1}, current"
@@ -188,13 +221,10 @@ private fun SetTracker(result: ComponentProgress, target: Long?, enabled: Boolea
                         })
                 }
             }
-            if (complete) {
-                Surface(onClick = { onEdit(index) }, enabled = enabled, modifier = modifier,
-                    shape = MaterialTheme.shapes.medium, color = background, content = content)
-            } else {
-                Surface(modifier = modifier, shape = MaterialTheme.shapes.medium,
-                    color = background, content = content)
-            }
+            Surface(onClick = {
+                recorded[index]?.let(onEdit) ?: onSelect(index)
+            }, enabled = enabled, modifier = modifier, shape = MaterialTheme.shapes.medium,
+                color = background, content = content)
         }
     }
 }
@@ -276,6 +306,7 @@ private fun SetFieldSheet(
                             }
                         }
                     }
+                    TextButton(onClick = { onDraft(draft.copy(rpe = "")); close() }) { Text("Clear RPE") }
                     SetInput("RPE (decimal)", draft.rpe, KeyboardType.Decimal, Modifier, close) {
                         onDraft(draft.copy(rpe = it.take(12)))
                     }

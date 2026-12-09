@@ -15,6 +15,7 @@ internal data class MeasurementCue(
     val bout: Int? = null,
     val phase: String? = null,
     val minute: Int? = null,
+    val bikeFields: Boolean = power && bout == null,
 )
 
 // Match the web interval defaults and sampling cadence, using the section start as the timer origin.
@@ -86,6 +87,15 @@ internal class WorkoutCues(component: PrescriptionComponent) {
         cues.lastOrNull { it.seconds <= seconds }?.takeIf {
             seconds - it.seconds < if (it.bout != null) 15 else 60
         }
+
+    fun available(seconds: Long): List<MeasurementCue> =
+        (cues + if (cyclingIntervals) phases.filter { it.type == Type.work }.map {
+            MeasurementCue(it.start, power = false, talk = true, bout = it.bout, bikeFields = true)
+        } else emptyList()).filter { it.seconds <= seconds }.sortedBy { it.seconds }
+
+    fun eventId(sectionId: String, key: String, cue: MeasurementCue): String =
+        if (cyclingIntervals) "4x4:$key:${cue.bout}:${cue.minute ?: "observation"}"
+        else "$sectionId:${cue.seconds}"
 
     fun workSeconds(seconds: Long) = (seconds - warmup).coerceAtLeast(0)
 }

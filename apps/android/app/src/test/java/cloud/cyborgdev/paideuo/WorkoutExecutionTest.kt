@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -353,7 +354,9 @@ class WorkoutExecutionTest {
                 val finished = checkNotNull(repository.session(account, "session").first())
                 assertEquals(ExecutionState.finished, finished.state)
                 assertEquals(edits.notes, finished.progress.notes)
-                assertEquals(edits.components, finished.progress.components)
+                assertEquals(edits.components.getValue(0).sets, finished.progress.component(0).sets)
+                assertEquals(paused.progress.component(0).records.first(), finished.progress.component(0).records.first())
+                assertEquals(ComponentStatus.Skipped, finished.progress.component(1).status)
                 assertEquals(corrected, repository.pending(account, id).single().payload)
                 assertEquals(2, repository.sections(account, id).size)
             }
@@ -429,8 +432,75 @@ class WorkoutExecutionTest {
             close()
         }
 
+    @Test
+    fun persistsSparseStrengthHistoryAndRetriesTheSameCompletion() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        var now = ExecutionTime(1_796_695_200_000, 1_000, 1)
+        val base = StrengthSet(115.0, "lb", "5", 7.0)
+        val prescription = """{
+            "title":"Strength Basics","sessionType":"strength","description":"","notes":"",
+            "plannedDurationMin":30,"plannedIntensity":null,
+            "components":[{"key":"squat","name":"Back Squat","instructions":"","durationMin":null,
+            "classification":"strength","targets":{"sets":5,"reps":"5"}}]
+        }"""
+        try {
+            val id = database(name).useDatabase { db ->
+                db.workouts().replaceDay(day, listOf(row().copy(prescriptionJson = prescription, timezone = "America/New_York")))
+                val repository = ExecutionRepository(db) { now }
+                val ready = repository.open(account, "session", day.date)
+                repository.transition(account, ready.id, ExecutionState.active, selectForExecution = true)
+                repository.recordSet(account, ready.id, 0, 2, base, "third")
+                repository.recordSet(account, ready.id, 0, 0, base, "first")
+                repository.recordSet(account, ready.id, 0, 1, base, "second")
+                repository.recordSet(account, ready.id, 0, 1, base, "second")
+                ready.id
+            }
+            now = now.copy(wallMs = now.wallMs + 180_000, monotonicMs = now.monotonicMs + 180_000)
+            database(name).useDatabase { db ->
+                val repository = ExecutionRepository(db) { now }
+                val resumed = checkNotNull(repository.unfinished(account).first())
+                assertEquals(listOf("first", "second", "third"), resumed.progress.component(0).records.map { it.id })
+                repository.deleteSet(account, id, 0, "second")
+                assertEquals(1, repository.unfinished(account).first()?.progress?.component(0)?.nextOrdinal)
+                repository.recordSet(account, id, 0, 1, base.copy(load = 125.0), "replacement")
+                repository.recordSet(account, id, 0, 3, base.copy(load = 135.0), "fourth")
+                repository.recordSet(account, id, 0, 4, base.copy(load = 145.0), "fifth")
+                repository.beginReview(account, id)
+                val review = checkNotNull(repository.unfinished(account).first()).progress
+                repository.saveReview(account, id, WorkoutReviewEdits(review.components, "Saved offline", emptyMap()))
+                val payload = repository.prepareSync(account, id)
+                assertEquals(payload, repository.prepareSync(account, id))
+                val result = payload.getValue("componentResults").jsonArray.single().jsonObject
+                assertEquals(JsonPrimitive(5), result["sets"])
+                assertEquals(JsonPrimitive("5"), result["reps"])
+                assertNull(result["load"])
+                repository.markSynced(account, id, payload, "new-revision")
+                val synced = checkNotNull(repository.session(account, "session").first())
+                assertEquals(5, synced.progress.component(0).sets.size)
+                repository.beginReview(account, id)
+                repository.saveReview(account, id, WorkoutReviewEdits(synced.progress.components, "Updated", emptyMap()))
+                val edit = repository.prepareSync(account, id)
+                assertEquals(JsonPrimitive("edit-completion"), edit["action"])
+                assertEquals(JsonPrimitive("new-revision"), edit["revision"])
+                repository.beginReview(account, id)
+                repository.saveReview(account, id, WorkoutReviewEdits(synced.progress.components, "Latest notes", emptyMap()))
+                assertEquals(edit, repository.prepareSync(account, id))
+                assertTrue(repository.markSynced(account, id, edit, "second-revision"))
+                val latest = repository.prepareSync(account, id)
+                assertEquals(JsonPrimitive("second-revision"), latest["revision"])
+                assertEquals(JsonPrimitive("Latest notes"), latest["completion"]?.jsonObject?.get("notes"))
+                repository.flagSyncConflict(account, id, "remote-revision", completed = true)
+                assertTrue(runCatching { repository.prepareSync(account, id) }.isFailure)
+                repository.acceptSyncConflict(account, id)
+                assertEquals(JsonPrimitive("remote-revision"), repository.prepareSync(account, id)["revision"])
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
-        .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4).build()
+        .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4, SCHEDULE_MIGRATION_4_5).build()
 
     private fun row(sessionId: String = "session") = CachedWorkout(
         day.origin, day.ownerId, day.date, sessionId, 0, "Original", "planned", 45, null, "", "",

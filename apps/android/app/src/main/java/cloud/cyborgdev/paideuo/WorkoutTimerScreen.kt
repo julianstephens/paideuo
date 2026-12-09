@@ -53,7 +53,6 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.time.Instant
 import java.util.Locale
 
 private data class MeasurementPrompt(
@@ -85,6 +84,8 @@ internal fun WorkoutTimerScreen(
 
     val sections = remember(execution.id) { planner.openSection(execution.ownerId, execution.id) }
     val section by sections.collectAsStateWithLifecycle(initialValue = null)
+    val historyFlow = remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
+    val history by historyFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val measurementIds = remember(execution.id) { planner.measurementIds(execution.ownerId, execution.id) }
     val savedIds by measurementIds.collectAsStateWithLifecycle(initialValue = null)
     val components = prescription.components
@@ -118,11 +119,21 @@ internal fun WorkoutTimerScreen(
         cues.due(sectionMs / 1000)?.let { cue ->
             val cueSeconds = cues.workSeconds(cue.seconds)
             MeasurementPrompt(
-                "${currentSection.id}:${cue.seconds}", currentSection.id, cue, key, component.name, currentSection.startedAtMs,
+                cues.eventId(currentSection.id, key, cue), currentSection.id, cue, key, component.name, currentSection.startedAtMs,
                 if (cue.bout != null) cueSeconds else cues.workSeconds(sectionMs / 1000), cueSeconds,
             )
         }
     } else null
+    val opportunities = if (component != null && key != null && cues != null) {
+        history.filter { it.componentPosition(components) == position }.flatMap { recorded ->
+            cues.available(recorded.elapsedAt(execution, now) / 1000).map { cue ->
+                val seconds = cues.workSeconds(cue.seconds)
+                MeasurementPrompt(cues.eventId(recorded.id, key, cue), recorded.id, cue, key, component.name,
+                    recorded.startedAtMs, seconds, seconds)
+            }
+        }.distinctBy { it.eventId }
+    } else emptyList()
+    var manualPrompt by remember(execution.id, position) { mutableStateOf<MeasurementPrompt?>(null) }
     var overview by rememberSaveable(execution.id) { mutableStateOf(false) }
     var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
@@ -170,11 +181,15 @@ internal fun WorkoutTimerScreen(
         return
     }
 
-    val measurement = prompt
-    if (measurement != null && active && measurement.sectionId == currentSection?.id) {
+    val measurement = manualPrompt ?: prompt
+    if (measurement != null) {
         val skip = {
             dismissed = measurement.eventId
             prompt = null
+            manualPrompt = null
+        }
+        LaunchedEffect(measurement.eventId, savedIds) {
+            if (savedIds?.contains(measurement.eventId) == true) skip()
         }
         BackHandler(enabled = !busy, onBack = { skip() })
         MeasurementScreen(measurement, busy, action?.error, { skip() }) { payload ->
@@ -226,12 +241,18 @@ internal fun WorkoutTimerScreen(
                         Text(component.name, style = MaterialTheme.typography.headlineMedium)
                         val summary = component.summary()
                         if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (component.isMobility && component.targets?.workSeconds == null) {
+                            component.targets?.repetitions?.let { Text("Target · $it rounds") }
+                        }
                         if (component.instructions.isNotBlank()) Text(component.instructions)
                     }
                     when {
                         component.isStrength -> {
-                            var draft by remember(execution.id, position, result.sets.size) {
+                            var draft by remember(execution.id, position, result.records) {
                                 mutableStateOf(component.nextSetDraft(result))
+                            }
+                            val eventId = remember(execution.id, position, result.records, draft.ordinal) {
+                                java.util.UUID.randomUUID().toString()
                             }
                             StrengthWorkspace(
                                 component, result, draft, active, busy, restMs, action?.error,
@@ -239,9 +260,14 @@ internal fun WorkoutTimerScreen(
                                     draft = it
                                     planner.saveSetDraft(execution, position, it)
                                 },
+                                onSelect = { ordinal ->
+                                    draft = component.nextSetDraft(result, ordinal)
+                                    planner.saveSetDraft(execution, position, draft)
+                                },
+                                onDelete = { id, done -> planner.deleteSet(execution, position, id, done) },
                                 onEdit = { ordinal, set, done -> planner.editSet(execution, position, ordinal, set, done) },
                                 onEndRest = { planner.endRest(execution) },
-                                onCompleteSet = { planner.recordSet(execution, position, result.sets.size, it) },
+                                onCompleteSet = { planner.recordSet(execution, position, draft.ordinal, it, eventId) },
                                 onCompleteExercise = { planner.completeComponent(execution, position) },
                             )
                         }
@@ -254,13 +280,53 @@ internal fun WorkoutTimerScreen(
                             if (sectionMs == null) {
                                 WorkoutPrimaryButton("Start", enabled) { planner.startComponent(execution, position) }
                             } else {
-                                WorkoutPrimaryButton("Complete component", enabled) {
-                                    planner.completeComponent(execution, position)
-                                }
+                                WorkoutPrimaryButton("Stop timer", enabled) { planner.stopComponent(execution, position) }
+                            }
+                            TextButton(onClick = { planner.completeComponent(execution, position) }, enabled = enabled) {
+                                Text("Complete component")
                             }
                         }
                         else -> WorkoutPrimaryButton("Complete component", enabled) {
                             planner.completeComponent(execution, position)
+                        }
+                    }
+                    if (component.explicitTimer && result.status != ComponentStatus.Skipped) {
+                        var editActuals by rememberSaveable { mutableStateOf(false) }
+                        TextButton(onClick = { editActuals = !editActuals }, enabled = !busy) {
+                            Text(if (editActuals) "Close measurements" else "Edit duration, rounds and notes")
+                        }
+                        if (editActuals) {
+                            val timedMinutes = history.filter { it.componentPosition(components) == position }
+                                .recordedMinutes(execution, now)
+                            ComponentActualEditor(result, !busy, true, component.isAerobic, timedMinutes) { value ->
+                                WorkoutPrimaryButton("Save measurements", !busy && value != null) {
+                                    value?.let { planner.updateComponent(execution, position, it) { editActuals = false } }
+                                }
+                            }
+                        }
+                    }
+                    if (cues != null && key != null) {
+                        var showOpportunities by rememberSaveable { mutableStateOf(false) }
+                        val open = opportunities.filter { savedIds?.contains(it.eventId) == false }
+                        if (open.isNotEmpty()) {
+                            TextButton(onClick = { showOpportunities = !showOpportunities }, enabled = !busy) {
+                                Text("Measurement opportunities (${open.size})")
+                            }
+                            if (showOpportunities) open.forEach { opportunity ->
+                                val label = opportunity.cue.bout?.let { "Interval $it · " }.orEmpty()
+                                TextButton(onClick = { manualPrompt = opportunity }, enabled = !busy) {
+                                    Text("$label${formatSeconds(opportunity.elapsedSeconds)}")
+                                }
+                            }
+                        }
+                        val latest = currentSection ?: history.lastOrNull { it.componentPosition(components) == position }
+                        if (latest != null && cues.kind?.value in listOf("cycling_continuous", "cycling_endurance")) {
+                            val seconds = cues.workSeconds(latest.elapsedAt(execution, now) / 1000)
+                            TextButton(enabled = !busy && seconds <= 21_600, onClick = {
+                                manualPrompt = MeasurementPrompt(java.util.UUID.randomUUID().toString(), latest.id,
+                                    MeasurementCue(seconds, power = true, talk = true), key, component.name,
+                                    latest.startedAtMs, seconds, 0)
+                            }) { Text("Enter observation") }
                         }
                     }
                 }
@@ -340,8 +406,14 @@ private fun MeasurementScreen(
     onSave: (JsonObject) -> Unit,
 ) {
     var watts by rememberSaveable(prompt.eventId) { mutableStateOf("") }
+    var rpm by rememberSaveable(prompt.eventId) { mutableStateOf("") }
+    var resistance by rememberSaveable(prompt.eventId) { mutableStateOf("") }
+    val cadence = rpm.decimalOrNull()?.takeIf { it in 0.0..1000.0 }
+    val bikeResistance = resistance.decimalOrNull()?.takeIf { it in 0.0..10000.0 }
+    val invalidBike = (rpm.isNotBlank() && cadence == null) || (resistance.isNotBlank() && bikeResistance == null)
+    val bikeFields = prompt.cue.bikeFields
     var talk by rememberSaveable(prompt.eventId) { mutableStateOf<String?>(null) }
-    val power = watts.toIntOrNull()?.takeIf { it in 0..10_000 }
+    val power = watts.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
     val invalidWatts = watts.isNotBlank() && power == null
     FullScreenControls(
         title = if (prompt.cue.bout == null) "Workout measurement" else "Interval measurement",
@@ -361,22 +433,28 @@ private fun MeasurementScreen(
             if (prompt.cue.power) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     LargeIconButton(R.drawable.ic_remove, "Decrease watts", enabled = !busy) {
-                        watts = ((power ?: 0) - 5).coerceAtLeast(0).toString()
+                        watts = ((power ?: 0.0) - 5).coerceAtLeast(0.0).targetNumber()
                     }
                     OutlinedTextField(
                         value = watts,
-                        onValueChange = { watts = it },
+                        onValueChange = { watts = it.take(12) },
                         modifier = Modifier.weight(1f),
                         enabled = !busy,
                         label = { Text("Watts") },
                         isError = invalidWatts,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                     )
                     LargeIconButton(R.drawable.ic_add, "Increase watts", enabled = !busy) {
-                        watts = ((power ?: 0) + 5).coerceAtMost(10_000).toString()
+                        watts = ((power ?: 0.0) + 5).coerceAtMost(10_000.0).targetNumber()
                     }
                 }
+            }
+            if (bikeFields) {
+                OutlinedTextField(rpm, { rpm = it.take(12) }, label = { Text("Cadence (RPM)") }, enabled = !busy, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(resistance, { resistance = it.take(12) }, label = { Text("Resistance") }, enabled = !busy, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
             if (prompt.cue.talk) {
                 listOf("POS" to "Comfortable", "EQ" to "Borderline", "NEG" to "Difficult").forEach { (value, label) ->
@@ -399,17 +477,21 @@ private fun MeasurementScreen(
                 onClick = {
                     onSave(buildJsonObject {
                         put("componentKey", prompt.componentKey)
-                        put("sectionStartedAt", Instant.ofEpochMilli(prompt.sectionStartMs).toString())
+                        put("sectionStartedAt", prompt.sectionStartMs)
+                        put("sectionId", prompt.sectionId)
                         put("elapsedSeconds", prompt.elapsedSeconds)
-                        put("cueSeconds", prompt.cueSeconds)
+                        if (prompt.cueSeconds > 0) put("cueSeconds", prompt.cueSeconds)
                         prompt.cue.bout?.let { put("bout", it) }
                         prompt.cue.minute?.let { put("minute", it) }
                         prompt.cue.phase?.let { put("phase", it) }
                         power?.let { put("watts", it) }
                         talk?.let { put("talk", it) }
+                        cadence?.let { put("rpm", it) }
+                        bikeResistance?.let { put("resistance", it) }
                     })
                 },
-                enabled = !busy && !invalidWatts && (power != null || talk != null),
+                enabled = !busy && !invalidWatts && !invalidBike &&
+                    (power != null || talk != null || cadence != null || bikeResistance != null),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
                 shape = MaterialTheme.shapes.extraLarge,
             ) { Text("Save measurement") }

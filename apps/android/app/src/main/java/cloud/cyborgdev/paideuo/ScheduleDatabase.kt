@@ -28,6 +28,7 @@ data class CachedWorkout(
     val notes: String,
     val prescriptionJson: String? = null,
     val revision: String? = null,
+    val timezone: String? = null,
 )
 
 data class ScheduleDay(val origin: String, val ownerId: String, val date: String)
@@ -84,9 +85,15 @@ val SCHEDULE_MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+val SCHEDULE_MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE CachedWorkout ADD COLUMN timezone TEXT")
+    }
+}
+
 @Database(
     entities = [CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class],
-    version = 4,
+    version = 5,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
@@ -105,7 +112,7 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
                     day.origin, day.ownerId, day.date, session.id, position, prescription.title,
                     session.status.value, prescription.plannedDurationMin, prescription.plannedDurationMax,
                     prescription.description, prescription.notes,
-                    payload.getValue("prescription").toString(), session.revision,
+                    payload.getValue("prescription").toString(), session.revision, session.timezone,
                 )
             }
         dao.replaceDay(day, workouts)

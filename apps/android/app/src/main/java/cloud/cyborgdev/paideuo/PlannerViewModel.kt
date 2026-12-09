@@ -152,6 +152,14 @@ class PlannerViewModel(
             executions.reset(account, execution.id)
         }
 
+    fun expireIfStale(execution: WorkoutExecution) {
+        val ownerId = active?.ownerId ?: return
+        if (execution.ownerId != ownerId) return
+        viewModelScope.launch {
+            runCatching { executions.expireIfStale(ExecutionAccount(origin, ownerId), execution.id) }
+        }
+    }
+
     internal fun selectComponent(execution: WorkoutExecution, position: Int) =
         executeWorkoutAction(execution.sessionId) { executions.selectComponent(it, execution.id, position) }
 
@@ -192,8 +200,24 @@ class PlannerViewModel(
         onSaved()
     }
 
-    internal fun recordSet(execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet) =
-        executeWorkoutAction(execution.sessionId) { executions.recordSet(it, execution.id, position, ordinal, set) }
+    internal fun recordSet(execution: WorkoutExecution, position: Int, ordinal: Int, set: StrengthSet, eventId: String) =
+        executeWorkoutAction(execution.sessionId) { executions.recordSet(it, execution.id, position, ordinal, set, eventId) }
+
+    internal fun deleteSet(execution: WorkoutExecution, position: Int, setId: String, done: () -> Unit) =
+        executeWorkoutAction(execution.sessionId) {
+            executions.deleteSet(it, execution.id, position, setId)
+            done()
+        }
+
+    internal fun stopComponent(execution: WorkoutExecution, position: Int) =
+        executeWorkoutAction(execution.sessionId) { executions.stopComponent(it, execution.id, position) }
+
+    internal fun updateComponent(
+        execution: WorkoutExecution, position: Int, value: ComponentProgress, done: () -> Unit,
+    ) = executeWorkoutAction(execution.sessionId) {
+        executions.updateComponent(it, execution.id, position, value.durationMin, value.rounds, value.notes, value.rpe)
+        done()
+    }
 
     internal fun endRest(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) { executions.endRest(it, execution.id) }
@@ -212,6 +236,53 @@ class PlannerViewModel(
 
     internal fun saveReview(execution: WorkoutExecution, edits: WorkoutReviewEdits) =
         executeWorkoutAction(execution.sessionId) { executions.saveReview(it, execution.id, edits) }
+
+    internal fun syncWorkout(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            val session = checkNotNull(active)
+            suspend fun refreshRemote() = api.schedule(session.token, execution.scheduledDate, execution.scheduledDate)
+                .firstOrNull { it.string("id") == execution.sessionId }
+            val timezone = if (execution.progress.timezone == null && execution.progress.syncPayload == null) {
+                refreshRemote()?.string("timezone")
+            } else null
+            suspend fun submit(payload: JsonObject): Boolean {
+                val response = try {
+                    api.submitExecution(session.token, execution.sessionId, payload)
+                } catch (failure: HttpException) {
+                    when (failure.code()) {
+                        409 -> {
+                            val remote = refreshRemote()
+                            val revision = remote?.string("revision")
+                                ?: error("The session is no longer on its original date. The workout remains saved on this device.")
+                            executions.flagSyncConflict(account, execution.id, revision, remote.string("status") == "completed")
+                            error("The session changed on Paideuo. Review the conflict before syncing.")
+                        }
+                        400, 404 -> {
+                            executions.rejectSync(account, execution.id)
+                            val responseBody = failure.response()?.errorBody()?.string()
+                            val message = responseBody?.let {
+                                (runCatching { apiJson.parseToJsonElement(it) }.getOrNull() as? JsonObject)?.string("message")
+                            }
+                            error(message?.takeIf { it.isNotBlank() }
+                                ?: "Paideuo rejected this completion. Check the recorded results.")
+                        }
+                        401, 403 -> error("Sign in again to sync this workout. Your measurements are saved.")
+                        else -> error("Could not sync the workout. Your measurements are saved.")
+                    }
+                } catch (_: java.io.IOException) {
+                    error("Could not reach Paideuo. Your measurements are saved.")
+                }
+                val revision = checkNotNull(response.string("revision")) { "Paideuo did not return a revision. Retry sync." }
+                return executions.markSynced(account, execution.id, payload, revision)
+            }
+            if (submit(executions.prepareSync(account, execution.id, timezone))) {
+                submit(executions.prepareSync(account, execution.id))
+            }
+            load()
+        }
+
+    internal fun acceptSyncConflict(execution: WorkoutExecution) =
+        executeWorkoutAction(execution.sessionId) { executions.acceptSyncConflict(it, execution.id) }
 
     fun saveMeasurement(execution: WorkoutExecution, eventId: String, payload: JsonObject) =
         executeWorkoutAction(execution.sessionId) { account ->

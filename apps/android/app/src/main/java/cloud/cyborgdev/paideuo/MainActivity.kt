@@ -44,6 +44,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.room.Room
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val planner by viewModels<PlannerViewModel> {
@@ -53,7 +54,7 @@ class MainActivity : ComponentActivity() {
                 val api = createPaideuoApi(origin)
                 val database = Room.databaseBuilder(
                     applicationContext, ScheduleDatabase::class.java, "schedule.db",
-                ).addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4).build()
+                ).addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4, SCHEDULE_MIGRATION_4_5).build()
                 PlannerViewModel(
                     origin, api, TokenStore(applicationContext, origin), ScheduleRepository(api, database.workouts()),
                     ExecutionRepository(database, AndroidExecutionClock(applicationContext)),
@@ -98,6 +99,14 @@ private fun Planner(planner: PlannerViewModel) {
             is SessionState.SignedIn -> {
                 val unfinished by remember(auth.ownerId) { planner.unfinished(auth.ownerId) }
                     .collectAsStateWithLifecycle(initialValue = null)
+                unfinished?.takeIf { it.startedAtMs != null }?.let { stale ->
+                    LaunchedEffect(stale.id, stale.startedAtMs, stale.state) {
+                        val startedAt = stale.startedAtMs ?: return@LaunchedEffect
+                        val remaining = EXECUTION_EXPIRY_MS - (planner.executionTime().wallMs - startedAt)
+                        if (remaining > 0) delay(remaining)
+                        planner.expireIfStale(stale)
+                    }
+                }
                 val action by planner.executionAction.collectAsStateWithLifecycle()
                 val nav = rememberNavController()
                 NavHost(nav, startDestination = "schedule") {

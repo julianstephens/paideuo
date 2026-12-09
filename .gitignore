@@ -10,3 +10,4 @@ dist/
 /services/backend/pb_data_*/
 /pb_data/
 .idea/
+*.pdf
