@@ -19,6 +19,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -30,11 +32,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -55,10 +60,12 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private var notificationWorkout by mutableStateOf<String?>(null)
@@ -71,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 val app = application as PaideuoApplication
                 PlannerViewModel(
                     origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
-                    app.executions, app::setWorkoutAccount,
+                    app.executions, app::setWorkoutAccount, createSavedStateHandle(),
                 )
             }
         }
@@ -111,7 +118,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onNotificationOpened: () -> Unit) {
     val session by planner.session.collectAsStateWithLifecycle()
-    val schedule by planner.schedule.collectAsStateWithLifecycle()
     val contentPadding = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)
     Column(
         if (session is SessionState.SignedIn) Modifier.fillMaxSize() else contentPadding,
@@ -127,91 +133,156 @@ private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onN
                 }
             }
             is SessionState.SignedOut -> SignIn(auth, planner::signIn)
-            is SessionState.SignedIn -> {
-                val unfinished by remember(auth.ownerId) { planner.unfinished(auth.ownerId) }
+            is SessionState.SignedIn -> key(auth.navigationId) {
+                Train(planner, auth.ownerId, notificationWorkout, onNotificationOpened)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Train(
+    planner: PlannerViewModel,
+    ownerId: String,
+    notificationWorkout: String?,
+    onNotificationOpened: () -> Unit,
+) {
+    val unfinishedFlow = remember(ownerId) { planner.unfinished(ownerId) }
+    val unfinished by unfinishedFlow.collectAsStateWithLifecycle(initialValue = null)
+    unfinished?.takeIf { it.state == ExecutionState.active }?.let { active ->
+        LaunchedEffect(active.id, active.activeWallMs, active.activeMonotonicMs) {
+            val remaining = active.remainingActiveMs(planner.executionTime())
+            if (remaining > 0) delay(remaining)
+            planner.expireIfStale(active)
+        }
+    }
+    TrackActiveWorkout(planner, ownerId)
+    val schedule by planner.schedule.collectAsStateWithLifecycle()
+    val action by planner.executionAction.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val currentEntry by nav.currentBackStackEntryAsState()
+    val route = currentEntry?.destination?.route
+    val selectedTab = TrainTab.entries.firstOrNull { it.route == route } ?: TrainTab.Today
+
+    LaunchedEffect(ownerId, notificationWorkout) {
+        val requested = notificationWorkout ?: return@LaunchedEffect
+        val workout = unfinishedFlow.first()
+        if (workout?.id == requested && workout.state in listOf(ExecutionState.active, ExecutionState.paused)) {
+            nav.openTrainWorkout(workout.scheduledDate, workout.sessionId, resume = true)
+        }
+        onNotificationOpened()
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (route != WORKOUT_ROUTE) TrainNavigationBar(selectedTab, nav::selectTrainTab)
+        },
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = TrainTab.Today.route,
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+        ) {
+            composable(TrainTab.Today.route) { entry ->
+                val executions by remember(ownerId, schedule.date) {
+                    planner.executionsForDay(ownerId, schedule.date)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val showWeek by entry.savedStateHandle.getStateFlow(SHOW_TRAIN_WEEK, false).collectAsStateWithLifecycle()
+                TodayScreen(
+                    state = schedule,
+                    unfinished = unfinished,
+                    executions = executions,
+                    onDate = planner::load,
+                    onSignOut = planner::signOut,
+                    onWorkout = nav::openTrainWorkout,
+                    onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
+                    onTab = nav::selectTrainTab,
+                    showWeek = showWeek,
+                    onWeekShown = { entry.savedStateHandle[SHOW_TRAIN_WEEK] = false },
+                )
+            }
+            TrainTab.entries.filter { it != TrainTab.Today }.forEach { tab ->
+                composable(tab.route) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                        PaideuoHeader()
+                    }
+                }
+            }
+            composable(RECOVERY_ROUTE) { entry ->
+                val id = checkNotNull(entry.arguments?.getString("id"))
+                val date = checkNotNull(entry.arguments?.getString("date"))
+                val cached by remember(ownerId, date, id) { planner.cachedWorkout(ownerId, date, id) }
                     .collectAsStateWithLifecycle(initialValue = null)
-                unfinished?.takeIf { it.state == ExecutionState.active }?.let { active ->
-                    LaunchedEffect(active.id, active.activeWallMs, active.activeMonotonicMs) {
-                        val remaining = active.remainingActiveMs(planner.executionTime())
-                        if (remaining > 0) delay(remaining)
-                        planner.expireIfStale(active)
+                val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
+                val viewWeek = {
+                    if (nav.popBackStack(TrainTab.Today.route, inclusive = false)) {
+                        nav.currentBackStackEntry?.savedStateHandle?.set(SHOW_TRAIN_WEEK, true)
+                    }
+                    Unit
+                }
+                Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    if (workout?.status == "rest") {
+                        RestDayScreen(
+                            date = LocalDate.parse(date),
+                            restSessions = listOf(workout),
+                            header = { PaideuoHeader("Back to Today", { nav.popBackStack() }) },
+                            onWeekAction = viewWeek,
+                            onCheckIn = { nav.selectTrainTab(TrainTab.CheckIn) },
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PaideuoHeader("Back to Today", { nav.popBackStack() })
+                            if (schedule.loading) CircularProgressIndicator() else Text("Recovery entry unavailable.")
+                        }
                     }
                 }
-                TrackActiveWorkout(planner, auth.ownerId)
-                val action by planner.executionAction.collectAsStateWithLifecycle()
-                val nav = rememberNavController()
-                LaunchedEffect(auth.ownerId, notificationWorkout, unfinished?.id) {
-                    val workout = unfinished?.takeIf { it.id == notificationWorkout } ?: return@LaunchedEffect
-                    onNotificationOpened()
-                    nav.navigate("workout/${Uri.encode(workout.scheduledDate)}/${Uri.encode(workout.sessionId)}?resume=true") {
-                        popUpTo("schedule")
-                        launchSingleTop = true
-                    }
+            }
+            composable(
+                WORKOUT_ROUTE,
+                arguments = listOf(navArgument("resume") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }),
+            ) { entry ->
+                val id = checkNotNull(entry.arguments?.getString("id"))
+                val date = checkNotNull(entry.arguments?.getString("date"))
+                val execution by remember(ownerId, id) { planner.execution(ownerId, id) }
+                    .collectAsStateWithLifecycle(initialValue = null)
+                val cached by remember(ownerId, date, id) { planner.cachedWorkout(ownerId, date, id) }
+                    .collectAsStateWithLifecycle(initialValue = null)
+                val current = execution
+                val currentAction = action.takeIf { it.sessionId == id }
+                val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
+                val enteredInExecution = entry.arguments?.getBoolean("resume") == true
+                val showExecution by entry.savedStateHandle.getStateFlow(SHOW_WORKOUT_EXECUTION, enteredInExecution)
+                    .collectAsStateWithLifecycle()
+                val closeExecution: () -> Unit = {
+                    if (enteredInExecution) nav.popBackStack()
+                    else entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = false
                 }
-                NavHost(nav, startDestination = "schedule") {
-                    composable("schedule") {
-                        val executions by remember(auth.ownerId, schedule.date) {
-                            planner.executionsForDay(auth.ownerId, schedule.date)
-                        }.collectAsStateWithLifecycle(initialValue = emptyList())
-                        ScheduleScreen(schedule, unfinished, executions, planner::load, planner::signOut) { date, id, resume ->
-                            nav.navigate("workout/${Uri.encode(date)}/${Uri.encode(id)}?resume=$resume")
-                        }
-                    }
-                    composable(
-                        "workout/{date}/{id}?resume={resume}",
-                        arguments = listOf(navArgument("resume") {
-                            type = NavType.BoolType
-                            defaultValue = false
-                        }),
-                    ) { entry ->
-                        val id = checkNotNull(entry.arguments?.getString("id"))
-                        val date = checkNotNull(entry.arguments?.getString("date"))
-                        val execution by remember(auth.ownerId, id) { planner.execution(auth.ownerId, id) }
-                            .collectAsStateWithLifecycle(initialValue = null)
-                        val cached by remember(auth.ownerId, date, id) {
-                            planner.cachedWorkout(auth.ownerId, date, id)
-                        }.collectAsStateWithLifecycle(initialValue = null)
-                        val current = execution
-                        val currentAction = action.takeIf { it.sessionId == id }
-                        val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
-                        if (workout?.status == "rest" && (current == null || current.state == ExecutionState.ready)) {
-                            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                                RestDayScreen(
-                                    date = LocalDate.parse(workout.date),
-                                    restSessions = listOf(workout),
-                                    header = { PaideuoHeader() },
-                                    onWeekAction = { nav.popBackStack() },
-                                    restOnly = schedule.date.toString() == date && schedule.isPrescribedRestDay,
-                                )
-                            }
-                            return@composable
-                        }
-                        var showExecution by rememberSaveable {
-                            mutableStateOf(entry.arguments?.getBoolean("resume") == true)
-                        }
-                        val closeExecution = { showExecution = false }
-                        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                            if (showExecution && current != null && current.state != ExecutionState.ready) {
-                                BackHandler(onBack = closeExecution)
-                                WorkoutTimerScreen(current, currentAction, planner, closeExecution)
-                            } else {
-                                Workout(
-                                    workout = workout,
-                                    execution = current,
-                                    planner = planner,
-                                    loading = schedule.loading,
-                                    action = currentAction,
-                                    otherOpen = unfinished?.sessionId?.let { it != id } == true,
-                                    onStart = {
-                                        showExecution = true
-                                        if (current == null || current.state == ExecutionState.ready) {
-                                            planner.changeExecution(id, current?.id, ExecutionState.active, date)
-                                        }
-                                    },
-                                    onBack = { nav.popBackStack() },
-                                )
-                            }
-                        }
+                Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    if (showExecution && current != null && current.state != ExecutionState.ready) {
+                        BackHandler(onBack = closeExecution)
+                        WorkoutTimerScreen(current, currentAction, planner, closeExecution)
+                    } else {
+                        Workout(
+                            workout = workout,
+                            execution = current,
+                            planner = planner,
+                            loading = schedule.loading,
+                            action = currentAction,
+                            otherOpen = unfinished?.sessionId?.let { it != id } == true,
+                            onStart = {
+                                entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = true
+                                if (current == null || current.state == ExecutionState.ready) {
+                                    planner.changeExecution(id, current?.id, ExecutionState.active, date)
+                                }
+                            },
+                            onBack = { nav.popBackStack() },
+                        )
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package cloud.cyborgdev.paideuo
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -18,7 +19,7 @@ sealed interface SessionState {
     data object Checking : SessionState
     data class SignedOut(val message: String? = null, val busy: Boolean = false) : SessionState
     data object Unavailable : SessionState
-    data class SignedIn(val ownerId: String) : SessionState
+    data class SignedIn(val ownerId: String, val navigationId: String) : SessionState
 }
 
 data class ScheduleState(
@@ -44,12 +45,14 @@ class PlannerViewModel(
     private val repository: ScheduleRepository,
     private val executions: ExecutionRepository,
     private val onWorkoutAccountChanged: (ExecutionAccount?) -> Unit,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
     private val mutableSchedule = MutableStateFlow(ScheduleState())
     val schedule = mutableSchedule.asStateFlow()
     private var active: SavedSession? = null
+    private val trainState = TrainSavedState(savedStateHandle)
     private val workoutSync = WorkoutSync(api, executions)
     private val mutableExecutionAction = MutableStateFlow(ExecutionActionState())
     val executionAction = mutableExecutionAction.asStateFlow()
@@ -72,19 +75,21 @@ class PlannerViewModel(
             try {
                 val saved = tokens.read()
                 if (saved == null) {
+                    trainState.clear()
                     mutableSession.value = SessionState.SignedOut()
                 } else {
                     try {
-                        activate(api.refresh(saved.token))
+                        activate(api.refresh(saved.token), restoreTrain = true)
                     } catch (error: IOException) {
                         if (saved.ownerId == null) throw error
-                        activateLocal(saved)
+                        activateLocal(saved, restoreTrain = true)
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (error is HttpException && error.code() in listOf(401, 403, 404)) {
+                    trainState.clear()
                     tokens.clear()
                     mutableSession.value = SessionState.SignedOut("Your session expired. Sign in again.")
                 } else {
@@ -113,18 +118,19 @@ class PlannerViewModel(
         }
     }
 
-    private suspend fun activate(auth: AuthResponse) {
+    private suspend fun activate(auth: AuthResponse, restoreTrain: Boolean = false) {
         val saved = SavedSession(auth.token, auth.record.id)
         tokens.save(saved)
-        activateLocal(saved)
+        activateLocal(saved, restoreTrain)
     }
 
-    private fun activateLocal(saved: SavedSession) {
+    private fun activateLocal(saved: SavedSession, restoreTrain: Boolean) {
         active = saved
-        val ownerId = checkNotNull(saved.ownerId)
-        onWorkoutAccountChanged(ExecutionAccount(origin, ownerId))
-        mutableSession.value = SessionState.SignedIn(ownerId)
-        load(LocalDate.now())
+        val account = ExecutionAccount(origin, checkNotNull(saved.ownerId))
+        val train = trainState.start(account, restoreTrain)
+        onWorkoutAccountChanged(account)
+        load(train.date)
+        if (active == saved) mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
     }
 
     fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
@@ -307,6 +313,7 @@ class PlannerViewModel(
 
     fun load(date: LocalDate = mutableSchedule.value.date) {
         val auth = active ?: return
+        trainState.selectDate(date)
         val previous = scheduleJob
         previous?.cancel()
         mutableSchedule.value = ScheduleState(
@@ -342,6 +349,7 @@ class PlannerViewModel(
     private fun endSession(message: String? = null) {
         val ownerId = active?.ownerId ?: return
         active = null
+        trainState.clear()
         onWorkoutAccountChanged(null)
         mutableSession.value = SessionState.Checking
         mutableSchedule.value = ScheduleState()

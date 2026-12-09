@@ -1,0 +1,101 @@
+package cloud.cyborgdev.paideuo
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
+
+internal enum class TrainTab(val route: String, val label: String, val glyph: String) {
+    Today("today", "Today", "calendar"),
+    Meals("meals", "Meals", "meal"),
+    CheckIn("check-in", "Check-in", "heart"),
+    Measure("measure", "Measure", "measure"),
+}
+
+internal const val WORKOUT_ROUTE = "workout/{date}/{id}?resume={resume}"
+internal const val RECOVERY_ROUTE = "recovery/{date}/{id}"
+internal const val SHOW_TRAIN_WEEK = "show-train-week"
+internal const val SHOW_WORKOUT_EXECUTION = "show-workout-execution"
+
+internal fun NavController.selectTrainTab(tab: TrainTab) {
+    val route = currentDestination?.route
+    if (route == tab.route) return
+    if (tab == TrainTab.Today && route == RECOVERY_ROUTE && popBackStack(tab.route, false)) return
+    navigate(tab.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+internal fun NavController.openTrainWorkout(date: String, id: String, resume: Boolean) {
+    val entry = currentBackStackEntry
+    if (entry?.destination?.route == WORKOUT_ROUTE) {
+        if (entry.arguments?.getString("id") == id && entry.arguments?.getString("date") == date) {
+            if (resume) entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = true
+            return
+        }
+        popBackStack()
+    }
+    navigate("workout/${Uri.encode(date)}/${Uri.encode(id)}?resume=$resume") { launchSingleTop = true }
+}
+
+@Composable
+internal fun TrainNavigationBar(selected: TrainTab, onSelect: (TrainTab) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(horizontal = 12.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TrainTab.entries.forEach { tab ->
+                    val active = tab == selected
+                    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 56.dp)
+                            .selectable(selected = active, onClick = { onSelect(tab) }, role = Role.Tab)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (active) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.background,
+                        ) {
+                            ScheduleGlyph(tab.glyph, tint, Modifier.padding(horizontal = 15.dp, vertical = 4.dp).size(20.dp))
+                        }
+                        Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
+    }
+}
