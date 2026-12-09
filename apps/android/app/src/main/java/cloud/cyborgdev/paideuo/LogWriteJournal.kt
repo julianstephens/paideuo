@@ -14,6 +14,10 @@ import retrofit2.HttpException
 /** States have distinct guarantees: local durability is not server confirmation. */
 internal enum class WriteState { Saving, Pending, Confirmed, Rejected }
 
+internal class LocalWriteFailure(cause: Throwable) : IllegalStateException(
+    "Could not save locally. Nothing was sent to Paideuo.", cause,
+)
+
 internal fun classifyWriteFailure(error: Exception): WriteState = when (error) {
     is HttpException -> when (error.code()) {
         400, 404, 409, 422 -> WriteState.Rejected
@@ -70,7 +74,13 @@ internal class LogWriteJournal(private val dao: LogWriteDao, private val origin:
             "An unsynced save already exists. Retry it before replacing the values."
         }
         val record = existing ?: PendingLogWrite(origin, owner, kind, key, payload, System.currentTimeMillis())
-        if (existing == null) dao.put(record)
+        if (existing == null) {
+            try {
+                dao.put(record)
+            } catch (failure: Exception) {
+                throw LocalWriteFailure(failure)
+            }
+        }
         return record
     }
 
