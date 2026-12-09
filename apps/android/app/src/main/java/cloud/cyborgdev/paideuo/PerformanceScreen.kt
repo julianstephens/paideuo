@@ -193,8 +193,9 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                             } else {
                                 saveError = "Could not confirm the save. Retry when connected."
                             }
-                        } catch (_: Exception) {
-                            saveError = "Could not confirm the save. Retry when connected."
+                        } catch (failure: Exception) {
+                            saveError = if (failure is LocalWriteFailure) failure.message
+                                else "Could not confirm the save. Retry when connected."
                         } finally {
                             pendingRecord = log.pendingPerformance(ownerId)
                                 .firstOrNull { it.key == write.operationId }
