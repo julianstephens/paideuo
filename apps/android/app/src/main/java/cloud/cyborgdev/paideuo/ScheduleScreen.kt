@@ -2,6 +2,7 @@ package cloud.cyborgdev.paideuo
 
 import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,10 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,7 +66,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 internal data class ScheduleEntry(
     val id: String,
@@ -79,6 +79,7 @@ internal data class ScheduleEntry(
 
 internal data class TodaySummary(
     val restOnly: Boolean,
+    val dayLabel: String?,
     val openWorkout: WorkoutExecution?,
     val featured: ScheduleEntry?,
     val upcoming: List<ScheduleEntry>,
@@ -121,7 +122,14 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
     val (planned, unplanned) = entries.partition { it.status == "Planned" }
     val (recovery, history) = unplanned.partition { it.status == "Rest" }
     val featured = planned.firstOrNull().takeIf { openWorkout == null }
-    return TodaySummary(restOnly, openWorkout, featured, if (featured == null) planned else planned.drop(1), history, recovery)
+    val dayLabel = when {
+        restOnly -> "Rest day"
+        workouts.any { it.status != "rest" } || openWorkout?.scheduledDate == selectedDate -> "Training day"
+        loading && workouts.isEmpty() -> null
+        else -> "Training schedule"
+    }
+    val upcoming = if (featured == null) planned else planned.drop(1)
+    return TodaySummary(restOnly, dayLabel, openWorkout, featured, upcoming, history, recovery)
 }
 
 private const val UPCOMING_PREVIEW_COUNT = 3
@@ -137,140 +145,116 @@ internal fun TodayScreen(
     onWorkout: (String, String, Boolean) -> Unit,
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
-    showWeek: Boolean = false,
-    onWeekShown: () -> Unit = {},
 ) {
     val date = state.date.toString()
     val summary = remember(state, unfinished, executions) { state.todaySummary(unfinished, executions) }
-    val isToday = state.date == LocalDate.now()
+    val today = LocalDate.now()
+    val isToday = state.date == today
+    var lastDayLabel by rememberSaveable { mutableStateOf("") }
+    SideEffect { summary.dayLabel?.let { lastDayLabel = it } }
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     var upNextExpanded by rememberSaveable(date) { mutableStateOf(false) }
     val selectDate: (LocalDate) -> Unit = { selectedDate ->
         if (selectedDate != state.date) listState.requestScrollToItem(0)
         onDate(selectedDate)
     }
-    LaunchedEffect(showWeek) {
-        if (showWeek) {
-            listState.scrollToItem(1)
-            onWeekShown()
-        }
-    }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        PullToRefreshBox(
-            isRefreshing = state.loading,
-            onRefresh = { onDate(state.date) },
-            modifier = Modifier.weight(1f),
+    PullToRefreshBox(
+        isRefreshing = state.loading,
+        onRefresh = { onDate(state.date) },
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = if (summary.restOnly) 8.dp else 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "today-header") {
-                    ScheduleHeader(state.date, state.loading, selectDate, onSignOut)
-                    PaideuoTitle(
-                        title = when {
-                            summary.restOnly -> "Rest day"
-                            isToday -> "Today"
-                            else -> "Schedule"
-                        },
-                        context = when {
-                            summary.restOnly -> state.date.format(DateTimeFormatter.ofPattern("EEEE · MMMM d", Locale.getDefault()))
-                            state.workouts.any { it.status != "rest" } || summary.openWorkout?.scheduledDate == date -> "Training day"
-                            else -> "Training schedule"
-                        },
-                        subtitle = if (summary.restOnly) "Recovery is scheduled training."
-                            else state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
-                        modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
-                        titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 40.sp),
+            item(key = "today-header") {
+                ScheduleHeader(state.date, state.loading, selectDate, onSignOut)
+                PaideuoTitle(
+                    title = if (isToday) "Today" else "Schedule",
+                    context = summary.dayLabel ?: lastDayLabel,
+                    subtitle = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                    modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+                    titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 40.sp),
+                )
+            }
+            item(key = "today-week") { ScheduleWeek(state.date, today, selectDate, modifier = Modifier.padding(bottom = 6.dp)) }
+            summary.openWorkout?.let { open ->
+                item(key = "today-open-workout") {
+                    OpenWorkoutCard(
+                        open,
+                        showDate = open.scheduledDate != date,
+                        onResume = { onWorkout(open.scheduledDate, open.sessionId, true) },
                     )
                 }
-                item(key = "today-week") { ScheduleWeek(state.date, selectDate, modifier = Modifier.padding(bottom = 6.dp)) }
-                summary.openWorkout?.let { open ->
-                    item(key = "today-open-workout") {
-                        OpenWorkoutCard(
-                            open,
-                            showDate = open.scheduledDate != date,
-                            onResume = { onWorkout(open.scheduledDate, open.sessionId, true) },
-                        )
+            }
+            if (state.error) item(key = "today-schedule-error") {
+                val message = if (state.workouts.isEmpty()) "Could not load the schedule."
+                    else "Showing saved schedule. Refresh failed."
+                Text(message, color = MaterialTheme.colorScheme.error)
+            }
+            if (summary.restOnly) {
+                item(key = "today-rest") {
+                    RestDayContent(isToday, state.workouts, onTab = onTab)
+                }
+            } else {
+                if (!state.error && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
+                    summary.history.isEmpty() && summary.recovery.isEmpty() && summary.openWorkout?.scheduledDate != date
+                ) {
+                    item(key = "today-empty") {
+                        PaideuoPanel { Text("No workouts scheduled.", style = MaterialTheme.typography.titleLarge) }
                     }
                 }
-                if (state.error) item(key = "today-schedule-error") {
-                    val message = if (state.workouts.isEmpty()) "Could not load the schedule."
-                        else "Showing saved schedule. Refresh failed."
-                    Text(message, color = MaterialTheme.colorScheme.error)
+                summary.featured?.let { featured ->
+                    item(key = "workout-${featured.id}") {
+                        FeaturedWorkoutCard(featured) { onWorkout(featured.date, featured.id, false) }
+                    }
                 }
-                if (summary.restOnly) {
-                    item(key = "today-rest") {
-                        RestDayContent(isToday, state.workouts, onCheckIn = { onTab(TrainTab.CheckIn) })
-                    }
-                } else {
-                    if (!state.error && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
-                        summary.history.isEmpty() && summary.recovery.isEmpty() && summary.openWorkout?.scheduledDate != date
-                    ) {
-                        item(key = "today-empty") {
-                            PaideuoPanel { Text("No workouts scheduled.", style = MaterialTheme.typography.titleLarge) }
-                        }
-                    }
-                    summary.featured?.let { featured ->
-                        item(key = "workout-${featured.id}") {
-                            FeaturedWorkoutCard(featured) { onWorkout(featured.date, featured.id, false) }
-                        }
-                    }
-                    if (summary.upcoming.isNotEmpty()) {
-                        item(key = "today-upcoming") {
-                            val expandable = summary.upcoming.size > UPCOMING_PREVIEW_COUNT
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Up next", Modifier.weight(1f).semantics { heading() },
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                                if (expandable) {
-                                    TextButton(
-                                        onClick = { upNextExpanded = !upNextExpanded },
-                                        modifier = Modifier.semantics {
-                                            stateDescription = if (upNextExpanded) "Expanded" else "Collapsed"
-                                        },
-                                    ) {
-                                        Text(if (upNextExpanded) "Show fewer" else "${summary.upcoming.size} planned")
-                                        PaideuoGlyph(if (upNextExpanded) PaideuoIcon.Minus else PaideuoIcon.Forward)
-                                    }
-                                } else {
-                                    Text("${summary.upcoming.size} planned", color = PaideuoMint,
-                                        style = MaterialTheme.typography.labelMedium)
+                if (summary.upcoming.isNotEmpty()) {
+                    item(key = "today-upcoming") {
+                        val expandable = summary.upcoming.size > UPCOMING_PREVIEW_COUNT
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Up next", Modifier.weight(1f).semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                            if (expandable) {
+                                TextButton(
+                                    onClick = { upNextExpanded = !upNextExpanded },
+                                    modifier = Modifier.semantics {
+                                        stateDescription = if (upNextExpanded) "Expanded" else "Collapsed"
+                                    },
+                                ) {
+                                    Text(if (upNextExpanded) "Show fewer" else "${summary.upcoming.size} planned")
+                                    PaideuoGlyph(if (upNextExpanded) PaideuoIcon.Minus else PaideuoIcon.Forward)
                                 }
+                            } else {
+                                Text("${summary.upcoming.size} planned", color = PaideuoMint,
+                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                        val upcoming = if (upNextExpanded) summary.upcoming else summary.upcoming.take(UPCOMING_PREVIEW_COUNT)
-                        items(upcoming, key = { "workout-${it.id}" }) { entry ->
-                            ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
-                        }
                     }
-                    item(key = "today-shortcuts") { TodayShortcuts(onTab) }
-                    if (summary.history.isNotEmpty()) {
-                        item(key = "today-history") { TodaySectionHeading("Workout history") }
-                        items(summary.history, key = { "workout-${it.id}" }) { entry ->
-                            ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
-                        }
-                    }
-                    if (summary.recovery.isNotEmpty()) {
-                        item(key = "today-recovery") { TodaySectionHeading("Scheduled recovery") }
-                        items(summary.recovery, key = { "workout-${it.id}" }) { entry ->
-                            ScheduledWorkout(entry) { onRecovery(entry.date, entry.id) }
-                        }
+                    val upcoming = if (upNextExpanded) summary.upcoming else summary.upcoming.take(UPCOMING_PREVIEW_COUNT)
+                    items(upcoming, key = { "workout-${it.id}" }) { entry ->
+                        ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
                     }
                 }
-            }
-        }
-        if (summary.restOnly) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                WorkoutPrimaryButton("View the week", enabled = true) {
-                    scope.launch { listState.animateScrollToItem(1) }
+                item(key = "today-shortcuts") { TodayShortcuts(onTab) }
+                if (summary.history.isNotEmpty()) {
+                    item(key = "today-history") { TodaySectionHeading("Workout history") }
+                    items(summary.history, key = { "workout-${it.id}" }) { entry ->
+                        ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
+                    }
+                }
+                if (summary.recovery.isNotEmpty()) {
+                    item(key = "today-recovery") { TodaySectionHeading("Scheduled recovery") }
+                    items(summary.recovery, key = { "workout-${it.id}" }) { entry ->
+                        ScheduledWorkout(entry) { onRecovery(entry.date, entry.id) }
+                    }
                 }
             }
         }
@@ -351,22 +335,17 @@ internal fun RestDayScreen(
     date: LocalDate,
     restSessions: List<CachedWorkout>,
     header: @Composable () -> Unit,
-    onWeekAction: () -> Unit,
-    onCheckIn: () -> Unit,
+    onTab: (TrainTab) -> Unit,
 ) {
-    val dateLabel = date.format(DateTimeFormatter.ofPattern("EEEE · MMMM d", Locale.getDefault()))
-    PaideuoScreen(
-        header = header,
-        footer = { WorkoutPrimaryButton("View the week", enabled = true, onClick = onWeekAction) },
-        footerDivider = false,
-    ) {
+    val isToday = date == LocalDate.now()
+    PaideuoScreen(header = header) {
         PaideuoTitle(
-            title = "Rest day",
-            context = dateLabel,
-            subtitle = "Recovery is scheduled training.",
+            title = if (isToday) "Today" else "Schedule",
+            context = "Rest day",
+            subtitle = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
         )
-        RestDayContent(date == LocalDate.now(), restSessions, restOnly = false, onCheckIn = onCheckIn)
+        RestDayContent(isToday, restSessions, restOnly = false, onTab = onTab)
     }
 }
 
@@ -375,7 +354,7 @@ private fun RestDayContent(
     isToday: Boolean,
     restSessions: List<CachedWorkout>,
     restOnly: Boolean = true,
-    onCheckIn: () -> Unit,
+    onTab: (TrainTab) -> Unit,
 ) {
     val notes = restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }
         .filter { it.isNotEmpty() }.distinct()
@@ -418,16 +397,7 @@ private fun RestDayContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        PaideuoPanel(bordered = false) {
-            Text("Daily check-in", style = MaterialTheme.typography.titleMedium)
-            Text("Track sleep, soreness and readiness.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = onCheckIn) { Text("Record recovery") }
-        }
-        Text(
-            "Rest is not a missed session.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        TodayShortcuts(onTab)
     }
 }
 
@@ -510,7 +480,12 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
 }
 
 @Composable
-private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
+private fun ScheduleWeek(
+    date: LocalDate,
+    today: LocalDate,
+    onDate: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val minimum = 48.dp * LocalDensity.current.fontScale
@@ -527,10 +502,12 @@ private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit, modifier:
             items(7) { index ->
                 val day = monday.plusDays(index.toLong())
                 val picked = day == date
+                val currentDay = day == today
+                val dateLabel = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
                 Surface(
                     onClick = { onDate(day) },
                     modifier = Modifier.width(dayWidth).heightIn(min = 52.dp).semantics {
-                        contentDescription = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+                        contentDescription = if (currentDay) "Today, $dateLabel" else dateLabel
                         selected = picked
                     },
                     shape = MaterialTheme.shapes.medium,
@@ -547,6 +524,7 @@ private fun ScheduleWeek(date: LocalDate, onDate: (LocalDate) -> Unit, modifier:
                             color = if (picked) PaideuoPale else MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                             color = if (picked) PaideuoMint else MaterialTheme.colorScheme.onSurface)
+                        Box(Modifier.size(4.dp).background(if (currentDay) PaideuoMint else Color.Transparent, CircleShape))
                     }
                 }
             }

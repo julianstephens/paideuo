@@ -63,6 +63,15 @@ class ScheduleStateTest {
         assertFalse(state.todaySummary(paused.copy(scheduledDate = rest.date), emptyList()).restOnly)
     }
 
+    @Test
+    fun changingDatesDoesNotResolveTheHeaderToAnEmptyScheduleWhileLoading() {
+        val workout = rest.copy(sessionId = "workout", status = "planned")
+        assertEquals("Training day", ScheduleState(workouts = listOf(workout)).todaySummary(null, emptyList()).dayLabel)
+        assertNull(ScheduleState(loading = true).todaySummary(null, emptyList()).dayLabel)
+        assertEquals("Rest day", ScheduleState(workouts = listOf(rest)).todaySummary(null, emptyList()).dayLabel)
+        assertEquals("Training schedule", ScheduleState().todaySummary(null, emptyList()).dayLabel)
+    }
+
     private fun openWorkout(sessionId: String, date: LocalDate) = WorkoutExecution(
         "local-$sessionId", rest.origin, rest.ownerId, sessionId, date.toString(), "{}", "rev",
         state = ExecutionState.active,

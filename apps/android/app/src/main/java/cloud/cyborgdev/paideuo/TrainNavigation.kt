@@ -37,7 +37,6 @@ internal enum class TrainTab(val route: String, val label: String, val glyph: St
 
 internal const val WORKOUT_ROUTE = "workout/{date}/{id}?resume={resume}"
 internal const val RECOVERY_ROUTE = "recovery/{date}/{id}"
-internal const val SHOW_TRAIN_WEEK = "show-train-week"
 internal const val SHOW_WORKOUT_EXECUTION = "show-workout-execution"
 
 internal fun NavController.selectTrainTab(tab: TrainTab) {

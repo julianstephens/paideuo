@@ -186,11 +186,10 @@ private fun Train(
             startDestination = TrainTab.Today.route,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
-            composable(TrainTab.Today.route) { entry ->
+            composable(TrainTab.Today.route) {
                 val executions by remember(ownerId, schedule.date) {
                     planner.executionsForDay(ownerId, schedule.date)
                 }.collectAsStateWithLifecycle(initialValue = emptyList())
-                val showWeek by entry.savedStateHandle.getStateFlow(SHOW_TRAIN_WEEK, false).collectAsStateWithLifecycle()
                 TodayScreen(
                     state = schedule,
                     unfinished = unfinished,
@@ -200,8 +199,6 @@ private fun Train(
                     onWorkout = nav::openTrainWorkout,
                     onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
                     onTab = nav::selectTrainTab,
-                    showWeek = showWeek,
-                    onWeekShown = { entry.savedStateHandle[SHOW_TRAIN_WEEK] = false },
                 )
             }
             TrainTab.entries.filter { it != TrainTab.Today }.forEach { tab ->
@@ -217,20 +214,13 @@ private fun Train(
                 val cached by remember(ownerId, date, id) { planner.cachedWorkout(ownerId, date, id) }
                     .collectAsStateWithLifecycle(initialValue = null)
                 val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
-                val viewWeek = {
-                    if (nav.popBackStack(TrainTab.Today.route, inclusive = false)) {
-                        nav.currentBackStackEntry?.savedStateHandle?.set(SHOW_TRAIN_WEEK, true)
-                    }
-                    Unit
-                }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     if (workout?.status == "rest") {
                         RestDayScreen(
                             date = LocalDate.parse(date),
                             restSessions = listOf(workout),
                             header = { PaideuoHeader("Back to Today", { nav.popBackStack() }) },
-                            onWeekAction = viewWeek,
-                            onCheckIn = { nav.selectTrainTab(TrainTab.CheckIn) },
+                            onTab = nav::selectTrainTab,
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
