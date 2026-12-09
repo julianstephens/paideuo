@@ -70,3 +70,7 @@ data class PerformanceWrite(
     val notes: String? = null,
     val operationId: String,
 )
+
+/** The immutable definition snapshot travels with a durable unsynced observation. */
+@Serializable
+internal data class PendingPerformance(val definition: PerformanceDefinition, val write: PerformanceWrite)
