@@ -243,8 +243,9 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
                         throw cancelled
                     } catch (http: HttpException) {
                         error = http.paideuoMessage() ?: "Could not complete the save. Try again."
-                    } catch (_: Exception) {
-                        error = "Could not complete the save. Try again."
+                    } catch (failure: Exception) {
+                        error = if (failure is LocalWriteFailure) failure.message
+                            else "Could not confirm this save. The local status is shown below; retry when available."
                     } finally {
                         pending = log.pendingCheckIn(ownerId, date)
                         busy = false
