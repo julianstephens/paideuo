@@ -7323,3 +7323,79 @@ test("performance measurement catalog validates versions and isolates retried at
     assert.deepEqual(empty.values, {});
   });
 });
+
+test("Health Connect import is owner-scoped, idempotent and preserves richer recordings", async () => {
+  const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
+  await withPocketBase(async ({ baseUrl, admin }) => {
+    const { client: athlete } = await createAuthedUser(admin, baseUrl, "hc-owner");
+    const { client: stranger } = await createAuthedUser(admin, baseUrl, "hc-stranger");
+    const date = "2026-12-05";
+    const start = Date.parse("2026-12-05T15:54:00Z");
+    const stop = Date.parse("2026-12-05T17:00:00Z");
+    const calendar = "/api/paideuo/calendar";
+    const { id } = await athlete.send(calendar + "/sessions", {
+      method: "POST",
+      body: {
+        scheduledDate: date,
+        timezone: "UTC",
+        operationId: crypto.randomUUID(),
+        prescription: { title: "Wahoo test", sessionType: "strength", components: [] },
+      },
+    });
+    const windowPath = `/api/paideuo/v1/health-connect/workouts/${id}/window`;
+    const uploadPath = `/api/paideuo/v1/health-connect/workouts/${id}/recording`;
+    const recordedPath = `/api/paideuo/v1/google-health/workouts/${id}/recording`;
+    await assert.rejects(athlete.send(windowPath), { status: 400 });
+    await assert.rejects(stranger.send(windowPath), { status: 404 });
+    await assert.rejects(stranger.send(uploadPath, { method: "POST", body: {} }), { status: 404 });
+
+    const [session] = await athlete.send(`${calendar}?start=${date}&end=${date}`);
+    await athlete.send(`${calendar}/sessions/${id}/execution`, {
+      method: "PATCH",
+      body: {
+        revision: session.revision,
+        action: "complete",
+        completion: { completedDate: date, timing: { startedAt: start, stoppedAt: stop, sections: [] } },
+      },
+    });
+    const window = await athlete.send(windowPath);
+    assert.deepEqual(window, { startedAt: start, stoppedAt: stop });
+    assertResponse("/api/paideuo/v1/health-connect/workouts/{id}/window", "GET", 200, window);
+    const payload = {
+      ...window,
+      sources: [{
+        packageName: "com.wahoofitness.fitness",
+        samples: [[start + 1000, 120], [start + 2000, 130], [start + 1000, 120]],
+      }],
+    };
+    await assert.rejects(athlete.send(uploadPath, {
+      method: "POST", body: { ...payload, stoppedAt: stop + 1000 },
+    }), { status: 400 });
+    await assert.rejects(athlete.send(uploadPath, {
+      method: "POST", body: { ...payload, sources: [{ ...payload.sources[0], samples: [[stop, 120]] }] },
+    }), { status: 400 });
+    const imported = await athlete.send(uploadPath, { method: "POST", body: payload });
+    assert.equal(imported.status, "created");
+    assert.equal(imported.recording.provider, "health-connect");
+    assert.equal(imported.recording.sampleCount, 2);
+    assertResponse("/api/paideuo/v1/health-connect/workouts/{id}/recording", "POST", 200, imported);
+    const replay = await athlete.send(uploadPath, { method: "POST", body: payload });
+    assert.equal(replay.status, "unchanged");
+    assert.deepEqual(replay.recording.series, imported.recording.series);
+    const recording = await athlete.send(recordedPath);
+    assert.equal(recording.sampleCount, 2);
+    assert.equal(recording.provider, "health-connect");
+    assert.deepEqual(recording.series[0].samples, [[start + 1000, 120], [start + 2000, 130]]);
+    assertResponse("/api/paideuo/v1/google-health/workouts/{id}/recording", "GET", 200, recording);
+    const richer = {
+      ...payload,
+      sources: [{ ...payload.sources[0], samples: [[start + 1000, 120], [start + 2000, 130], [start + 3000, 125]] }],
+    };
+    assert.equal((await athlete.send(uploadPath, { method: "POST", body: richer })).status, "updated");
+    await assert.rejects(athlete.send(uploadPath, { method: "POST", body: payload }), { status: 409 });
+    assert.equal((await athlete.send(recordedPath)).sampleCount, 3);
+    await assert.rejects(stranger.send(recordedPath), { status: 404 });
+    await athlete.send(recordedPath, { method: "DELETE" });
+    await assert.rejects(athlete.send(recordedPath), { status: 404 });
+  });
+});

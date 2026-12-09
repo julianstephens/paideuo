@@ -91,6 +91,19 @@ interface PaideuoApi {
         @Body attempt: MeasurementWrite,
     ): MeasurementAttempt
 
+    @GET("api/paideuo/v1/health-connect/workouts/{id}/window")
+    suspend fun healthConnectWindow(
+        @Header("Authorization") token: String,
+        @Path("id") sessionId: String,
+    ): JsonObject
+
+    @POST("api/paideuo/v1/health-connect/workouts/{id}/recording")
+    suspend fun importHealthConnectRecording(
+        @Header("Authorization") token: String,
+        @Path("id") sessionId: String,
+        @Body payload: JsonObject,
+    ): JsonObject
+
     @GET("api/paideuo/calendar")
     suspend fun schedule(
         @Header("Authorization") token: String,

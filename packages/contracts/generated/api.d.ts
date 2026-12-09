@@ -2011,6 +2011,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/v1/health-connect/workouts/{id}/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a completed workout’s authoritative timing window */
+        get: operations["getHealthConnectWorkoutWindow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/health-connect/workouts/{id}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a user-approved on-device heart-rate recording */
+        post: operations["importHealthConnectRecording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/v1/google-health/workouts/{id}/check": {
         parameters: {
             query?: never;
@@ -4939,6 +4973,40 @@ export interface components {
             items: components["schemas"]["MeasurementAttempt"][];
             nextCursor: string | null;
         };
+        HealthConnectWindow: {
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            startedAt: number;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            stoppedAt: number;
+        };
+        HealthConnectSource: {
+            packageName: string;
+            samples: components["schemas"]["HeartRateSample"][];
+        };
+        HealthConnectUpload: {
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            startedAt: number;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            stoppedAt: number;
+            sources: components["schemas"]["HealthConnectSource"][];
+        };
+        HealthConnectImportResult: {
+            /** @enum {string} */
+            status: "created" | "updated" | "unchanged";
+            recording: components["schemas"]["HeartRateRecordingMetadata"];
+        };
         /** @description Two-element array containing Unix milliseconds and beats per minute. */
         HeartRateSample: [
             number,
@@ -4958,7 +5026,7 @@ export interface components {
              */
             lastSampleAt: number;
             /** @enum {string} */
-            provider: "google-health";
+            provider: "google-health" | "health-connect";
             /**
              * Format: int64
              * @description Unix milliseconds.
@@ -5016,7 +5084,7 @@ export interface components {
              */
             lastSampleAt: number;
             /** @enum {string} */
-            provider: "google-health";
+            provider: "google-health" | "health-connect";
             /**
              * Format: int64
              * @description Unix milliseconds.
@@ -8576,6 +8644,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeasurementAttempt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    getHealthConnectWorkoutWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthConnectWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    importHealthConnectRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HealthConnectUpload"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthConnectImportResult"];
                 };
             };
             400: components["responses"]["400"];

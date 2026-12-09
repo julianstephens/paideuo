@@ -541,7 +541,9 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["bpm"]
+        "values": [
+          "bpm"
+        ]
       },
       {
         "help": "",
@@ -1679,7 +1681,10 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["active", "completed"]
+        "values": [
+          "active",
+          "completed"
+        ]
       }
     ],
     "indexes": [
@@ -1779,7 +1784,10 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["normal", "recovery"]
+        "values": [
+          "normal",
+          "recovery"
+        ]
       },
       {
         "autogeneratePattern": "",
@@ -1897,7 +1905,12 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["draft", "active", "completed", "archived"]
+        "values": [
+          "draft",
+          "active",
+          "completed",
+          "archived"
+        ]
       },
       {
         "hidden": false,
@@ -2147,7 +2160,11 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["planned", "completed", "skipped"]
+        "values": [
+          "planned",
+          "completed",
+          "skipped"
+        ]
       },
       {
         "hidden": false,
@@ -2542,7 +2559,14 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["climbing", "strength", "conditioning", "mobility", "other", "rest"]
+        "values": [
+          "climbing",
+          "strength",
+          "conditioning",
+          "mobility",
+          "other",
+          "rest"
+        ]
       },
       {
         "help": "",
@@ -2564,7 +2588,12 @@
         "required": false,
         "system": false,
         "type": "select",
-        "values": ["easy", "moderate", "hard", "maximal"]
+        "values": [
+          "easy",
+          "moderate",
+          "hard",
+          "maximal"
+        ]
       },
       {
         "autogeneratePattern": "",
@@ -2821,7 +2850,14 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["climbing", "strength", "conditioning", "mobility", "other", "rest"]
+        "values": [
+          "climbing",
+          "strength",
+          "conditioning",
+          "mobility",
+          "other",
+          "rest"
+        ]
       },
       {
         "help": "",
@@ -2875,7 +2911,12 @@
         "required": false,
         "system": false,
         "type": "select",
-        "values": ["easy", "moderate", "hard", "maximal"]
+        "values": [
+          "easy",
+          "moderate",
+          "hard",
+          "maximal"
+        ]
       },
       {
         "help": "",
@@ -3224,7 +3265,9 @@
     },
     "passwordAuth": {
       "enabled": true,
-      "identityFields": ["email"]
+      "identityFields": [
+        "email"
+      ]
     },
     "mfa": {
       "enabled": false,
@@ -3742,7 +3785,9 @@
       }
     ],
     "id": "pbc_4238651652",
-    "indexes": ["CREATE UNIQUE INDEX idx_openai_settings_owner ON paideuo_openai_settings (owner)"],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_openai_settings_owner ON paideuo_openai_settings (owner)"
+    ],
     "listRule": null,
     "name": "paideuo_openai_settings",
     "system": false,
@@ -4077,7 +4122,9 @@
         "type": "json"
       }
     ],
-    "indexes": ["CREATE INDEX idx_routines_owner_name ON paideuo_routines (owner, name)"],
+    "indexes": [
+      "CREATE INDEX idx_routines_owner_name ON paideuo_routines (owner, name)"
+    ],
     "system": false
   },
   {
@@ -4501,7 +4548,12 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": ["automatic", "confirmed", "rejected", "unlinked"]
+        "values": [
+          "automatic",
+          "confirmed",
+          "rejected",
+          "unlinked"
+        ]
       },
       {
         "autogeneratePattern": "",
@@ -4619,6 +4671,91 @@
     ],
     "indexes": [
       "CREATE UNIQUE INDEX idx_hr_component_ranges_workout ON paideuo_heart_rate_component_ranges (owner, session)"
+    ],
+    "system": false
+  },
+  {
+    "id": "pbhc00000000001",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "name": "paideuo_health_connect_recordings",
+    "type": "base",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pai85380df53e11",
+        "help": "",
+        "hidden": false,
+        "id": "relation3479234172",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "owner",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "paibfa2499da16e",
+        "help": "",
+        "hidden": false,
+        "id": "relation3494172116",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "session",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json3142789971",
+        "maxSize": 4194304,
+        "name": "recording",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "json"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text484085629",
+        "max": 128,
+        "min": 0,
+        "name": "content_hash",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_health_connect_workout ON paideuo_health_connect_recordings (owner, session)"
     ],
     "system": false
   }

@@ -51,6 +51,12 @@ internal class TrainingLog(
     suspend fun record(ownerId: String, attempt: MeasurementWrite) =
         authorized(ownerId) { api.recordMeasurement(it, attempt) }
 
+    suspend fun healthWindow(ownerId: String, sessionId: String) =
+        authorized(ownerId) { api.healthConnectWindow(it, sessionId) }
+
+    suspend fun importHealthRecording(ownerId: String, sessionId: String, payload: JsonObject) =
+        authorized(ownerId) { api.importHealthConnectRecording(it, sessionId, payload) }
+
     private suspend fun <T> authorized(ownerId: String, request: suspend (String) -> T): T {
         val auth = checkNotNull(session()?.takeIf { it.ownerId == ownerId })
         try {
