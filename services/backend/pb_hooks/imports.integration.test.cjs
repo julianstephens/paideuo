@@ -7488,3 +7488,53 @@ test("upgrading MOB-08 attempts to Plan measurements preserves IDs, dates, value
     assert.equal((await admin.collection("paideuo_measurement_attempts").getFullList()).length, 2);
   }, { pendingMigration: "1760000052_unify_performance_measurements.js" });
 });
+
+test("Plan-authored measurement protocols are recordable and queryable through the shared API", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client: athlete } = await createAuthedUser(admin, baseUrl, "shared-measurement-owner");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "shared-measurement-other");
+    const base = "/api/paideuo/v1/performance-measurements";
+    const draft = await athlete.send(base + "/definitions", {
+      method: "POST",
+      body: {
+        slug: "custom_repeat_test",
+        name: "Repeat test",
+        category: "climbing",
+        fields: [
+          { key: "reps", label: "Reps", type: "number", required: true, min: 1 },
+          { key: "duration", label: "Duration", type: "duration", required: true, min: 1 },
+          { key: "grip", label: "Grip", type: "enum", required: true, choices: ["open", "half"] },
+          { key: "context", label: "Context", type: "text", required: false },
+        ],
+      },
+    });
+    assert.equal(draft.status, "draft");
+    const published = await athlete.send(base + "/definitions/" + draft.id + "/publish", {
+      method: "POST",
+    });
+    assert.equal(published.status, "published");
+    const listed = await athlete.send(base + "/definitions");
+    assert.ok(listed.definitions.some((definition) => definition.id === published.id));
+    assert.equal(
+      (await other.send(base + "/definitions")).definitions.some(({ id }) => id === published.id),
+      false,
+    );
+
+    const write = {
+      definitionId: published.id,
+      recordedAt: "2026-12-08T18:10:00Z",
+      localDate: "2026-12-08",
+      values: { reps: 6, duration: 18, grip: "open", context: "Controlled" },
+      operationId: "dfb64a34-9e83-4bf5-8bc1-a547a5bfc329",
+    };
+    const first = await athlete.send(base + "/records", { method: "POST", body: write });
+    const replay = await athlete.send(base + "/records", { method: "POST", body: write });
+    assert.equal(first.id, replay.id);
+    assert.deepEqual(first.values, write.values);
+    assert.equal(first.definitionSnapshot.id, published.id);
+    const history = await athlete.send(base + "/records?definitionId=" + published.id);
+    assert.deepEqual(history.records.map(({ id }) => id), [first.id]);
+    assert.deepEqual((await athlete.send(base + "/records/latest?definitionId=" + published.id)).record, first);
+    assert.deepEqual((await other.send(base + "/records?definitionId=" + published.id)).records, []);
+  });
+});
