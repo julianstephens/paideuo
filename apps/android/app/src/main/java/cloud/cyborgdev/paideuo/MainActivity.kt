@@ -308,8 +308,11 @@ private fun Train(
                     if (enteredInExecution) nav.popBackStack()
                     else entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = false
                 }
+                var showHeartImport by rememberSaveable(id) { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    if (showExecution && current != null && current.state != ExecutionState.ready) {
+                    if (showHeartImport) {
+                        HealthConnectImportScreen(planner.trainingLog, ownerId, id) { showHeartImport = false }
+                    } else if (showExecution && current != null && current.state != ExecutionState.ready) {
                         BackHandler(onBack = closeExecution)
                         WorkoutTimerScreen(current, currentAction, planner, closeExecution)
                     } else {
@@ -327,6 +330,7 @@ private fun Train(
                                 }
                             },
                             onBack = { nav.popBackStack() },
+                            onImportHeartRate = { showHeartImport = true },
                         )
                     }
                 }
@@ -414,6 +418,7 @@ private fun Workout(
     otherOpen: Boolean,
     onStart: () -> Unit,
     onBack: () -> Unit,
+    onImportHeartRate: () -> Unit,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
         execution?.prescription ?: workout?.prescriptionOrNull()
@@ -481,6 +486,7 @@ private fun Workout(
             messages = messages,
             error = action?.error,
             recordedProgress = recordedProgress,
+            onImportHeartRate = onImportHeartRate.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
         )
         return
     }
