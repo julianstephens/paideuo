@@ -108,7 +108,10 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     LaunchedEffect(log, ownerId, retryCatalog) {
         catalogError = false
         try {
-            val saved = log.pendingPerformance(ownerId).firstOrNull()
+            val saved = log.pendingPerformance(ownerId).firstOrNull { queued ->
+                runCatching { apiJson.decodeFromString<PerformanceWrite>(queued.payload).localDate == date.toString() }
+                    .getOrDefault(false)
+            }
             pendingRecord = saved
             val definitions = log.definitions(ownerId)
             catalog = definitions
