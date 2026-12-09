@@ -7440,3 +7440,51 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
     await assert.rejects(athlete.send(recordedPath), { status: 404 });
   });
 });
+
+test("upgrading MOB-08 attempts to Plan measurements preserves IDs, dates, values and ownership", async () => {
+  await withPocketBase(async ({ admin, baseUrl, upgrade }) => {
+    const { client: athlete } = await createAuthedUser(admin, baseUrl, "measurement-upgrade-owner");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "measurement-upgrade-other");
+    const route = "/api/paideuo/measurements";
+    const body = {
+      definitionKey: "max-hang-20mm-two-hands",
+      version: 1,
+      date: "2026-12-08",
+      submissionId: "upgrade-first",
+      values: { addedLoadKg: 15, hangTimeSeconds: 10, rpe: 8.5 },
+      notes: "Before upgrade",
+    };
+    const first = await athlete.send(route, { method: "POST", body });
+    const fractional = await athlete.send(route, {
+      method: "POST",
+      body: {
+        ...body,
+        submissionId: "upgrade-fractional",
+        values: { addedLoadKg: 12.5, hangTimeSeconds: 10.5 },
+      },
+    });
+    await upgrade();
+    const canonical = "/api/paideuo/v1/performance-measurements";
+    const definitions = (await athlete.send(canonical + "/definitions")).definitions;
+    const maxHang = definitions.find(({ slug }) => slug === "max_hang_20mm_two_hands");
+    assert.ok(maxHang);
+    const history = (await athlete.send(canonical + "/records")).records;
+    assert.equal(history.length, 2);
+    const converted = history.find(({ id }) => id === first.id);
+    assert.equal(converted.definitionId, maxHang.id);
+    assert.equal(converted.definitionVersion, 1);
+    assert.deepEqual(converted.values, { addedLoad: 15, hangDuration: 10, rpe: 8.5 });
+    assert.equal(converted.localDate, "2026-12-08");
+    assert.equal(converted.notes, "Before upgrade");
+    assert.equal(converted.definitionSnapshot.slug, "max_hang_20mm_two_hands");
+    const preserved = history.find(({ id }) => id === fractional.id);
+    assert.ok(preserved);
+    assert.equal(preserved.values.hangTimeSeconds, 10.5);
+    assert.match(preserved.definitionSnapshot.slug, /^legacy_/);
+    assert.equal(preserved.definitionSnapshot.fields.find(({ key }) => key === "hangTimeSeconds").type, "number");
+    assert.deepEqual((await other.send(canonical + "/records")).records, []);
+    const old = await athlete.send(route + "?definitionKey=max-hang-20mm-two-hands");
+    assert.equal(old.items.length, 2, "Legacy records must remain available during the transition");
+    assert.equal((await admin.collection("paideuo_measurement_attempts").getFullList()).length, 2);
+  }, { pendingMigration: "1760000052_unify_performance_measurements.js" });
+});
