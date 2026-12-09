@@ -2,6 +2,7 @@ import * as calendar from "./schemas/calendar.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
 import * as recovery from "./schemas/recovery.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
+import * as performanceMeasurements from "./schemas/performance-measurements.mjs";
 import { integer, json, object, ref, text } from "./schemas/shared.mjs";
 
 const errorResponse = (description) => ({ description, content: json(ref("PocketBaseError")) });
@@ -27,8 +28,18 @@ export const openapi = {
       name: "Health recording",
       description: "Google Health workout recordings and exercise links.",
     },
+    {
+      name: "Performance measurements",
+      description: "Versioned test definitions and recorded observations.",
+    },
   ],
-  paths: { ...calendar.paths, ...nutrition.paths, ...recovery.paths, ...healthRecording.paths },
+  paths: {
+    ...calendar.paths,
+    ...nutrition.paths,
+    ...recovery.paths,
+    ...healthRecording.paths,
+    ...performanceMeasurements.paths,
+  },
   components: {
     securitySchemes: {
       pocketBaseSession: {
@@ -61,6 +72,7 @@ export const openapi = {
       ...nutrition.schemas,
       ...recovery.schemas,
       ...healthRecording.schemas,
+      ...performanceMeasurements.schemas,
     },
   },
 };

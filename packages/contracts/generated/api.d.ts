@@ -2045,6 +2045,207 @@ export interface paths {
         patch: operations["updateComponentRanges"];
         trace?: never;
     };
+    "/api/paideuo/v1/performance-measurements/definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List system and owner performance measurement definitions
+         * @description Returns published system definitions and the owner's definitions (all statuses when includeArchived=true). schemaVersion identifies the field-type schema so old clients can reject unsupported types.
+         */
+        get: operations["listPerfDefinitions"];
+        put?: never;
+        /** Create a user-owned draft definition */
+        post: operations["createPerfDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/definitions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a single definition by ID */
+        get: operations["getPerfDefinition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update a draft definition's fields
+         * @description Merges supplied fields into the draft. Only drafts can be patched. System definitions are read-only.
+         */
+        patch: operations["patchPerfDefinition"];
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/definitions/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all versions of a definition */
+        get: operations["listPerfDefinitionVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/definitions/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish a draft definition (makes it immutable)
+         * @description Published definitions are immutable. Create a new version to evolve a definition.
+         */
+        post: operations["publishPerfDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/definitions/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a user-owned definition
+         * @description Archived definitions cannot receive new records but historical observations remain readable.
+         */
+        post: operations["archivePerfDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/definitions/{id}/new-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a new draft version of a published definition
+         * @description Increments the version number and creates a draft copying the published fields. Optionally supply changed fields in the body.
+         */
+        post: operations["newVersionPerfDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/definitions/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clone a definition (system or own) as a new user-owned draft
+         * @description Copies the definition to the authenticated user. Provide a unique slug for the new definition.
+         */
+        post: operations["clonePerfDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recorded performance observations with bounded pagination
+         * @description Returns up to limit (max 100) records in reverse chronological order. Use nextCursor for the next page.
+         */
+        get: operations["listPerfRecords"];
+        put?: never;
+        /**
+         * Save a performance observation
+         * @description Validates values against the definition's field types. Provide operationId for idempotent replay.
+         */
+        post: operations["createPerfRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/records/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the most recent observation for a definition */
+        get: operations["getLatestPerfRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/performance-measurements/records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a performance observation */
+        delete: operations["deletePerfRecord"];
+        options?: never;
+        head?: never;
+        /**
+         * Correct a saved performance observation
+         * @description Partial patch: only supplied values fields are merged. Null explicitly clears an optional field. Use expectedRevision to guard against concurrent edits.
+         */
+        patch: operations["patchPerfRecord"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5138,6 +5339,148 @@ export interface components {
             revision: string | null;
             /** @enum {string} */
             action: "reset";
+        };
+        PerfFieldDefinition: {
+            /** @description Stable lowercase snake_case identifier. */
+            key: string;
+            label: string;
+            /** @enum {string} */
+            type: "number" | "duration" | "enum" | "text";
+            required: boolean;
+            /** @description SI or display unit (kg, lb, s, m, …). */
+            unit?: string;
+            min?: number;
+            max?: number;
+            step?: number;
+            /** @description Allowed values for enum fields. */
+            choices?: string[];
+            help?: string;
+        };
+        PerfComparisonSpec: {
+            /** @description Field key used as the primary comparison scalar. */
+            metric: string;
+            unit?: string;
+            /** @enum {string} */
+            direction: "higher" | "lower" | "none";
+        };
+        PerfDefinition: {
+            id: string;
+            /** @description Stable slug shared across versions. */
+            slug: string;
+            /** Format: int64 */
+            version: number;
+            name: string;
+            description: string;
+            instructions: string;
+            /** @enum {string} */
+            category: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            /** @enum {string} */
+            source: "system" | "user";
+            ownerId: string | null;
+            /** @enum {string} */
+            status: "draft" | "published" | "archived";
+            /** Format: int64 */
+            sortOrder: number | null;
+            fields: components["schemas"]["PerfFieldDefinition"][];
+            comparison: components["schemas"]["PerfComparisonSpec"] | null;
+            created: string;
+            updated: string;
+        };
+        PerfDefinitionList: {
+            definitions: components["schemas"]["PerfDefinition"][];
+            /** Format: int64 */
+            schemaVersion: number;
+        };
+        PerfDefinitionVersionList: {
+            versions: components["schemas"]["PerfDefinition"][];
+        };
+        CreatePerfDefinition: {
+            slug: string;
+            name: string;
+            description?: string | null;
+            instructions?: string | null;
+            /** @enum {string} */
+            category: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            fields: components["schemas"]["PerfFieldDefinition"][];
+            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
+            /** Format: int64 */
+            sortOrder?: number | null;
+        };
+        PatchPerfDefinition: {
+            name?: string;
+            description?: string | null;
+            instructions?: string | null;
+            /** @enum {string} */
+            category?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            fields?: components["schemas"]["PerfFieldDefinition"][];
+            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
+            /** Format: int64 */
+            sortOrder?: number | null;
+        };
+        ClonePerfDefinition: {
+            slug?: string;
+            name?: string;
+            description?: string | null;
+            instructions?: string | null;
+            /** @enum {string} */
+            category?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            fields?: components["schemas"]["PerfFieldDefinition"][];
+            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
+            /** Format: int64 */
+            sortOrder?: number | null;
+        };
+        PerfRecord: {
+            id: string;
+            ownerId: string;
+            definitionId: string;
+            /** Format: int64 */
+            definitionVersion: number;
+            definitionSnapshot: components["schemas"]["PerfDefinition"] | null;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: date */
+            localDate: string | null;
+            notes: string | null;
+            values: {
+                [key: string]: unknown;
+            };
+            operationId: string | null;
+            /** Format: int64 */
+            revision: number;
+            created: string;
+            updated: string;
+        };
+        PerfRecordList: {
+            records: components["schemas"]["PerfRecord"][];
+            nextCursor?: string | null;
+            hasMore: boolean;
+        };
+        PerfLatestRecord: {
+            record: components["schemas"]["PerfRecord"] | null;
+        };
+        CreatePerfRecord: {
+            definitionId: string;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: date */
+            localDate?: string | null;
+            notes?: string | null;
+            values: {
+                [key: string]: unknown;
+            };
+            operationId?: string | null;
+        };
+        PatchPerfRecord: {
+            /** Format: date-time */
+            recordedAt?: string;
+            /** Format: date */
+            localDate?: string | null;
+            notes?: string | null;
+            values?: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            expectedRevision?: number | null;
         };
     };
     responses: {
@@ -8618,6 +8961,380 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComponentRangeState"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    listPerfDefinitions: {
+        parameters: {
+            query?: {
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinitionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createPerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePerfDefinition"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    getPerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    patchPerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchPerfDefinition"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    listPerfDefinitionVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinitionVersionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    publishPerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    archivePerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    newVersionPerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchPerfDefinition"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    clonePerfDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClonePerfDefinition"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfDefinition"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    listPerfRecords: {
+        parameters: {
+            query?: {
+                definitionId?: string;
+                start?: string;
+                end?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfRecordList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createPerfRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePerfRecord"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfRecord"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    getLatestPerfRecord: {
+        parameters: {
+            query: {
+                definitionId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfLatestRecord"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    deletePerfRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success without a response body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    patchPerfRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchPerfRecord"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfRecord"];
                 };
             };
             400: components["responses"]["400"];

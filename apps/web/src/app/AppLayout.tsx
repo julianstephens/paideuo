@@ -16,13 +16,14 @@ const navigation = [
   { to: "/nutrition/dashboard", label: "Nutrition", icon: "nutrition" },
   { to: "/library", label: "Library", icon: "library" },
   { to: "/imports", label: "Imports", icon: "imports" },
+  { to: "/measurements", label: "Measurements", icon: "conditioning" },
 ] as const;
 
 const workspaces = {
   train: { label: "Train", to: "/" },
   plan: { label: "Plan", to: "/programs" },
 } as const;
-const planRoutes = ["/annual-plan", "/programs", "/nutrition", "/library", "/imports"];
+const planRoutes = ["/annual-plan", "/programs", "/nutrition", "/library", "/imports", "/measurements"];
 const workspaceKey = "paideuo-workspace";
 
 const sidebarKey = "paideuo-sidebar-collapsed";
