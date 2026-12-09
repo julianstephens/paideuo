@@ -27,10 +27,10 @@ Install with `./gradlew :app:installDebug` to use the hosted HTTPS origin. On a 
 
 ## Health Connect feasibility probe (debug only)
 
-The debug APK includes a separate **HC Probe** launcher entry. It requests only local read permissions for heart-rate and exercise-session records. It does not use Paideuo sign-in, send data to the backend, write to Health Connect, schedule background jobs, or log heart-rate values.
+The debug APK includes a diagnostic **HC Probe** activity, but it does not register a launcher icon. The normal **Paideuo** icon always opens `MainActivity`. It requests only local read permissions for heart-rate and exercise-session records. It does not use Paideuo sign-in, send data to the backend, write to Health Connect, schedule background jobs, or log heart-rate values.
 
 1. Install a debug build on the **same physical Android phone** where Health Connect Toolbox found the Wahoo records: `./gradlew :app:installDebug`.
-2. Open **HC Probe** from the launcher. Check the Health Connect availability label, select **Grant read access**, and grant Heart rate and Exercise permissions. If you grant only one, the screen shows the missing permission.
+2. Launch the debug-only probe explicitly using `adb shell am start -n cloud.cyborgdev.paideuo/.HealthConnectProbeActivity`. Check the Health Connect availability label, select **Grant read access**, and grant Heart rate and Exercise permissions. If you grant only one, the screen shows the missing permission.
 3. The default UTC window covers the known December 5, 2026 activity: `2026-12-05T15:54:00Z` to `2026-12-05T17:00:00Z`. Both boundaries are editable as ISO-8601 instants; the end is exclusive for sample counting.
 4. Select **Run probe**. Review HR record count, individual sample count, exercise-session count, first/last in-window timestamps, and sample counts by source package. All pages are read, not just the first page. There is no Wahoo-only filter; record the actual source package.
 5. Repeat after a fresh Wahoo workout and compare when data first appears locally with the Google Health API using the same interval. Do not share raw BPM values, tokens, or health records in public issues.
