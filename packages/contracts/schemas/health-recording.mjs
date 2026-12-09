@@ -192,7 +192,7 @@ export const paths = {
   },
   [localWorkout + "/recording"]: {
     post: operation("importHealthConnectRecording", tag, "Upload a user-approved on-device heart-rate recording", ref("HealthConnectImportResult"), {
-      ...write, body: ref("HealthConnectUpload"), errors: [400, 404, 409, 413],
+      ...write, body: ref("HealthConnectUpload"), errors: [400, 404, 409],
     }),
   },
   [workout + "/check"]: {
