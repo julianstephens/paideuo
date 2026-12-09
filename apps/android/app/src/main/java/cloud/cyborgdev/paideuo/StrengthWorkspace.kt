@@ -1,6 +1,5 @@
 package cloud.cyborgdev.paideuo
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -48,7 +50,7 @@ import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 
 private enum class SetField { Load, Reps, Rpe }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun StrengthWorkspace(
     component: PrescriptionComponent,
@@ -62,8 +64,6 @@ internal fun StrengthWorkspace(
     onSelect: (Int) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
     onEdit: (Int, StrengthSet, () -> Unit) -> Unit,
-    onEndRest: () -> Unit,
-    onCompleteSet: (StrengthSet) -> Unit,
     onCompleteExercise: () -> Unit,
 ) {
     val pending = result.status != ComponentStatus.Skipped
@@ -75,35 +75,38 @@ internal fun StrengthWorkspace(
         style = MaterialTheme.typography.labelLarge)
     SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
     if (pending) {
-        val actual = draft.actual()
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""),
-                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    val targetFields = listOfNotNull(
-                        component.targets?.reps?.takeIf(String::isNotBlank)?.let { "$it reps" },
-                        component.targets?.intensity?.let { intensity ->
-                            val range = listOfNotNull(intensity.min, intensity.max).distinct()
-                                .joinToString("–") { it.targetNumber() }
-                            (intensity.value?.targetNumber() ?: range).takeIf(String::isNotBlank)?.let { "RPE $it" }
-                        },
-                    )
-                    if (targetFields.isNotEmpty()) {
-                        Text(targetFields.joinToString(", ", prefix = "Target · "), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        val prescribed = component.summary().takeIf { it.isNotBlank() } ?: component.name
+        if (restMs > 0) {
+            val totalSeconds = kotlin.math.ceil(component.targets?.restSeconds ?: 0.0).toLong()
+            PaideuoPanel(highlighted = true, horizontalAlignment = Alignment.CenterHorizontally) {
+                PaideuoStatus(if (active) "Rest timer" else "Rest timer paused", PaideuoIcon.Clock)
+                Box(Modifier.size(168.dp), contentAlignment = Alignment.Center) {
+                    if (totalSeconds > 0) {
+                        CircularProgressIndicator(
+                            progress = { (restMs / (totalSeconds * 1000f)).coerceIn(0f, 1f) },
+                            modifier = Modifier.matchParentSize(), color = PaideuoMint, trackColor = PaideuoTrack,
+                            strokeWidth = 5.dp,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(formatSeconds((restMs + 999) / 1000), style = MaterialTheme.typography.displayMedium)
+                        if (totalSeconds > 0) PaideuoStatus("Of ${formatSeconds(totalSeconds)}")
                     }
                 }
-                if (restMs > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Rest ${formatSeconds((restMs + 999) / 1000)}", modifier = Modifier.weight(1f))
-                        TextButton(onClick = onEndRest, enabled = active && !busy) { Text("End rest") }
-                    }
-                }
+            }
+            PaideuoPanel {
+                PaideuoStatus("Next set")
+                Text(component.name, style = MaterialTheme.typography.titleLarge)
+                Text(prescribed, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            PaideuoTitle("Record set", component.name, "Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""))
+            PaideuoPanel(highlighted = true) {
+                PaideuoStatus("Prescribed")
+                Text(prescribed, style = MaterialTheme.typography.titleMedium)
+            }
+            Text("Your result", style = MaterialTheme.typography.titleLarge)
+            PaideuoPanel {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     if (maxWidth >= 255.dp && LocalDensity.current.fontScale <= 1.3f) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,14 +118,23 @@ internal fun StrengthWorkspace(
                         }
                     }
                 }
-                if (actual == null) {
+            }
+            PaideuoPanel {
+                Text("Effort (RPE)", style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..10).forEach { score ->
+                        PaideuoChoice(score.toString(), draft.rpe.decimalOrNull() == score.toDouble(), !busy,
+                            Modifier.widthIn(min = 48.dp).semantics { contentDescription = "RPE $score" },
+                        ) { onDraft(draft.copy(rpe = score.toString())) }
+                    }
+                }
+                TextButton(onClick = { field = SetField.Rpe }, enabled = !busy) {
+                    Text(if (draft.rpe.isBlank()) "Enter decimal RPE" else "Edit or clear RPE · ${draft.rpe}")
+                }
+                if (draft.actual() == null) {
                     Text("Check the set values before logging.", color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
-                WorkoutPrimaryButton(
-                    "Record set",
-                    active && !busy && restMs == 0L && actual != null,
-                ) { actual?.let(onCompleteSet) }
             }
         }
         if (result.status == ComponentStatus.Pending) {
@@ -233,9 +245,8 @@ private fun SetTracker(
 private fun SetMeasurementTiles(
     draft: StrengthSetDraft, enabled: Boolean, modifier: Modifier, onField: (SetField) -> Unit,
 ) {
+    MeasurementTile("Reps", draft.reps, "", enabled, modifier) { onField(SetField.Reps) }
     MeasurementTile("Load", draft.load, draft.unit, enabled, modifier) { onField(SetField.Load) }
-    MeasurementTile("Reps", draft.reps, "reps", enabled, modifier) { onField(SetField.Reps) }
-    MeasurementTile("RPE", draft.rpe, "/ 10", enabled, modifier) { onField(SetField.Rpe) }
 }
 
 @Composable
@@ -273,6 +284,12 @@ private fun SetFieldSheet(
                     SetInput("Load", draft.load, KeyboardType.Decimal, Modifier.focusRequester(requester), close) {
                         onDraft(draft.copy(load = it.take(24)))
                     }
+                    val load = draft.load.decimalOrNull()?.takeIf(Double::isFinite)
+                    if (draft.unit.isNotBlank() && (draft.load.isBlank() || load != null)) {
+                        SetAdjustments("load", canDecrease = (load ?: 0.0) > 0) { step ->
+                            onDraft(draft.copy(load = ((load ?: 0.0) + step).coerceAtLeast(0.0).targetNumber()))
+                        }
+                    }
                     OutlinedTextField(draft.unit, { onDraft(draft.copy(unit = it.take(32))) },
                         label = { Text("Load unit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
@@ -282,30 +299,18 @@ private fun SetFieldSheet(
                         Modifier.focusRequester(requester), close) {
                         onDraft(draft.copy(reps = it.take(200)))
                     }
+                    val reps = draft.reps.toIntOrNull()
+                    if (!textReps && (draft.reps.isBlank() || reps != null && reps >= 0)) {
+                        SetAdjustments("reps", canDecrease = (reps ?: 0) > 0, canIncrease = reps != Int.MAX_VALUE) { step ->
+                            onDraft(draft.copy(reps = ((reps ?: 0) + step).toString()))
+                        }
+                    }
                     TextButton(onClick = { textReps = !textReps }) {
                         Text(if (textReps) "Use numeric keypad" else "Enter free-form reps")
                     }
                 }
                 SetField.Rpe -> {
                     Text("Set RPE", style = MaterialTheme.typography.titleLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (1..10).forEach { score ->
-                            val selected = draft.rpe.decimalOrNull() == score.toDouble()
-                            Surface(
-                                onClick = {
-                                    onDraft(draft.copy(rpe = score.toString()))
-                                    close()
-                                },
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
-                                    .semantics { contentDescription = "RPE $score" },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) { Text(score.toString()) }
-                            }
-                        }
-                    }
                     TextButton(onClick = { onDraft(draft.copy(rpe = "")); close() }) { Text("Clear RPE") }
                     SetInput("RPE (decimal)", draft.rpe, KeyboardType.Decimal, Modifier, close) {
                         onDraft(draft.copy(rpe = it.take(12)))
@@ -330,4 +335,14 @@ private fun SetInput(
             keyboardType = keyboard, imeAction = ImeAction.Done,
         ), keyboardActions = KeyboardActions(onDone = { onDone() }),
     )
+}
+
+@Composable
+private fun SetAdjustments(
+    label: String, canDecrease: Boolean, canIncrease: Boolean = true, onStep: (Int) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LargeIconButton(PaideuoIcon.Minus.drawable, "Decrease $label", enabled = canDecrease) { onStep(-1) }
+        LargeIconButton(PaideuoIcon.Plus.drawable, "Increase $label", enabled = canIncrease) { onStep(1) }
+    }
 }

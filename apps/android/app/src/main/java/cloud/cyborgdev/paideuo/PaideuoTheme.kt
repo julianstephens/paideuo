@@ -10,31 +10,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal val PaideuoMint = Color(0xFF40F4DB)
-internal val PaideuoTeal = Color(0xFF2DE3CC)
-internal val PaideuoPale = Color(0xFFBCEDE8)
-internal val PaideuoTrack = Color(0xFF344F51)
+internal val PaideuoMint = Color(0xFF38E4D0)
+internal val PaideuoTeal = Color(0xFF38E4D0)
+internal val PaideuoPale = Color(0xFFA8F3EC)
+internal val PaideuoTrack = Color(0xFF2A3B3E)
 
 private val colors = darkColorScheme(
     primary = PaideuoTeal,
-    onPrimary = Color(0xFF080A0B),
-    primaryContainer = Color(0xFF0B3233),
+    onPrimary = Color(0xFF0D1314),
+    primaryContainer = Color(0xFF112C2D),
     onPrimaryContainer = PaideuoPale,
     secondary = PaideuoPale,
-    onSecondary = Color(0xFF080A0B),
+    onSecondary = Color(0xFF0D1314),
     secondaryContainer = Color(0xFF203232),
     onSecondaryContainer = PaideuoPale,
-    background = Color(0xFF080A0B),
+    background = Color(0xFF0D1314),
     onBackground = Color(0xFFF6F7F8),
-    surface = Color(0xFF131719),
+    surface = Color(0xFF141C1E),
     onSurface = Color(0xFFF6F7F8),
-    surfaceVariant = Color(0xFF213434),
-    onSurfaceVariant = Color(0xFFDCE8EB),
-    surfaceContainer = Color(0xFF131719),
+    surfaceVariant = Color(0xFF192628),
+    onSurfaceVariant = Color(0xFFAABDC0),
+    surfaceContainer = Color(0xFF141C1E),
     surfaceContainerHigh = Color(0xFF1A1E20),
-    surfaceContainerHighest = Color(0xFF213434),
+    surfaceContainerHighest = Color(0xFF192628),
     outline = Color(0xFF727D80),
-    outlineVariant = Color(0xFF303538),
+    outlineVariant = Color(0xFF2B3C40),
 )
 
 private val shapes = Shapes(
@@ -42,7 +42,7 @@ private val shapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(10.dp),
     large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )
 
 private val typography = Typography().run {

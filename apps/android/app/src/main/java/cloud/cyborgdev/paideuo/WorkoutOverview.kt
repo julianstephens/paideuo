@@ -129,11 +129,9 @@ internal fun WorkoutOverview(
     var notesExpanded by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            LargeIconButton(R.drawable.ic_arrow_back, backLabel, onClick = onBack)
-            Text(prescription.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-        }
+        PaideuoHeader(backLabel, onBack)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { PaideuoTitle(prescription.title, "Workout overview") }
             item {
                 PaideuoPanel(highlighted = true) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -208,7 +206,7 @@ internal fun WorkoutOverview(
         messages.forEach { Text(it) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (showAction) {
-            WorkoutPrimaryButton(overviewAction(execution, position?.let { components[it].name }), actionEnabled, onOpen)
+            WorkoutPrimaryButton(overviewAction(execution, position?.let { components[it].name }), actionEnabled, onClick = onOpen)
         }
     }
 }

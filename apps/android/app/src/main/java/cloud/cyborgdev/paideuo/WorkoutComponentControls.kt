@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -20,16 +21,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 
 @Composable
-internal fun WorkoutPrimaryButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun WorkoutPrimaryButton(label: String, enabled: Boolean, icon: PaideuoIcon? = null, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = MaterialTheme.shapes.large,
-    ) { Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        if (icon != null) PaideuoGlyph(icon, Modifier.padding(end = 6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge)
+    }
 }
 
 @Composable
@@ -122,13 +125,16 @@ internal fun TimedControls(
             component.isAerobic -> "Aerobic effort"
             else -> "Activity timer"
         }
-        Text(label, style = MaterialTheme.typography.titleMedium)
+        PaideuoStatus(label, PaideuoIcon.Clock)
         Text(formatSeconds(if (remaining == null) (elapsedMs ?: 0) / 1000 else (remaining + 999) / 1000),
-            style = MaterialTheme.typography.displaySmall, color = PaideuoMint)
+            style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
         if (elapsedMs != null && duration != null && duration > 0 && remaining != null) {
             PaideuoProgress({ 1f - (remaining.toFloat() / duration).coerceIn(0f, 1f) })
         }
-        if (next != null && elapsedMs != null) Text("Next · ${next.label()} · ${formatSeconds(next.end - next.start)}")
+    }
+    if (next != null && elapsedMs != null) PaideuoPanel {
+        PaideuoStatus("Next")
+        Text("${next.label()} · ${formatSeconds(next.end - next.start)}", style = MaterialTheme.typography.titleLarge)
     }
 }
 

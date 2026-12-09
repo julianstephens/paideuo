@@ -11,3 +11,6 @@ dist/
 /pb_data/
 .idea/
 *.pdf
+auth.json
+screenshots/
+!scripts/screenshots/

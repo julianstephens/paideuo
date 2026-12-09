@@ -299,7 +299,7 @@ private fun Workout(
         }
         messages.forEach { Text(it) }
         action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (showAction) WorkoutPrimaryButton("Start workout", downloaded && !blocked && !busy, onStart)
+        if (showAction) WorkoutPrimaryButton("Start workout", downloaded && !blocked && !busy, onClick = onStart)
     }
 }
 
