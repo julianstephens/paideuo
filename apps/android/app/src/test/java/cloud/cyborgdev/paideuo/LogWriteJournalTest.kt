@@ -83,6 +83,44 @@ class LogWriteJournalTest {
         }
     }
 
+    @Test fun performanceRetriesRetainDefinitionSnapshotAndOneOperationId() = runBlocking {
+        val dao = FakeDao()
+        val journal = LogWriteJournal(dao, "http://local")
+        val definition = PerformanceDefinition(
+            id = "abc123", slug = "climbing_test", version = 1,
+            name = "Climbing test",
+            fields = listOf(PerformanceField("reps", "Reps", "number", required = true)),
+        )
+        val write = PerformanceWrite(
+            definitionId = definition.id, recordedAt = "2026-12-09T18:00:00Z",
+            localDate = "2026-12-09",
+            values = JsonObject(mapOf("reps" to JsonPrimitive(5))),
+            operationId = "operation-retry",
+        )
+        MockWebServer().use { server ->
+            val log = TrainingLog(
+                createPaideuoApi(server.url("/").toString()),
+                { SavedSession("token", "owner") }, journal,
+            ) {}
+            server.enqueue(MockResponse().setResponseCode(503).setBody("{}"))
+            assertTrue(runCatching { log.record("owner", write, definition) }.isFailure)
+            val retained = journal.measurements("owner").single()
+            val saved = apiJson.decodeFromString<PendingPerformance>(retained.payload)
+            assertEquals(write, saved.write)
+            assertEquals(definition, saved.definition)
+            val body = server.takeRequest().body.readUtf8()
+
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
+                """{"id":"record1","definitionId":"abc123","definitionVersion":1,
+                   "recordedAt":"2026-12-09T18:00:00Z","values":{"reps":5}}"""
+            ))
+            val confirmed = log.record("owner", write)
+            assertEquals("record1", confirmed.id)
+            assertEquals(body, server.takeRequest().body.readUtf8())
+            assertTrue(journal.measurements("owner").isEmpty())
+        }
+    }
+
     @Test fun partitionsSavedWritesByServerAndOwner() = runBlocking {
         val dao = FakeDao()
         val a = LogWriteJournal(dao, "https://a.example")
