@@ -194,6 +194,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                                 saveError = "Could not confirm the save. Retry when connected."
                             }
                         } catch (failure: Exception) {
+                            if (failure is LocalWriteFailure) pendingJson = null
                             saveError = if (failure is LocalWriteFailure) failure.message
                                 else "Could not confirm the save. Retry when connected."
                         } finally {
