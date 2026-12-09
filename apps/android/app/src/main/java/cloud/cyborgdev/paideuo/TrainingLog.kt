@@ -78,6 +78,10 @@ internal class TrainingLog(
         ownerId: String, write: PerformanceWrite, definition: PerformanceDefinition? = null,
     ): PerformanceRecord {
         val existing = journal?.read(ownerId, "performance", write.operationId)
+        val original = existing?.let { apiJson.decodeFromString<PendingPerformance>(it.payload).write }
+        require(original == null || original == write) {
+            "An unsynced measurement already exists. Retry the original values before editing."
+        }
         val payload = existing?.payload
             ?: definition?.let { apiJson.encodeToString(PendingPerformance(it, write)) }
             ?: apiJson.encodeToString(write)
