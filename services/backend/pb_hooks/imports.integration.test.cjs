@@ -340,6 +340,11 @@ test("Performance measurement routes load the system definition for an authentic
   await withPocketBase(async ({ admin, baseUrl }) => {
     const { client } = await createAuthedUser(admin, baseUrl, "performance-measurements");
     const base = "/api/paideuo/v1/performance-measurements";
+    for (const collection of ["paideuo_measurement_definitions", "paideuo_measurement_attempts"]) {
+      await assert.rejects(admin.collection(collection).getList(1, 1), { status: 404 });
+    }
+    await assert.rejects(client.send("/api/paideuo/measurement-definitions"), { status: 404 });
+    await assert.rejects(client.send("/api/paideuo/measurements"), { status: 404 });
 
     const catalog = await client.send(base + "/definitions");
     assert.equal(catalog.schemaVersion, 1);
