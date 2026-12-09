@@ -81,6 +81,7 @@ room {
 
 dependencies {
     add(openApiGenerator.name, "org.openapitools:openapi-generator-cli:7.17.0")
+    debugImplementation(libs.health.connect.client)
     implementation(libs.activity.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
