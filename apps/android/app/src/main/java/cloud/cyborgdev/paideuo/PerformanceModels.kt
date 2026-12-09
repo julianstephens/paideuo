@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** Shared wire contract for the canonical Plan-owned performance measurement domain. */
 @Serializable
-internal data class PerformanceField(
+data class PerformanceField(
     val key: String,
     val label: String,
     val type: String,
@@ -19,7 +19,7 @@ internal data class PerformanceField(
 )
 
 @Serializable
-internal data class PerformanceDefinition(
+data class PerformanceDefinition(
     val id: String,
     val slug: String,
     val version: Int,
@@ -34,13 +34,13 @@ internal data class PerformanceDefinition(
 )
 
 @Serializable
-internal data class PerformanceCatalog(
+data class PerformanceCatalog(
     val definitions: List<PerformanceDefinition>,
     val schemaVersion: Int,
 )
 
 @Serializable
-internal data class PerformanceRecord(
+data class PerformanceRecord(
     val id: String,
     val definitionId: String,
     val definitionVersion: Int,
@@ -52,17 +52,17 @@ internal data class PerformanceRecord(
 )
 
 @Serializable
-internal data class PerformanceRecords(
+data class PerformanceRecords(
     val records: List<PerformanceRecord>,
     val nextCursor: String? = null,
     val hasMore: Boolean = false,
 )
 
 @Serializable
-internal data class PerformanceLatest(val record: PerformanceRecord? = null)
+data class PerformanceLatest(val record: PerformanceRecord? = null)
 
 @Serializable
-internal data class PerformanceWrite(
+data class PerformanceWrite(
     val definitionId: String,
     val recordedAt: String,
     val localDate: String,
