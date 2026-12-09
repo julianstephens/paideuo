@@ -51,9 +51,9 @@ internal fun HealthConnectImportScreen(
     ) { granted ->
         permissions = granted
         preview = null
-        if (!granted.containsAll(healthConnectReadPermissions)) {
-            error = "Heart rate and Exercise read permissions are required. You can change them in Health Connect."
-        } else error = null
+        error = if (!canReadHeartRate(granted)) {
+            "Heart-rate read permission is required. You can grant it in Health Connect settings."
+        } else null
     }
 
     LaunchedEffect(ownerId, sessionId, client) {
@@ -76,7 +76,7 @@ internal fun HealthConnectImportScreen(
         }
     }
 
-    val canRead = client != null && permissions.containsAll(healthConnectReadPermissions)
+    val canRead = client != null && canReadHeartRate(permissions)
     val result = preview
     val canImport = result != null && result.sampleCount in 1..15000 &&
         result.sources.size <= 16 && !busy && success == null
@@ -111,11 +111,17 @@ internal fun HealthConnectImportScreen(
         } else {
             PaideuoPanel {
                 Text("Read permissions")
-                Text("Heart rate: ${if (androidx.health.connect.client.permission.HealthPermission.getReadPermission(androidx.health.connect.client.records.HeartRateRecord::class) in permissions) "granted" else "missing"}")
-                Text("Exercise: ${if (androidx.health.connect.client.permission.HealthPermission.getReadPermission(androidx.health.connect.client.records.ExerciseSessionRecord::class) in permissions) "granted" else "missing"}")
+                Text("Heart rate: ${if (canReadHeartRate(permissions)) "granted" else "missing (required)"}")
+                Text("Exercise: ${if (canReadExercise(permissions)) "granted" else "not granted (optional)"}")
                 if (!canRead) {
                     WorkoutSecondaryButton("Grant Health Connect read access") {
-                        requestPermission.launch(healthConnectReadPermissions)
+                        requestPermission.launch(setOf(healthConnectHeartRatePermission))
+                    }
+                }
+                if (canRead && !canReadExercise(permissions)) {
+                    Text("Exercise access is optional. Importing heart rate uses the workout's timing.")
+                    WorkoutSecondaryButton("Grant optional Exercise access") {
+                        requestPermission.launch(setOf(healthConnectExercisePermission))
                     }
                 }
             }
@@ -136,7 +142,7 @@ internal fun HealthConnectImportScreen(
                     preview = null
                     scope.launch {
                         try {
-                            preview = repository.preview(checkNotNull(client), start, stop)
+                            preview = repository.preview(checkNotNull(client), start, stop, canReadExercise(repository.permissions(checkNotNull(client))))
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (exception: Exception) {
@@ -156,11 +162,11 @@ internal fun HealthConnectImportScreen(
                     recording.sources.forEach { source ->
                         Text("${source.packageName}: ${source.sampleCount} samples")
                     }
-                    Text("Overlapping exercise sessions: ${recording.exerciseMatches.size}")
+                    Text(if (canReadExercise(permissions)) "Overlapping exercise sessions: ${recording.exerciseMatches.size}" else "Exercise sessions not queried (optional permission not granted)")
                     recording.exerciseMatches.take(5).forEach { match ->
                         Text("${match.packageName} · ${match.start} – ${match.end}")
                     }
-                    if (recording.exerciseMatches.isEmpty()) {
+                    if (canReadExercise(permissions) && recording.exerciseMatches.isEmpty()) {
                         Text("No exercise session matched. The recording can still be matched by workout timing.")
                     }
                     if (recording.sampleCount == 0) Text("No samples available. Nothing will be uploaded.")
