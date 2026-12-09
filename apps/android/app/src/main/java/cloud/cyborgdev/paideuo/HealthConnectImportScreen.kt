@@ -84,8 +84,8 @@ internal fun HealthConnectImportScreen(
     PaideuoScreen(
         header = { PaideuoHeader("Workout", onBack, enabled = !busy) },
         footer = {
-            if (canImport) {
-                WorkoutPrimaryButton("Import ${result!!.sampleCount} heart-rate samples", !busy) {
+            if (canImport && result != null) {
+                WorkoutPrimaryButton("Import ${result.sampleCount} heart-rate samples", !busy) {
                     busy = true
                     error = null
                     scope.launch {
