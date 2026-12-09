@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,6 +140,11 @@ private fun matchesCheckIn(value: JsonPrimitive, saved: JsonPrimitive?): Boolean
 
 @Composable
 internal fun CheckInScreen(log: TrainingLog, ownerId: String, date: LocalDate) {
+    key(ownerId, date) { CheckInEditor(log, ownerId, date) }
+}
+
+@Composable
+private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     var day by remember { mutableStateOf<CheckInDay?>(null) }
     var draftJson by rememberSaveable { mutableStateOf("{}") }
     var saveMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,7 +153,7 @@ internal fun CheckInScreen(log: TrainingLog, ownerId: String, date: LocalDate) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(retry) {
+    LaunchedEffect(log, ownerId, date, retry) {
         error = null
         try {
             day = log.checkIn(ownerId, date)

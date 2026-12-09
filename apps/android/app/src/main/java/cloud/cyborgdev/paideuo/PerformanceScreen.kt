@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,11 @@ private fun MeasurementDefinition.setupLabel() = setup.joinToString(" · ") { it
 
 @Composable
 internal fun PerformanceScreen(log: TrainingLog, ownerId: String, date: LocalDate, onBack: () -> Unit) {
+    key(ownerId, date) { PerformanceScreenContent(log, ownerId, date, onBack) }
+}
+
+@Composable
+private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: LocalDate, onBack: () -> Unit) {
     var catalog by remember { mutableStateOf<List<MeasurementDefinition>?>(null) }
     var catalogError by remember { mutableStateOf(false) }
     var retryCatalog by remember { mutableIntStateOf(0) }
@@ -98,7 +104,7 @@ internal fun PerformanceScreen(log: TrainingLog, ownerId: String, date: LocalDat
     val scope = rememberCoroutineScope()
     val drafts = rememberSaveableStateHolder()
 
-    LaunchedEffect(retryCatalog) {
+    LaunchedEffect(log, ownerId, retryCatalog) {
         catalogError = false
         try {
             catalog = log.definitions(ownerId)
@@ -235,12 +241,14 @@ private fun PerformanceEditor(
     var notes by rememberSaveable { mutableStateOf("") }
     var validationRequested by rememberSaveable { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
-    var previous by remember { mutableStateOf<Result<MeasurementAttempt?>?>(null) }
+    var previous by remember(log, ownerId, definition.key, definition.version, date) {
+        mutableStateOf<Result<MeasurementAttempt?>?>(null)
+    }
     var retryPrevious by remember { mutableIntStateOf(0) }
     val draft = remember(draftJson) { apiJson.decodeFromString<JsonObject>(draftJson) }
     val fields = remember(definition, draft) { performanceValues(definition, draft) }
 
-    LaunchedEffect(refreshPrevious, retryPrevious) {
+    LaunchedEffect(log, ownerId, definition.key, definition.version, date, refreshPrevious, retryPrevious) {
         previous = null
         previous = try {
             Result.success(log.previous(ownerId, definition, date))
