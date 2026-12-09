@@ -2,10 +2,6 @@ migrate(
   (app) => {
     const collections = new Set(app.findAllCollections().map((collection) => collection.name));
 
-    // Both branches used the same filename for migration 49.
-    if (!collections.has("paideuo_measurement_definitions")) {
-      require(__hooks + "/measurement-collections.js").createMeasurementCollections(app);
-    }
     if (collections.has("paideuo_performance_definitions")) return;
 
     const users = app.findCollectionByNameOrId("paideuo_users");
