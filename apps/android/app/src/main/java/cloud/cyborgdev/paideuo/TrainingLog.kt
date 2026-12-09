@@ -1,8 +1,6 @@
 package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementDefinition
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementWrite
 import java.time.LocalDate
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -36,20 +34,24 @@ internal class TrainingLog(
     suspend fun saveCheckIn(ownerId: String, date: LocalDate, fields: JsonObject) =
         authorized(ownerId) { api.saveCheckIn(it, date.toString(), fields) }
 
-    suspend fun definitions(ownerId: String) =
-        authorized(ownerId, api::measurementDefinitions)
-
-    suspend fun previous(ownerId: String, definition: MeasurementDefinition, date: LocalDate) =
-        authorized(ownerId) {
-            api.measurements(it, definition.key, definition.version, date.toString(), null, 1)
-                .items.firstOrNull()
+    suspend fun definitions(ownerId: String): List<PerformanceDefinition> =
+        authorized(ownerId) { api.performanceDefinitions(it) }.let { response ->
+            require(response.schemaVersion == 1) { "Unsupported measurement schema version." }
+            response.definitions.filter { it.status == "published" }
+                .groupBy { it.source to it.slug }
+                .values.mapNotNull { versions -> versions.maxByOrNull { it.version } }
         }
 
-    suspend fun history(ownerId: String, key: String, before: String?) =
-        authorized(ownerId) { api.measurements(it, key, null, null, before, 20) }
+    suspend fun previous(ownerId: String, definition: PerformanceDefinition, date: LocalDate): PerformanceRecord? =
+        authorized(ownerId) {
+            api.performanceRecords(it, definition.id, date.toString(), null, 1).records.firstOrNull()
+        }
 
-    suspend fun record(ownerId: String, attempt: MeasurementWrite) =
-        authorized(ownerId) { api.recordMeasurement(it, attempt) }
+    suspend fun history(ownerId: String, definition: PerformanceDefinition, cursor: String?) =
+        authorized(ownerId) { api.performanceRecords(it, definition.id, null, cursor, 20) }
+
+    suspend fun record(ownerId: String, write: PerformanceWrite) =
+        authorized(ownerId) { api.savePerformanceRecord(it, write) }
 
     suspend fun healthWindow(ownerId: String, sessionId: String) =
         authorized(ownerId) { api.healthConnectWindow(it, sessionId) }
