@@ -7486,6 +7486,26 @@ test("upgrading MOB-08 attempts to Plan measurements preserves IDs, dates, value
     const old = await athlete.send(route + "?definitionKey=max-hang-20mm-two-hands");
     assert.equal(old.items.length, 2, "Legacy records must remain available during the transition");
     assert.equal((await admin.collection("paideuo_measurement_attempts").getFullList()).length, 2);
+    // An older Android binary may still submit after the migration has run.
+    // Its legacy POST must mirror to the canonical store in the same transaction.
+    const afterUpgrade = await athlete.send(route, {
+      method: "POST",
+      body: { ...body, submissionId: "upgrade-after", values: { addedLoadKg: 20, hangTimeSeconds: 12 } },
+    });
+    const mirrored = (await athlete.send(canonical + "/records")).records.find(
+      ({ id }) => id === afterUpgrade.id,
+    );
+    assert.ok(mirrored, "A post-upgrade legacy write must be visible in the Plan record store");
+    assert.equal(mirrored.definitionId, maxHang.id);
+    assert.deepEqual(mirrored.values, { addedLoad: 20, hangDuration: 12 });
+    await athlete.send(route, {
+      method: "POST",
+      body: { ...body, submissionId: "upgrade-after", values: { addedLoadKg: 20, hangTimeSeconds: 12 } },
+    });
+    assert.equal(
+      (await athlete.send(canonical + "/records")).records.filter(({ id }) => id === afterUpgrade.id).length,
+      1,
+    );
   }, { pendingMigration: "1760000052_unify_performance_measurements.js" });
 });
 
