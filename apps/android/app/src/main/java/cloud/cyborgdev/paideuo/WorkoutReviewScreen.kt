@@ -82,6 +82,7 @@ internal fun WorkoutReviewScreen(
             }
             if (!editing) {
                 Text(when {
+                    execution.needsStrengthSetSync -> "Workout synced · Set details ready to sync"
                     execution.state == ExecutionState.synced -> "Synced"
                     busy -> "Syncing workout…"
                     else -> "Saved on this device · Not synced"
@@ -93,8 +94,13 @@ internal fun WorkoutReviewScreen(
             if (progress.conflictRevision != null) {
                 Text("This session changed on Paideuo. Your local measurements are saved.")
                 WorkoutSecondaryButton("Review sync conflict", enabled = !busy) { confirmReplace = true }
-            } else if (execution.state == ExecutionState.finished) {
-                WorkoutPrimaryButton(if (busy) "Syncing…" else "Retry sync", !busy) {
+            } else if (execution.state == ExecutionState.finished || execution.needsStrengthSetSync) {
+                val syncLabel = when {
+                    busy -> "Syncing…"
+                    execution.needsStrengthSetSync -> "Sync set details"
+                    else -> "Retry sync"
+                }
+                WorkoutPrimaryButton(syncLabel, !busy) {
                     planner.syncWorkout(execution)
                 }
             }
@@ -217,14 +223,6 @@ private fun ReviewResults(
                     result.rounds?.let { Text("Rounds · $it") }
                     result.rpe?.let { Text("Component RPE · ${it.targetNumber()}") }
                     if (result.notes.isNotBlank()) Text(result.notes)
-                }
-                if (result.sets.isNotEmpty()) {
-                    Text("Individual sets stay on this device.", style = MaterialTheme.typography.bodySmall)
-                    val fields = result.deviceOnlyStrengthFields()
-                    if (fields.isNotEmpty()) {
-                        Text("Mixed or partial ${fields.joinToString()} stay with the individual sets.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
                 }
                 result.sets.forEachIndexed { ordinal, original ->
                     val record = result.records[ordinal]

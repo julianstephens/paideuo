@@ -85,11 +85,13 @@ data class WorkoutProgress(
     val restUntilMs: Long? = null,
     val notes: String = "",
     val reviewing: Boolean = false,
+    val autoPausedAtMs: Long? = null,
     val timezone: String? = null,
     val syncPayload: JsonElement? = null,
     val editsAfterSyncAttempt: Boolean = false,
     val conflictRevision: String? = null,
     val remoteCompleted: Boolean = false,
+    val strengthSetsSynced: Boolean = false,
     val completedDate: String? = null,
 ) {
     fun component(position: Int) = components[position] ?: ComponentProgress()

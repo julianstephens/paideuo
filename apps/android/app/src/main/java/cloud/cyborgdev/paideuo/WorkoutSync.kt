@@ -12,7 +12,9 @@ internal fun HttpException.isExpiredSession() = code() == 401 || code() == 403
 internal class WorkoutSync(private val api: PaideuoApi, private val executions: ExecutionRepository) {
     suspend fun submit(account: ExecutionAccount, id: String, token: String): LocalDate? {
         val execution = checkNotNull(executions.read(account, id))
-        if (execution.state != ExecutionState.finished || execution.progress.conflictRevision != null) return null
+        if ((execution.state != ExecutionState.finished && !execution.needsStrengthSetSync) ||
+            execution.progress.conflictRevision != null
+        ) return null
         try {
             val timezone = if (execution.progress.timezone == null && execution.progress.syncPayload == null) {
                 remoteSession(execution, token)?.string("timezone")

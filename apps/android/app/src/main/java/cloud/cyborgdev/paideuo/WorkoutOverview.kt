@@ -101,9 +101,12 @@ internal fun WorkoutOverview(
     showAction: Boolean = true,
     messages: List<String> = emptyList(),
     error: String? = null,
+    recordedProgress: WorkoutProgress? = null,
 ) {
     val components = prescription.components
-    val progress = remember(execution?.id, execution?.progressJson) { execution?.progress }
+    val progress = remember(execution?.id, execution?.progressJson, recordedProgress) {
+        execution?.progress ?: recordedProgress
+    }
     val sections = if (execution != null) {
         val flow = remember(execution.id) { planner.observedSections(execution.ownerId, execution.id) }
         flow.collectAsStateWithLifecycle(initialValue = emptyList()).value
@@ -319,7 +322,7 @@ private fun OverviewComponent(
                             set.reps?.let { "$it reps" },
                             set.rpe?.let { "RPE ${it.targetNumber()}" },
                         )
-                        Text((listOf("Set ${index + 1}") + values).joinToString(" · "))
+                        Text((listOf("Set ${result.records[index].ordinal + 1L}") + values).joinToString(" · "))
                     }
                     if (fullSummary == summary && component.targets?.segments.isNullOrEmpty() &&
                         component.instructions.isBlank() && result.sets.isEmpty()) {

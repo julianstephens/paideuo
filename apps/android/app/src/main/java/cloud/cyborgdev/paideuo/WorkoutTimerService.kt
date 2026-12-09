@@ -141,15 +141,13 @@ class WorkoutTimerService : Service() {
     }
 
     private suspend fun deliverCues(target: Target, current: ActiveWorkoutTimer) {
-        val started = checkNotNull(current.execution.startedAtMs)
         val initial = app.executions.now()
+        if (current.execution.isExpired(initial)) return
         val initialElapsed = current.execution.elapsedAt(initial)
-        val remaining = EXECUTION_EXPIRY_MS - (initial.wallMs - started)
-        if (remaining <= 0) return
         for (deadline in current.cueTimes(initial)) {
             val now = app.executions.now()
             val wait = deadline - current.execution.elapsedAt(now)
-            val timeUntilExpiry = EXECUTION_EXPIRY_MS - (now.wallMs - started)
+            val timeUntilExpiry = current.execution.remainingActiveMs(now)
             if (deadline <= initialElapsed || wait <= 0 || wait >= timeUntilExpiry) continue
             val lock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Paideuo:WorkoutCue")
@@ -168,7 +166,7 @@ class WorkoutTimerService : Service() {
                 if (lock.isHeld) lock.release()
             }
         }
-        val untilExpiry = EXECUTION_EXPIRY_MS - (app.executions.now().wallMs - started)
+        val untilExpiry = current.execution.remainingActiveMs(app.executions.now())
         if (untilExpiry > 0) delay(untilExpiry)
     }
 

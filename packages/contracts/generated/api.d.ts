@@ -105,7 +105,7 @@ export interface paths {
         head?: never;
         /**
          * Complete, edit, skip or restore a session
-         * @description Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits.
+         * @description Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.
          */
         patch: operations["updateSessionExecution"];
         trace?: never;
@@ -2250,12 +2250,10 @@ export interface components {
         };
         ComponentResult: {
             componentKey: string;
-            load: {
-                value: number;
-                unit: string;
-            } | null;
+            load: components["schemas"]["ComponentResultLoad"] | null;
             /** Format: int64 */
             sets: number | null;
+            strengthSets?: components["schemas"]["StrengthSetResult"][];
             reps: string | null;
             rpe: number | null;
             durationMin: number | null;
@@ -2268,14 +2266,32 @@ export interface components {
             notes: string;
             observation: components["schemas"]["ComponentObservation"] | null;
         };
+        ComponentResultLoad: {
+            value: number;
+            unit: string;
+        };
+        StrengthSetLoad: {
+            value: number;
+            unit: string;
+        };
+        StrengthSetResult: {
+            /** Format: int64 */
+            setNumber: number;
+            load: components["schemas"]["StrengthSetLoad"] | null;
+            reps: string | null;
+            rpe: number | null;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            recordedAt: number | null;
+        };
         ComponentResultInput: {
             componentKey: string;
-            load?: {
-                value: number;
-                unit: string;
-            } | null;
+            load?: components["schemas"]["ComponentResultLoad"] | null;
             /** Format: int64 */
             sets?: number | null;
+            strengthSets?: components["schemas"]["StrengthSetResult"][];
             reps?: string | null;
             rpe?: number | null;
             durationMin?: number | null;

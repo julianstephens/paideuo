@@ -432,7 +432,9 @@ routerAdd(
           ...(timing ? { timing } : {}),
           ...(aerobicMeasurements.length ? { aerobicMeasurements } : {}),
         };
-        const parsed = validateAgainstRevision(() => parseResults(componentResults, snapshot));
+        const parsed = validateAgainstRevision(() =>
+          parseResults(componentResults, snapshot, currentResults),
+        );
         if (parsed !== undefined) savedResults = parsed;
       }
       const { serialize } = require(__hooks + "/schedule-revisions.js");
@@ -440,7 +442,7 @@ routerAdd(
         current.status === to &&
         (current.status === from || current.revision !== revision) &&
         serialize(current.completion) === serialize(details) &&
-        JSON.stringify(current.componentResults) === JSON.stringify(savedResults)
+        serialize(current.componentResults) === serialize(savedResults)
       ) {
         result = current;
         return;
@@ -487,6 +489,7 @@ routerAdd(
             result.set("completed", true);
             result.set("actual_duration_min", values.durationMin);
             result.set("sets_completed", values.sets);
+            result.set("strength_sets", values.strengthSets ?? null);
             result.set("reps_completed", values.reps ?? "");
             result.set("actual_load", values.load);
             result.set("rpe", values.rpe);

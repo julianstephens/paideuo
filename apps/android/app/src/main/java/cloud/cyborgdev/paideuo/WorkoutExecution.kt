@@ -15,6 +15,7 @@ import androidx.room.Update
 import androidx.room.withTransaction
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot
 import java.util.UUID
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,7 +29,6 @@ import kotlinx.serialization.json.JsonElement
 enum class ExecutionState { ready, active, paused, finished, synced }
 
 internal const val EXECUTION_EXPIRY_MS = 6L * 60 * 60 * 1000
-private val expirableStates = listOf(ExecutionState.active, ExecutionState.paused)
 
 @Entity(indices = [Index("origin", "ownerId", "sessionId")])
 data class WorkoutExecution(
@@ -51,23 +51,32 @@ data class WorkoutExecution(
     val prescription: PrescriptionSnapshot get() = apiJson.decodeFromString(prescriptionJson)
     val progress: WorkoutProgress get() = progressJson?.let { apiJson.decodeFromString(it) } ?: WorkoutProgress()
 
+    internal val needsStrengthSetSync
+        get() = state == ExecutionState.synced && !progress.strengthSetsSynced &&
+            progress.components.values.any { it.sets.isNotEmpty() }
+
     internal fun withProgress(progress: WorkoutProgress) = copy(progressJson = apiJson.encodeToString(progress))
 
     internal fun wallElapsedAt(now: ExecutionTime): Long? =
         startedAtMs?.let { ((finishedAtMs ?: now.wallMs) - it).coerceAtLeast(0) }
 
-    internal fun isExpired(now: ExecutionTime): Boolean =
-        state in expirableStates && (wallElapsedAt(now) ?: 0L) >= EXECUTION_EXPIRY_MS
-
-    fun elapsedAt(now: ExecutionTime): Long {
-        val wall = activeWallMs ?: return elapsedMs
+    private fun activeAgeAt(now: ExecutionTime): Long {
+        val wall = activeWallMs ?: return 0L
         val since = if (activeBoot != null && activeBoot == now.boot && activeMonotonicMs != null) {
             now.monotonicMs - activeMonotonicMs
         } else {
             now.wallMs - wall
         }
-        return elapsedMs + since.coerceAtLeast(0)
+        return since.coerceAtLeast(0)
     }
+
+    internal fun remainingActiveMs(now: ExecutionTime) = EXECUTION_EXPIRY_MS - activeAgeAt(now)
+
+    internal fun isExpired(now: ExecutionTime) =
+        state == ExecutionState.active && remainingActiveMs(now) <= 0
+
+    fun elapsedAt(now: ExecutionTime): Long = elapsedMs + activeAgeAt(now)
+
 }
 
 @Serializable
@@ -329,7 +338,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
                 execution.copy(
                     state = state, startedAtMs = execution.startedAtMs ?: now.wallMs,
                     activeWallMs = now.wallMs, activeMonotonicMs = now.monotonicMs, activeBoot = now.boot,
-                )
+                ).withProgress(execution.progress.copy(autoPausedAtMs = null))
             }
             ExecutionState.paused, ExecutionState.finished -> {
                 check(execution.state == ExecutionState.active ||
@@ -337,7 +346,8 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
                 if (state == ExecutionState.finished) dao.openSection(id)?.let { stop(it, execution, now) }
                 execution.copy(
                     state = state, elapsedMs = execution.elapsedAt(now),
-                    finishedAtMs = now.wallMs.takeIf { state == ExecutionState.finished },
+                    finishedAtMs = (execution.progress.autoPausedAtMs ?: now.wallMs)
+                        .takeIf { state == ExecutionState.finished },
                     activeWallMs = null, activeMonotonicMs = null, activeBoot = null,
                 )
             }
@@ -353,7 +363,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             ) {
                 insertComponentSection(updated, position, now)
             }
-            updated.withProgress(execution.progress.copy(selected = position))
+            updated.withProgress(updated.progress.copy(selected = position))
         } else updated
         dao.update(result)
         result
@@ -528,15 +538,18 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         database.withTransaction {
             val execution = requireExecution(account, id)
             val progress = execution.progress
-            check(execution.state == ExecutionState.finished && !progress.reviewing)
+            check((execution.state == ExecutionState.finished || execution.needsStrengthSetSync) && !progress.reviewing)
             check(progress.conflictRevision == null) { "Review the server changes before syncing again." }
             (progress.syncPayload as? JsonObject)?.let { return@withTransaction it }
-            val dated = if (progress.timezone == null && timezone != null) {
-                execution.withProgress(progress.copy(timezone = timezone))
-            } else execution
-            val date = dated.progress.completedDate ?: dated.completionDate()
-            val payload = dated.completionPayload(reviewData(account, id))
-            dao.update(dated.withProgress(dated.progress.copy(syncPayload = payload, completedDate = date)))
+            val forSync = execution.withProgress(progress.copy(
+                timezone = progress.timezone ?: timezone,
+                remoteCompleted = progress.remoteCompleted || execution.state == ExecutionState.synced,
+            ))
+            val date = progress.completedDate ?: forSync.completionDate()
+            val payload = forSync.completionPayload(reviewData(account, id))
+            dao.update(forSync.copy(state = ExecutionState.finished).withProgress(forSync.progress.copy(
+                syncPayload = payload, completedDate = date,
+            )))
             payload
         }
 
@@ -544,12 +557,18 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         database.withTransaction {
             val execution = requireExecution(account, id)
             check(execution.progress.syncPayload == payload)
-            val newerEdits = execution.progress.editsAfterSyncAttempt
-            val state = if (newerEdits) ExecutionState.finished else ExecutionState.synced
-            dao.update(execution.copy(state = state, revision = revision).withProgress(
-                execution.progress.copy(syncPayload = null, remoteCompleted = true, editsAfterSyncAttempt = false),
-            ))
-            newerEdits
+            val progress = execution.progress
+            val sentSetDetails = (payload["componentResults"] as? JsonArray).orEmpty().any {
+                (it as? JsonObject)?.get("strengthSets") is JsonArray
+            }
+            val needsFollowUp = progress.editsAfterSyncAttempt ||
+                (!sentSetDetails && progress.components.values.any { it.sets.isNotEmpty() })
+            val state = if (needsFollowUp) ExecutionState.finished else ExecutionState.synced
+            dao.update(execution.copy(state = state, revision = revision).withProgress(progress.copy(
+                syncPayload = null, remoteCompleted = true, editsAfterSyncAttempt = false,
+                strengthSetsSynced = !needsFollowUp,
+            )))
+            needsFollowUp
         }
 
     internal suspend fun rejectSync(account: ExecutionAccount, id: String) = database.withTransaction {
@@ -631,9 +650,21 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
 
     suspend fun expireIfStale(account: ExecutionAccount, id: String): Boolean =
         database.withTransaction {
-            val execution = dao.read(account.origin, account.ownerId, id) ?: return@withTransaction false
-            if (!execution.isExpired(clock.now())) return@withTransaction false
-            dao.delete(account.origin, account.ownerId, id)
+            val execution = read(account, id) ?: return@withTransaction false
+            val now = clock.now()
+            if (!execution.isExpired(now)) return@withTransaction false
+            val remaining = execution.remainingActiveMs(now)
+            val cutoff = now.copy(
+                wallMs = (now.wallMs + remaining).coerceAtLeast(checkNotNull(execution.activeWallMs)),
+                monotonicMs = now.monotonicMs + remaining,
+            )
+            val closed = dao.openSection(id)?.let { stop(it, execution, cutoff) }
+            val pausedAt = maxOf(closed?.stoppedAtMs ?: cutoff.wallMs,
+                dao.sections(id).lastOrNull()?.stoppedAtMs ?: cutoff.wallMs)
+            dao.update(execution.copy(
+                state = ExecutionState.paused, elapsedMs = execution.elapsedMs + EXECUTION_EXPIRY_MS,
+                activeWallMs = null, activeMonotonicMs = null, activeBoot = null,
+            ).withProgress(execution.progress.copy(autoPausedAtMs = pausedAt)))
             true
         }
 

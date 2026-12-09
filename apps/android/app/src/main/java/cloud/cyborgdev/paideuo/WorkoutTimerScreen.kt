@@ -253,6 +253,9 @@ internal fun WorkoutTimerScreen(
         contentSpacing = 18.dp,
         footer = {
             action?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (progress.autoPausedAtMs != null) {
+                Text("Timer paused after six hours. Your recorded workout is saved.")
+            }
             val set = draft
             val actual = set?.actual()
             when {

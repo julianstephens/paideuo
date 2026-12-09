@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -20,12 +21,6 @@ internal fun List<TimerSection>.recordedMinutes(execution: WorkoutExecution, now
 
 private fun <T : Any> List<StrengthSet>.uniform(value: (StrengthSet) -> T?): T? =
     firstOrNull()?.let(value)?.takeIf { first -> all { value(it) == first } }
-
-internal fun ComponentProgress.deviceOnlyStrengthFields(): List<String> = buildList {
-    if (sets.any { it.load != null } && sets.uniform { it.load?.let { load -> load to it.unit } } == null) add("load")
-    if (sets.any { it.reps != null } && sets.uniform { it.reps } == null) add("reps")
-    if (sets.any { it.rpe != null } && sets.uniform { it.rpe } == null) add("RPE")
-}
 
 internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonObject {
     val components = prescription.components
@@ -44,6 +39,21 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
         buildJsonObject {
             put("componentKey", checkNotNull(component.key) { "A recorded component has no server key." })
             if (result.sets.isNotEmpty()) put("sets", result.sets.size)
+            if (component.isStrength) put("strengthSets", JsonArray(
+                result.records.zip(result.sets).map { (record, set) ->
+                    buildJsonObject {
+                        put("setNumber", record.ordinal.toLong() + 1)
+                        val load = set.load
+                        put("load", if (load == null) JsonNull else buildJsonObject {
+                            put("value", load)
+                            put("unit", set.unit)
+                        })
+                        put("reps", set.reps)
+                        put("rpe", set.rpe)
+                        put("recordedAt", record.capturedAtMs)
+                    }
+                },
+            ))
             result.sets.uniform { set -> set.load?.let { it to set.unit } }?.let { (load, unit) ->
                 put("load", buildJsonObject {
                     put("value", load)

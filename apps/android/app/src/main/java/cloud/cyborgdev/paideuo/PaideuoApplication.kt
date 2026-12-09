@@ -10,7 +10,10 @@ internal const val KEEP_SCREEN_AWAKE = "keep-screen-awake"
 class PaideuoApplication : Application() {
     internal val database by lazy {
         Room.databaseBuilder(this, ScheduleDatabase::class.java, "schedule.db")
-            .addMigrations(SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4, SCHEDULE_MIGRATION_4_5)
+            .addMigrations(
+                SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4,
+                SCHEDULE_MIGRATION_4_5, SCHEDULE_MIGRATION_5_6,
+            )
             .build()
     }
     internal val executions by lazy { ExecutionRepository(database, AndroidExecutionClock(this)) }

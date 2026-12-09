@@ -130,12 +130,11 @@ private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onN
             is SessionState.SignedIn -> {
                 val unfinished by remember(auth.ownerId) { planner.unfinished(auth.ownerId) }
                     .collectAsStateWithLifecycle(initialValue = null)
-                unfinished?.takeIf { it.startedAtMs != null }?.let { stale ->
-                    LaunchedEffect(stale.id, stale.startedAtMs, stale.state) {
-                        val startedAt = stale.startedAtMs ?: return@LaunchedEffect
-                        val remaining = EXECUTION_EXPIRY_MS - (planner.executionTime().wallMs - startedAt)
+                unfinished?.takeIf { it.state == ExecutionState.active }?.let { active ->
+                    LaunchedEffect(active.id, active.activeWallMs, active.activeMonotonicMs) {
+                        val remaining = active.remainingActiveMs(planner.executionTime())
                         if (remaining > 0) delay(remaining)
-                        planner.expireIfStale(stale)
+                        planner.expireIfStale(active)
                     }
                 }
                 TrackActiveWorkout(planner, auth.ownerId)
@@ -230,7 +229,9 @@ private fun TrackActiveWorkout(planner: PlannerViewModel, ownerId: String) {
             planner.unfinished(ownerId)
                 .distinctUntilChangedBy { Triple(it?.id, it?.state, it?.activeMonotonicMs) }
                 .collect { execution ->
-                    if (execution?.state != ExecutionState.active || execution.isExpired(planner.executionTime())) {
+                    if (execution?.state != ExecutionState.active) return@collect
+                    if (execution.isExpired(planner.executionTime())) {
+                        planner.expireIfStale(execution)
                         return@collect
                     }
                     try {
@@ -338,6 +339,9 @@ private fun Workout(
                 }
             }
         }
+        val recordedProgress = remember(workout?.componentResultsJson, prescription.components) {
+            workout?.recordedStrengthProgress(prescription.components)
+        }
         WorkoutOverview(
             prescription = prescription,
             execution = execution,
@@ -360,6 +364,7 @@ private fun Workout(
             showAction = showAction,
             messages = messages,
             error = action?.error,
+            recordedProgress = recordedProgress,
         )
         return
     }

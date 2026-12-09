@@ -79,7 +79,9 @@ const state = (row, completion, status = row.getString("status"), componentResul
             ),
           }
         : completion,
-      componentResults,
+      componentResults.some(({ strengthSets }) => strengthSets?.length)
+        ? require(__hooks + "/schedule-revisions.js").serialize(componentResults)
+        : componentResults,
     ]),
   ),
 });

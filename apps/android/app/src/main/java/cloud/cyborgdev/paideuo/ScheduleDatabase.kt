@@ -11,6 +11,8 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
+import cloud.cyborgdev.paideuo.contracts.models.ComponentResult
+import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 import kotlinx.serialization.json.decodeFromJsonElement
 
 @Entity(primaryKeys = ["origin", "ownerId", "date", "sessionId"])
@@ -29,6 +31,7 @@ data class CachedWorkout(
     val prescriptionJson: String? = null,
     val revision: String? = null,
     val timezone: String? = null,
+    val componentResultsJson: String? = null,
 )
 
 data class ScheduleDay(val origin: String, val ownerId: String, val date: String)
@@ -91,9 +94,30 @@ val SCHEDULE_MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+val SCHEDULE_MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE CachedWorkout ADD COLUMN componentResultsJson TEXT")
+    }
+}
+
+internal fun CachedWorkout.recordedStrengthProgress(components: List<PrescriptionComponent>): WorkoutProgress? {
+    val payload = componentResultsJson ?: return null
+    val results = runCatching { apiJson.decodeFromString<List<ComponentResult>>(payload) }.getOrNull()
+        ?.associateBy(ComponentResult::componentKey) ?: return null
+    val progress = components.mapIndexedNotNull { index, component ->
+        val sets = results[component.key]?.strengthSets.orEmpty()
+        if (sets.isEmpty()) return@mapIndexedNotNull null
+        index to ComponentProgress(status = ComponentStatus.Complete).withSets(sets.map { set ->
+            SetRecord((set.setNumber - 1).toInt(), "remote:${set.setNumber}", set.recordedAt) to
+                StrengthSet(set.load?.value, set.load?.unit, set.reps, set.rpe)
+        })
+    }.toMap()
+    return progress.takeIf { it.isNotEmpty() }?.let { WorkoutProgress(components = it) }
+}
+
 @Database(
     entities = [CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class],
-    version = 5,
+    version = 6,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
@@ -113,6 +137,9 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
                     session.status.value, prescription.plannedDurationMin, prescription.plannedDurationMax,
                     prescription.description, prescription.notes,
                     payload.getValue("prescription").toString(), session.revision, session.timezone,
+                    payload["componentResults"]?.toString()?.takeIf {
+                        session.componentResults.any { result -> !result.strengthSets.isNullOrEmpty() }
+                    },
                 )
             }
         dao.replaceDay(day, workouts)
