@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import java.time.LocalDate
 
 internal enum class TrainTab(val route: String, val label: String, val glyph: String) {
     Today("today", "Today", "calendar"),
@@ -36,6 +37,8 @@ internal enum class TrainTab(val route: String, val label: String, val glyph: St
 }
 
 internal const val WORKOUT_ROUTE = "workout/{date}/{id}?resume={resume}"
+internal const val MEAL_FORM_ROUTE = "meal-entry/{date}/{action}/{kind}?id={id}"
+internal const val MEAL_FORM_INITIAL_MEAL = "initial-meal"
 internal const val RECOVERY_ROUTE = "recovery/{date}/{id}"
 internal const val SHOW_WORKOUT_EXECUTION = "show-workout-execution"
 
@@ -60,6 +63,18 @@ internal fun NavController.openTrainWorkout(date: String, id: String, resume: Bo
         popBackStack()
     }
     navigate("workout/${Uri.encode(date)}/${Uri.encode(id)}?resume=$resume") { launchSingleTop = true }
+}
+
+internal fun NavController.openMealForm(
+    date: LocalDate,
+    action: MealFormAction,
+    kind: MealKind,
+    id: String? = null,
+    meal: String? = null,
+) {
+    val query = id?.let { "?id=${Uri.encode(it)}" }.orEmpty()
+    navigate("meal-entry/$date/${action.name}/${kind.name}$query") { launchSingleTop = true }
+    if (meal != null) currentBackStackEntry?.savedStateHandle?.set(MEAL_FORM_INITIAL_MEAL, meal)
 }
 
 @Composable

@@ -629,7 +629,7 @@ class WorkoutExecutionTest {
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
         .addMigrations(
             SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4,
-            SCHEDULE_MIGRATION_4_5, SCHEDULE_MIGRATION_5_6,
+            SCHEDULE_MIGRATION_4_5, SCHEDULE_MIGRATION_5_6, SCHEDULE_MIGRATION_6_7,
         ).build()
 
     private fun row(sessionId: String = "session") = CachedWorkout(

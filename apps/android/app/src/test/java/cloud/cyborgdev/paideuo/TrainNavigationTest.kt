@@ -13,6 +13,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -64,6 +65,41 @@ class TrainNavigationTest {
         assertEquals(TrainTab.CheckIn.route, recreated.currentDestination?.route)
     }
 
+    @Test
+    fun mealFormsRestoreTheirDateAndReturnToTheOriginatingTab() {
+        val date = LocalDate.parse("2026-12-09")
+        val nav = controller()
+        nav.openMealForm(date, MealFormAction.Add, MealKind.Logged)
+        assertEquals(MEAL_FORM_ROUTE, nav.currentDestination?.route)
+        assertEquals(date.toString(), nav.currentBackStackEntry?.arguments?.getString("date"))
+        assertTrue(nav.popBackStack())
+        assertEquals(TrainTab.Today.route, nav.currentDestination?.route)
+
+        nav.selectTrainTab(TrainTab.Meals)
+        nav.openMealForm(date, MealFormAction.Eat, MealKind.Planned, "planned")
+        val recreated = controller(nav.saveState())
+        assertEquals("planned", recreated.currentBackStackEntry?.arguments?.getString("id"))
+        assertEquals("Eat", recreated.currentBackStackEntry?.arguments?.getString("action"))
+        assertTrue(recreated.popBackStack())
+        assertEquals(TrainTab.Meals.route, recreated.currentDestination?.route)
+    }
+
+    @Test
+    fun mealShortcutRestoresTheSelectedMealAndDay() {
+        val nav = controller()
+        val date = LocalDate.parse("2026-12-08")
+        nav.selectTrainTab(TrainTab.Meals)
+        nav.openMealForm(date, MealFormAction.Add, MealKind.Logged, meal = "Lunch")
+
+        val restored = controller(nav.saveState())
+        val args = restored.currentBackStackEntry?.arguments
+        assertEquals(date.toString(), args?.getString("date"))
+        assertEquals("Lunch", restored.currentBackStackEntry?.savedStateHandle?.get<String>(MEAL_FORM_INITIAL_MEAL))
+        assertEquals(MealKind.Logged.name, args?.getString("kind"))
+        assertTrue(restored.popBackStack())
+        assertEquals(TrainTab.Meals.route, restored.currentDestination?.route)
+    }
+
     private fun controller(state: Bundle? = null): NavHostController {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val lifecycleOwner = object : LifecycleOwner {
@@ -76,6 +112,11 @@ class TrainNavigationTest {
             restoreState(state)
             graph = createGraph(startDestination = TrainTab.Today.route) {
                 TrainTab.entries.forEach { composable(it.route) {} }
+                composable(MEAL_FORM_ROUTE, arguments = listOf(navArgument("id") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                })) {}
                 composable(WORKOUT_ROUTE, arguments = listOf(navArgument("resume") {
                     type = NavType.BoolType
                     defaultValue = false

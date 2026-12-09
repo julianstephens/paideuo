@@ -40,6 +40,14 @@ interface PaideuoApi {
         @Body payload: JsonObject,
     ): JsonObject
 
+    @POST("api/paideuo/v1/nutrition/{resource}/{operation}")
+    suspend fun nutrition(
+        @Header("Authorization") token: String,
+        @Path("resource") resource: String,
+        @Path("operation") operation: String,
+        @Body payload: JsonObject,
+    ): JsonObject
+
     @GET("api/paideuo/calendar")
     suspend fun schedule(
         @Header("Authorization") token: String,

@@ -147,6 +147,7 @@ internal fun TodayScreen(
     onWorkout: (String, String, Boolean) -> Unit,
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
+    onLogMeal: () -> Unit,
 ) {
     val date = state.date.toString()
     val summary = remember(state, unfinished, executions) { state.todaySummary(unfinished, executions) }
@@ -212,7 +213,7 @@ internal fun TodayScreen(
             }
             if (summary.restOnly) {
                 item(key = "today-rest") {
-                    RestDayContent(isToday, state.workouts, onTab = onTab)
+                    RestDayContent(isToday, state.workouts, onTab = onTab, onLogMeal = onLogMeal)
                 }
             } else {
                 if (!state.error && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
@@ -258,7 +259,7 @@ internal fun TodayScreen(
                         ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
                     }
                 }
-                item(key = "today-shortcuts") { TodayShortcuts(onTab) }
+                item(key = "today-shortcuts") { TodayShortcuts(onTab, onLogMeal) }
                 if (summary.history.isNotEmpty()) {
                     item(key = "today-history") { TodaySectionHeading("Workout history") }
                     items(summary.history, key = { "workout-${it.id}" }) { entry ->
@@ -282,7 +283,7 @@ private fun TodaySectionHeading(title: String) {
 }
 
 @Composable
-private fun TodayShortcuts(onTab: (TrainTab) -> Unit) {
+private fun TodayShortcuts(onTab: (TrainTab) -> Unit, onLogMeal: () -> Unit) {
     val surface = MaterialTheme.colorScheme
     val colors = ButtonDefaults.filledTonalButtonColors(
         containerColor = surface.surfaceVariant, contentColor = surface.onSurface,
@@ -296,7 +297,7 @@ private fun TodayShortcuts(onTab: (TrainTab) -> Unit) {
             Text("Measure", Modifier.padding(start = 6.dp))
         }
         FilledTonalButton(
-            onClick = { onTab(TrainTab.Meals) }, modifier = Modifier.weight(1f),
+            onClick = onLogMeal, modifier = Modifier.weight(1f),
             shape = MaterialTheme.shapes.medium, colors = colors,
         ) {
             PaideuoGlyph(PaideuoIcon.Plus)
@@ -351,6 +352,7 @@ internal fun RestDayScreen(
     restSessions: List<CachedWorkout>,
     header: @Composable () -> Unit,
     onTab: (TrainTab) -> Unit,
+    onLogMeal: () -> Unit,
 ) {
     val isToday = date == LocalDate.now()
     PaideuoScreen(header = header) {
@@ -360,7 +362,7 @@ internal fun RestDayScreen(
             subtitle = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
         )
-        RestDayContent(isToday, restSessions, restOnly = false, onTab = onTab)
+        RestDayContent(isToday, restSessions, restOnly = false, onTab = onTab, onLogMeal = onLogMeal)
     }
 }
 
@@ -370,6 +372,7 @@ private fun RestDayContent(
     restSessions: List<CachedWorkout>,
     restOnly: Boolean = true,
     onTab: (TrainTab) -> Unit,
+    onLogMeal: () -> Unit,
 ) {
     val notes = restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }
         .filter { it.isNotEmpty() }.distinct()
@@ -412,7 +415,7 @@ private fun RestDayContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TodayShortcuts(onTab)
+        TodayShortcuts(onTab, onLogMeal)
     }
 }
 
