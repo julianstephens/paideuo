@@ -162,7 +162,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
             val queued = log.pendingCheckIn(ownerId, date)
             day = loaded
             pending = queued
-            if (queued != null && draftJson == "{}") {
+            if (queued != null) {
                 val payload = apiJson.decodeFromString<JsonObject>(queued.payload)
                 val all = recoveryCheckIn + nutritionCheckIn + checkInNotes
                 draftJson = JsonObject(payload.mapValues { (key, raw) ->
@@ -263,6 +263,16 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
                     LogStatus(writeStateMessage(if (queued.state == WriteState.Rejected.name)
                         WriteState.Rejected else WriteState.Pending),
                         error = queued.state == WriteState.Rejected.name)
+                    if (queued.state == WriteState.Rejected.name && !busy) {
+                        WorkoutSecondaryButton("Discard rejected save") {
+                            scope.launch {
+                                log.discardPending(queued)
+                                pending = null
+                                error = null
+                                retry++
+                            }
+                        }
+                    }
                     if (queued.state != WriteState.Rejected.name && !busy) {
                         WorkoutSecondaryButton("Retry saved check-in") {
                             busy = true
