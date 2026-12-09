@@ -5,6 +5,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -34,6 +36,15 @@ class HealthConnectPreviewTest {
             (start + 19_000L).toString(),
             sources[0].jsonObject.getValue("samples").jsonArray[0].jsonArray[0].jsonPrimitive.content,
         )
+    }
+
+    @Test fun heartRatePermissionAloneIsEnoughForLocalImport() {
+        val hrOnly = setOf(healthConnectHeartRatePermission)
+        assertTrue(canReadHeartRate(hrOnly))
+        assertFalse(canReadExercise(hrOnly))
+        assertTrue(canReadExercise(healthConnectReadPermissions))
+        assertFalse(canReadHeartRate(setOf(healthConnectExercisePermission)))
+        assertFalse(canReadHeartRate(emptySet()))
     }
 
     @Test fun emptyPreviewDoesNotInventZeroValuedMeasurements() {
