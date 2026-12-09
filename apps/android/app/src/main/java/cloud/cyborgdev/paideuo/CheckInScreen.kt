@@ -157,6 +157,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     LaunchedEffect(log, ownerId, date, retry) {
         error = null
         try {
+            pending = log.pendingCheckIn(ownerId, date)
             val loaded = log.checkIn(ownerId, date)
             val queued = log.pendingCheckIn(ownerId, date)
             day = loaded
@@ -258,6 +259,29 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         if (current == null) {
             if (error == null) CircularProgressIndicator()
             else {
+                pending?.let { queued ->
+                    LogStatus(writeStateMessage(if (queued.state == WriteState.Rejected.name)
+                        WriteState.Rejected else WriteState.Pending),
+                        error = queued.state == WriteState.Rejected.name)
+                    if (queued.state != WriteState.Rejected.name && !busy) {
+                        WorkoutSecondaryButton("Retry saved check-in") {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    log.saveCheckIn(ownerId, date, apiJson.decodeFromString<JsonObject>(queued.payload))
+                                    pending = null
+                                    retry++
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    pending = log.pendingCheckIn(ownerId, date)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                }
                 LogStatus(checkNotNull(error), error = true)
                 WorkoutSecondaryButton("Retry") { retry++ }
             }
