@@ -31,11 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementAttempt
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementDefinition
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementField
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementWrite
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
@@ -50,39 +48,41 @@ import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 
 @Serializable
-private data class PendingPerformance(val definition: MeasurementDefinition, val write: MeasurementWrite)
-
-private const val SAFE_INTEGER = 9_007_199_254_740_991L
+private data class PendingPerformance(val definition: PerformanceDefinition, val write: PerformanceWrite)
 
 internal data class PerformanceValues(val values: JsonObject, val invalid: Set<String>)
 
-internal fun performanceValues(definition: MeasurementDefinition, drafts: JsonObject): PerformanceValues {
+internal fun performanceValues(definition: PerformanceDefinition, drafts: JsonObject): PerformanceValues {
     val invalid = mutableSetOf<String>()
     val values = buildMap {
         for (field in definition.fields) {
             val raw = drafts[field.key]?.jsonPrimitive?.content.orEmpty().trim()
             if (raw.isEmpty() && !field.required) continue
-            val parsed = field.parse(raw)
+            val parsed = when (field.type) {
+                "enum" -> raw.takeIf { it in field.choices.orEmpty() }?.let(::JsonPrimitive)
+                "text" -> raw.takeIf { it.length <= 500 }?.let(::JsonPrimitive)
+                "duration" -> raw.toLongOrNull()?.takeIf {
+                    it > 0 && (field.min == null || it.toDouble() >= field.min) &&
+                        (field.max == null || it.toDouble() <= field.max)
+                }?.let(::JsonPrimitive)
+                "number" -> raw.decimalOrNull()?.takeIf {
+                    it.isFinite() && (field.min == null || it >= field.min) &&
+                        (field.max == null || it <= field.max)
+                }?.let(::JsonPrimitive)
+                else -> null
+            }
             if (parsed == null) invalid += field.key else put(field.key, parsed)
         }
     }
     return PerformanceValues(JsonObject(values), invalid)
 }
 
-private fun MeasurementField.parse(text: String): JsonPrimitive? {
-    if (type == MeasurementField.Type.choice) {
-        return choices.orEmpty().firstOrNull { it.value == text }?.value?.let(::JsonPrimitive)
-    }
-    val value = text.decimalOrNull()?.takeIf {
-        it.isFinite() && (minimum == null || it >= minimum) &&
-            (maximum == null || it <= maximum) && (exclusiveMinimum == null || it > exclusiveMinimum)
-    } ?: return null
-    return if (type == MeasurementField.Type.integer) {
-        text.toLongOrNull()?.takeIf { it in -SAFE_INTEGER..SAFE_INTEGER }?.let(::JsonPrimitive)
-    } else JsonPrimitive(value)
-}
+private fun PerformanceDefinition.setupLabel(): String = description
 
-private fun MeasurementDefinition.setupLabel() = setup.joinToString(" · ") { it.value }
+private fun PerformanceRecord.displayDate(): String =
+    (localDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?: Instant.parse(recordedAt).atZone(ZoneId.systemDefault()).toLocalDate())
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 @Composable
 internal fun PerformanceScreen(log: TrainingLog, ownerId: String, date: LocalDate, onBack: () -> Unit) {
@@ -91,7 +91,7 @@ internal fun PerformanceScreen(log: TrainingLog, ownerId: String, date: LocalDat
 
 @Composable
 private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: LocalDate, onBack: () -> Unit) {
-    var catalog by remember { mutableStateOf<List<MeasurementDefinition>?>(null) }
+    var catalog by remember { mutableStateOf<List<PerformanceDefinition>?>(null) }
     var catalogError by remember { mutableStateOf(false) }
     var retryCatalog by remember { mutableIntStateOf(0) }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -117,7 +117,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
 
     val pending = remember(pendingJson) { pendingJson?.let { apiJson.decodeFromString<PendingPerformance>(it) } }
     val definition = pending?.definition ?: catalog?.let { list ->
-        list.firstOrNull { it.key == selectedKey } ?: list.singleOrNull()
+        list.firstOrNull { it.id == selectedKey } ?: list.singleOrNull()
     }
     BackHandler(enabled = busy || historyOpen) {
         if (!busy) historyOpen = false
@@ -128,7 +128,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     }
 
     if (definition != null) {
-        drafts.SaveableStateProvider("${definition.key}:${definition.version}") {
+        drafts.SaveableStateProvider("${definition.id}:${definition.version}") {
             PerformanceEditor(
                 log, ownerId, date, definition, catalog.orEmpty(), busy, pending != null, saveError,
                 confirmation, refreshPrevious, onBack,
@@ -141,9 +141,14 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                 onEdit = { confirmation = false; saveError = null },
             ) { values, notes, onSaved ->
                 if (!busy) {
-                    val write = pending?.write ?: MeasurementWrite(
-                        definition.key, definition.version, date.toString(),
-                        UUID.randomUUID().toString(), values, notes.trim(),
+                    val write = pending?.write ?: PerformanceWrite(
+                        definitionId = definition.id,
+                        recordedAt = date.atTime(java.time.LocalTime.now())
+                            .atZone(ZoneId.systemDefault()).toInstant().toString(),
+                        localDate = date.toString(),
+                        values = values,
+                        notes = notes.trim(),
+                        operationId = UUID.randomUUID().toString(),
                     )
                     pendingJson = apiJson.encodeToString(PendingPerformance(definition, write))
                     busy = true
@@ -189,7 +194,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
             else -> {
                 Text("Choose a measurement", style = MaterialTheme.typography.titleMedium)
                 catalog.orEmpty().forEach { protocol ->
-                    ProtocolCard(protocol) { selectedKey = protocol.key }
+                    ProtocolCard(protocol) { selectedKey = protocol.id }
                 }
             }
         }
@@ -203,14 +208,14 @@ private fun PerformanceTitle(date: LocalDate) =
     )
 
 @Composable
-private fun ProtocolCard(definition: MeasurementDefinition, onClick: (() -> Unit)? = null) {
+private fun ProtocolCard(definition: PerformanceDefinition, onClick: (() -> Unit)? = null) {
     PaideuoPanel(
         highlighted = true,
         decoration = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
     ) {
         PaideuoStatus("Measurement")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(definition.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            Text(definition.name, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
             if (onClick != null) PaideuoGlyph(PaideuoIcon.Forward)
         }
         definition.setupLabel().takeIf(String::isNotEmpty)?.let {
@@ -224,8 +229,8 @@ private fun PerformanceEditor(
     log: TrainingLog,
     ownerId: String,
     date: LocalDate,
-    definition: MeasurementDefinition,
-    catalog: List<MeasurementDefinition>,
+    definition: PerformanceDefinition,
+    catalog: List<PerformanceDefinition>,
     busy: Boolean,
     pending: Boolean,
     saveError: String?,
@@ -241,8 +246,8 @@ private fun PerformanceEditor(
     var notes by rememberSaveable { mutableStateOf("") }
     var validationRequested by rememberSaveable { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
-    var previous by remember(log, ownerId, definition.key, definition.version, date) {
-        mutableStateOf<Result<MeasurementAttempt?>?>(null)
+    var previous by remember(log, ownerId, definition.id, definition.version, date) {
+        mutableStateOf<Result<PerformanceRecord?>?>(null)
     }
     var retryPrevious by remember { mutableIntStateOf(0) }
     val draft = remember(draftJson) { apiJson.decodeFromString<JsonObject>(draftJson) }
@@ -296,14 +301,14 @@ private fun PerformanceEditor(
             DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
                 catalog.forEach { protocol ->
                     DropdownMenuItem(
-                        text = { Text(listOf(protocol.title, protocol.setupLabel()).filter(String::isNotEmpty).joinToString(" · ")) },
-                        onClick = { choosing = false; onSelect(protocol.key) },
+                        text = { Text(listOf(protocol.name, protocol.setupLabel()).filter(String::isNotEmpty).joinToString(" · ")) },
+                        onClick = { choosing = false; onSelect(protocol.id) },
                     )
                 }
             }
         }
         Text("Your result", style = MaterialTheme.typography.titleLarge)
-        val input: @Composable (MeasurementField, Modifier) -> Unit = { field, modifier ->
+        val input: @Composable (PerformanceField, Modifier) -> Unit = { field, modifier ->
             val value = draft[field.key]?.jsonPrimitive?.content.orEmpty()
             val change: (String) -> Unit = { next ->
                 draftJson = JsonObject(draft + (field.key to JsonPrimitive(next))).toString()
@@ -311,22 +316,23 @@ private fun PerformanceEditor(
             }
             val invalid = validationRequested && field.key in fields.invalid
             val label = if (field.required) field.label else "${field.label} · optional"
-            if (field.type == MeasurementField.Type.choice) {
-                LogChoices(label, value, field.choices.orEmpty().map { it.value to it.label }, editable, onChange = change)
+            if (field.type == "enum") {
+                LogChoices(label, value, field.choices.orEmpty().map { it to it }, editable, onChange = change)
                 if (invalid) LogStatus("Choose ${field.label.lowercase()}.", error = true)
             } else {
                 LogInput(
-                    label, value, { change(it.take(64)) }, editable, modifier, field.unit,
-                    keyboard = if (field.type == MeasurementField.Type.integer) KeyboardType.Number else KeyboardType.Decimal,
-                    signed = (field.minimum == null || field.minimum < 0) &&
-                        (field.exclusiveMinimum == null || field.exclusiveMinimum < 0),
+                    label, value, { change(it.take(if (field.type == "text") 500 else 64)) }, editable, modifier, field.unit,
+                    keyboard = if (field.type == "text") KeyboardType.Text
+                        else if (field.type == "duration") KeyboardType.Number else KeyboardType.Decimal,
+                    signed = field.type == "number" && (field.min == null || field.min < 0),
                     error = if (invalid) field.validationHint() else null,
                     externalLabel = true,
+                    multiline = field.type == "text",
                 )
             }
         }
         val firstPair = definition.fields.take(2)
-        val pairNumbers = firstPair.size == 2 && firstPair.none { it.type == MeasurementField.Type.choice }
+        val pairNumbers = firstPair.size == 2 && firstPair.none { it.type == PerformanceField.Type.choice }
         if (pairNumbers) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.25f) {
@@ -352,7 +358,7 @@ private fun PerformanceEditor(
                     LogStatus("Could not load the last entry.", error = true)
                     TextButton(onClick = { retryPrevious++ }) { Text("Retry last entry") }
                 }
-                result.getOrNull() == null -> Text("No earlier attempts for this protocol version.")
+                result.getOrNull() == null -> Text("No earlier attempts for this definition version.")
                 else -> AttemptDetails(checkNotNull(result.getOrNull()), showProtocol = false)
             }
             TextButton(onClick = onHistory, enabled = !busy) { Text("View history") }
@@ -360,45 +366,40 @@ private fun PerformanceEditor(
     }
 }
 
-private fun MeasurementField.validationHint(): String {
-    val limits = listOfNotNull(
-        minimum?.let { "At least ${it.targetNumber()}" },
-        exclusiveMinimum?.let { "Greater than ${it.targetNumber()}" },
-        maximum?.let { "At most ${it.targetNumber()}" },
-    )
-    return limits.takeIf(List<String>::isNotEmpty)?.joinToString(" · ")
-        ?: if (type == MeasurementField.Type.integer) "Enter a whole number." else "Enter a number."
-}
+private fun PerformanceField.validationHint(): String =
+    help ?: when (type) {
+        "enum" -> "Choose one of the available values."
+        "text" -> "Enter text of at most 500 characters."
+        "duration" -> "Enter a positive whole number of seconds."
+        else -> listOfNotNull(min?.let { "At least $it" }, max?.let { "At most $it" })
+            .joinToString(" · ").ifBlank { "Enter a valid number." }
+    }
 
 @Composable
-private fun AttemptDetails(attempt: MeasurementAttempt, showProtocol: Boolean) {
-    Text(LocalDate.parse(attempt.date).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
-        style = MaterialTheme.typography.labelMedium)
+private fun AttemptDetails(attempt: PerformanceRecord, showProtocol: Boolean) {
+    Text(attempt.displayDate(), style = MaterialTheme.typography.labelMedium)
+    val snapshot = attempt.definitionSnapshot
     if (showProtocol) {
-        Text("Version ${attempt.definition.version}", style = MaterialTheme.typography.labelMedium)
-        attempt.definition.setupLabel().takeIf(String::isNotEmpty)?.let { Text(it) }
+        Text("Version ${attempt.definitionVersion}", style = MaterialTheme.typography.labelMedium)
+        snapshot?.let { Text(it.name) }
     }
-    attempt.definition.fields.forEach { field ->
-        val raw = attempt.propertyValues[field.key]?.jsonPrimitive ?: return@forEach
-        val value = if (field.type == MeasurementField.Type.choice) {
-            field.choices.orEmpty().firstOrNull { it.value == raw.contentOrNull }?.label ?: raw.content
-        } else {
-            raw.doubleOrNull?.targetNumber() ?: raw.content
-        }
-        val result = listOfNotNull(value, field.unit).joinToString(" ")
-        Text("${field.label} · $result", style = MaterialTheme.typography.bodyMedium)
+    snapshot?.fields.orEmpty().forEach { field ->
+        val raw = attempt.values[field.key]?.jsonPrimitive ?: return@forEach
+        val value = raw.doubleOrNull?.targetNumber() ?: raw.content
+        Text("${field.label} · " + listOfNotNull(value, field.unit).joinToString(" "),
+            style = MaterialTheme.typography.bodyMedium)
     }
-    if (attempt.notes.isNotBlank()) Text(attempt.notes)
+    attempt.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
 }
 
 @Composable
 private fun PerformanceHistoryScreen(
     log: TrainingLog,
     ownerId: String,
-    definition: MeasurementDefinition,
+    definition: PerformanceDefinition,
     onBack: () -> Unit,
 ) {
-    var entries by remember { mutableStateOf<List<MeasurementAttempt>?>(null) }
+    var entries by remember { mutableStateOf<List<PerformanceRecord>?>(null) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var request by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -407,8 +408,8 @@ private fun PerformanceHistoryScreen(
         loading = true
         error = false
         try {
-            val page = log.history(ownerId, definition.key, cursor)
-            entries = entries.orEmpty() + page.items
+            val page = log.history(ownerId, definition, cursor)
+            entries = entries.orEmpty() + page.records
             cursor = page.nextCursor
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -419,7 +420,7 @@ private fun PerformanceHistoryScreen(
         }
     }
     PaideuoScreen(header = { PaideuoHeader("Measurement", onBack) }) {
-        WorkoutScreenTitle("Measurement history", "Performance log", definition.title)
+        WorkoutScreenTitle("Measurement history", "Performance log", definition.name)
         entries?.forEach { attempt ->
             PaideuoPanel { AttemptDetails(attempt, showProtocol = true) }
         }
