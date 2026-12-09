@@ -1,4 +1,5 @@
 migrate(
+  (app) => require(__hooks + "/measurement-collections.js").createMeasurementCollections(app),
   (app) => {
     const users = app.findCollectionByNameOrId("paideuo_users");
     const definitions = new Collection({

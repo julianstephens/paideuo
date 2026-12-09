@@ -1,8 +1,9 @@
 import * as calendar from "./schemas/calendar.mjs";
+import * as healthRecording from "./schemas/health-recording.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
+import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
 import * as measurements from "./schemas/performance-measurements.mjs";
 import * as recovery from "./schemas/recovery.mjs";
-import * as healthRecording from "./schemas/health-recording.mjs";
 import { integer, json, object, ref, text } from "./schemas/shared.mjs";
 
 const errorResponse = (description) => ({ description, content: json(ref("PocketBaseError")) });
@@ -26,7 +27,8 @@ export const openapi = {
     { name: "Recovery", description: "Daily check-ins and display preferences." },
     {
       name: "Performance measurements",
-      description: "Versioned standalone protocols and attempts.",
+      description:
+        "Versioned measurement protocols, attempts, and user-managed definitions and observations.",
     },
     {
       name: "Health recording",
@@ -38,6 +40,7 @@ export const openapi = {
     ...nutrition.paths,
     ...recovery.paths,
     ...measurements.paths,
+    ...measurementsV1.paths,
     ...healthRecording.paths,
   },
   components: {
@@ -72,6 +75,7 @@ export const openapi = {
       ...nutrition.schemas,
       ...recovery.schemas,
       ...measurements.schemas,
+      ...measurementsV1.schemas,
       ...healthRecording.schemas,
     },
   },

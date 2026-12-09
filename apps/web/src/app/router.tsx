@@ -19,6 +19,7 @@ import { PageHeader, Panel } from "../components/ui";
 import { AppLayout } from "./AppLayout";
 import { ImportsPage } from "../features/imports/ImportsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
+import { MeasurementsPage } from "../features/measurements/MeasurementsPage";
 
 export const router = createBrowserRouter([
   {
@@ -49,6 +50,7 @@ export const router = createBrowserRouter([
               { path: "nutrition/recipes/:entryKind/:entryId", Component: EntryRecipePage },
               { path: "imports", Component: ImportsPage },
               { path: "settings", Component: SettingsPage },
+              { path: "measurements", Component: MeasurementsPage },
               {
                 path: "*",
                 element: (
