@@ -191,6 +191,7 @@ const submit = (event) => {
         )
       )
         throw conflict();
+      require(__hooks + "/performance-measurement-reconcile.js").reconcile(tx, [existing]);
       result = attemptData(existing, definition);
       return;
     }
@@ -207,6 +208,7 @@ const submit = (event) => {
       notes: notes.trim(),
     });
     tx.save(record);
+    require(__hooks + "/performance-measurement-reconcile.js").reconcile(tx, [record]);
     result = attemptData(record, definition);
   });
   return event.json(200, result);
