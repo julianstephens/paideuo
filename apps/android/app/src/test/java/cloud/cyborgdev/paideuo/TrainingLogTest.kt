@@ -1,7 +1,6 @@
 package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
-import cloud.cyborgdev.paideuo.contracts.models.MeasurementWrite
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
@@ -10,7 +9,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,52 +53,66 @@ class TrainingLogTest {
     }
 
     @Test
-    fun aDifferentProtocolUsesItsOwnFieldsAndReplaysTheSameWriteAfterFailure() = runBlocking {
+    fun PlanDefinedProtocolsRenderAndSubmitThroughTheCanonicalApi() = runBlocking {
         MockWebServer().use { server ->
             val log = TrainingLog(createPaideuoApi(server.url("/").toString()), { auth }) {}
             val definitionJson = """{
-                "key":"repeat-test","version":2,"title":"Repeat test",
-                "setup":[{"label":"Wall","value":"Overhang"}],
+                "id":"testdefinition1","slug":"repeat_test","version":2,"name":"Repeat test",
+                "description":"Protocol created in web Plan","status":"published",
                 "fields":[
-                    {"key":"reps","label":"Repeats","type":"integer","required":true,"minimum":1},
-                    {"key":"grip","label":"Grip","type":"choice","required":true,
-                        "choices":[{"value":"open","label":"Open hand"}]},
-                    {"key":"time","label":"Time","type":"decimal","required":false,"unit":"sec"}
+                    {"key":"reps","label":"Repeats","type":"number","required":true,"min":1},
+                    {"key":"grip","label":"Grip","type":"enum","required":true,
+                        "choices":["open","half"]},
+                    {"key":"time","label":"Time","type":"duration","required":false,"min":1},
+                    {"key":"context","label":"Context","type":"text","required":false}
                 ]
             }"""
-            server.enqueue(response("[$definitionJson]"))
+            server.enqueue(response("""{"definitions":[$definitionJson],"schemaVersion":1}"""))
             val definition = log.definitions("owner").single()
-            assertEquals("/api/paideuo/measurement-definitions", server.takeRequest().path)
-            val invalid = performanceValues(definition, json("""{"reps":"1.5","grip":"other"}"""))
-            assertEquals(setOf("reps", "grip"), invalid.invalid)
-            val values = performanceValues(definition, json("""{"reps":"6","grip":"open"}"""))
+            assertEquals("/api/paideuo/v1/performance-measurements/definitions", server.takeRequest().path)
+            val invalid = performanceValues(definition, json("""{"reps":"-1","grip":"other","time":"1.5"}"""))
+            assertEquals(setOf("reps", "grip", "time"), invalid.invalid)
+            val values = performanceValues(definition, json("""{"reps":"6","grip":"open","time":"10","context":"Overhang"}"""))
             assertTrue(values.invalid.isEmpty())
-            assertEquals(json("""{"reps":6,"grip":"open"}"""), values.values)
-            val write = MeasurementWrite(definition.key, definition.version, date.toString(), "retried", values.values, "Warm-up")
-            val attempt = """{"id":"attempt","date":"$date","recordedAt":1796774400000,
-                "definition":$definitionJson,"values":${values.values},"notes":"Warm-up"}"""
+            assertEquals(json("""{"reps":6.0,"grip":"open","time":10,"context":"Overhang"}"""), values.values)
+            val write = PerformanceWrite(
+                definitionId = definition.id, recordedAt = "2026-12-08T17:00:00Z",
+                localDate = date.toString(), values = values.values,
+                notes = "Warm-up", operationId = "00000000-0000-4000-8000-000000000001",
+            )
+            val record = """{
+                "id":"savedrecord1","definitionId":"testdefinition1",
+                "definitionVersion":2,"definitionSnapshot":$definitionJson,
+                "recordedAt":"2026-12-08T17:00:00Z","localDate":"$date",
+                "values":${values.values},"notes":"Warm-up"
+            }"""
             server.enqueue(response("{}").setResponseCode(503))
             val first = runCatching { log.record("owner", write) }
             assertEquals(503, (first.exceptionOrNull() as HttpException).code())
-            val request = server.takeRequest()
-            val payload = json(request.body.readUtf8())
-            assertEquals(JsonPrimitive("retried"), payload["submissionId"])
-            server.enqueue(response(attempt))
+            val firstRequest = server.takeRequest()
+            assertEquals("/api/paideuo/v1/performance-measurements/records", firstRequest.path)
+            val payload = json(firstRequest.body.readUtf8())
+            assertEquals(JsonPrimitive(write.operationId), payload["operationId"])
+            server.enqueue(response(record))
             val saved = log.record("owner", write)
             assertEquals(payload, json(server.takeRequest().body.readUtf8()))
-            assertEquals(values.values, saved.propertyValues)
-            assertEquals(definition, saved.definition)
+            assertEquals(values.values, saved.values)
+            assertEquals(definition.id, saved.definitionId)
 
-            server.enqueue(response("""{"items":[$attempt],"nextCursor":null}"""))
+            server.enqueue(response("""{"records":[$record],"nextCursor":null,"hasMore":false}"""))
             assertEquals(saved, log.previous("owner", definition, date))
-            assertEquals("/api/paideuo/measurements?definitionKey=repeat-test&version=2&throughDate=$date&limit=1",
-                server.takeRequest().path)
-            server.enqueue(response("""{"items":[],"nextCursor":null}"""))
-            val history = log.history("owner", definition.key, "previous")
+            assertEquals(
+                "/api/paideuo/v1/performance-measurements/records?definitionId=testdefinition1&end=$date&limit=1",
+                server.takeRequest().path,
+            )
+            server.enqueue(response("""{"records":[],"nextCursor":null,"hasMore":false}"""))
+            val history = log.history("owner", definition, "2026-12-08T17:00:00Z")
             assertNull(history.nextCursor)
-            assertFalse(history.items.any())
-            assertEquals("/api/paideuo/measurements?definitionKey=repeat-test&before=previous&limit=20",
-                server.takeRequest().path)
+            assertTrue(history.records.isEmpty())
+            assertEquals(
+                "/api/paideuo/v1/performance-measurements/records?definitionId=testdefinition1&cursor=2026-12-08T17%3A00%3A00Z&limit=20",
+                server.takeRequest().path,
+            )
         }
     }
 
