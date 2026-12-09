@@ -44,6 +44,7 @@ const DEFAULT_RECORDS_PAGE = 50;
 // ── field-definition validation ───────────────────────────────────────────────
 
 const slugPattern = /^[a-z][a-z0-9_]*$/;
+const fieldKeyPattern = /^[a-z][a-zA-Z0-9_]*$/;
 
 const validateFieldDef = (field, index, seen) => {
   if (!field || typeof field !== "object") {
@@ -53,11 +54,11 @@ const validateFieldDef = (field, index, seen) => {
 
   if (
     typeof key !== "string" ||
-    !slugPattern.test(key) ||
+    !fieldKeyPattern.test(key) ||
     key.length > MAX_FIELD_KEY_LEN
   ) {
     throw new BadRequestError(
-      `Field ${index + 1}: key must be a lowercase alphanumeric identifier (a–z, 0–9, _) up to ${MAX_FIELD_KEY_LEN} chars, starting with a letter.`,
+      `Field ${index + 1}: key must be an identifier of up to ${MAX_FIELD_KEY_LEN} letters, digits, or underscores, starting with a lowercase letter.`,
     );
   }
   if (seen.has(key)) throw new BadRequestError(`Field key "${key}" is used more than once.`);
@@ -337,6 +338,26 @@ const readJson = (record, key) => {
   }
 };
 
+const queryValue = (event, key) => {
+  const requestInfo = typeof event.requestInfo === "function" ? event.requestInfo() : null;
+  const infoQuery = requestInfo && requestInfo.query && typeof requestInfo.query === "object"
+    ? requestInfo.query[key]
+    : undefined;
+  if (typeof infoQuery === "string") return infoQuery;
+  if (Array.isArray(infoQuery) && typeof infoQuery[0] === "string") return infoQuery[0];
+
+  const urlQuery = event.request && event.request.url && typeof event.request.url.query === "function"
+    ? event.request.url.query()
+    : null;
+  if (urlQuery && typeof urlQuery.get === "function") return urlQuery.get(key);
+  if (urlQuery && typeof urlQuery === "object") {
+    const raw = urlQuery[key];
+    if (typeof raw === "string") return raw;
+    if (Array.isArray(raw) && typeof raw[0] === "string") return raw[0];
+  }
+  return null;
+};
+
 const defData = (record) => ({
   id: record.id,
   slug: record.getString("slug"),
@@ -389,8 +410,7 @@ const validateRecordedAt = (value) => {
 
 const listDefinitions = (event) => {
   const owner = event.auth.id;
-  const query = event.request.url.query();
-  const includeArchived = query.get("includeArchived") === "true";
+  const includeArchived = queryValue(event, "includeArchived") === "true";
 
   // System definitions (no owner, published)
   const systemDefs = event.app.findRecordsByFilter(
@@ -774,12 +794,11 @@ const cloneDefinition = (event) => {
 
 const listRecords = (event) => {
   const owner = event.auth.id;
-  const query = event.request.url.query();
-  const definitionId = query.get("definitionId");
-  const start = query.get("start");
-  const end = query.get("end");
-  const rawLimit = query.get("limit");
-  const cursor = query.get("cursor");
+  const definitionId = queryValue(event, "definitionId");
+  const start = queryValue(event, "start");
+  const end = queryValue(event, "end");
+  const rawLimit = queryValue(event, "limit");
+  const cursor = queryValue(event, "cursor");
 
   const limit = Math.min(
     rawLimit ? parseInt(rawLimit, 10) || DEFAULT_RECORDS_PAGE : DEFAULT_RECORDS_PAGE,
@@ -832,8 +851,7 @@ const listRecords = (event) => {
 
 const getLatestRecord = (event) => {
   const owner = event.auth.id;
-  const query = event.request.url.query();
-  const definitionId = query.get("definitionId");
+  const definitionId = queryValue(event, "definitionId");
   if (!definitionId) throw new BadRequestError("definitionId is required.");
 
   const records = event.app.findRecordsByFilter(

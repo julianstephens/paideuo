@@ -22,7 +22,12 @@ const source = choice("system", "user");
 
 const fieldDefinition = object(
   {
-    key: { ...text, maxLength: 50, description: "Stable lowercase snake_case identifier." },
+    key: {
+      ...text,
+      maxLength: 50,
+      description:
+        "Stable identifier starting with a lowercase letter. Allows letters, digits, and underscores.",
+    },
     label: { ...text, maxLength: 200 },
     type: fieldType,
     required: boolean,

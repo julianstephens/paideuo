@@ -5341,7 +5341,7 @@ export interface components {
             action: "reset";
         };
         PerfFieldDefinition: {
-            /** @description Stable lowercase snake_case identifier. */
+            /** @description Stable identifier starting with a lowercase letter. Allows letters, digits, and underscores. */
             key: string;
             label: string;
             /** @enum {string} */

@@ -336,6 +336,47 @@ onRecordValidate((event) => {
   }
 };
 
+test("Performance measurement routes load the system definition for an authenticated user", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client } = await createAuthedUser(admin, baseUrl, "performance-measurements");
+    const base = "/api/paideuo/v1/performance-measurements";
+
+    const catalog = await client.send(base + "/definitions");
+    assert.equal(catalog.schemaVersion, 1);
+    const systemDefinition = catalog.definitions.find(
+      ({ slug }) => slug === "max_hang_20mm_two_hands",
+    );
+    assert.equal(systemDefinition?.status, "published");
+    assert.equal(systemDefinition.source, "system");
+    assert.deepEqual(
+      await client.send(base + "/definitions/" + systemDefinition.id),
+      systemDefinition,
+    );
+
+    const draft = await client.send(base + "/definitions/" + systemDefinition.id + "/clone", {
+      method: "POST",
+    });
+    assert.deepEqual(draft.fields, systemDefinition.fields);
+    assert.deepEqual(draft.comparison, systemDefinition.comparison);
+    const archived = await client.send(base + "/definitions/" + draft.id + "/archive", {
+      method: "POST",
+    });
+    assert.equal(archived.status, "archived");
+    assert.deepEqual(await client.send(base + "/definitions"), catalog);
+    const catalogWithArchived = await client.send(base + "/definitions?includeArchived=true");
+    assert.deepEqual(catalogWithArchived.definitions, [...catalog.definitions, archived]);
+    assert.deepEqual(await client.send(base + "/records?limit=1"), {
+      records: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+    assert.deepEqual(
+      await client.send(base + "/records/latest?definitionId=" + systemDefinition.id),
+      { record: null },
+    );
+  });
+});
+
 test("Library imports reconcile templates and snapshot program baselines", async () => {
   await withPocketBase(async ({ admin, baseUrl }) => {
     const { client } = await createAuthedUser(admin, baseUrl, "library-owner");

@@ -30,7 +30,7 @@ const compile = (filename, replacements = {}) => {
   return result.exports;
 };
 
-const { validateFieldDef, validateDefinitionBody, validateRecordValues } = compile(
+const { validateFieldDef, validateDefinitionBody, validateRecordValues, listDefinitions } = compile(
   path.join(__dirname, "performance-measurements.js"),
 );
 
@@ -330,4 +330,50 @@ test("validateRecordValues: accepts valid enum value", () => {
   const fields = [{ key: "grip", label: "Grip", type: "enum", required: true, choices: ["open", "half_crimp"] }];
   const result = validateRecordValues({ grip: "half_crimp" }, fields);
   assert.equal(result.grip, "half_crimp");
+});
+
+test("listDefinitions: accepts query from requestInfo().query shape", () => {
+  const fakeRecord = {
+    id: "def1",
+    getInt(name) {
+      if (name === "version") return 1;
+      if (name === "sort_order") return 1;
+      return 0;
+    },
+    getString(name) {
+      const values = {
+        slug: "max_hang_20mm_two_hands",
+        name: "Max hang",
+        description: "",
+        instructions: "",
+        category: "climbing",
+        source: "system",
+        owner: "",
+        status: "published",
+        fields: "[]",
+        comparison: "null",
+        created: "2026-01-01T00:00:00.000Z",
+        updated: "2026-01-01T00:00:00.000Z",
+      };
+      return values[name] ?? "";
+    },
+  };
+  const filters = [];
+  const event = {
+    auth: { id: "owner_1" },
+    requestInfo: () => ({ query: { includeArchived: "true" } }),
+    app: {
+      findRecordsByFilter(collection, filter, sort, limit, offset, params) {
+        filters.push({ collection, filter, sort, limit, offset, params });
+        return [fakeRecord];
+      },
+    },
+    json(status, body) {
+      return { status, body };
+    },
+  };
+  const response = listDefinitions(event);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.definitions.length, 2);
+  assert.equal(filters[1].filter, "owner = {:owner} && source = 'user'");
 });

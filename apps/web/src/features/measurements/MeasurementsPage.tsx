@@ -6,7 +6,7 @@ import {
   Grid,
   Heading,
   Input,
-  Select,
+  NativeSelect,
   Stack,
   Table,
   Text,
@@ -56,7 +56,7 @@ const Measurements = ({ ownerId }: { ownerId: string }) => {
   const queryKey = measurementKeys.definitions(ownerId);
 
   const defs = useQuery({
-    queryKey,
+    queryKey: [...queryKey, includeArchived],
     queryFn: ({ signal }) => measurementsApi.listDefinitions(includeArchived, signal),
     retry: false,
   });
@@ -142,10 +142,7 @@ const Measurements = ({ ownerId }: { ownerId: string }) => {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              setIncludeArchived((v) => !v);
-              void queryClient.invalidateQueries({ queryKey });
-            }}
+            onClick={() => setIncludeArchived((value) => !value)}
           >
             {includeArchived ? "Hide archived" : "Show archived"}
           </Button>
@@ -237,7 +234,7 @@ const DefinitionTable = ({
             <Table.Cell>
               <Text fontWeight="medium">{def.name}</Text>
               {def.description && (
-                <Text fontSize="xs" color="fg.muted" noOfLines={1}>
+                <Text fontSize="xs" color="fg.muted" lineClamp={1}>
                   {def.description}
                 </Text>
               )}
@@ -618,29 +615,20 @@ const DefinitionForm = ({
           </FormField>
           <FormField>
             Category *
-            <Select.Root
-              value={[category]}
-              onValueChange={(details) =>
-                setCategory((details.value[0] as DefinitionCategory) ?? "other")
-              }
-              disabled={save.isPending}
-            >
-              <Select.HiddenSelect />
-              <Select.Control>
-                <Select.Trigger>
-                  <Select.ValueText />
-                </Select.Trigger>
-              </Select.Control>
-              <Select.Positioner>
-                <Select.Content>
-                  {categoryOptions.map((cat) => (
-                    <Select.Item key={cat} item={cat}>
-                      <Select.ItemText>{categoryLabels[cat]}</Select.ItemText>
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select.Positioner>
-            </Select.Root>
+            <NativeSelect.Root disabled={save.isPending}>
+              <NativeSelect.Field
+                aria-label="Category"
+                value={category}
+                onChange={(event) => setCategory(event.target.value as DefinitionCategory)}
+              >
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {categoryLabels[cat]}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
           </FormField>
         </Grid>
         <FormField>
@@ -764,27 +752,20 @@ const FieldEditor = ({
       </FormField>
       <FormField>
         Type *
-        <Select.Root
-          value={[field.type]}
-          onValueChange={(details) => onChange({ type: (details.value[0] as FieldType) ?? "text" })}
-          disabled={disabled}
-        >
-          <Select.HiddenSelect />
-          <Select.Control>
-            <Select.Trigger>
-              <Select.ValueText />
-            </Select.Trigger>
-          </Select.Control>
-          <Select.Positioner>
-            <Select.Content>
-              {FIELD_TYPES.map((t) => (
-                <Select.Item key={t} item={t}>
-                  <Select.ItemText>{fieldTypeLabels[t]}</Select.ItemText>
-                </Select.Item>
-              ))}
-            </Select.Content>
-          </Select.Positioner>
-        </Select.Root>
+        <NativeSelect.Root disabled={disabled}>
+          <NativeSelect.Field
+            aria-label="Field type"
+            value={field.type}
+            onChange={(event) => onChange({ type: event.target.value as FieldType })}
+          >
+            {FIELD_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {fieldTypeLabels[type]}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
       </FormField>
       {field.type === "number" && (
         <FormField>
