@@ -73,6 +73,21 @@ workout and confirm it appears in the returned prescription, a fresh
 `get_program_workout` read, and the Calendar change preview for a scheduled
 workout.
 
+### Standalone performance measurements
+
+Apply [1760000049_performance_measurements.js](services/backend/pb_migrations/1760000049_performance_measurements.js)
+before installing the measurement hooks. The migration creates the catalog and attempt
+collections and seeds the 20 mm two-hand Max Hang protocol.
+
+Until Plan supports authoring, backend admins can add records to
+`paideuo_measurement_definitions`. Give each protocol a stable `protocol_key` and
+positive integer `version`, and supply a `protocol` object with a title, setup
+label/value pairs, and an ordered list of fields. The
+[measurement contract](packages/contracts/schemas/performance-measurements.mjs)
+describes the supported field types. Publish changes as a higher version of the
+same key. Previous attempts retain their version, and the catalog returns the
+latest version of each key.
+
 ### Timezone data for PocketBase
 
 If scheduling reports **Choose a valid IANA timezone.** for a name such as

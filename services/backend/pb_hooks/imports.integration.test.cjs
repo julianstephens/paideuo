@@ -7153,3 +7153,173 @@ test("updating the collections export restores native MCP protocol edits after a
     { useCollectionsExport: true },
   );
 });
+
+test("performance measurement catalog validates versions and isolates retried attempts", async () => {
+  const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client: athlete } = await createAuthedUser(admin, baseUrl, "measurements-owner");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "measurements-other");
+    const catalogPath = "/api/paideuo/measurement-definitions";
+    const attemptsPath = "/api/paideuo/measurements";
+    const request = async (client, route, method = "GET", data, status = 200) => {
+      const response = await fetch(baseUrl + route, {
+        method,
+        headers: {
+          Authorization: client?.authStore.token ?? "",
+          "Content-Type": "application/json",
+        },
+        body: data === undefined ? undefined : JSON.stringify(data),
+      });
+      const result = await response.json();
+      assert.equal(response.status, status, JSON.stringify(result));
+      assertResponse(route.split("?")[0], method, status, result);
+      return result;
+    };
+    await request(null, catalogPath, "GET", undefined, 401);
+    const [maxHang] = await request(athlete, catalogPath);
+    assert.equal(maxHang.key, "max-hang-20mm-two-hands");
+    assert.deepEqual(
+      maxHang.setup.map(({ value }) => value),
+      ["20 mm edge", "Two hands"],
+    );
+
+    const definitionRecords = admin.collection("paideuo_measurement_definitions");
+    const protocol = {
+      title: "Test protocol",
+      setup: [{ label: "Surface", value: "Overhang" }],
+      fields: [
+        { key: "reps", label: "Reps", type: "integer", required: true, minimum: 1 },
+        {
+          key: "grip",
+          label: "Grip",
+          type: "choice",
+          required: false,
+          choices: [{ value: "open", label: "Open hand" }],
+        },
+      ],
+    };
+    const update = { protocol_key: maxHang.key, version: 2, protocol };
+    await assert.rejects(
+      definitionRecords.create({ ...update, protocol: { ...protocol, fields: [] } }),
+      { status: 400 },
+    );
+    const revised = await definitionRecords.create(update);
+    await assert.rejects(
+      definitionRecords.update(revised.id, { protocol: { ...protocol, title: "Changed" } }),
+      { status: 400 },
+    );
+    await assert.rejects(definitionRecords.delete(revised.id), { status: 400 });
+    const [latest] = await request(athlete, catalogPath);
+    assert.equal(latest.version, 2);
+    assert.deepEqual(latest.fields, protocol.fields);
+
+    const date = "2026-12-08";
+    const write = {
+      definitionKey: maxHang.key,
+      version: 1,
+      date,
+      submissionId: "hang-1",
+      values: { addedLoadKg: -2.5, hangTimeSeconds: 10, rpe: 8.5 },
+      notes: "  Feet clear  ",
+    };
+    await request(athlete, attemptsPath, "POST", { ...write, date: "2026-02-30" }, 400);
+    await request(
+      athlete,
+      attemptsPath,
+      "POST",
+      { ...write, values: { hangTimeSeconds: 10 } },
+      400,
+    );
+    await request(
+      athlete,
+      attemptsPath,
+      "POST",
+      {
+        ...write,
+        values: { ...write.values, hangTimeSeconds: 0 },
+      },
+      400,
+    );
+    await request(
+      athlete,
+      attemptsPath,
+      "POST",
+      {
+        ...write,
+        values: { ...write.values, extra: "unknown" },
+      },
+      400,
+    );
+    const [first, replay] = await Promise.all([
+      request(athlete, attemptsPath, "POST", write),
+      request(athlete, attemptsPath, "POST", write),
+    ]);
+    assert.deepEqual(first, replay);
+    assert.equal(first.date, date);
+    assert.equal(first.notes, "Feet clear");
+    assert.ok(first.recordedAt > 0);
+    assert.deepEqual(first.definition, maxHang);
+    await request(athlete, attemptsPath, "POST", { ...write, notes: "Different attempt" }, 409);
+    await request(athlete, attemptsPath, "POST", { ...write, values: {} }, 409);
+    const sameDay = await request(athlete, attemptsPath, "POST", {
+      ...write,
+      submissionId: "hang-2",
+      values: { addedLoadKg: 0, hangTimeSeconds: 11 },
+    });
+
+    const revisedWrite = {
+      ...write,
+      version: 2,
+      submissionId: "revision",
+      values: { reps: 4, grip: "open" },
+    };
+    await request(athlete, attemptsPath, "POST", { ...revisedWrite, values: { reps: 1.5 } }, 400);
+    await request(
+      athlete,
+      attemptsPath,
+      "POST",
+      { ...revisedWrite, values: { reps: 4, grip: "other" } },
+      400,
+    );
+    const versionTwo = await request(athlete, attemptsPath, "POST", revisedWrite);
+    const future = await request(athlete, attemptsPath, "POST", {
+      ...write,
+      submissionId: "future",
+      date: "2026-12-09",
+    });
+
+    const newestFirst = (a, b) => b.recordedAt - a.recordedAt || (a.id < b.id ? 1 : -1);
+    const [lastComparable, earlierComparable] = [first, sameDay].sort(newestFirst);
+    const history = attemptsPath + "?definitionKey=" + maxHang.key;
+    const comparable = await request(athlete, history + `&version=1&throughDate=${date}&limit=1`);
+    assert.deepEqual(comparable, { items: [lastComparable], nextCursor: lastComparable.id });
+    const older = await request(
+      athlete,
+      history + `&version=1&throughDate=${date}&limit=1&before=${lastComparable.id}`,
+    );
+    assert.deepEqual(older, { items: [earlierComparable], nextCursor: null });
+    const all = await request(athlete, history);
+    assert.deepEqual(
+      all.items.map(({ id }) => id),
+      [future.id, ...[versionTwo, sameDay, first].sort(newestFirst).map(({ id }) => id)],
+    );
+    assert.deepEqual(await request(other, history), { items: [], nextCursor: null });
+    await request(other, history + "&before=" + first.id, "GET", undefined, 404);
+    const anotherOwner = await request(other, attemptsPath, "POST", write);
+    assert.notEqual(anotherOwner.id, first.id);
+
+    await definitionRecords.create({
+      protocol_key: "optional-test",
+      version: 1,
+      protocol: { ...protocol, fields: [protocol.fields[1]] },
+    });
+    const empty = await request(athlete, attemptsPath, "POST", {
+      definitionKey: "optional-test",
+      version: 1,
+      date,
+      submissionId: "optional",
+      values: {},
+    });
+    assert.deepEqual(empty.values, {});
+  });
+});
