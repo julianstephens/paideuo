@@ -151,12 +151,28 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<PendingLogWrite?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(log, ownerId, date, retry) {
         error = null
         try {
-            day = log.checkIn(ownerId, date)
+            pending = log.pendingCheckIn(ownerId, date)
+            val loaded = log.checkIn(ownerId, date)
+            val queued = log.pendingCheckIn(ownerId, date)
+            day = loaded
+            pending = queued
+            if (queued != null) {
+                val payload = apiJson.decodeFromString<JsonObject>(queued.payload)
+                val all = recoveryCheckIn + nutritionCheckIn + checkInNotes
+                draftJson = JsonObject(payload.mapValues { (key, raw) ->
+                    val field = all.firstOrNull { it.key == key }
+                    val text = if (raw == JsonNull) "" else field?.display(
+                        JsonObject(mapOf(key to raw)), loaded.sleepInMinutes,
+                    ) ?: raw.jsonPrimitive.content
+                    JsonPrimitive(text)
+                }).toString()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -183,12 +199,27 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         {
             error?.let { LogStatus(it, error = true) }
             saveMessage?.let { LogStatus(it) }
+            pending?.let { queued ->
+                val rejected = queued.state == WriteState.Rejected.name
+                LogStatus(writeStateMessage(if (rejected) WriteState.Rejected else WriteState.Pending), error = rejected)
+                if (!busy && rejected) {
+                    WorkoutSecondaryButton("Discard rejected save and edit") {
+                        scope.launch {
+                            log.discardPending(queued)
+                            pending = null
+                            error = null
+                        }
+                    }
+                }
+            }
             WorkoutPrimaryButton(
-                if (busy) "Saving…" else "Save check-in",
-                !busy && patch != null && patch.fields.isNotEmpty() && patch.invalid.isEmpty(),
+                if (busy) "Saving…" else if (pending != null) "Retry saved check-in" else "Save check-in",
+                !busy && (if (pending != null) pending?.state != WriteState.Rejected.name
+                    else patch != null && patch.fields.isNotEmpty() && patch.invalid.isEmpty()),
                 PaideuoIcon.Check,
             ) {
-                val fields = checkNotNull(patch).fields
+                val fields = pending?.let { apiJson.decodeFromString<JsonObject>(it.payload) }
+                    ?: checkNotNull(patch).fields
                 busy = true
                 error = null
                 saveMessage = null
@@ -199,6 +230,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
                             !matchesCheckIn(value.jsonPrimitive, saved[key]?.jsonPrimitive)
                         }.keys
                         day = current.copy(entry = saved)
+                        pending = null
                         draftJson = JsonObject(drafts.filterKeys { it in skipped }).toString()
                         if (skipped.isEmpty()) {
                             saveMessage = "Check-in saved."
@@ -211,9 +243,11 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
                         throw cancelled
                     } catch (http: HttpException) {
                         error = http.paideuoMessage() ?: "Could not complete the save. Try again."
-                    } catch (_: Exception) {
-                        error = "Could not complete the save. Try again."
+                    } catch (failure: Exception) {
+                        error = if (failure is LocalWriteFailure) failure.message
+                            else "Could not confirm this save. The local status is shown below; retry when available."
                     } finally {
+                        pending = log.pendingCheckIn(ownerId, date)
                         busy = false
                     }
                 }
@@ -226,6 +260,39 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         if (current == null) {
             if (error == null) CircularProgressIndicator()
             else {
+                pending?.let { queued ->
+                    LogStatus(writeStateMessage(if (queued.state == WriteState.Rejected.name)
+                        WriteState.Rejected else WriteState.Pending),
+                        error = queued.state == WriteState.Rejected.name)
+                    if (queued.state == WriteState.Rejected.name && !busy) {
+                        WorkoutSecondaryButton("Discard rejected save") {
+                            scope.launch {
+                                log.discardPending(queued)
+                                pending = null
+                                error = null
+                                retry++
+                            }
+                        }
+                    }
+                    if (queued.state != WriteState.Rejected.name && !busy) {
+                        WorkoutSecondaryButton("Retry saved check-in") {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    log.saveCheckIn(ownerId, date, apiJson.decodeFromString<JsonObject>(queued.payload))
+                                    pending = null
+                                    retry++
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    pending = log.pendingCheckIn(ownerId, date)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                }
                 LogStatus(checkNotNull(error), error = true)
                 WorkoutSecondaryButton("Retry") { retry++ }
             }
@@ -238,16 +305,16 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         if (visibleRecovery.isNotEmpty()) PaideuoPanel {
             PaideuoStatus("Recovery")
             visibleRecovery.forEach { field ->
-                CheckInControl(field, drafts, current, !busy, field.key in patch?.invalid.orEmpty(), update)
+                CheckInControl(field, drafts, current, !busy && pending == null, field.key in patch?.invalid.orEmpty(), update)
             }
         }
         if (visibleNutrition.isNotEmpty()) PaideuoPanel {
             PaideuoStatus("Nutrition")
             visibleNutrition.forEach { field ->
-                CheckInControl(field, drafts, current, !busy, field.key in patch?.invalid.orEmpty(), update)
+                CheckInControl(field, drafts, current, !busy && pending == null, field.key in patch?.invalid.orEmpty(), update)
             }
         }
-        visibleNotes.forEach { field -> CheckInControl(field, drafts, current, !busy, false, update) }
+        visibleNotes.forEach { field -> CheckInControl(field, drafts, current, !busy && pending == null, false, update) }
     }
 }
 

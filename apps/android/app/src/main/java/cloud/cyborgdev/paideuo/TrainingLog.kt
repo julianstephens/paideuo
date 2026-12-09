@@ -2,6 +2,7 @@ package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
 import java.time.LocalDate
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +19,7 @@ internal data class CheckInDay(
 internal class TrainingLog(
     private val api: PaideuoApi,
     private val session: () -> SavedSession?,
+    private val journal: LogWriteJournal? = null,
     private val onExpired: () -> Unit,
 ) {
     suspend fun checkIn(ownerId: String, date: LocalDate): CheckInDay = authorized(ownerId) { token ->
@@ -31,8 +33,30 @@ internal class TrainingLog(
     suspend fun checkInPreferences(ownerId: String) =
         authorized(ownerId, api::checkInPreferences)
 
-    suspend fun saveCheckIn(ownerId: String, date: LocalDate, fields: JsonObject) =
-        authorized(ownerId) { api.saveCheckIn(it, date.toString(), fields) }
+
+    suspend fun pendingCheckIn(ownerId: String, date: LocalDate) =
+        journal?.read(ownerId, "checkin", date.toString())
+
+    suspend fun pendingPerformance(ownerId: String) = journal?.measurements(ownerId).orEmpty()
+
+    suspend fun discardPending(write: PendingLogWrite) {
+        journal?.discard(write)
+    }
+
+    suspend fun saveCheckIn(ownerId: String, date: LocalDate, fields: JsonObject): JsonObject {
+        val stored = journal?.stage(ownerId, "checkin", date.toString(), fields.toString())
+        return try {
+            val result = authorized(ownerId) { api.saveCheckIn(it, date.toString(), fields) }
+            // The server may omit/ignore fields disabled by settings; callers inspect the response.
+            if (stored != null) journal?.acknowledged(stored)
+            result
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (stored != null) journal?.failure(stored, classifyWriteFailure(failure), failure.message?.take(300))
+            throw failure
+        }
+    }
 
     suspend fun definitions(ownerId: String): List<PerformanceDefinition> =
         authorized(ownerId) { api.performanceDefinitions(it) }.let { response ->
@@ -50,8 +74,29 @@ internal class TrainingLog(
     suspend fun history(ownerId: String, definition: PerformanceDefinition, cursor: String?) =
         authorized(ownerId) { api.performanceRecords(it, definition.id, null, cursor, 20) }
 
-    suspend fun record(ownerId: String, write: PerformanceWrite) =
-        authorized(ownerId) { api.savePerformanceRecord(it, write) }
+    suspend fun record(
+        ownerId: String, write: PerformanceWrite, definition: PerformanceDefinition? = null,
+    ): PerformanceRecord {
+        val existing = journal?.read(ownerId, "performance", write.operationId)
+        val original = existing?.let { apiJson.decodeFromString<PendingPerformance>(it.payload).write }
+        require(original == null || original == write) {
+            "An unsynced measurement already exists. Retry the original values before editing."
+        }
+        val payload = existing?.payload
+            ?: definition?.let { apiJson.encodeToString(PendingPerformance(it, write)) }
+            ?: apiJson.encodeToString(write)
+        val stored = journal?.stage(ownerId, "performance", write.operationId, payload)
+        return try {
+            val result = authorized(ownerId) { api.savePerformanceRecord(it, write) }
+            if (stored != null) journal?.acknowledged(stored)
+            result
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (stored != null) journal?.failure(stored, classifyWriteFailure(failure), failure.message?.take(300))
+            throw failure
+        }
+    }
 
     suspend fun healthWindow(ownerId: String, sessionId: String) =
         authorized(ownerId) { api.healthConnectWindow(it, sessionId) }

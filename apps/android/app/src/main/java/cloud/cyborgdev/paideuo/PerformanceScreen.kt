@@ -39,16 +39,12 @@ import java.time.format.FormatStyle
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
-
-@Serializable
-private data class PendingPerformance(val definition: PerformanceDefinition, val write: PerformanceWrite)
 
 internal data class PerformanceValues(val values: JsonObject, val invalid: Set<String>)
 
@@ -96,6 +92,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     var retryCatalog by remember { mutableIntStateOf(0) }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRecord by remember { mutableStateOf<PendingLogWrite?>(null) }
     var confirmation by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
@@ -107,7 +104,20 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
     LaunchedEffect(log, ownerId, retryCatalog) {
         catalogError = false
         try {
-            catalog = log.definitions(ownerId)
+            val saved = log.pendingPerformance(ownerId).firstOrNull { queued ->
+                runCatching { apiJson.decodeFromString<PendingPerformance>(queued.payload).write.localDate == date.toString() }
+                    .getOrDefault(false)
+            }
+            pendingRecord = saved
+            val definitions = log.definitions(ownerId)
+            catalog = definitions
+            if (saved != null) {
+                val archived = apiJson.decodeFromString<PendingPerformance>(saved.payload)
+                pendingJson = apiJson.encodeToString(archived)
+                selectedKey = archived.definition.id
+            } else if (pendingJson != null) {
+                pendingJson = null
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -135,12 +145,22 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
             PerformanceEditor(
                 log, ownerId, date, definition, catalog.orEmpty(), busy, pending != null, saveError,
                 confirmation, refreshPrevious, onBack,
+                pendingState = pendingRecord?.state,
                 onSelect = {
                     selectedKey = it
                     confirmation = false
                     saveError = null
                 },
                 onHistory = { historyOpen = true },
+                onDiscardRejected = {
+                    val saved = pendingRecord
+                    if (saved != null) scope.launch {
+                        log.discardPending(saved)
+                        pendingRecord = null
+                        pendingJson = null
+                        saveError = null
+                    }
+                },
                 onEdit = { confirmation = false; saveError = null },
             ) { values, notes, onSaved ->
                 if (!busy) {
@@ -159,23 +179,27 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                     saveError = null
                     scope.launch {
                         try {
-                            log.record(ownerId, write)
+                            log.record(ownerId, write, definition)
                             onSaved()
                             confirmation = true
                             pendingJson = null
+                            pendingRecord = null
                             refreshPrevious++
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (http: HttpException) {
-                            if (http.code() in 400..499 && http.code() !in setOf(408, 429)) {
-                                pendingJson = null
+                            if (classifyWriteFailure(http) == WriteState.Rejected) {
                                 saveError = http.paideuoMessage() ?: "Paideuo could not save this measurement."
                             } else {
                                 saveError = "Could not confirm the save. Retry when connected."
                             }
-                        } catch (_: Exception) {
-                            saveError = "Could not confirm the save. Retry when connected."
+                        } catch (failure: Exception) {
+                            if (failure is LocalWriteFailure) pendingJson = null
+                            saveError = if (failure is LocalWriteFailure) failure.message
+                                else "Could not confirm the save. Retry when connected."
                         } finally {
+                            pendingRecord = log.pendingPerformance(ownerId)
+                                .firstOrNull { it.key == write.operationId }
                             busy = false
                         }
                     }
@@ -190,7 +214,41 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
         when {
             catalogError -> {
                 LogStatus("Could not load measurement definitions.", error = true)
-                WorkoutSecondaryButton("Retry") { retryCatalog++ }
+                pendingRecord?.let { saved ->
+                    val rejected = saved.state == WriteState.Rejected.name
+                    LogStatus(writeStateMessage(if (rejected) WriteState.Rejected else WriteState.Pending),
+                        error = rejected)
+                    if (!busy && rejected) {
+                        WorkoutSecondaryButton("Discard rejected save") {
+                            scope.launch {
+                                log.discardPending(saved)
+                                pendingRecord = null
+                                pendingJson = null
+                            }
+                        }
+                    } else if (!busy) {
+                        WorkoutSecondaryButton("Retry saved measurement") {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    log.record(ownerId, apiJson.decodeFromString<PendingPerformance>(saved.payload).write)
+                                    pendingRecord = null
+                                    pendingJson = null
+                                    confirmation = true
+                                    retryCatalog++
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    pendingRecord = log.pendingPerformance(ownerId)
+                                        .firstOrNull { it.key == saved.key }
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                }
+                WorkoutSecondaryButton("Retry loading definitions") { retryCatalog++ }
             }
             catalog == null -> CircularProgressIndicator()
             catalog.orEmpty().isEmpty() -> Text("No measurement definitions are available.")
@@ -240,8 +298,10 @@ private fun PerformanceEditor(
     confirmation: Boolean,
     refreshPrevious: Int,
     onBack: () -> Unit,
+    pendingState: String?,
     onSelect: (String) -> Unit,
     onHistory: () -> Unit,
+    onDiscardRejected: () -> Unit,
     onEdit: () -> Unit,
     onSubmit: (JsonObject, String, () -> Unit) -> Unit,
 ) {
@@ -271,9 +331,15 @@ private fun PerformanceEditor(
     PaideuoScreen(
         header = { PaideuoHeader("Today", onBack, enabled = !busy) },
         footer = {
-            if (confirmation) LogStatus("Measurement saved.")
+            if (confirmation) LogStatus(writeStateMessage(WriteState.Confirmed))
+            if (pending && !busy) {
+                val rejected = pendingState == WriteState.Rejected.name
+                LogStatus(writeStateMessage(if (rejected) WriteState.Rejected else WriteState.Pending), error = rejected)
+                if (rejected) {
+                    WorkoutSecondaryButton("Discard rejected save and edit", onClick = onDiscardRejected)
+                }
+            }
             if (saveError != null) LogStatus(saveError, error = true)
-            else if (pending && !busy) LogStatus("The save is awaiting confirmation. Retry when connected.")
             WorkoutPrimaryButton(
                 when {
                     busy -> "Saving…"
@@ -281,7 +347,7 @@ private fun PerformanceEditor(
                     confirmation -> "Record another"
                     else -> "Save measurement"
                 },
-                enabled = !busy,
+                enabled = !busy && (!pending || pendingState != WriteState.Rejected.name),
                 icon = if (confirmation) PaideuoIcon.Plus else PaideuoIcon.Check,
             ) {
                 if (confirmation) {
