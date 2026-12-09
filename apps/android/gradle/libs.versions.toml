@@ -7,6 +7,7 @@ compose = "2025.10.00"
 lifecycle = "2.9.4"
 navigation = "2.9.5"
 room = "2.8.3"
+health-connect = "1.1.0"
 retrofit = "3.0.0"
 okhttp = "4.12.0"
 serialization = "1.9.0"
@@ -21,6 +22,7 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-ktx", version.ref = "lifecycle" }
 lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
+health-connect-client = { module = "androidx.health.connect:connect-client", version.ref = "health-connect" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
