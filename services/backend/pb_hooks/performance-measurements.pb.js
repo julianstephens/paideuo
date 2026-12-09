@@ -1,94 +1,33 @@
-const base = "/api/paideuo/v1/performance-measurements";
-const auth = $apis.requireAuth("paideuo_users");
-
-// ── definitions ───────────────────────────────────────────────────────────────
+routerAdd(
+  "GET",
+  "/api/paideuo/measurement-definitions",
+  (event) => require(__hooks + "/performance-measurements.js").catalog(event),
+  $apis.requireAuth("paideuo_users"),
+);
 
 routerAdd(
   "GET",
-  base + "/definitions",
-  (event) => require(__hooks + "/performance-measurements.js").listDefinitions(event),
-  auth,
-);
-routerAdd(
-  "GET",
-  base + "/definitions/{id}",
-  (event) => require(__hooks + "/performance-measurements.js").getDefinition(event),
-  auth,
-);
-routerAdd(
-  "GET",
-  base + "/definitions/{id}/versions",
-  (event) => require(__hooks + "/performance-measurements.js").listDefinitionVersions(event),
-  auth,
+  "/api/paideuo/measurements",
+  (event) => require(__hooks + "/performance-measurements.js").history(event),
+  $apis.requireAuth("paideuo_users"),
 );
 
 routerAdd(
   "POST",
-  base + "/definitions",
-  (event) => require(__hooks + "/performance-measurements.js").createDefinition(event),
-  auth,
-);
-routerAdd(
-  "PATCH",
-  base + "/definitions/{id}",
-  (event) => require(__hooks + "/performance-measurements.js").patchDefinition(event),
-  auth,
+  "/api/paideuo/measurements",
+  (event) => require(__hooks + "/performance-measurements.js").submit(event),
+  $apis.requireAuth("paideuo_users"),
 );
 
-routerAdd(
-  "POST",
-  base + "/definitions/{id}/publish",
-  (event) => require(__hooks + "/performance-measurements.js").publishDefinition(event),
-  auth,
-);
-routerAdd(
-  "POST",
-  base + "/definitions/{id}/archive",
-  (event) => require(__hooks + "/performance-measurements.js").archiveDefinition(event),
-  auth,
-);
-routerAdd(
-  "POST",
-  base + "/definitions/{id}/new-version",
-  (event) => require(__hooks + "/performance-measurements.js").newVersionDefinition(event),
-  auth,
-);
-routerAdd(
-  "POST",
-  base + "/definitions/{id}/clone",
-  (event) => require(__hooks + "/performance-measurements.js").cloneDefinition(event),
-  auth,
-);
+onRecordCreate((event) => {
+  require(__hooks + "/performance-measurements.js").validateDefinition(event.record);
+  event.next();
+}, "paideuo_measurement_definitions");
 
-// ── records ───────────────────────────────────────────────────────────────────
+onRecordUpdate(() => {
+  throw new BadRequestError("Create a new measurement definition version instead.");
+}, "paideuo_measurement_definitions");
 
-routerAdd(
-  "GET",
-  base + "/records",
-  (event) => require(__hooks + "/performance-measurements.js").listRecords(event),
-  auth,
-);
-routerAdd(
-  "GET",
-  base + "/records/latest",
-  (event) => require(__hooks + "/performance-measurements.js").getLatestRecord(event),
-  auth,
-);
-routerAdd(
-  "POST",
-  base + "/records",
-  (event) => require(__hooks + "/performance-measurements.js").createRecord(event),
-  auth,
-);
-routerAdd(
-  "PATCH",
-  base + "/records/{id}",
-  (event) => require(__hooks + "/performance-measurements.js").patchRecord(event),
-  auth,
-);
-routerAdd(
-  "DELETE",
-  base + "/records/{id}",
-  (event) => require(__hooks + "/performance-measurements.js").deleteRecord(event),
-  auth,
-);
+onRecordDelete(() => {
+  throw new BadRequestError("Measurement definition versions are retained for history.");
+}, "paideuo_measurement_definitions");

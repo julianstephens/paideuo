@@ -42,6 +42,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -160,6 +161,7 @@ private fun Train(
     val schedule by planner.schedule.collectAsStateWithLifecycle()
     val action by planner.executionAction.collectAsStateWithLifecycle()
     val nav = rememberNavController()
+    val logDrafts = rememberSaveableStateHolder()
     val currentEntry by nav.currentBackStackEntryAsState()
     val route = currentEntry?.destination?.route
     val selectedTab = TrainTab.entries.firstOrNull { it.route == route } ?: TrainTab.Today
@@ -178,7 +180,7 @@ private fun Train(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (route != WORKOUT_ROUTE && route != MEAL_FORM_ROUTE) TrainNavigationBar(selectedTab, nav::selectTrainTab)
+            if (route != WORKOUT_ROUTE && route != MEAL_FORM_ROUTE && route != TrainTab.Measure.route) TrainNavigationBar(selectedTab, nav::selectTrainTab)
         },
     ) { padding ->
         NavHost(
@@ -244,10 +246,19 @@ private fun Train(
                     initialMeal = entry.savedStateHandle[MEAL_FORM_INITIAL_MEAL],
                 )
             }
-            TrainTab.entries.filter { it == TrainTab.CheckIn || it == TrainTab.Measure }.forEach { tab ->
-                composable(tab.route) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                        PaideuoHeader()
+            composable(TrainTab.CheckIn.route) {
+                logDrafts.SaveableStateProvider("check-in:${schedule.date}") {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+                        CheckInScreen(planner.trainingLog, ownerId, schedule.date)
+                    }
+                }
+            }
+            composable(TrainTab.Measure.route) {
+                logDrafts.SaveableStateProvider("measure:${schedule.date}") {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+                        PerformanceScreen(planner.trainingLog, ownerId, schedule.date) {
+                            nav.selectTrainTab(TrainTab.Today)
+                        }
                     }
                 }
             }
@@ -297,8 +308,11 @@ private fun Train(
                     if (enteredInExecution) nav.popBackStack()
                     else entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = false
                 }
+                var showHeartImport by rememberSaveable(id) { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    if (showExecution && current != null && current.state != ExecutionState.ready) {
+                    if (showHeartImport) {
+                        HealthConnectImportScreen(planner.trainingLog, ownerId, id) { showHeartImport = false }
+                    } else if (showExecution && current != null && current.state != ExecutionState.ready) {
                         BackHandler(onBack = closeExecution)
                         WorkoutTimerScreen(current, currentAction, planner, closeExecution)
                     } else {
@@ -316,6 +330,7 @@ private fun Train(
                                 }
                             },
                             onBack = { nav.popBackStack() },
+                            onImportHeartRate = { showHeartImport = true },
                         )
                     }
                 }
@@ -403,6 +418,7 @@ private fun Workout(
     otherOpen: Boolean,
     onStart: () -> Unit,
     onBack: () -> Unit,
+    onImportHeartRate: () -> Unit,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
         execution?.prescription ?: workout?.prescriptionOrNull()
@@ -470,6 +486,7 @@ private fun Workout(
             messages = messages,
             error = action?.error,
             recordedProgress = recordedProgress,
+            onImportHeartRate = onImportHeartRate.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
         )
         return
     }

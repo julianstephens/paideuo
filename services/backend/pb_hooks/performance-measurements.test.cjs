@@ -31,7 +31,7 @@ const compile = (filename, replacements = {}) => {
 };
 
 const { validateFieldDef, validateDefinitionBody, validateRecordValues, listDefinitions } = compile(
-  path.join(__dirname, "performance-measurements.js"),
+  path.join(__dirname, "performance-measurements-v1.js"),
 );
 
 // ── validateFieldDef ──────────────────────────────────────────────────────────

@@ -135,8 +135,7 @@ const Measurements = ({ ownerId }: { ownerId: string }) => {
         <Text fontSize="sm" color="fg.muted">
           Performance measurement definitions let you record repeatable tests—like a max hang—and
           compare results over time. System definitions are shared and read-only; create your own or
-          clone a system definition to customise it. Android can render any published definition
-          generically without additional configuration.
+          clone a system definition to customise it.
         </Text>
         <Flex align="center" gap="3">
           <Button

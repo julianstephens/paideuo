@@ -1970,79 +1970,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/paideuo/v1/google-health/workouts/{id}/check": {
+    "/api/paideuo/measurement-definitions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Read heart-rate sync status and saved recording metadata */
-        get: operations["getHeartRateCheck"];
-        put?: never;
-        /** Fetch and save heart rate for a completed workout */
-        post: operations["syncHeartRateRecording"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/paideuo/v1/google-health/workouts/{id}/recording": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the saved heart-rate recording and time series */
-        get: operations["getHeartRateRecording"];
-        put?: never;
-        post?: never;
-        /** Delete the recording and cancel its automatic retry */
-        delete: operations["deleteHeartRateRecording"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/paideuo/v1/google-health/workouts/{id}/exercise-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read a workout’s exercise link and matching candidates */
-        get: operations["reviewExerciseLink"];
-        put?: never;
-        /** Link, unlink or reject a Google Health exercise */
-        post: operations["updateExerciseLink"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/paideuo/v1/google-health/workouts/{id}/component-ranges": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read saved component ranges and recording basis */
-        get: operations["getComponentRanges"];
+        /** List the latest version of each measurement definition */
+        get: operations["listMeasurementDefinitions"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/measurements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         /**
-         * Save or reset component ranges for the current recording
-         * @description Ranges are ordered, nonoverlapping offsets in milliseconds within the recording. Send its basis and the saved range revision, or null when no revision exists.
+         * List the owner's attempts for a protocol
+         * @description Newest date, recording time and ID first. Use nextCursor as before with the same filters.
          */
-        patch: operations["updateComponentRanges"];
+        get: operations["listMeasurementAttempts"];
+        put?: never;
+        /**
+         * Record an attempt with a specific protocol version
+         * @description Replay the same submissionId and values to recover a previous response. Reusing the ID for a different attempt returns 409.
+         */
+        post: operations["recordMeasurementAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/paideuo/v1/performance-measurements/definitions": {
@@ -2244,6 +2210,115 @@ export interface paths {
          * @description Partial patch: only supplied values fields are merged. Null explicitly clears an optional field. Use expectedRevision to guard against concurrent edits.
          */
         patch: operations["patchPerfRecord"];
+        trace?: never;
+    };
+    "/api/paideuo/v1/health-connect/workouts/{id}/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a completed workout’s authoritative timing window */
+        get: operations["getHealthConnectWorkoutWindow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/health-connect/workouts/{id}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a user-approved on-device heart-rate recording */
+        post: operations["importHealthConnectRecording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/workouts/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read heart-rate sync status and saved recording metadata */
+        get: operations["getHeartRateCheck"];
+        put?: never;
+        /** Fetch and save heart rate for a completed workout */
+        post: operations["syncHeartRateRecording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/workouts/{id}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the saved heart-rate recording and time series */
+        get: operations["getHeartRateRecording"];
+        put?: never;
+        post?: never;
+        /** Delete the recording and cancel its automatic retry */
+        delete: operations["deleteHeartRateRecording"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/workouts/{id}/exercise-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a workout’s exercise link and matching candidates */
+        get: operations["reviewExerciseLink"];
+        put?: never;
+        /** Link, unlink or reject a Google Health exercise */
+        post: operations["updateExerciseLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/workouts/{id}/component-ranges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read saved component ranges and recording basis */
+        get: operations["getComponentRanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Save or reset component ranges for the current recording
+         * @description Ranges are ordered, nonoverlapping offsets in milliseconds within the recording. Send its basis and the saved range revision, or null when no revision exists.
+         */
+        patch: operations["updateComponentRanges"];
         trace?: never;
     };
 }
@@ -5040,6 +5115,241 @@ export interface components {
             keys: string[];
             enabled: boolean;
         };
+        MeasurementField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            type: "decimal" | "integer" | "choice";
+            unit?: string;
+            required: boolean;
+            minimum?: number;
+            maximum?: number;
+            exclusiveMinimum?: number;
+            choices?: {
+                value: string;
+                label: string;
+            }[];
+        };
+        MeasurementDefinition: {
+            key: string;
+            /** Format: int64 */
+            version: number;
+            title: string;
+            setup: {
+                label: string;
+                value: string;
+            }[];
+            fields: components["schemas"]["MeasurementField"][];
+        };
+        MeasurementWrite: {
+            definitionKey: string;
+            /** Format: int64 */
+            version: number;
+            /** Format: date */
+            date: string;
+            submissionId: string;
+            /** @description Values keyed by the definition's fields. Omit unanswered optional fields. */
+            values: {
+                [key: string]: number | string;
+            };
+            notes?: string;
+        };
+        MeasurementAttempt: {
+            id: string;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            recordedAt: number;
+            definition: components["schemas"]["MeasurementDefinition"];
+            /** @description Values keyed by the definition's fields. Omit unanswered optional fields. */
+            values: {
+                [key: string]: number | string;
+            };
+            notes: string;
+        };
+        MeasurementHistory: {
+            items: components["schemas"]["MeasurementAttempt"][];
+            nextCursor: string | null;
+        };
+        PerfFieldDefinition: {
+            /** @description Stable identifier starting with a lowercase letter. Allows letters, digits, and underscores. */
+            key: string;
+            label: string;
+            /** @enum {string} */
+            type: "number" | "duration" | "enum" | "text";
+            required: boolean;
+            /** @description SI or display unit (kg, lb, s, m, …). */
+            unit?: string;
+            min?: number;
+            max?: number;
+            step?: number;
+            /** @description Allowed values for enum fields. */
+            choices?: string[];
+            help?: string;
+        };
+        PerfComparisonSpec: {
+            /** @description Field key used as the primary comparison scalar. */
+            metric: string;
+            unit?: string;
+            /** @enum {string} */
+            direction: "higher" | "lower" | "none";
+        };
+        PerfDefinition: {
+            id: string;
+            /** @description Stable slug shared across versions. */
+            slug: string;
+            /** Format: int64 */
+            version: number;
+            name: string;
+            description: string;
+            instructions: string;
+            /** @enum {string} */
+            category: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            /** @enum {string} */
+            source: "system" | "user";
+            ownerId: string | null;
+            /** @enum {string} */
+            status: "draft" | "published" | "archived";
+            /** Format: int64 */
+            sortOrder: number | null;
+            fields: components["schemas"]["PerfFieldDefinition"][];
+            comparison: components["schemas"]["PerfComparisonSpec"] | null;
+            created: string;
+            updated: string;
+        };
+        PerfDefinitionList: {
+            definitions: components["schemas"]["PerfDefinition"][];
+            /** Format: int64 */
+            schemaVersion: number;
+        };
+        PerfDefinitionVersionList: {
+            versions: components["schemas"]["PerfDefinition"][];
+        };
+        CreatePerfDefinition: {
+            slug: string;
+            name: string;
+            description?: string | null;
+            instructions?: string | null;
+            /** @enum {string} */
+            category: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            fields: components["schemas"]["PerfFieldDefinition"][];
+            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
+            /** Format: int64 */
+            sortOrder?: number | null;
+        };
+        PatchPerfDefinition: {
+            name?: string;
+            description?: string | null;
+            instructions?: string | null;
+            /** @enum {string} */
+            category?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            fields?: components["schemas"]["PerfFieldDefinition"][];
+            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
+            /** Format: int64 */
+            sortOrder?: number | null;
+        };
+        ClonePerfDefinition: {
+            slug?: string;
+            name?: string;
+            description?: string | null;
+            instructions?: string | null;
+            /** @enum {string} */
+            category?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
+            fields?: components["schemas"]["PerfFieldDefinition"][];
+            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
+            /** Format: int64 */
+            sortOrder?: number | null;
+        };
+        PerfRecord: {
+            id: string;
+            ownerId: string;
+            definitionId: string;
+            /** Format: int64 */
+            definitionVersion: number;
+            definitionSnapshot: components["schemas"]["PerfDefinition"] | null;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: date */
+            localDate: string | null;
+            notes: string | null;
+            values: {
+                [key: string]: unknown;
+            };
+            operationId: string | null;
+            /** Format: int64 */
+            revision: number;
+            created: string;
+            updated: string;
+        };
+        PerfRecordList: {
+            records: components["schemas"]["PerfRecord"][];
+            nextCursor?: string | null;
+            hasMore: boolean;
+        };
+        PerfLatestRecord: {
+            record: components["schemas"]["PerfRecord"] | null;
+        };
+        CreatePerfRecord: {
+            definitionId: string;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: date */
+            localDate?: string | null;
+            notes?: string | null;
+            values: {
+                [key: string]: unknown;
+            };
+            operationId?: string | null;
+        };
+        PatchPerfRecord: {
+            /** Format: date-time */
+            recordedAt?: string;
+            /** Format: date */
+            localDate?: string | null;
+            notes?: string | null;
+            values?: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            expectedRevision?: number | null;
+        };
+        HealthConnectWindow: {
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            startedAt: number;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            stoppedAt: number;
+        };
+        HealthConnectSource: {
+            packageName: string;
+            samples: components["schemas"]["HeartRateSample"][];
+        };
+        HealthConnectUpload: {
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            startedAt: number;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            stoppedAt: number;
+            sources: components["schemas"]["HealthConnectSource"][];
+        };
+        HealthConnectImportResult: {
+            /** @enum {string} */
+            status: "created" | "updated" | "unchanged";
+            recording: components["schemas"]["HeartRateRecordingMetadata"];
+        };
         /** @description Two-element array containing Unix milliseconds and beats per minute. */
         HeartRateSample: [
             number,
@@ -5059,7 +5369,7 @@ export interface components {
              */
             lastSampleAt: number;
             /** @enum {string} */
-            provider: "google-health";
+            provider: "google-health" | "health-connect";
             /**
              * Format: int64
              * @description Unix milliseconds.
@@ -5117,7 +5427,7 @@ export interface components {
              */
             lastSampleAt: number;
             /** @enum {string} */
-            provider: "google-health";
+            provider: "google-health" | "health-connect";
             /**
              * Format: int64
              * @description Unix milliseconds.
@@ -5339,148 +5649,6 @@ export interface components {
             revision: string | null;
             /** @enum {string} */
             action: "reset";
-        };
-        PerfFieldDefinition: {
-            /** @description Stable identifier starting with a lowercase letter. Allows letters, digits, and underscores. */
-            key: string;
-            label: string;
-            /** @enum {string} */
-            type: "number" | "duration" | "enum" | "text";
-            required: boolean;
-            /** @description SI or display unit (kg, lb, s, m, …). */
-            unit?: string;
-            min?: number;
-            max?: number;
-            step?: number;
-            /** @description Allowed values for enum fields. */
-            choices?: string[];
-            help?: string;
-        };
-        PerfComparisonSpec: {
-            /** @description Field key used as the primary comparison scalar. */
-            metric: string;
-            unit?: string;
-            /** @enum {string} */
-            direction: "higher" | "lower" | "none";
-        };
-        PerfDefinition: {
-            id: string;
-            /** @description Stable slug shared across versions. */
-            slug: string;
-            /** Format: int64 */
-            version: number;
-            name: string;
-            description: string;
-            instructions: string;
-            /** @enum {string} */
-            category: "climbing" | "strength" | "conditioning" | "mobility" | "other";
-            /** @enum {string} */
-            source: "system" | "user";
-            ownerId: string | null;
-            /** @enum {string} */
-            status: "draft" | "published" | "archived";
-            /** Format: int64 */
-            sortOrder: number | null;
-            fields: components["schemas"]["PerfFieldDefinition"][];
-            comparison: components["schemas"]["PerfComparisonSpec"] | null;
-            created: string;
-            updated: string;
-        };
-        PerfDefinitionList: {
-            definitions: components["schemas"]["PerfDefinition"][];
-            /** Format: int64 */
-            schemaVersion: number;
-        };
-        PerfDefinitionVersionList: {
-            versions: components["schemas"]["PerfDefinition"][];
-        };
-        CreatePerfDefinition: {
-            slug: string;
-            name: string;
-            description?: string | null;
-            instructions?: string | null;
-            /** @enum {string} */
-            category: "climbing" | "strength" | "conditioning" | "mobility" | "other";
-            fields: components["schemas"]["PerfFieldDefinition"][];
-            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
-            /** Format: int64 */
-            sortOrder?: number | null;
-        };
-        PatchPerfDefinition: {
-            name?: string;
-            description?: string | null;
-            instructions?: string | null;
-            /** @enum {string} */
-            category?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
-            fields?: components["schemas"]["PerfFieldDefinition"][];
-            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
-            /** Format: int64 */
-            sortOrder?: number | null;
-        };
-        ClonePerfDefinition: {
-            slug?: string;
-            name?: string;
-            description?: string | null;
-            instructions?: string | null;
-            /** @enum {string} */
-            category?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
-            fields?: components["schemas"]["PerfFieldDefinition"][];
-            comparison?: components["schemas"]["PerfComparisonSpec"] | null;
-            /** Format: int64 */
-            sortOrder?: number | null;
-        };
-        PerfRecord: {
-            id: string;
-            ownerId: string;
-            definitionId: string;
-            /** Format: int64 */
-            definitionVersion: number;
-            definitionSnapshot: components["schemas"]["PerfDefinition"] | null;
-            /** Format: date-time */
-            recordedAt: string;
-            /** Format: date */
-            localDate: string | null;
-            notes: string | null;
-            values: {
-                [key: string]: unknown;
-            };
-            operationId: string | null;
-            /** Format: int64 */
-            revision: number;
-            created: string;
-            updated: string;
-        };
-        PerfRecordList: {
-            records: components["schemas"]["PerfRecord"][];
-            nextCursor?: string | null;
-            hasMore: boolean;
-        };
-        PerfLatestRecord: {
-            record: components["schemas"]["PerfRecord"] | null;
-        };
-        CreatePerfRecord: {
-            definitionId: string;
-            /** Format: date-time */
-            recordedAt: string;
-            /** Format: date */
-            localDate?: string | null;
-            notes?: string | null;
-            values: {
-                [key: string]: unknown;
-            };
-            operationId?: string | null;
-        };
-        PatchPerfRecord: {
-            /** Format: date-time */
-            recordedAt?: string;
-            /** Format: date */
-            localDate?: string | null;
-            notes?: string | null;
-            values?: {
-                [key: string]: unknown;
-            };
-            /** Format: int64 */
-            expectedRevision?: number | null;
         };
     };
     responses: {
@@ -8749,13 +8917,11 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
-    getHeartRateCheck: {
+    listMeasurementDefinitions: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -8763,25 +8929,26 @@ export interface operations {
             /** @description Success. */
             200: {
                 headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HeartRateCheck"];
+                    "application/json": components["schemas"]["MeasurementDefinition"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
-            404: components["responses"]["404"];
         };
     };
-    syncHeartRateRecording: {
+    listMeasurementAttempts: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
+            query: {
+                definitionKey: string;
+                version?: number;
+                throughDate?: string;
+                before?: string;
+                limit?: number;
             };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -8789,178 +8956,37 @@ export interface operations {
             /** @description Success. */
             200: {
                 headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HeartRateCheck"];
+                    "application/json": components["schemas"]["MeasurementHistory"];
                 };
             };
             400: components["responses"]["400"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["404"];
-            409: components["responses"]["409"];
         };
     };
-    getHeartRateRecording: {
+    recordMeasurementAttempt: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success. */
-            200: {
-                headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HeartRateRecording"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["404"];
-        };
-    };
-    deleteHeartRateRecording: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success without a response body. */
-            204: {
-                headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["404"];
-            409: components["responses"]["409"];
-        };
-    };
-    reviewExerciseLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success. */
-            200: {
-                headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExerciseLinkReview"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["404"];
-        };
-    };
-    updateExerciseLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LinkOrRejectExercise"] | components["schemas"]["UnlinkExercise"];
-            };
-        };
-        responses: {
-            /** @description Success without a response body. */
-            204: {
-                headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["400"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["404"];
-            409: components["responses"]["409"];
-        };
-    };
-    getComponentRanges: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success. */
-            200: {
-                headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComponentRangeState"];
-                };
-            };
-            400: components["responses"]["400"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["404"];
-        };
-    };
-    updateComponentRanges: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SaveComponentRanges"] | components["schemas"]["ResetComponentRanges"];
+                "application/json": components["schemas"]["MeasurementWrite"];
             };
         };
         responses: {
             /** @description Success. */
             200: {
                 headers: {
-                    /** @description Response must not be cached. */
-                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ComponentRangeState"];
+                    "application/json": components["schemas"]["MeasurementAttempt"];
                 };
             };
             400: components["responses"]["400"];
@@ -9335,6 +9361,284 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PerfRecord"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    getHealthConnectWorkoutWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthConnectWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    importHealthConnectRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HealthConnectUpload"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthConnectImportResult"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    getHeartRateCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeartRateCheck"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    syncHeartRateRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeartRateCheck"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    getHeartRateRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeartRateRecording"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    deleteHeartRateRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success without a response body. */
+            204: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    reviewExerciseLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseLinkReview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    updateExerciseLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkOrRejectExercise"] | components["schemas"]["UnlinkExercise"];
+            };
+        };
+        responses: {
+            /** @description Success without a response body. */
+            204: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    getComponentRanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentRangeState"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+        };
+    };
+    updateComponentRanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveComponentRanges"] | components["schemas"]["ResetComponentRanges"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentRangeState"];
                 };
             };
             400: components["responses"]["400"];

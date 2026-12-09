@@ -1,8 +1,9 @@
 import * as calendar from "./schemas/calendar.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
+import * as measurements from "./schemas/performance-measurements.mjs";
+import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
 import * as recovery from "./schemas/recovery.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
-import * as performanceMeasurements from "./schemas/performance-measurements.mjs";
 import { integer, json, object, ref, text } from "./schemas/shared.mjs";
 
 const errorResponse = (description) => ({ description, content: json(ref("PocketBaseError")) });
@@ -13,7 +14,7 @@ export const openapi = {
     title: "Paideuo HTTP API",
     version: "1.0.0",
     description:
-      "Existing workout execution, calendar, nutrition, recovery and health-recording endpoints.",
+      "Existing workout execution, calendar, nutrition, recovery, performance measurement and health-recording endpoints.",
   },
   servers: [{ url: "/" }],
   security: [{ pocketBaseSession: [] }],
@@ -25,20 +26,22 @@ export const openapi = {
     { name: "Nutrition", description: "Food bank, recipes, planning, targets and consumption." },
     { name: "Recovery", description: "Daily check-ins and display preferences." },
     {
-      name: "Health recording",
-      description: "Google Health workout recordings and exercise links.",
+      name: "Performance measurements",
+      description:
+        "Versioned measurement protocols, attempts, and user-managed definitions and observations.",
     },
     {
-      name: "Performance measurements",
-      description: "Versioned test definitions and recorded observations.",
+      name: "Health recording",
+      description: "Google Health workout recordings and exercise links.",
     },
   ],
   paths: {
     ...calendar.paths,
     ...nutrition.paths,
     ...recovery.paths,
+    ...measurements.paths,
+    ...measurementsV1.paths,
     ...healthRecording.paths,
-    ...performanceMeasurements.paths,
   },
   components: {
     securitySchemes: {
@@ -71,8 +74,9 @@ export const openapi = {
       ...calendar.schemas,
       ...nutrition.schemas,
       ...recovery.schemas,
+      ...measurements.schemas,
+      ...measurementsV1.schemas,
       ...healthRecording.schemas,
-      ...performanceMeasurements.schemas,
     },
   },
 };
