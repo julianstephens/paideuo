@@ -1,7 +1,18 @@
 /* oxlint-disable import/no-commonjs */
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { select, stale } = require("./health-recording-selection.js");
+const fs = require("node:fs");
+const Module = require("node:module");
+const path = require("node:path");
+
+// PocketBase hook files use CommonJS at runtime, while Node treats .js as ESM
+// because the repository package.json declares "type": "module".
+const filename = path.join(__dirname, "health-recording-selection.js");
+const hook = new Module(filename, module);
+hook.filename = filename;
+hook.paths = Module._nodeModulePaths(__dirname);
+hook._compile(fs.readFileSync(filename, "utf8"), filename);
+const { select, stale } = hook.exports;
 
 const current = { startedAt: 1000, stoppedAt: 2000 };
 const local = { provider: "health-connect", startedAt: 1000, stoppedAt: 2000 };
