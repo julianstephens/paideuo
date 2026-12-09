@@ -3,7 +3,6 @@ package cloud.cyborgdev.paideuo
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
 import java.time.LocalDate
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
@@ -75,8 +74,14 @@ internal class TrainingLog(
     suspend fun history(ownerId: String, definition: PerformanceDefinition, cursor: String?) =
         authorized(ownerId) { api.performanceRecords(it, definition.id, null, cursor, 20) }
 
-    suspend fun record(ownerId: String, write: PerformanceWrite): PerformanceRecord {
-        val stored = journal?.stage(ownerId, "performance", write.operationId, apiJson.encodeToString(write))
+    suspend fun record(
+        ownerId: String, write: PerformanceWrite, definition: PerformanceDefinition? = null,
+    ): PerformanceRecord {
+        val existing = journal?.read(ownerId, "performance", write.operationId)
+        val payload = existing?.payload
+            ?: definition?.let { apiJson.encodeToString(PendingPerformance(it, write)) }
+            ?: apiJson.encodeToString(write)
+        val stored = journal?.stage(ownerId, "performance", write.operationId, payload)
         return try {
             val result = authorized(ownerId) { api.savePerformanceRecord(it, write) }
             if (stored != null) journal.acknowledged(stored)
