@@ -197,6 +197,15 @@ internal fun WorkoutTimerScreen(
     }
 
     val measurement = manualPrompt ?: prompt
+    var observationDraftJson by rememberSaveable(execution.id, position, measurement?.eventId) {
+        mutableStateOf("{}")
+    }
+    val observationDraft = remember(observationDraftJson) {
+        apiJson.decodeFromString<ObservationDraft>(observationDraftJson)
+    }
+    val onObservationDraft: (ObservationDraft) -> Unit = {
+        observationDraftJson = apiJson.encodeToString(it)
+    }
     val dismissMeasurement = {
         measurement?.let { dismissed = it.eventId }
         prompt = null
@@ -222,6 +231,8 @@ internal fun WorkoutTimerScreen(
             busy = busy,
             error = action?.error,
             observation = measurement,
+            observationDraft = observationDraft,
+            onObservationDraft = onObservationDraft,
             captured = captured,
             outstanding = outstanding,
             onMinimize = { showFocusMode = false },
@@ -247,7 +258,7 @@ internal fun WorkoutTimerScreen(
 
     if (measurement != null) {
         BackHandler(enabled = !busy, onBack = dismissMeasurement)
-        MeasurementScreen(measurement, busy, action?.error, dismissMeasurement) { payload ->
+        MeasurementScreen(measurement, busy, action?.error, observationDraft, onObservationDraft, dismissMeasurement) { payload ->
             planner.saveMeasurement(execution, measurement.eventId, payload)
         }
         return
@@ -541,6 +552,8 @@ private fun MeasurementScreen(
     prompt: MeasurementPrompt,
     busy: Boolean,
     error: String?,
+    draft: ObservationDraft,
+    onDraft: (ObservationDraft) -> Unit,
     onSkip: () -> Unit,
     onSave: (JsonObject) -> Unit,
 ) {
@@ -551,7 +564,7 @@ private fun MeasurementScreen(
             formatSeconds(prompt.elapsedSeconds),
         ).joinToString(" · ")
         WorkoutScreenTitle("Log observation", prompt.componentName, timing)
-        WorkoutObservationEntry(prompt, busy, error, onSave)
+        WorkoutObservationEntry(prompt, busy, error, draft, onDraft, onSave)
     }
 }
 
