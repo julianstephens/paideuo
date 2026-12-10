@@ -106,6 +106,7 @@ data class WorkoutProgress(
     val components: Map<Int, ComponentProgress> = emptyMap(),
     val restUntilMs: Long? = null,
     val notes: String = "",
+    val sessionRpe: Double? = null,
     val reviewing: Boolean = false,
     val autoPausedAtMs: Long? = null,
     val timezone: String? = null,
@@ -129,6 +130,7 @@ internal data class WorkoutReviewEdits(
     val components: Map<Int, ComponentProgress>,
     val notes: String,
     val measurements: Map<String, JsonElement>,
+    val sessionRpe: Double? = null,
     val deletedMeasurements: Set<String> = emptySet(),
 )
 
