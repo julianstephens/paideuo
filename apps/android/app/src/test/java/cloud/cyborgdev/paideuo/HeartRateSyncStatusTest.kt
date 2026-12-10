@@ -21,8 +21,9 @@ class HeartRateSyncStatusTest {
 
     @Test fun permissionAndProviderFailuresHaveDistinctActions() {
         val base = """"available":true,"connected":true,"eligible":true,"recording":null,"""
-        assertEquals(HeartRateSyncKind.PERMISSION_DENIED,
-            read("{$base\"summary\":{\"outcome\":\"permission_denied\"}}").kind)
+        val denied = read("{$base\"summary\":{\"outcome\":\"permission_denied\"}}")
+        assertEquals(HeartRateSyncKind.PERMISSION_DENIED, denied.kind)
+        assertFalse(denied.canRetryCloud)
         assertEquals(HeartRateSyncKind.NOT_CONNECTED,
             read("""{"available":true,"connected":false,"eligible":true,"summary":null,"recording":null}""").kind)
         assertEquals(HeartRateSyncKind.PROVIDER_UNAVAILABLE,
