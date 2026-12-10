@@ -92,6 +92,8 @@ internal fun TimedComponentFocusScreen(
     busy: Boolean,
     error: String?,
     observation: MeasurementPrompt?,
+    observationDraft: ObservationDraft,
+    onObservationDraft: (ObservationDraft) -> Unit,
     captured: Int,
     outstanding: Int,
     onMinimize: () -> Unit,
@@ -148,7 +150,7 @@ internal fun TimedComponentFocusScreen(
                     ).joinToString(" · ")
                     Text(context, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                WorkoutObservationEntry(observation, busy, error, onSaveCue)
+                WorkoutObservationEntry(observation, busy, error, observationDraft, onObservationDraft, onSaveCue)
             } else {
                 if (component.instructions.isNotBlank()) PaideuoPanel(bordered = false) {
                     Text("Instructions", style = MaterialTheme.typography.titleMedium)
