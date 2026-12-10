@@ -323,7 +323,6 @@ private fun ScheduleHeader(date: LocalDate, loading: Boolean, onDate: (LocalDate
     val context = LocalContext.current
     var menu by rememberSaveable { mutableStateOf(false) }
     PaideuoHeader(showTrain = false) {
-        TextButton(onClick = onSettings) { Text("Settings") }
         Box {
             TextButton(onClick = { menu = true }, contentPadding = PaddingValues(start = 8.dp, end = 4.dp)) {
                 PaideuoGlyph(PaideuoIcon.Train, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -349,6 +348,10 @@ private fun ScheduleHeader(date: LocalDate, loading: Boolean, onDate: (LocalDate
                 DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = {
                     menu = false
                     onDate(date)
+                })
+                DropdownMenuItem(text = { Text("Settings") }, onClick = {
+                    menu = false
+                    onSettings()
                 })
                 DropdownMenuItem(text = { Text("Sign out") }, onClick = {
                     menu = false
