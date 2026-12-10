@@ -1,5 +1,7 @@
 package cloud.cyborgdev.paideuo
 
+import androidx.health.connect.client.HealthConnectClient
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,26 @@ internal fun HeartRateSyncScreen(
     onHealthConnect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val local = remember(context) { HealthConnectRepository(context) }
+    val sdk = remember(context) { HealthConnectClient.getSdkStatus(context) }
+    var localPermission by remember(ownerId) { mutableStateOf("Checking…") }
+    LaunchedEffect(ownerId, sdk) {
+        localPermission = when (sdk) {
+            HealthConnectClient.SDK_AVAILABLE -> try {
+                val granted = local.permissions(local.client())
+                if (canReadHeartRate(granted)) "Heart-rate read permission granted"
+                else "Heart-rate read permission missing"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                "Could not read permission status"
+            }
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                "Health Connect provider must be installed or updated"
+            else -> "Health Connect unsupported on this device"
+        }
+    }
     var status by remember(ownerId, sessionId) { mutableStateOf<HeartRateSyncStatus?>(null) }
     var loading by remember(ownerId, sessionId) { mutableStateOf(true) }
     var syncing by remember(ownerId, sessionId) { mutableStateOf(false) }
@@ -115,6 +137,9 @@ internal fun HeartRateSyncScreen(
         PaideuoPanel {
             Text("On-device recording", style = MaterialTheme.typography.titleMedium)
             Text("Health Connect can read locally available heart-rate samples, independently of the Google Health cloud connection. Exercise-session access is optional.")
+            Text(localPermission, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("A missing recording does not establish that heart-rate data is unsupported. The import screen can inspect locally available data.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             WorkoutSecondaryButton("Import from Health Connect", enabled = !syncing,
                 onClick = onHealthConnect)
         }
