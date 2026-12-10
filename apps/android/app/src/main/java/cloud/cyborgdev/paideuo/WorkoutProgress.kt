@@ -130,8 +130,8 @@ internal data class WorkoutReviewEdits(
     val components: Map<Int, ComponentProgress>,
     val notes: String,
     val measurements: Map<String, JsonElement>,
-    val sessionRpe: Double? = null,
     val deletedMeasurements: Set<String> = emptySet(),
+    val sessionRpe: Double? = null,
 )
 
 internal val PrescriptionComponent.isStrength get() = classification?.value == "strength" ||
