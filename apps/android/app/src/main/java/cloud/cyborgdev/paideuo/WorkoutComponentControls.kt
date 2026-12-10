@@ -190,7 +190,7 @@ internal fun TimedControls(
                 style = MaterialTheme.typography.bodyLarge)
         }
         if (phase != null) {
-            Text("Interval ${phase.bout.coerceAtLeast(1)} · ${formatSeconds(phase.end - phase.start)} target",
+            Text("${phase.label()} · ${formatSeconds(phase.end - phase.start)} target",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium)
         }
