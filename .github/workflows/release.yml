@@ -179,15 +179,24 @@ jobs:
           set -euo pipefail
 
           APK_DIR="apps/android/app/build/outputs/apk/release"
-          SOURCE_APK=$(find "${APK_DIR}" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1 || true)
+          SOURCE_APK="${APK_DIR}/app-release.apk"
           RELEASE_APK="paideuo-${GITHUB_REF_NAME}.apk"
           CHECKSUM_FILE="${RELEASE_APK}.sha256"
 
-          if [[ -z "${SOURCE_APK}" || ! -f "${SOURCE_APK}" ]]; then
-            echo "Expected APK not found in ${APK_DIR}"
+          if [[ ! -s "${SOURCE_APK}" ]]; then
+            echo "::error::Signed release APK not found at ${SOURCE_APK}"
             ls -la "${APK_DIR}" || true
             exit 1
           fi
+
+          # Never publish an unsigned artifact (including a copied *-unsigned.apk).
+          # Android's SDK signature verifier checks the actual APK contents.
+          APKSIGNER="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
+          if [[ ! -x "${APKSIGNER}" ]]; then
+            echo "::error::Android SDK apksigner missing: ${APKSIGNER}"
+            exit 1
+          fi
+          "${APKSIGNER}" verify --verbose --print-certs --min-sdk-version 26 "${SOURCE_APK}"
 
           cp "${SOURCE_APK}" "${RELEASE_APK}"
           sha256sum "${RELEASE_APK}" > "${CHECKSUM_FILE}"
