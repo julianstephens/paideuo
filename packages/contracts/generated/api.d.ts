@@ -2354,7 +2354,7 @@ export interface components {
         };
         PrescriptionComponentInput: {
             key?: string | null;
-            exerciseId?: string | null;
+            exerciseId?: string;
             name: string;
             instructions?: string | null;
             /** Format: int64 */
