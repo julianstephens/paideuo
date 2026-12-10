@@ -319,7 +319,6 @@ const SessionRow = ({ session }: { session: CalendarSession }) => {
         </Text>
       </Stack>
       <Flex gap="2" align="center" wrap="wrap">
-        {rest && <Status color="blue">Rest</Status>}
         <Link asChild variant="underline" fontSize="sm" colorPalette="teal">
           <RouterLink to={`/schedule?${new URLSearchParams({
             date: session.scheduledDate, session: session.id,
