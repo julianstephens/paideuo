@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +59,7 @@ internal fun WorkoutObservationHistory(
         if (samples.isNotEmpty()) PaideuoPanel {
             Text("Saved observations", style = MaterialTheme.typography.titleLarge)
             samples.forEach { sample ->
+                key(sample.id) {
                 val isEditing = editingId == sample.id
                 ReviewSample(sample, editing = isEditing, busy = busy) { if (isEditing) correction = it }
                 if (isEditing) {
@@ -74,6 +76,7 @@ internal fun WorkoutObservationHistory(
                     WorkoutSecondaryButton("Edit observation", enabled = !busy) {
                         editingId = sample.id
                     }
+                }
                 }
             }
         }
