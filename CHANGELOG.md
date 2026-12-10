@@ -1,3 +1,7 @@
+## v0.13.2
+
+- Fix bug in oauth scope registration
+
 ## v0.13.1
 
 - Fix bug in web deployment pipeline
