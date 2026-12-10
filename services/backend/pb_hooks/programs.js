@@ -180,6 +180,7 @@ const handlePrograms = (event) => {
     ...copyFields(component, [
       "position",
       "name",
+      "exercise_id",
       "instructions",
       "duration_min",
       "duration_specified",
