@@ -40,6 +40,7 @@ interface PaideuoApi {
     suspend fun exerciseLoadHistory(
         @Header("Authorization") token: String,
         @Path("id") id: String,
+        @Query("limit") limit: Int = 8,
     ): JsonObject
 
     @GET("api/paideuo/calendar/strength-load-history")
