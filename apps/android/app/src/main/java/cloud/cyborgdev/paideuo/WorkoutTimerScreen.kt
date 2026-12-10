@@ -559,14 +559,24 @@ private fun MeasurementScreen(
     onSkip: () -> Unit,
     onSave: (JsonObject) -> Unit,
 ) {
-    PaideuoScreen(header = { PaideuoHeader("Skip", onSkip, enabled = !busy) }, contentSpacing = 18.dp) {
+    PaideuoScreen(
+        header = { PaideuoHeader("Skip", onSkip, enabled = !busy) },
+        contentSpacing = 18.dp,
+        footer = {
+            val payload = draft.payload(prompt)
+            WorkoutPrimaryButton("Save observation", enabled = !busy && payload != null,
+                icon = PaideuoIcon.Check) {
+                payload?.let(onSave)
+            }
+        },
+    ) {
         val timing = listOfNotNull(
             prompt.cue.bout?.let { "Interval $it" },
             prompt.cue.minute?.let { "Minute $it" },
             formatSeconds(prompt.elapsedSeconds),
         ).joinToString(" · ")
         WorkoutScreenTitle("Log observation", prompt.componentName, timing)
-        WorkoutObservationEntry(prompt, busy, error, draft, onDraft, onSave)
+        WorkoutObservationEntry(prompt, busy, error, draft, onDraft, onSave, showSaveButton = false)
     }
 }
 
