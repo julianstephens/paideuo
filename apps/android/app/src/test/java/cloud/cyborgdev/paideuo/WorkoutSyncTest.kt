@@ -84,7 +84,7 @@ class WorkoutSyncTest {
                 }
                 database(name).useDatabase { db ->
                     val repo = ExecutionRepository(db, clock)
-                    assertEquals(7.0, repo.read(account, id)?.progress?.sessionRpe)
+                    assertTrue(repo.read(account, id)?.progress?.sessionRpe == 7.0)
                     server.enqueue(ack("accepted"))
                     server.enqueue(ack("edited"))
                     assertEquals(LocalDate.parse(date), WorkoutSync(api, repo).submit(account, id, "token"))
