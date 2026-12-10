@@ -500,86 +500,14 @@ private fun MeasurementScreen(
     onSkip: () -> Unit,
     onSave: (JsonObject) -> Unit,
 ) {
-    var watts by rememberSaveable(prompt.eventId) { mutableStateOf("") }
-    var rpm by rememberSaveable(prompt.eventId) { mutableStateOf("") }
-    var resistance by rememberSaveable(prompt.eventId) { mutableStateOf("") }
-    val cadence = rpm.decimalOrNull()?.takeIf { it in 0.0..1000.0 }
-    val bikeResistance = resistance.decimalOrNull()?.takeIf { it in 0.0..10000.0 }
-    val invalidBike = (rpm.isNotBlank() && cadence == null) || (resistance.isNotBlank() && bikeResistance == null)
-    val bikeFields = prompt.cue.bikeFields
-    var talk by rememberSaveable(prompt.eventId) { mutableStateOf<String?>(null) }
-    val power = watts.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
-    val invalidWatts = watts.isNotBlank() && power == null
-    PaideuoScreen(
-        header = { PaideuoHeader("Skip", onSkip, enabled = !busy) },
-        contentSpacing = 18.dp,
-        footer = {
-            WorkoutPrimaryButton("Save observation",
-                !busy && !invalidWatts && !invalidBike &&
-                    (power != null || talk != null || cadence != null || bikeResistance != null),
-                icon = PaideuoIcon.Check,
-            ) {
-                onSave(buildJsonObject {
-                    put("componentKey", prompt.componentKey)
-                    put("sectionStartedAt", prompt.sectionStartMs)
-                    put("sectionId", prompt.sectionId)
-                    put("elapsedSeconds", prompt.elapsedSeconds)
-                    if (prompt.cueSeconds > 0) put("cueSeconds", prompt.cueSeconds)
-                    prompt.cue.bout?.let { put("bout", it) }
-                    prompt.cue.minute?.let { put("minute", it) }
-                    prompt.cue.phase?.let { put("phase", it) }
-                    power?.let { put("watts", it) }
-                    talk?.let { put("talk", it) }
-                    cadence?.let { put("rpm", it) }
-                    bikeResistance?.let { put("resistance", it) }
-                })
-            }
-        },
-    ) {
-        val timing = listOfNotNull(prompt.cue.bout?.let { "Interval $it" },
-            prompt.cue.minute?.let { "Minute $it" }, formatSeconds(prompt.elapsedSeconds)).joinToString(" · ")
+    PaideuoScreen(header = { PaideuoHeader("Skip", onSkip, enabled = !busy) }, contentSpacing = 18.dp) {
+        val timing = listOfNotNull(
+            prompt.cue.bout?.let { "Interval $it" },
+            prompt.cue.minute?.let { "Minute $it" },
+            formatSeconds(prompt.elapsedSeconds),
+        ).joinToString(" · ")
         WorkoutScreenTitle("Log observation", prompt.componentName, timing)
-        if (prompt.cue.power || bikeFields) PaideuoPanel {
-            Text("Workload", style = MaterialTheme.typography.titleLarge)
-            Text("Record the values you can measure.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (prompt.cue.power) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LargeIconButton(PaideuoIcon.Minus.drawable, "Decrease watts", enabled = !busy) {
-                        watts = ((power ?: 0.0) - 5).coerceAtLeast(0.0).targetNumber()
-                    }
-                    OutlinedTextField(
-                        value = watts,
-                        onValueChange = { watts = it.take(12) },
-                        modifier = Modifier.weight(1f),
-                        enabled = !busy,
-                        label = { Text("Watts") },
-                        isError = invalidWatts,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                    )
-                    LargeIconButton(PaideuoIcon.Plus.drawable, "Increase watts", enabled = !busy) {
-                        watts = ((power ?: 0.0) + 5).coerceAtMost(10_000.0).targetNumber()
-                    }
-                }
-            }
-            if (bikeFields) {
-                OutlinedTextField(rpm, { rpm = it.take(12) }, label = { Text("Cadence (RPM)") }, enabled = !busy, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), isError = rpm.isNotBlank() && cadence == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(resistance, { resistance = it.take(12) }, label = { Text("Resistance") }, enabled = !busy, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), isError = resistance.isNotBlank() && bikeResistance == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            }
-        }
-        if (prompt.cue.talk) PaideuoPanel {
-            Text("Talk test", style = MaterialTheme.typography.titleLarge)
-            listOf("POS" to "Comfortable", "EQ" to "Borderline", "NEG" to "Difficult").forEach { (value, label) ->
-                PaideuoChoice(label, talk == value, !busy, Modifier.fillMaxWidth()) {
-                    talk = if (talk == value) null else value
-                }
-            }
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        WorkoutObservationEntry(prompt, busy, error, onSave)
     }
 }
 
