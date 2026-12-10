@@ -9,18 +9,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+@Serializable
+internal data class ObservationDraft(
+    val watts: String = "",
+    val rpm: String = "",
+    val resistance: String = "",
+    val talk: String? = null,
+)
 
 /** Shared observation editor for the standard and focused timer layouts. */
 @Composable
@@ -28,14 +32,14 @@ internal fun WorkoutObservationEntry(
     prompt: MeasurementPrompt,
     busy: Boolean,
     error: String?,
+    draft: ObservationDraft,
+    onDraft: (ObservationDraft) -> Unit,
     onSave: (JsonObject) -> Unit,
 ) {
-    // Key the entire form, not just individual values: moving between cues must never carry inputs.
-    key(prompt.eventId) {
-        var watts by rememberSaveable { mutableStateOf("") }
-        var rpm by rememberSaveable { mutableStateOf("") }
-        var resistance by rememberSaveable { mutableStateOf("") }
-        var talk by rememberSaveable { mutableStateOf<String?>(null) }
+        val watts = draft.watts
+        val rpm = draft.rpm
+        val resistance = draft.resistance
+        val talk = draft.talk
 
         val power = watts.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
         val cadence = rpm.decimalOrNull()?.takeIf { it in 0.0..1_000.0 }
@@ -54,26 +58,26 @@ internal fun WorkoutObservationEntry(
                 if (prompt.cue.power) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         LargeIconButton(PaideuoIcon.Minus.drawable, "Decrease watts", enabled = !busy) {
-                            watts = ((power ?: 0.0) - 5).coerceAtLeast(0.0).targetNumber()
+                            onDraft(draft.copy(watts = ((power ?: 0.0) - 5).coerceAtLeast(0.0).targetNumber()))
                         }
                         OutlinedTextField(
-                            watts, { watts = it.take(12) }, Modifier.weight(1f),
+                            watts, { onDraft(draft.copy(watts = it.take(12))) }, Modifier.weight(1f),
                             label = { Text("Watts") }, enabled = !busy,
                             isError = watts.isNotBlank() && power == null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                         )
                         LargeIconButton(PaideuoIcon.Plus.drawable, "Increase watts", enabled = !busy) {
-                            watts = ((power ?: 0.0) + 5).coerceAtMost(10_000.0).targetNumber()
+                            onDraft(draft.copy(watts = ((power ?: 0.0) + 5).coerceAtMost(10_000.0).targetNumber()))
                         }
                     }
                 }
                 if (bikeFields) {
-                    OutlinedTextField(rpm, { rpm = it.take(12) }, label = { Text("Cadence (RPM)") },
+                    OutlinedTextField(rpm, { onDraft(draft.copy(rpm = it.take(12))) }, label = { Text("Cadence (RPM)") },
                         enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         isError = rpm.isNotBlank() && cadence == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(resistance, { resistance = it.take(12) }, label = { Text("Resistance") },
+                    OutlinedTextField(resistance, { onDraft(draft.copy(resistance = it.take(12))) }, label = { Text("Resistance") },
                         enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         isError = resistance.isNotBlank() && bikeResistance == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -83,7 +87,7 @@ internal fun WorkoutObservationEntry(
                 Text("Talk test", style = MaterialTheme.typography.titleLarge)
                 listOf("POS" to "Comfortable", "EQ" to "Borderline", "NEG" to "Difficult").forEach { (value, label) ->
                     PaideuoChoice(label, talk == value, !busy, Modifier.fillMaxWidth()) {
-                        talk = if (talk == value) null else value
+                        onDraft(draft.copy(talk = if (talk == value) null else value))
                     }
                 }
             }
@@ -105,5 +109,4 @@ internal fun WorkoutObservationEntry(
                 })
             }
         }
-    }
 }
