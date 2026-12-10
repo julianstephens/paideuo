@@ -93,6 +93,15 @@ export function summarizeWeek(
   };
 }
 
+/** Return the next explicit recovery date, ignoring past rest days. */
+export function nextRestDay(sessions: CalendarSession[], today: string): string | null {
+  return sessions
+    .filter(session => session.scheduledDate >= today &&
+      (session.status === "rest" || session.prescription.sessionType === "rest"))
+    .map(session => session.scheduledDate)
+    .sort()[0] ?? null;
+}
+
 export type PlanningDecision = {
   key: string;
   title: string;
