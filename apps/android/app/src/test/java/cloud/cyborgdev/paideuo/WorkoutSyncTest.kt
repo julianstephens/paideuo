@@ -8,6 +8,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -75,12 +76,15 @@ class WorkoutSyncTest {
                     assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("Could not reach"))
                     val request = server.request().body.readUtf8()
                     assertEquals(json(request), repo.read(account, id)?.progress?.syncPayload)
+                    assertEquals(JsonPrimitive(7.0),
+                        json(request).getValue("completion").jsonObject["sessionRpe"])
                     repo.beginReview(account, id)
                     repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Updated offline", emptyMap()))
                     request
                 }
                 database(name).useDatabase { db ->
                     val repo = ExecutionRepository(db, clock)
+                    assertEquals(7.0, repo.read(account, id)?.progress?.sessionRpe)
                     server.enqueue(ack("accepted"))
                     server.enqueue(ack("edited"))
                     assertEquals(LocalDate.parse(date), WorkoutSync(api, repo).submit(account, id, "token"))
@@ -148,7 +152,8 @@ class WorkoutSyncTest {
             id, account.origin, account.ownerId, "session", date, snapshot, "original",
             state = ExecutionState.paused, elapsedMs = 60_000, startedAtMs = start,
         ).withProgress(WorkoutProgress(reviewing = true, timezone = "UTC")))
-        repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Saved", emptyMap()))
+        repo.saveReview(account, id,
+            WorkoutReviewEdits(emptyMap(), "Saved", emptyMap(), sessionRpe = 7.0))
     }
 
     private fun MockWebServer.request() = checkNotNull(takeRequest(5, TimeUnit.SECONDS))
