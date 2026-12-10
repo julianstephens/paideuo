@@ -40,6 +40,7 @@ interface PaideuoApi {
     suspend fun latestStrengthLoad(
         @Header("Authorization") token: String,
         @Query("exercise") exercise: String,
+        @Query("exerciseId") exerciseId: String?,
         @Query("before") before: String,
         @Query("excludeSession") excludeSession: String,
     ): JsonObject
