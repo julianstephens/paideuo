@@ -104,7 +104,12 @@ internal fun StrengthWorkspace(
             WorkoutScreenTitle("Record set", component.name, "Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""))
             PaideuoPanel(highlighted = true) {
                 PaideuoStatus("Prescribed")
-                Text(prescribed, style = MaterialTheme.typography.titleMedium)
+                Text(prescribed, style = MaterialTheme.typography.titleLarge)
+                component.targets?.restSeconds?.takeIf { it > 0 }?.let {
+                    Text("Rest after set: ${formatSeconds(kotlin.math.ceil(it).toLong())}",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
             Text("Your result", style = MaterialTheme.typography.titleLarge)
             PaideuoPanel {
