@@ -145,6 +145,7 @@ internal fun WorkoutReviewScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewResults(
     execution: WorkoutExecution,
