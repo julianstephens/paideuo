@@ -26,6 +26,39 @@ internal data class ObservationDraft(
     val talk: String? = null,
 )
 
+/**
+ * The same protocol-gated payload validation backs both save buttons. Invalid or missing
+ * values never become zeros, and the cue's persisted timing and section stay unchanged.
+ */
+internal fun ObservationDraft.payload(prompt: MeasurementPrompt): JsonObject? {
+    val power = watts.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
+    val cadence = rpm.decimalOrNull()?.takeIf { it in 0.0..1_000.0 }
+    val level = resistance.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
+    if (prompt.cue.power && watts.isNotBlank() && power == null) return null
+    if (prompt.cue.bikeFields && rpm.isNotBlank() && cadence == null) return null
+    if (prompt.cue.bikeFields && resistance.isNotBlank() && level == null) return null
+    if (talk != null && talk !in listOf("POS", "EQ", "NEG")) return null
+    val wattValue = power.takeIf { prompt.cue.power }
+    val cadenceValue = cadence.takeIf { prompt.cue.bikeFields }
+    val resistanceValue = level.takeIf { prompt.cue.bikeFields }
+    val talkValue = talk.takeIf { prompt.cue.talk }
+    if (wattValue == null && cadenceValue == null && resistanceValue == null && talkValue == null) return null
+    return buildJsonObject {
+        put("componentKey", prompt.componentKey)
+        put("sectionStartedAt", prompt.sectionStartMs)
+        put("sectionId", prompt.sectionId)
+        put("elapsedSeconds", prompt.elapsedSeconds)
+        if (prompt.cueSeconds > 0) put("cueSeconds", prompt.cueSeconds)
+        prompt.cue.bout?.let { put("bout", it) }
+        prompt.cue.minute?.let { put("minute", it) }
+        prompt.cue.phase?.let { put("phase", it) }
+        wattValue?.let { put("watts", it) }
+        talkValue?.let { put("talk", it) }
+        cadenceValue?.let { put("rpm", it) }
+        resistanceValue?.let { put("resistance", it) }
+    }
+}
+
 /** Shared observation editor for the standard and focused timer layouts. */
 @Composable
 internal fun WorkoutObservationEntry(
@@ -35,6 +68,7 @@ internal fun WorkoutObservationEntry(
     draft: ObservationDraft,
     onDraft: (ObservationDraft) -> Unit,
     onSave: (JsonObject) -> Unit,
+    showSaveButton: Boolean = true,
 ) {
         val watts = draft.watts
         val rpm = draft.rpm
@@ -92,21 +126,12 @@ internal fun WorkoutObservationEntry(
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            WorkoutPrimaryButton("Save observation", enabled = !busy && !invalid && available, icon = PaideuoIcon.Check) {
-                onSave(buildJsonObject {
-                    put("componentKey", prompt.componentKey)
-                    put("sectionStartedAt", prompt.sectionStartMs)
-                    put("sectionId", prompt.sectionId)
-                    put("elapsedSeconds", prompt.elapsedSeconds)
-                    if (prompt.cueSeconds > 0) put("cueSeconds", prompt.cueSeconds)
-                    prompt.cue.bout?.let { put("bout", it) }
-                    prompt.cue.minute?.let { put("minute", it) }
-                    prompt.cue.phase?.let { put("phase", it) }
-                    power?.let { put("watts", it) }
-                    talk?.let { put("talk", it) }
-                    cadence?.let { put("rpm", it) }
-                    bikeResistance?.let { put("resistance", it) }
-                })
+            if (showSaveButton) {
+                val payload = draft.payload(prompt)
+                WorkoutPrimaryButton("Save observation", enabled = !busy && payload != null,
+                    icon = PaideuoIcon.Check) {
+                    payload?.let(onSave)
+                }
             }
         }
 }
