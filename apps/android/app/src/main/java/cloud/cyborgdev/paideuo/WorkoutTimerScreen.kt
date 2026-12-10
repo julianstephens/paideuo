@@ -363,6 +363,30 @@ internal fun WorkoutTimerScreen(
                         }
                     }
                 }
+                if (component.samplingProtocol?.kind?.value == "cycling_benchmark") {
+                    var editingBenchmark by rememberSaveable(execution.id, position) { mutableStateOf(false) }
+                    val benchmark = result.benchmark
+                    PaideuoPanel {
+                        Text("Cycling benchmark", style = MaterialTheme.typography.titleLarge)
+                        if (benchmark == null) {
+                            Text("Record the bike, resistance, target cadence and result for comparable attempts.")
+                        } else {
+                            Text("${benchmark.bike} · resistance ${benchmark.resistance.targetNumber()} · ${benchmark.targetRpm.targetNumber()} RPM target")
+                            benchmark.durationSeconds?.let { Text("Duration · ${formatSeconds(it)}") }
+                            benchmark.consoleWatts?.let { Text("Console power · ${it.targetNumber()} W") }
+                            benchmark.effort?.let { Text("Benchmark RPE · ${it.targetNumber()}") }
+                        }
+                        WorkoutSecondaryButton(if (benchmark == null) "Record benchmark" else "Edit benchmark",
+                            enabled = !busy) { editingBenchmark = !editingBenchmark }
+                    }
+                    if (editingBenchmark) {
+                        WorkoutBenchmarkEditor(benchmark, sectionMs, busy,
+                            onSave = { value ->
+                                planner.saveBenchmark(execution, position, value) { editingBenchmark = false }
+                            },
+                            onCancel = { editingBenchmark = false })
+                    }
+                }
                 if (component.instructions.isNotBlank() && !showsTimer) PaideuoPanel(bordered = false) {
                     Text("Instructions", style = MaterialTheme.typography.titleLarge)
                     Text(component.instructions, color = MaterialTheme.colorScheme.onSurfaceVariant,
