@@ -473,11 +473,33 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         val restUntil = component.targets?.restSeconds?.takeIf { !complete && it > 0 }
             ?.let { elapsed + (it * 1000).toLong() }
         val status = if (complete) ComponentStatus.Complete else ComponentStatus.Pending
+        val updatedComponents = progress.components + (position to updated.copy(
+            status = status, draft = null,
+            autoCompleted = result.autoCompleted || (reachedTarget && result.status == ComponentStatus.Pending),
+        ))
+        val nextPosition = if (complete) nextPendingComponent(
+            execution.prescription.components.size, position, updatedComponents,
+        ) else null
+        if (nextPosition != null && execution.state == ExecutionState.active &&
+            !execution.prescription.components[nextPosition].explicitTimer) {
+            insertComponentSection(execution, nextPosition, now)
+        }
         dao.update(execution.withProgress(progress.copy(
-            selected = position, components = progress.components + (position to updated.copy(status = status, draft = null,
-                autoCompleted = result.autoCompleted || (reachedTarget && result.status == ComponentStatus.Pending))),
+            selected = nextPosition ?: position,
+            components = updatedComponents,
             restUntilMs = restUntil,
         )))
+    }
+
+    /**
+     * Advance only to the next unfinished component in prescription order.
+     * Never interpret "finish exercise" as evidence that missing sets were performed.
+     * Returning null leaves the final component selected so Review workout remains explicit.
+     */
+    private fun nextPendingComponent(
+        count: Int, current: Int, progress: Map<Int, ComponentProgress>,
+    ): Int? = ((current + 1) until count).firstOrNull {
+        (progress[it]?.status ?: ComponentStatus.Pending) == ComponentStatus.Pending
     }
 
     internal suspend fun endRest(account: ExecutionAccount, id: String) = database.withTransaction {
@@ -494,9 +516,16 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             val result = progress.component(position)
             if (result.status == ComponentStatus.Skipped) return@withTransaction
             section?.let { stop(it, execution, clock.now()) }
+            val nextProgress = progress.components + (position to result.copy(
+                status = ComponentStatus.Complete, draft = null, autoCompleted = false,
+            ))
+            val nextPosition = nextPendingComponent(execution.prescription.components.size, position, nextProgress)
+            if (nextPosition != null && !execution.prescription.components[nextPosition].explicitTimer) {
+                insertComponentSection(execution, nextPosition, clock.now())
+            }
             dao.update(execution.withProgress(progress.copy(
-                selected = position,
-                components = progress.components + (position to result.copy(status = ComponentStatus.Complete, draft = null, autoCompleted = false)),
+                selected = nextPosition ?: position,
+                components = nextProgress,
                 restUntilMs = null,
             )))
         }
