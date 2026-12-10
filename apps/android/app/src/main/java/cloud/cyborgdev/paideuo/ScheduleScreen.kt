@@ -209,7 +209,10 @@ internal fun TodayScreen(
             if (state.error) item(key = "today-schedule-error") {
                 val message = if (state.workouts.isEmpty()) "Could not load the schedule."
                     else "Showing saved schedule. Refresh failed."
-                Text(message, color = MaterialTheme.colorScheme.error)
+                PaideuoPanel {
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                    WorkoutSecondaryButton("Retry schedule") { onDate(state.date) }
+                }
             }
             if (summary.restOnly) {
                 item(key = "today-rest") {
@@ -220,7 +223,12 @@ internal fun TodayScreen(
                     summary.history.isEmpty() && summary.recovery.isEmpty() && summary.openWorkout?.scheduledDate != date
                 ) {
                     item(key = "today-empty") {
-                        PaideuoPanel { Text("No workouts scheduled.", style = MaterialTheme.typography.titleLarge) }
+                        PaideuoPanel {
+                            Text("No workouts scheduled.", style = MaterialTheme.typography.titleLarge)
+                            Text("Choose another day, or refresh to check for new training sessions.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            WorkoutSecondaryButton("Refresh schedule") { onDate(state.date) }
+                        }
                     }
                 }
                 summary.featured?.let { featured ->
