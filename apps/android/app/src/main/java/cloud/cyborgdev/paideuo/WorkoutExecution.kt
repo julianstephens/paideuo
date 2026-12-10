@@ -24,6 +24,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.doubleOrNull
 
 @Suppress("EnumEntryName")
 enum class ExecutionState { ready, active, paused, finished, synced }
@@ -300,6 +301,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     fun observedSections(account: ExecutionAccount, id: String) =
         dao.observeSections(account.origin, account.ownerId, id)
 
+    fun observedMeasurements(account: ExecutionAccount, id: String) =
+        dao.observeMeasurements(account.origin, account.ownerId, id)
+
     fun measurementIds(account: ExecutionAccount, id: String) =
         dao.observeMeasurements(account.origin, account.ownerId, id).map { records ->
             records.flatMap { record -> listOfNotNull(record.id, legacyCyclingSlot(record)) }.distinct()
@@ -516,6 +520,20 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         dao.update(execution.withProgress(progress.copy(components = progress.components + (position to result))))
     }
 
+    internal suspend fun saveBenchmark(account: ExecutionAccount, id: String, position: Int, result: BenchmarkResult) =
+        database.withTransaction {
+            val execution = requireOpenExecution(account, id)
+            val component = execution.prescription.components.getOrNull(position)
+            check(component?.samplingProtocol?.kind?.value == "cycling_benchmark") {
+                "Only cycling benchmark components accept benchmark results."
+            }
+            check(result.isValid()) { "Enter a valid bike, resistance, target cadence and benchmark result." }
+            val progress = execution.progress
+            dao.update(execution.withProgress(progress.copy(
+                components = progress.components + (position to progress.component(position).copy(benchmark = result)),
+            )))
+        }
+
     internal suspend fun beginReview(account: ExecutionAccount, id: String) = database.withTransaction {
         val execution = requireExecution(account, id)
         if (execution.progress.reviewing) return@withTransaction
@@ -701,6 +719,37 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             dao.pending(id).firstOrNull { legacyCyclingSlot(it) == eventId }?.let { return@withTransaction it }
         }
         PendingMeasurement(id, eventId, capturedAtMs, type, payload, pending = true).also { dao.insert(it) }
+    }
+
+    suspend fun correctMeasurement(
+        account: ExecutionAccount, id: String, eventId: String, payload: JsonObject,
+    ) = database.withTransaction {
+        val execution = requireOpenExecution(account, id)
+        val original = checkNotNull(dao.measurement(execution.id, eventId)) { "Observation not found." }
+        check(original.type == "aerobic_sample") { "Only aerobic observations can be edited." }
+        val prior = checkNotNull(original.payload as? JsonObject)
+        val editable = setOf("watts", "rpm", "resistance", "talk")
+        check((prior.keys - editable).all { prior[it] == payload[it] }) {
+            "Observation timing and component attribution cannot be edited."
+        }
+        check((payload.keys - editable).all { it in prior.keys }) {
+            "Observation timing and component attribution cannot be edited."
+        }
+        fun numeric(field: String, max: Double) {
+            payload[field]?.let { value ->
+                val number = (value as? kotlinx.serialization.json.JsonPrimitive)?.doubleOrNull
+                check(number != null && number.isFinite() && number in 0.0..max) { "Invalid $field." }
+            }
+        }
+        numeric("watts", 10_000.0)
+        numeric("rpm", 1_000.0)
+        numeric("resistance", 10_000.0)
+        payload["talk"]?.let {
+            val value = (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+            check(value in listOf("POS", "EQ", "NEG")) { "Invalid talk test." }
+        }
+        check(editable.any { payload[it] != null }) { "Keep at least one observation value." }
+        dao.update(original.copy(payload = payload, pending = true))
     }
 
     suspend fun sections(account: ExecutionAccount, id: String): List<TimerSection> =

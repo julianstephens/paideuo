@@ -159,6 +159,9 @@ internal class PlannerViewModel(
     internal fun observedSections(ownerId: String, id: String) =
         executions.observedSections(ExecutionAccount(origin, ownerId), id)
 
+    fun observedMeasurements(ownerId: String, id: String) =
+        executions.observedMeasurements(ExecutionAccount(origin, ownerId), id)
+
     fun measurementIds(ownerId: String, id: String) =
         executions.measurementIds(ExecutionAccount(origin, ownerId), id)
 
@@ -241,6 +244,13 @@ internal class PlannerViewModel(
         done()
     }
 
+    internal fun saveBenchmark(
+        execution: WorkoutExecution, position: Int, result: BenchmarkResult, done: () -> Unit,
+    ) = executeWorkoutAction(execution.sessionId) {
+        executions.saveBenchmark(it, execution.id, position, result)
+        done()
+    }
+
     internal fun endRest(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) { executions.endRest(it, execution.id) }
 
@@ -287,6 +297,12 @@ internal class PlannerViewModel(
 
     internal fun acceptSyncConflict(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) { executions.acceptSyncConflict(it, execution.id) }
+
+    fun correctMeasurement(execution: WorkoutExecution, eventId: String, payload: JsonObject, done: () -> Unit) =
+        executeWorkoutAction(execution.sessionId) { account ->
+            executions.correctMeasurement(account, execution.id, eventId, payload)
+            done()
+        }
 
     fun saveMeasurement(execution: WorkoutExecution, eventId: String, payload: JsonObject) =
         executeWorkoutAction(execution.sessionId) { account ->

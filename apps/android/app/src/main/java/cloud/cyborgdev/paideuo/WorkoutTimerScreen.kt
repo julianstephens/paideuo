@@ -47,7 +47,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.Locale
 
-private data class MeasurementPrompt(
+internal data class MeasurementPrompt(
     val eventId: String,
     val sectionId: String,
     val cue: MeasurementCue,
@@ -130,11 +130,15 @@ internal fun WorkoutTimerScreen(
         }.distinctBy { it.eventId }
     } else emptyList()
     var manualPrompt by remember(execution.id, position) { mutableStateOf<MeasurementPrompt?>(null) }
+    var showFocusMode by rememberSaveable(execution.id, position) { mutableStateOf(false) }
+    var showObservationHistory by rememberSaveable(execution.id, position) { mutableStateOf(false) }
     var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
     var dismissed by rememberSaveable(execution.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(due?.eventId, savedIds, currentSection?.id, active, overview) {
-        if (!active || prompt?.sectionId != currentSection?.id) prompt = null
+        // Pausing must not discard an in-progress observation. The same Room section
+        // stays current until it is stopped or another component is selected.
+        if (prompt?.sectionId != currentSection?.id) prompt = null
         val saved = savedIds ?: return@LaunchedEffect
         if (prompt?.eventId?.let(saved::contains) == true) prompt = null
         if (!overview && prompt == null && due != null && due.eventId != dismissed && due.eventId !in saved) {
@@ -176,18 +180,87 @@ internal fun WorkoutTimerScreen(
         return
     }
 
+    if (showObservationHistory && component != null && key != null) {
+        WorkoutObservationHistory(
+            execution = execution,
+            componentKey = key,
+            opportunities = opportunities,
+            recordedEventIds = savedIds?.toSet(),
+            planner = planner,
+            busy = busy,
+            error = action?.error,
+            onRecover = {
+                manualPrompt = it
+                showObservationHistory = false
+            },
+            onBack = { showObservationHistory = false },
+        )
+        return
+    }
+
     val measurement = manualPrompt ?: prompt
+    var observationDraftJson by rememberSaveable(execution.id, position, measurement?.eventId) {
+        mutableStateOf("{}")
+    }
+    val observationDraft = remember(observationDraftJson) {
+        apiJson.decodeFromString<ObservationDraft>(observationDraftJson)
+    }
+    val onObservationDraft: (ObservationDraft) -> Unit = {
+        observationDraftJson = apiJson.encodeToString(it)
+    }
+    val dismissMeasurement = {
+        measurement?.let { dismissed = it.eventId }
+        prompt = null
+        manualPrompt = null
+    }
+    LaunchedEffect(measurement?.eventId, savedIds) {
+        if (measurement != null && savedIds?.contains(measurement.eventId) == true) {
+            dismissMeasurement()
+        }
+    }
+
+    if (showFocusMode && component?.explicitTimer == true &&
+        progress.component(position).status == ComponentStatus.Pending
+    ) {
+        val captured = opportunities.count { savedIds?.contains(it.eventId) == true }
+        val outstanding = opportunities.count { savedIds?.contains(it.eventId) == false }
+        TimedComponentFocusScreen(
+            component = component,
+            result = progress.component(position),
+            phases = cues?.phases.orEmpty(),
+            sectionMs = sectionMs,
+            active = active,
+            busy = busy,
+            error = action?.error,
+            observation = measurement,
+            observationDraft = observationDraft,
+            onObservationDraft = onObservationDraft,
+            captured = captured,
+            outstanding = outstanding,
+            onMinimize = { showFocusMode = false },
+            onStart = { planner.startComponent(execution, position) },
+            onPause = {
+                planner.changeExecution(execution.sessionId, execution.id, ExecutionState.paused, execution.scheduledDate)
+            },
+            onResume = {
+                planner.changeExecution(execution.sessionId, execution.id, ExecutionState.active, execution.scheduledDate)
+            },
+            onStop = { planner.stopComponent(execution, position) },
+            onComplete = { planner.completeComponent(execution, position) },
+            onDismissCue = dismissMeasurement,
+            onSaveCue = { payload ->
+                measurement?.let { planner.saveMeasurement(execution, it.eventId, payload) }
+            },
+            onHistory = { showObservationHistory = true },
+            onSaveBenchmark = { benchmark, done -> planner.saveBenchmark(execution, position, benchmark, done) },
+            onSaveActual = { actual, done -> planner.updateComponent(execution, position, actual, done) },
+        )
+        return
+    }
+
     if (measurement != null) {
-        val skip = {
-            dismissed = measurement.eventId
-            prompt = null
-            manualPrompt = null
-        }
-        LaunchedEffect(measurement.eventId, savedIds) {
-            if (savedIds?.contains(measurement.eventId) == true) skip()
-        }
-        BackHandler(enabled = !busy, onBack = { skip() })
-        MeasurementScreen(measurement, busy, action?.error, { skip() }) { payload ->
+        BackHandler(enabled = !busy, onBack = dismissMeasurement)
+        MeasurementScreen(measurement, busy, action?.error, observationDraft, onObservationDraft, dismissMeasurement) { payload ->
             planner.saveMeasurement(execution, measurement.eventId, payload)
         }
         return
@@ -328,6 +401,9 @@ internal fun WorkoutTimerScreen(
                     result.status == ComponentStatus.Skipped ->
                         Text("Skipped", style = MaterialTheme.typography.titleMedium)
                     component.explicitTimer -> {
+                        WorkoutSecondaryButton("Fullscreen focus mode", enabled = !busy) {
+                            showFocusMode = true
+                        }
                         TimedControls(component, cues?.phases.orEmpty(), sectionMs) {
                             if (sectionMs != null) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,6 +419,30 @@ internal fun WorkoutTimerScreen(
                                 }
                             }
                         }
+                    }
+                }
+                if (component.samplingProtocol?.kind?.value == "cycling_benchmark") {
+                    var editingBenchmark by rememberSaveable(execution.id, position) { mutableStateOf(false) }
+                    val benchmark = result.benchmark
+                    PaideuoPanel {
+                        Text("Cycling benchmark", style = MaterialTheme.typography.titleLarge)
+                        if (benchmark == null) {
+                            Text("Record the bike, resistance, target cadence and result for comparable attempts.")
+                        } else {
+                            Text("${benchmark.bike} · resistance ${benchmark.resistance.targetNumber()} · ${benchmark.targetRpm.targetNumber()} RPM target")
+                            benchmark.durationSeconds?.let { Text("Duration · ${formatSeconds(it)}") }
+                            benchmark.consoleWatts?.let { Text("Console power · ${it.targetNumber()} W") }
+                            benchmark.effort?.let { Text("Benchmark RPE · ${it.targetNumber()}") }
+                        }
+                        WorkoutSecondaryButton(if (benchmark == null) "Record benchmark" else "Edit benchmark",
+                            enabled = !busy) { editingBenchmark = !editingBenchmark }
+                    }
+                    if (editingBenchmark) {
+                        WorkoutBenchmarkEditor(benchmark, sectionMs, busy,
+                            onSave = { value ->
+                                planner.saveBenchmark(execution, position, value) { editingBenchmark = false }
+                            },
+                            onCancel = { editingBenchmark = false })
                     }
                 }
                 if (component.instructions.isNotBlank() && !showsTimer) PaideuoPanel(bordered = false) {
@@ -383,9 +483,12 @@ internal fun WorkoutTimerScreen(
                     var showOpportunities by rememberSaveable { mutableStateOf(false) }
                     val open = opportunities.filter { savedIds?.contains(it.eventId) == false }
                     val captured = opportunities.count { savedIds?.contains(it.eventId) == true }
-                    if (captured > 0) PaideuoPanel {
-                        Text("Captured observations", style = MaterialTheme.typography.titleMedium)
-                        Text("$captured scheduled observations saved", color = PaideuoPale)
+                    PaideuoPanel {
+                        Text("Observations", style = MaterialTheme.typography.titleMedium)
+                        Text("$captured scheduled saved · ${open.size} outstanding", color = PaideuoPale)
+                        WorkoutSecondaryButton("Observation history", enabled = !busy) {
+                            showObservationHistory = true
+                        }
                     }
                     if (open.isNotEmpty()) {
                         WorkoutSecondaryButton(
@@ -451,89 +554,29 @@ private fun MeasurementScreen(
     prompt: MeasurementPrompt,
     busy: Boolean,
     error: String?,
+    draft: ObservationDraft,
+    onDraft: (ObservationDraft) -> Unit,
     onSkip: () -> Unit,
     onSave: (JsonObject) -> Unit,
 ) {
-    var watts by rememberSaveable(prompt.eventId) { mutableStateOf("") }
-    var rpm by rememberSaveable(prompt.eventId) { mutableStateOf("") }
-    var resistance by rememberSaveable(prompt.eventId) { mutableStateOf("") }
-    val cadence = rpm.decimalOrNull()?.takeIf { it in 0.0..1000.0 }
-    val bikeResistance = resistance.decimalOrNull()?.takeIf { it in 0.0..10000.0 }
-    val invalidBike = (rpm.isNotBlank() && cadence == null) || (resistance.isNotBlank() && bikeResistance == null)
-    val bikeFields = prompt.cue.bikeFields
-    var talk by rememberSaveable(prompt.eventId) { mutableStateOf<String?>(null) }
-    val power = watts.decimalOrNull()?.takeIf { it in 0.0..10_000.0 }
-    val invalidWatts = watts.isNotBlank() && power == null
     PaideuoScreen(
         header = { PaideuoHeader("Skip", onSkip, enabled = !busy) },
         contentSpacing = 18.dp,
         footer = {
-            WorkoutPrimaryButton("Save observation",
-                !busy && !invalidWatts && !invalidBike &&
-                    (power != null || talk != null || cadence != null || bikeResistance != null),
-                icon = PaideuoIcon.Check,
-            ) {
-                onSave(buildJsonObject {
-                    put("componentKey", prompt.componentKey)
-                    put("sectionStartedAt", prompt.sectionStartMs)
-                    put("sectionId", prompt.sectionId)
-                    put("elapsedSeconds", prompt.elapsedSeconds)
-                    if (prompt.cueSeconds > 0) put("cueSeconds", prompt.cueSeconds)
-                    prompt.cue.bout?.let { put("bout", it) }
-                    prompt.cue.minute?.let { put("minute", it) }
-                    prompt.cue.phase?.let { put("phase", it) }
-                    power?.let { put("watts", it) }
-                    talk?.let { put("talk", it) }
-                    cadence?.let { put("rpm", it) }
-                    bikeResistance?.let { put("resistance", it) }
-                })
+            val payload = draft.payload(prompt)
+            WorkoutPrimaryButton("Save observation", enabled = !busy && payload != null,
+                icon = PaideuoIcon.Check) {
+                payload?.let(onSave)
             }
         },
     ) {
-        val timing = listOfNotNull(prompt.cue.bout?.let { "Interval $it" },
-            prompt.cue.minute?.let { "Minute $it" }, formatSeconds(prompt.elapsedSeconds)).joinToString(" · ")
+        val timing = listOfNotNull(
+            prompt.cue.bout?.let { "Interval $it" },
+            prompt.cue.minute?.let { "Minute $it" },
+            formatSeconds(prompt.elapsedSeconds),
+        ).joinToString(" · ")
         WorkoutScreenTitle("Log observation", prompt.componentName, timing)
-        if (prompt.cue.power || bikeFields) PaideuoPanel {
-            Text("Workload", style = MaterialTheme.typography.titleLarge)
-            Text("Record the values you can measure.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (prompt.cue.power) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LargeIconButton(PaideuoIcon.Minus.drawable, "Decrease watts", enabled = !busy) {
-                        watts = ((power ?: 0.0) - 5).coerceAtLeast(0.0).targetNumber()
-                    }
-                    OutlinedTextField(
-                        value = watts,
-                        onValueChange = { watts = it.take(12) },
-                        modifier = Modifier.weight(1f),
-                        enabled = !busy,
-                        label = { Text("Watts") },
-                        isError = invalidWatts,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                    )
-                    LargeIconButton(PaideuoIcon.Plus.drawable, "Increase watts", enabled = !busy) {
-                        watts = ((power ?: 0.0) + 5).coerceAtMost(10_000.0).targetNumber()
-                    }
-                }
-            }
-            if (bikeFields) {
-                OutlinedTextField(rpm, { rpm = it.take(12) }, label = { Text("Cadence (RPM)") }, enabled = !busy, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), isError = rpm.isNotBlank() && cadence == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(resistance, { resistance = it.take(12) }, label = { Text("Resistance") }, enabled = !busy, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), isError = resistance.isNotBlank() && bikeResistance == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            }
-        }
-        if (prompt.cue.talk) PaideuoPanel {
-            Text("Talk test", style = MaterialTheme.typography.titleLarge)
-            listOf("POS" to "Comfortable", "EQ" to "Borderline", "NEG" to "Difficult").forEach { (value, label) ->
-                PaideuoChoice(label, talk == value, !busy, Modifier.fillMaxWidth()) {
-                    talk = if (talk == value) null else value
-                }
-            }
-        }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        WorkoutObservationEntry(prompt, busy, error, draft, onDraft, onSave, showSaveButton = false)
     }
 }
 

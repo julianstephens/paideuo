@@ -224,6 +224,16 @@ private fun ReviewResults(
                     result.rpe?.let { Text("Component RPE · ${it.targetNumber()}") }
                     if (result.notes.isNotBlank()) Text(result.notes)
                 }
+                result.benchmark?.let { benchmark ->
+                    PaideuoPanel(bordered = false) {
+                        Text("Benchmark result", style = MaterialTheme.typography.titleMedium)
+                        Text("${benchmark.bike} · resistance ${benchmark.resistance.targetNumber()} · target ${benchmark.targetRpm.targetNumber()} RPM")
+                        benchmark.durationSeconds?.let { Text("Duration · ${formatSeconds(it)}") }
+                        benchmark.consoleWatts?.let { Text("Console power · ${it.targetNumber()} W") }
+                        benchmark.consoleRpm?.let { Text("Console cadence · ${it.targetNumber()} RPM") }
+                        benchmark.effort?.let { Text("Benchmark RPE · ${it.targetNumber()}") }
+                    }
+                }
                 result.sets.forEachIndexed { ordinal, original ->
                     val record = result.records[ordinal]
                     val token = "$position:${record.id}"
@@ -300,7 +310,7 @@ private fun SectionDuration(sections: List<TimerSection>, execution: WorkoutExec
 }
 
 @Composable
-private fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boolean, onDraft: (JsonObject?) -> Unit) {
+internal fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boolean, onDraft: (JsonObject?) -> Unit) {
     val payload = sample.payload as? JsonObject ?: return
     val seconds = payload.field("elapsedSeconds")?.toDoubleOrNull()?.toLong()
     val caption = listOfNotNull(

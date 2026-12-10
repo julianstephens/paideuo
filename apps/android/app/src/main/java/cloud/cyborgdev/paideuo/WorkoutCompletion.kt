@@ -70,9 +70,13 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
     check(observations.keys.all { key -> key != null && components.any {
         it.key == key && it.classification?.value == "aerobic" && it.samplingProtocol != null
     } }) { "An aerobic observation has no matching server protocol." }
-    val logs = components.mapNotNull { component ->
-        val samples = observations[component.key] ?: return@mapNotNull null
+    val logs = components.mapIndexedNotNull { position, component ->
+        val benchmark = progress.component(position).benchmark
+        val samples = observations[component.key] ?: if (benchmark != null) emptyList() else return@mapIndexedNotNull null
         val protocol = checkNotNull(component.samplingProtocol)
+        check(benchmark == null || protocol.kind.value == "cycling_benchmark" && benchmark.isValid()) {
+            "Review the cycling benchmark setup and result."
+        }
         val normalized = samples.map { sample ->
             JsonObject(sample.toMutableMap().apply {
                 remove("componentKey")
@@ -103,6 +107,17 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
                 protocol.intervalMinutes?.let { put("intervalMinutes", it) }
             })
             put("samples", JsonArray(normalized))
+            if (benchmark != null) {
+                put("benchmark", buildJsonObject {
+                    put("bike", benchmark.bike)
+                    put("resistance", benchmark.resistance)
+                    put("targetRpm", benchmark.targetRpm)
+                })
+                benchmark.consoleWatts?.let { put("consoleWatts", it) }
+                benchmark.consoleRpm?.let { put("consoleRpm", it) }
+                benchmark.durationSeconds?.let { put("benchmarkSeconds", it) }
+                benchmark.effort?.let { put("benchmarkRpe", it) }
+            }
         }
     }
     val started = checkNotNull(startedAtMs)

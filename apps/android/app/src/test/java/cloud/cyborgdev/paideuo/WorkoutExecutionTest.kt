@@ -626,6 +626,47 @@ class WorkoutExecutionTest {
         }
     }
 
+    @Test
+    fun aerobicCorrectionsRetainOriginalCueAndRemainScopedToTheOwner() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        val original = apiJson.parseToJsonElement(
+            """{"componentKey":"warmup","sectionId":"section-1","cueSeconds":120,"bout":2,"watts":165,"rpm":76}"""
+        ).jsonObject
+        try {
+            val id = database(name).useDatabase { db ->
+                db.workouts().replaceDay(day, listOf(row()))
+                val repository = ExecutionRepository(db) { ExecutionTime(100_000, 50_000, 1) }
+                val execution = repository.open(account, "session", day.date)
+                repository.transition(account, execution.id, ExecutionState.active)
+                repository.record(account, execution.id, "cue:120", 100_000, "aerobic_sample", original)
+                assertEquals(1, repository.observedMeasurements(account, execution.id).first().size)
+                execution.id
+            }
+            database(name).useDatabase { db ->
+                val repository = ExecutionRepository(db) { ExecutionTime(103_000, 53_000, 1) }
+                val correction = JsonObject(original + ("watts" to JsonPrimitive(172)))
+                assertTrue(runCatching {
+                    repository.correctMeasurement(account.copy(ownerId = "other"), id, "cue:120", correction)
+                }.isFailure)
+                assertTrue(runCatching {
+                    repository.correctMeasurement(account, id, "cue:120",
+                        JsonObject(correction + ("cueSeconds" to JsonPrimitive(240))))
+                }.isFailure)
+                assertTrue(runCatching {
+                    repository.correctMeasurement(account, id, "cue:120",
+                        JsonObject(original + ("watts" to JsonPrimitive(-1))))
+                }.isFailure)
+                repository.correctMeasurement(account, id, "cue:120", correction)
+                val updated = repository.pending(account, id).single()
+                assertEquals(correction, updated.payload)
+                assertEquals("cue:120", updated.id)
+                assertTrue(updated.pending)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name)
         .addMigrations(
             SCHEDULE_MIGRATION_1_2, SCHEDULE_MIGRATION_2_3, SCHEDULE_MIGRATION_3_4,
