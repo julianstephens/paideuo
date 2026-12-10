@@ -13,4 +13,5 @@ dist/
 *.pdf
 auth.json
 screenshots/
+!screenshots/mockups/WEB/**
 !scripts/screenshots/
