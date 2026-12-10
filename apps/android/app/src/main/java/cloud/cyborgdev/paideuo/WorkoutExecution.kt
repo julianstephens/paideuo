@@ -620,6 +620,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             if (!progress.reviewing) return@withTransaction
             check(execution.state in listOf(ExecutionState.paused, ExecutionState.finished, ExecutionState.synced))
             check(edits.notes.length <= 10_000) { "Use 10,000 characters or fewer for notes." }
+            check(edits.sessionRpe == null || edits.sessionRpe.isFinite() && edits.sessionRpe in 1.0..10.0) {
+                "Choose a session RPE between 1 and 10, or leave it blank."
+            }
             val positions = execution.prescription.components.indices
             check(edits.components.keys == positions.toSet())
             for ((position, result) in edits.components) {
@@ -652,7 +655,8 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
                         else result.setRecords
                     result.copy(draft = null, setRecords = records)
                 },
-                notes = edits.notes, reviewing = false, restUntilMs = null,
+                notes = edits.notes, sessionRpe = edits.sessionRpe,
+                reviewing = false, restUntilMs = null,
             )))
         }
 
