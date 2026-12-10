@@ -104,6 +104,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     testOptions.unitTests.isIncludeAndroidResources = true
+
+}
+
+
+// Robolectric fetches Android runtime jars outside Gradle's dependency resolver.
+// The default repo1.maven.org URL can rate-limit fresh CI runners, failing all
+// Robolectric class initializers before any assertions execute.
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
 }
 
 // This task is part of assembleRelease, bundleRelease and aggregate assemble builds,
