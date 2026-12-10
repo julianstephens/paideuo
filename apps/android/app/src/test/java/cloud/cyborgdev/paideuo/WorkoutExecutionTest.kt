@@ -461,9 +461,9 @@ class WorkoutExecutionTest {
             "title":"Gym session","sessionType":"strength","description":"","notes":"",
             "plannedDurationMin":30,"plannedIntensity":null,
             "components":[
-                {"key":"pull","name":"Pull-ups","classification":"strength","instructions":"","durationMin":null,
+                {"key":"pull","name":"Pull-ups","classification":"strength","instructions":"","durationMin":null,"durationMin":null,
                  "targets":{"sets":2,"reps":"5"}},
-                {"key":"squat","name":"Squats","classification":"strength","instructions":"","durationMin":null,
+                {"key":"squat","name":"Squats","classification":"strength","instructions":"","durationMin":null,"durationMin":null,
                  "targets":{"sets":2,"reps":"5"}}
             ]
         }"""
@@ -504,7 +504,7 @@ class WorkoutExecutionTest {
             "title":"Gym session","sessionType":"strength","description":"","notes":"",
             "plannedDurationMin":30,"plannedIntensity":null,
             "components":[
-                {"key":"pull","name":"Pull-ups","classification":"strength","instructions":"","durationMin":null,
+                {"key":"pull","name":"Pull-ups","classification":"strength","instructions":"","durationMin":null,"durationMin":null,
                  "targets":{"sets":2,"reps":"5"}},
                 {"key":"cycle","name":"Bike","classification":"aerobic","instructions":"","durationMin":10}
             ]
