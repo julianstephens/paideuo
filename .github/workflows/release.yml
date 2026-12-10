@@ -33,6 +33,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
 
       - name: Detect web changes
         id: detect
@@ -283,7 +285,7 @@ jobs:
       - name: Merge Paideuo collections into shared PocketBase
         if: steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
         env:
-          PB_SCHEMA_URL: https://paideuo.cyborgdev.cloud
+          PB_SCHEMA_URL: https://pocketbase.cyborgdev.cloud
           PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
           PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
         run: |

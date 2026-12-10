@@ -1,3 +1,7 @@
+## v0.13.1
+
+- Fix bug in web deployment pipeline
+
 ## v0.13.0
 
 - Add exercise library and migration utilities
