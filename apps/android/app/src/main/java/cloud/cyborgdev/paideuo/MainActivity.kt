@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private var notificationWorkout by mutableStateOf<String?>(null)
+    private var notificationCheckIn by mutableStateOf(false)
 
     private val planner by viewModels<PlannerViewModel> {
         viewModelFactory {
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         notificationWorkout = if (savedInstanceState == null) workoutFrom(intent)
             else savedInstanceState.getString(WORKOUT_EXECUTION_ID)
+        notificationCheckIn = if (savedInstanceState == null) intent.action == OPEN_DAILY_CHECK_IN
+            else savedInstanceState.getBoolean(OPEN_DAILY_CHECK_IN, false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -97,7 +100,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             PaideuoTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Planner(planner, notificationWorkout) { notificationWorkout = null }
+                    Planner(planner, notificationWorkout, notificationCheckIn,
+                        onNotificationOpened = {
+                            notificationWorkout = null
+                            notificationCheckIn = false
+                        })
                 }
             }
         }
@@ -106,11 +113,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         notificationWorkout = workoutFrom(intent)
+        notificationCheckIn = intent.action == OPEN_DAILY_CHECK_IN
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(WORKOUT_EXECUTION_ID, notificationWorkout)
+        outState.putBoolean(OPEN_DAILY_CHECK_IN, notificationCheckIn)
     }
 
     private fun workoutFrom(intent: Intent): String? = intent.data?.schemeSpecificPart
@@ -118,7 +127,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onNotificationOpened: () -> Unit) {
+private fun Planner(
+    planner: PlannerViewModel, notificationWorkout: String?,
+    notificationCheckIn: Boolean, onNotificationOpened: () -> Unit,
+) {
     val session by planner.session.collectAsStateWithLifecycle()
     val contentPadding = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)
     Column(
@@ -136,7 +148,7 @@ private fun Planner(planner: PlannerViewModel, notificationWorkout: String?, onN
             }
             is SessionState.SignedOut -> SignIn(auth, planner::signIn)
             is SessionState.SignedIn -> key(auth.navigationId) {
-                Train(planner, auth.ownerId, notificationWorkout, onNotificationOpened)
+                Train(planner, auth.ownerId, notificationWorkout, notificationCheckIn, onNotificationOpened)
             }
         }
     }
@@ -147,6 +159,7 @@ private fun Train(
     planner: PlannerViewModel,
     ownerId: String,
     notificationWorkout: String?,
+    notificationCheckIn: Boolean,
     onNotificationOpened: () -> Unit,
 ) {
     val unfinishedFlow = remember(ownerId) { planner.unfinished(ownerId) }
@@ -166,6 +179,15 @@ private fun Train(
     val currentEntry by nav.currentBackStackEntryAsState()
     val route = currentEntry?.destination?.route
     val selectedTab = TrainTab.entries.firstOrNull { it.route == route } ?: TrainTab.Today
+    val reminderContext = LocalContext.current
+    LaunchedEffect(ownerId) { CheckInReminders.activate(reminderContext, ownerId) }
+    LaunchedEffect(ownerId, notificationCheckIn) {
+        if (notificationCheckIn) {
+            planner.load(LocalDate.now())
+            nav.selectTrainTab(TrainTab.CheckIn)
+            onNotificationOpened()
+        }
+    }
 
     LaunchedEffect(ownerId, notificationWorkout) {
         val requested = notificationWorkout ?: return@LaunchedEffect
@@ -181,7 +203,8 @@ private fun Train(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (route != WORKOUT_ROUTE && route != MEAL_FORM_ROUTE && route != TrainTab.Measure.route) TrainNavigationBar(selectedTab, nav::selectTrainTab)
+            if (route != WORKOUT_ROUTE && route != MEAL_FORM_ROUTE &&
+                route != TrainTab.Measure.route && route != SETTINGS_ROUTE) TrainNavigationBar(selectedTab, nav::selectTrainTab)
         },
     ) { padding ->
         NavHost(
@@ -198,12 +221,21 @@ private fun Train(
                     unfinished = unfinished,
                     executions = executions,
                     onDate = planner::load,
-                    onSignOut = planner::signOut,
+                    onSignOut = {
+                        CheckInReminders.deactivate(reminderContext)
+                        planner.signOut()
+                    },
+                    onSettings = { nav.navigate(SETTINGS_ROUTE) },
                     onWorkout = nav::openTrainWorkout,
                     onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
                     onTab = nav::selectTrainTab,
                     onLogMeal = { nav.openMealForm(schedule.date, MealFormAction.Add, MealKind.Logged) },
                 )
+            }
+            composable(SETTINGS_ROUTE) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+                    PaideuoSettingsScreen(ownerId) { nav.popBackStack() }
+                }
             }
             composable(TrainTab.Meals.route) {
                 MealsScreen(
