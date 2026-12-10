@@ -1,3 +1,7 @@
+## v0.12.2
+
+- Fix ui bugs
+
 ## v0.12.1
 
 - Fix bug with android APK signing configuratiion
