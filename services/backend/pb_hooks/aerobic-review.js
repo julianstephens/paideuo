@@ -3,6 +3,8 @@ const { cyclingWorkDurations } = require("./aerobic-measurements.cjs");
 const { completionCollection, completionData, ownerFilter } = require("./calendar-sessions.js");
 const { workoutWindow } = require("./google-health-workout-check.js");
 const recordings = require("./google-health-recordings.js");
+const local = require("./health-connect-recordings.js");
+const { select } = require("./health-recording-selection.js");
 const { currentRanges } = require("./heart-rate-component-ranges.js");
 
 const benchmarkHistory = (db, owner, through) => {
@@ -38,9 +40,14 @@ const workOffset = (component) => {
 const benchmarkResult = (db, owner, attempt) => {
   const { sessionId, completion, log } = attempt;
   const window = workoutWindow(db, sessionId, owner, false);
-  const recording = window && recordings.read(db, owner, sessionId, window.exerciseId);
+  const chosen = window && select(
+    local.read(db, owner, sessionId),
+    recordings.read(db, owner, sessionId, window.exerciseId),
+    window,
+  );
+  const recording = chosen && !chosen.stale ? chosen.recording : null;
   let heartRate = null;
-  if (recording && !recordings.metadata(recording, window).stale) {
+  if (recording) {
     const { ownSession } = require("./calendar-sessions.js");
     const snapshot = JSON.parse(
       ownSession(db, sessionId, owner).getString("prescription_snapshot"),

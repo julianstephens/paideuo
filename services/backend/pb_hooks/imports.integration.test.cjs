@@ -7263,6 +7263,25 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
     assert.equal(recording.provider, "health-connect");
     assert.deepEqual(recording.series[0].samples, [[start + 1000, 120], [start + 2000, 130]]);
     assertResponse("/api/paideuo/v1/google-health/workouts/{id}/recording", "GET", 200, recording);
+    // A Health Connect-only recording must support range attribution through the same
+    // selected recording GET path (previously range context only read Google Health).
+    const rangesPath = `/api/paideuo/v1/google-health/workouts/${id}/component-ranges`;
+    const emptyRanges = await athlete.send(rangesPath);
+    assert.equal(emptyRanges.current, true);
+    assert.deepEqual(emptyRanges.basis, { startedAt: start, stoppedAt: stop, exerciseId: null });
+    const rangesSaved = await athlete.send(rangesPath, {
+      method: "PATCH",
+      body: {
+        action: "save", basis: emptyRanges.basis, revision: null, ranges: [],
+      },
+    });
+    assert.equal(rangesSaved.saved.ranges.length, 0);
+    assert.ok(rangesSaved.saved.revision);
+    await assert.rejects(athlete.send(rangesPath, {
+      method: "PATCH",
+      body: { action: "save", basis: emptyRanges.basis, revision: null, ranges: [] },
+    }), { status: 409 });
+    await assert.rejects(stranger.send(rangesPath), { status: 404 });
     const richer = {
       ...payload,
       sources: [{ ...payload.sources[0], samples: [[start + 1000, 120], [start + 2000, 130], [start + 3000, 125]] }],

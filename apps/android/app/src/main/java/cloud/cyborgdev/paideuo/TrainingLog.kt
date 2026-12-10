@@ -98,6 +98,15 @@ internal class TrainingLog(
         }
     }
 
+    suspend fun heartRateRecording(ownerId: String, sessionId: String) =
+        authorized(ownerId) { api.heartRateRecording(it, sessionId) }
+
+    suspend fun componentRanges(ownerId: String, sessionId: String) =
+        authorized(ownerId) { api.componentRanges(it, sessionId) }
+
+    suspend fun saveComponentRanges(ownerId: String, sessionId: String, body: JsonObject) =
+        authorized(ownerId) { api.saveComponentRanges(it, sessionId, body) }
+
     suspend fun heartRateStatus(ownerId: String, sessionId: String) =
         authorized(ownerId) { api.heartRateCheck(it, sessionId) }
 

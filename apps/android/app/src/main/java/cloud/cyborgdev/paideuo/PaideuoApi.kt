@@ -86,6 +86,17 @@ interface PaideuoApi {
         @Body record: PerformanceWrite,
     ): PerformanceRecord
 
+    @GET("api/paideuo/v1/google-health/workouts/{id}/recording")
+    suspend fun heartRateRecording(@Header("Authorization") token: String, @Path("id") id: String): JsonObject
+
+    @GET("api/paideuo/v1/google-health/workouts/{id}/component-ranges")
+    suspend fun componentRanges(@Header("Authorization") token: String, @Path("id") id: String): JsonObject
+
+    @PATCH("api/paideuo/v1/google-health/workouts/{id}/component-ranges")
+    suspend fun saveComponentRanges(
+        @Header("Authorization") token: String, @Path("id") id: String, @Body body: JsonObject,
+    ): JsonObject
+
     @GET("api/paideuo/v1/google-health/workouts/{id}/check")
     suspend fun heartRateCheck(
         @Header("Authorization") token: String,
