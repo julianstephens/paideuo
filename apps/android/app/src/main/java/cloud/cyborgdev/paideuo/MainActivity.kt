@@ -314,11 +314,18 @@ private fun Train(
                     if (enteredInExecution) nav.popBackStack()
                     else entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = false
                 }
-                var showHeartImport by rememberSaveable(id) { mutableStateOf(false) }
-                BackHandler(enabled = showHeartImport) { showHeartImport = false }
+                var showHeartImport by rememberSaveable(ownerId, id) { mutableStateOf(false) }
+                var showHeartSync by rememberSaveable(ownerId, id) { mutableStateOf(false) }
+                BackHandler(enabled = showHeartImport || showHeartSync) {
+                    if (showHeartImport) showHeartImport = false else showHeartSync = false
+                }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     if (showHeartImport) {
                         HealthConnectImportScreen(planner.trainingLog, ownerId, id) { showHeartImport = false }
+                    } else if (showHeartSync) {
+                        HeartRateSyncScreen(planner.trainingLog, ownerId, id,
+                            onBack = { showHeartSync = false },
+                            onHealthConnect = { showHeartImport = true })
                     } else if (showExecution && current != null && current.state != ExecutionState.ready) {
                         BackHandler(onBack = closeExecution)
                         WorkoutTimerScreen(current, currentAction, planner, closeExecution)
@@ -339,6 +346,7 @@ private fun Train(
                             onBack = { nav.popBackStack() },
                             onRetry = { planner.load(LocalDate.parse(date)) },
                             onImportHeartRate = { showHeartImport = true },
+                            onHeartRateSync = { showHeartSync = true },
                         )
                     }
                 }
@@ -428,6 +436,7 @@ private fun Workout(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onImportHeartRate: () -> Unit,
+    onHeartRateSync: () -> Unit,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
         execution?.prescription ?: workout?.prescriptionOrNull()
@@ -496,6 +505,7 @@ private fun Workout(
             error = action?.error,
             recordedProgress = recordedProgress,
             onImportHeartRate = onImportHeartRate.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
+            onHeartRateSync = onHeartRateSync.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
         )
         return
     }
