@@ -1,0 +1,114 @@
+/* oxlint-disable import/no-commonjs */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const loaded = import(pathToFileURL(path.resolve(__dirname,
+  "../../../scripts/sync-pocketbase-collections.mjs")).href);
+
+const field = (name, id, extra = {}) => ({ name, id, type: "text", ...extra });
+const collection = (name, id, fields = [], indexes = []) =>
+  ({ name, id, type: "base", fields, indexes, listRule: null });
+const FOREIGN = collection("otherapp_tasks", "foreign00000001", [field("title", "text001")]);
+const LIVE = collection("paideuo_training_components", "paideuocomp001", [
+  field("id", "textid", { system: true }), field("name", "textname"),
+  field("custom", "textcustom"),
+], ["CREATE INDEX live_only ON paideuo_training_components (custom)"]);
+const DESIRED = collection("paideuo_training_components", LIVE.id, [
+  field("id", "textid", { system: true }), field("name", "textname", { max: 200 }),
+  field("exercise_id", "textexercise"),
+], ["CREATE INDEX desired_idx ON paideuo_training_components (exercise_id)"]);
+const NEW = collection("paideuo_performance_definitions", "paideuoperf0001", [
+  field("slug", "textslug"),
+]);
+
+test("scoped merge updates existing Paideuo fields without dropping live-only fields or indexes", async () => {
+  const { planCollectionImport } = await loaded;
+  const plan = planCollectionImport([DESIRED, NEW], [LIVE, FOREIGN]);
+  assert.deepEqual(plan.created, [NEW.name]);
+  assert.deepEqual(plan.updated, [LIVE.name]);
+  assert.equal(plan.changes.length, 2);
+  const merged = plan.changes[0];
+  assert.deepEqual(merged.fields.map(entry => entry.name), [
+    "id", "name", "custom", "exercise_id",
+  ]);
+  assert.equal(merged.fields.find(entry => entry.name === "name").max, 200);
+  assert.equal(merged.fields.find(entry => entry.name === "custom").id, "textcustom");
+  assert.deepEqual(merged.indexes, [
+    "CREATE INDEX live_only ON paideuo_training_components (custom)",
+    "CREATE INDEX desired_idx ON paideuo_training_components (exercise_id)",
+  ]);
+  assert.ok(plan.changes.every(entry => entry.name.startsWith("paideuo_")));
+});
+
+test("does not import foreign collections and refuses collisions or unsafe field changes", async () => {
+  const { planCollectionImport } = await loaded;
+  assert.throws(() => planCollectionImport([FOREIGN], [FOREIGN]), /outside Paideuo/);
+  assert.throws(() => planCollectionImport([collection(LIVE.name, "differentid00001")],
+    [LIVE]), /ID differs/);
+  assert.throws(() => planCollectionImport([collection("paideuo_new", FOREIGN.id)],
+    [FOREIGN]), /ID collision/);
+  const wrongType = collection(LIVE.name, LIVE.id, [field("name", "textname", { type: "number" })]);
+  assert.throws(() => planCollectionImport([wrongType], [LIVE]), /Unsafe field/);
+});
+
+test("merges own schema through import with deleteMissing=false and leaves other repos intact", async () => {
+  const { synchronizeCollections } = await loaded;
+  const live = [LIVE, FOREIGN];
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const u = new URL(url);
+    calls.push({ path: u.pathname, options });
+    const respond = (body, status = 200) => ({
+      ok: true, status, json: async () => body,
+    });
+    if (u.pathname.endsWith("/auth-with-password")) return respond({ token: "secret" });
+    if (u.pathname.endsWith("/api/collections/import")) {
+      const payload = JSON.parse(options.body);
+      assert.equal(payload.deleteMissing, false);
+      assert.equal(options.headers.Authorization, "secret");
+      assert.equal(payload.collections.length, 2);
+      assert.ok(payload.collections.every(entry => entry.name.startsWith("paideuo_")));
+      for (const next of payload.collections) {
+        const index = live.findIndex(entry => entry.name === next.name);
+        if (index >= 0) live[index] = next;
+        else live.push(next);
+      }
+      return respond(null, 204);
+    }
+    if (u.pathname === "/api/collections") {
+      assert.equal(options.headers.Authorization, "secret");
+      return respond({ items: [...live], totalPages: 1 });
+    }
+    throw new Error("Unexpected request " + url);
+  };
+  const config = {
+    exported: [DESIRED, NEW], baseUrl: "https://example.test",
+    email: "admin@example.test", password: "example", fetchImpl,
+  };
+  assert.deepEqual(await synchronizeCollections(config), {
+    created: [NEW.name], updated: [LIVE.name], skipped: 0,
+    changes: [live.find(item => item.name === LIVE.name), NEW],
+  });
+  assert.deepEqual(live.find(entry => entry.name === FOREIGN.name), FOREIGN);
+  assert.equal(calls.filter(call => call.path.endsWith("/import")).length, 1);
+  const repeated = await synchronizeCollections(config);
+  assert.deepEqual({ created: repeated.created, updated: repeated.updated, skipped: repeated.skipped },
+    { created: [], updated: [], skipped: 2 });
+  assert.equal(calls.filter(call => call.path.endsWith("/import")).length, 1);
+});
+
+test("rejects failed authorization without importing", async () => {
+  const { synchronizeCollections } = await loaded;
+  const paths = [];
+  await assert.rejects(synchronizeCollections({
+    exported: [NEW], baseUrl: "https://example.test",
+    email: "admin@example.test", password: "wrong",
+    fetchImpl: async url => {
+      paths.push(new URL(url).pathname);
+      return { ok: false, status: 403 };
+    },
+  }), /HTTP 403/);
+  assert.ok(!paths.some(value => value.endsWith("/import")));
+});

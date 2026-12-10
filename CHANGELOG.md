@@ -1,3 +1,9 @@
+## v0.13.0
+
+- Add exercise library and migration utilities
+- Fix bug where measurement collection mutations weren't included
+- Improve workout completion flow
+
 ## v0.12.2
 
 - Fix ui bugs

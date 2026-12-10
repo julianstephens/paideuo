@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       force_deploy_hooks:
-        description: Deploy PocketBase hooks even if no hook changes are detected
+        description: Deploy PocketBase hooks even if no backend changes are detected
         type: boolean
         default: false
 
@@ -229,55 +229,135 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect hook changes
+      - name: Detect hook or schema changes
         id: detect
-        if: inputs.force_deploy_hooks != true
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           tags_pattern: "v*.*.*"
           files: |
             services/backend/pb_hooks/**
+            services/backend/paideuo-collections.json
+            scripts/sync-pocketbase-collections.mjs
+            .github/workflows/release.yml
+
+      - name: Detect production schema export changes
+        id: schema
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+        with:
+          tags_pattern: "v*.*.*"
+          files: |
+            services/backend/paideuo-collections.json
+            scripts/sync-pocketbase-collections.mjs
+
+      - name: Check exported Measurements schema
+        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const collections = JSON.parse(readFileSync("services/backend/paideuo-collections.json", "utf8"));
+          for (const [name, required] of [
+            ["paideuo_performance_definitions", ["slug", "version", "name", "category", "source", "owner", "status", "fields", "comparison"]],
+            ["paideuo_performance_records", ["owner", "definition_id", "definition_version", "definition_snapshot", "recorded_at", "values", "operation_id", "request_hash", "revision"]],
+          ]) {
+            const collection = collections.find(item => item.name === name);
+            if (!collection || required.some(field => !collection.fields.some(item => item.name === field))) {
+              throw new Error(`Production schema export is missing Measurements collection or field: ${name}`);
+            }
+          }
+          for (const [name, fields] of [
+            ["paideuo_exercises", ["owner", "name", "is_loaded", "equipment", "instructions"]],
+            ["paideuo_training_components", ["exercise_id"]],
+          ]) {
+            const collection = collections.find(item => item.name === name);
+            if (!collection || fields.some(field => !collection.fields.some(item => item.name === field))) {
+              throw new Error(`Production schema export is missing exercise library collection or field: ${name}`);
+            }
+          }
+          console.log("Required Measurements and exercise library fields present in production schema export.");
+          NODE
+
+      # Merge this repository's paideuo_* schema with live definitions.
+      # Other projects' collections are excluded from the import payload.
+      # Preserve fields and indexes present only on the server.
+      - name: Merge Paideuo collections into shared PocketBase
+        if: steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
+        env:
+          PB_SCHEMA_URL: https://paideuo.cyborgdev.cloud
+          PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
+          PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
+        run: |
+          node scripts/sync-pocketbase-collections.mjs
 
       - name: Setup SSH key
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
+        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.PB_DEPLOY_PRIVATE_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.PB_DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Sync hooks to PocketBase container
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
+      - name: Synchronize PocketBase hooks
+        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
         run: |
-          tar -cf - -C services/backend/pb_hooks . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-            "${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}" \
-            "docker cp - ${{ secrets.PB_CONTAINER_NAME }}:/app/pb_hooks"
+          set -euo pipefail
+          host="${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}"
+          container="${{ secrets.PB_CONTAINER_NAME }}"
+          tar -cf - -C services/backend/pb_hooks . | \
+            ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
+              "docker cp - '$container':/app/pb_hooks"
+          echo "PocketBase hooks synchronized to $container"
 
-          echo "✓ Hooks synchronized to ${{ secrets.PB_CONTAINER_NAME }}"
-
-      - name: Restart PocketBase container
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
-        run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-            "${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}" \
-            "docker restart ${{ secrets.PB_CONTAINER_NAME }}"
-
-          echo "✓ Container restarted to load new hooks"
-          sleep 5
-
-      - name: Verify hook deployment
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_modified == 'true'
+      - name: Restart PocketBase to reload hooks
+        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
         run: |
-          expected=$(sha256sum services/backend/pb_hooks/mcp-tools.js)
-          actual=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}" \
-            "docker exec ${{ secrets.PB_CONTAINER_NAME }} cat /app/pb_hooks/mcp-tools.js" | sha256sum)
-          if [[ "${expected%% *}" != "${actual%% *}" ]]; then
-            echo "::error::The running container does not have the expected mcp-tools.js"
-            exit 1
-          fi
+            "docker restart '${{ secrets.PB_CONTAINER_NAME }}'"
+          echo "PocketBase container restarted to register current hook routes"
+
+      - name: Verify deployed hooks and Measurements route
+        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}"
+          container="${{ secrets.PB_CONTAINER_NAME }}"
+          for path in \
+            pb_hooks/mcp-tools.js \
+            pb_hooks/performance-measurements-v1.pb.js \
+            pb_hooks/performance-measurements-v1.js; do
+            expected=$(sha256sum "services/backend/$path")
+            actual=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
+              "docker exec '$container' cat '/app/$path'" | sha256sum)
+            if [[ "${expected%% *}" != "${actual%% *}" ]]; then
+              echo "::error::Deployed PocketBase file differs from release: $path"
+              exit 1
+            fi
+          done
+
+          # An authenticated route returns 401/403 to an anonymous request.
+          # A missing hook responds with 404. Fail release verification on 404.
+          # Wait for the restarted process and reverse proxy to become ready.
+          url="https://paideuo.cyborgdev.cloud/api/paideuo/v1/performance-measurements/definitions"
+          for attempt in $(seq 1 20); do
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              --max-time 10 "$url") || status="000"
+            if [[ "$status" == "401" || "$status" == "403" ]]; then
+              echo "Measurements endpoint is registered and requires authentication (HTTP $status)"
+              exit 0
+            fi
+            if [[ "$status" == "404" || "$status" == "200" ]]; then
+              echo "::error::Measurements endpoint returned unexpected HTTP $status"
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "::error::Measurements endpoint did not become ready after restart"
+          exit 1
 
       - name: Cleanup SSH key
         if: always()
