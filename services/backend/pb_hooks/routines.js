@@ -54,6 +54,8 @@ module.exports = (event) => {
       ...fields(event.requestInfo().body),
       owner,
     });
+    require(__hooks + "/exercise-library.js")
+      .assertOwnedReferences(app, owner, present(record).components);
     app.save(record);
     return event.json(201, present(record));
   }
@@ -68,6 +70,8 @@ module.exports = (event) => {
       )) {
         record.set(key, value);
       }
+      require(__hooks + "/exercise-library.js")
+        .assertOwnedReferences(tx, owner, present(record).components);
       tx.save(record);
       result = present(record);
     });
