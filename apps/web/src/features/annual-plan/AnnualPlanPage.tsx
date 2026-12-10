@@ -306,8 +306,8 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
               {(zoomed ? weeks : months).map((span) => (
                 <Box key={span.start} gridColumn={place(span)} className="annual-divider" />
               ))}
-            </Box>
-            <Box className="annual-row annual-gridlines" aria-hidden="true">
+            </Box>}
+            {zoomed && <Box className="annual-row annual-gridlines" aria-hidden="true">
               {weeks.filter(current).map((week) => (
                 <Box key={week.start} gridColumn={place(week)} className="annual-current" />
               ))}
