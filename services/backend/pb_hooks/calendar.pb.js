@@ -35,6 +35,55 @@ routerAdd(
 
 routerAdd(
   "GET",
+  "/api/paideuo/calendar/strength-load-history",
+  (event) => {
+    event.response.header().set("Cache-Control", "no-store");
+    const query = event.request.url.query();
+    const name = query.get("exercise");
+    const before = query.get("before");
+    const excludeSession = query.get("excludeSession");
+    const { parse } = require(__hooks + "/calendar-dates.js");
+    if (typeof name !== "string" || !name.trim() || name.length > 160 ||
+        !parse(before) || (excludeSession && !/^[a-z0-9]{15}$/.test(excludeSession))) {
+      throw new BadRequestError("Choose a valid exercise and scheduled date.");
+    }
+    const { ownerFilter, componentResultCollection } = require(__hooks + "/calendar-sessions.js");
+    const { resultData } = require(__hooks + "/component-results.js");
+    const { latestLoggedLoad } = require(__hooks + "/strength-load-history.js");
+    let match = null;
+    event.app.runInTransaction((tx) => {
+      const records = tx.findRecordsByFilter(
+        componentResultCollection,
+        "session.deleted = false && session.status = 'completed' && " +
+          "session.scheduled_date <= {:before} && " + ownerFilter("session."),
+        "-session.scheduled_date,-session.id",
+        0,
+        0,
+        { owner: event.auth.id, before },
+      );
+      tx.expandRecords(records, ["session"], null);
+      const history = records.map((row) => {
+        const session = row.expandedOne("session");
+        if (!session) return null;
+        return {
+          componentKey: row.getString("component_key"),
+          strengthSets: resultData(row).strengthSets,
+          session: {
+            id: session.id,
+            date: session.getString("scheduled_date"),
+            prescription: JSON.parse(session.getString("prescription_snapshot") || "{}"),
+          },
+        };
+      }).filter(Boolean);
+      match = latestLoggedLoad(history, name, excludeSession);
+    });
+    return event.json(200, { latest: match });
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
   "/api/paideuo/calendar/benchmark-setup",
   (event) => {
     event.response.header().set("Cache-Control", "no-store");
