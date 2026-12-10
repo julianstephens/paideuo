@@ -95,16 +95,19 @@ test("production schema export retains the exercise library used by the current 
   assert.equal(components.fields.find((field) => field.name === "exercise_id")?.max, 15);
 });
 
-test("release deploys new hook files without using migrations in production", () => {
-  assert.match(workflow, /services\\/backend\\/pb_hooks\\/\\*\\*/);
-  assert.match(workflow, /services\\/backend\\/paideuo-collections\\.json/);
-  assert.match(workflow, /steps\\.detect\\.outputs\\.any_changed/);
-  assert.doesNotMatch(workflow, /steps\\.detect\\.outputs\\.any_modified/);
+test("release deploys new hooks and create-only schema synchronization", () => {
   const deploy = workflow.split("  deploy-hooks:")[1]?.split("  build-docs:")[0];
   assert.ok(deploy);
-  assert.doesNotMatch(deploy, /pb_migrations/);
-  assert.match(deploy, /performance-measurements-v1\\.pb\\.js/);
-  assert.match(deploy, /performance-measurements-v1\\.js/);
-  assert.match(deploy, /Measurements endpoint is registered/);
-  assert.match(deploy, /status.*404/);
+  for (const value of [
+    "services/backend/pb_hooks/**",
+    "services/backend/paideuo-collections.json",
+    "steps.detect.outputs.any_changed",
+    "scripts/sync-pocketbase-collections.mjs",
+    "performance-measurements-v1.pb.js",
+    "performance-measurements-v1.js",
+    "Measurements endpoint is registered",
+  ]) assert.ok(deploy.includes(value), `Missing workflow guard: ${value}`);
+  assert.ok(!deploy.includes("steps.detect.outputs.any_modified"));
+  assert.ok(!deploy.includes("pb_migrations"));
+  assert.ok(deploy.includes('if [[ "$status" == "404" || "$status" == "200" ]]'));
 });
