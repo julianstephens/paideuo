@@ -2333,8 +2333,8 @@ export interface components {
             components: components["schemas"]["PrescriptionComponent"][];
         };
         PrescriptionComponent: {
-            exerciseId?: string;
             key?: string;
+            exerciseId?: string;
             name: string;
             instructions: string;
             /** Format: int64 */
@@ -2353,8 +2353,8 @@ export interface components {
             targets?: components["schemas"]["ComponentTargets"] | null;
         };
         PrescriptionComponentInput: {
-            exerciseId?: string;
             key?: string | null;
+            exerciseId?: string | null;
             name: string;
             instructions?: string | null;
             /** Format: int64 */
