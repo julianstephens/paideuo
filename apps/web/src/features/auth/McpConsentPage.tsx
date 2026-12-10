@@ -43,6 +43,18 @@ export const McpConsentPage = () => {
           ChatGPT can read your training programs and metrics, create program drafts, import
           training data, log workouts, and submit check-ins.
         </Text>
+        {scopes.includes("programs:read") && (
+          <Text>
+            ChatGPT can read your exercise library and exercise history, and preview exercise
+            conversions.
+          </Text>
+        )}
+        {scopes.includes("programs:write") && (
+          <Text>
+            ChatGPT can create or update exercise definitions and link existing training
+            components to exercises.
+          </Text>
+        )}
         {scopes.includes("heart-rate:read") && (
           <Text>
             ChatGPT can read your saved workout heart-rate recordings, including raw samples.
