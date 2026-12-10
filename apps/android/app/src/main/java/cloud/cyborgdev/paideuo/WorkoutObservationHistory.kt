@@ -1,9 +1,6 @@
 package cloud.cyborgdev.paideuo
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,8 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonObject
 
@@ -59,8 +54,8 @@ internal fun WorkoutObservationHistory(
         if (samples.isNotEmpty()) PaideuoPanel {
             Text("Saved observations", style = MaterialTheme.typography.titleLarge)
             samples.forEach { sample ->
-                key(sample.id) {
                 val isEditing = editingId == sample.id
+                key(sample.id, isEditing, sample.payload) {
                 ReviewSample(sample, editing = isEditing, busy = busy) { if (isEditing) correction = it }
                 if (isEditing) {
                     WorkoutPrimaryButton(
