@@ -4,6 +4,7 @@ const sameTrainingComponent = (record, values) =>
   record.getInt("position") === values.position &&
   record.getString("external_key") === values.external_key &&
   record.getString("name") === values.name &&
+  record.getString("exercise_id") === (values.exercise_id ?? "") &&
   record.getString("instructions") === values.instructions &&
   record.getInt("duration_min") === values.duration_min &&
   record.getInt("duration_max") === (values.duration_max ?? 0) &&

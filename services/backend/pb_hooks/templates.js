@@ -110,6 +110,13 @@ const handleTemplates = (event) => {
     };
   };
 
+  const checkedParse = (db, body, previous) => {
+    const result = parse(body, previous);
+    require(__hooks + "/exercise-library.js")
+      .assertOwnedReferences(db, owner, result.components);
+    return result;
+  };
+
   const present = (record) => {
     const data = fields(record);
     return {
@@ -141,7 +148,7 @@ const handleTemplates = (event) => {
 
   if (method === "POST" && !id) {
     const record = new Record(app.findCollectionByNameOrId(collection), {
-      ...parse(event.requestInfo().body),
+      ...checkedParse(app, event.requestInfo().body),
       owner,
     });
     app.save(record);
@@ -161,7 +168,7 @@ const handleTemplates = (event) => {
         next.plannedRpeMin = body.plannedRpeMin ?? body.plannedRpe?.min ?? null;
         next.plannedRpeMax = body.plannedRpeMax ?? body.plannedRpe?.max ?? null;
       }
-      for (const [key, value] of Object.entries(parse(next, previous.components))) {
+      for (const [key, value] of Object.entries(checkedParse(tx, next, previous.components))) {
         record.set(key, value);
       }
       tx.save(record);

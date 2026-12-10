@@ -65,6 +65,12 @@ internal fun StrengthWorkspace(
     recordedWorkoutSets: Int,
     prescribedWorkoutSets: Long,
     previousLoad: LastStrengthLoad?,
+    exerciseId: String?,
+    showLoadHistory: Boolean,
+    recentLoads: List<LastStrengthLoad>,
+    recentLoadsLoading: Boolean,
+    recentLoadsError: Boolean,
+    onToggleLoadHistory: () -> Unit,
     previousLoadLoading: Boolean,
     previousLoadError: Boolean,
     onRetryPreviousLoad: () -> Unit,
@@ -103,7 +109,7 @@ internal fun StrengthWorkspace(
     if (pending) {
         // Do not imply a bodyweight movement needs a weight simply because
         // the history service has no data.
-        if (component.targets?.load != null || previousLoad != null) PaideuoPanel {
+        if (component.targets?.load != null || previousLoad != null || exerciseId != null) PaideuoPanel {
             PaideuoStatus("Last logged load")
             when {
                 previousLoadLoading -> Text("Looking up previous completed sessions…",
@@ -124,6 +130,26 @@ internal fun StrengthWorkspace(
                 }
                 else -> Text("No previous completed load recorded for this exercise.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (exerciseId != null) {
+                WorkoutSecondaryButton(
+                    if (showLoadHistory) "Hide recent loads" else "Show recent loads",
+                    enabled = !busy, onClick = onToggleLoadHistory,
+                )
+                if (showLoadHistory) {
+                    when {
+                        recentLoadsLoading -> Text("Loading exercise history…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        recentLoadsError -> Text("Could not load exercise history.",
+                            color = MaterialTheme.colorScheme.error)
+                        recentLoads.isEmpty() -> Text("No linked completed loads recorded.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> recentLoads.forEach { load ->
+                            Text("${load.date} · Set ${load.setNumber} · ${load.summary}",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
             }
         }
         val prescribed = component.summary().takeIf { it.isNotBlank() } ?: component.name
