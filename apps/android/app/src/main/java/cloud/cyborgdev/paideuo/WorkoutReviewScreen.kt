@@ -174,6 +174,14 @@ private fun ReviewResults(
     val actuals = remember { mutableStateMapOf<Int, ComponentProgress?>() }
     var deletedSets by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var deletedSamples by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var confirmedShortSets by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+    val shortStrength = components.indices.filter { index ->
+        val component = components[index]
+        val result = progress.component(index)
+        val remainingRecorded = result.records.count { "$index:${it.id}" !in deletedSets }
+        component.isStrength && result.status != ComponentStatus.Skipped && index !in skipped &&
+            (component.setTarget ?: 0L) > remainingRecorded.toLong()
+    }
     val now = data.now
     PaideuoScreen(
         header = header,
@@ -182,7 +190,8 @@ private fun ReviewResults(
         footer = if (editing) ({
             val valid = sets.values.none { it == null } && samples.values.none { it == null } &&
                 actuals.values.none { it == null }
-            WorkoutPrimaryButton("Save completed workout", !busy && valid && pending.all { it in skipped },
+            WorkoutPrimaryButton("Save completed workout", !busy && valid &&
+                pending.all { it in skipped } && shortStrength.all { it in confirmedShortSets },
                 icon = PaideuoIcon.Check) {
                 val results = components.indices.associateWith { position ->
                     val original = progress.component(position)
@@ -232,6 +241,16 @@ private fun ReviewResults(
                     ) {
                         Text("$remaining prescribed sets not performed · recorded sets are preserved",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (editing && position in shortStrength) {
+                    val accepted = position in confirmedShortSets
+                    WorkoutSecondaryButton(
+                        if (accepted) "Confirmed · Leave unperformed sets" else "Confirm unperformed sets",
+                        enabled = !busy,
+                    ) {
+                        confirmedShortSets = ArrayList(if (accepted) confirmedShortSets - position
+                            else confirmedShortSets + position)
                     }
                 }
                 SectionDuration(sections, execution, now)
@@ -317,6 +336,10 @@ private fun ReviewResults(
             )
             if (pending.any { it !in skipped }) {
                 Text("Mark unfinished components as skipped before saving.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (shortStrength.any { it !in confirmedShortSets }) {
+                Text("Confirm the unperformed prescribed sets before saving. Only recorded sets are synchronized.",
+                    style = MaterialTheme.typography.bodySmall)
             }
         } else if (notes.isNotBlank()) {
             Text("Workout notes", style = MaterialTheme.typography.titleMedium)
