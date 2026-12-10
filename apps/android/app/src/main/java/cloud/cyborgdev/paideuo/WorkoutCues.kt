@@ -83,6 +83,23 @@ internal class WorkoutCues(component: PrescriptionComponent) {
         }
     }
 
+    fun measurementDeadlines(): List<Long> = cues.map { it.seconds }
+
+    // Slot-based protocols retain their server-side uniqueness constraints.
+    fun manualCue(seconds: Long, saved: Set<String>, sectionId: String, key: String): MeasurementCue? {
+        if (seconds !in 0..21600) return null
+        return when (kind) {
+            Kind.cycling_continuous, Kind.cycling_endurance, Kind.cycling_benchmark ->
+                MeasurementCue(seconds, power = true, talk = true)
+            Kind.walking, Kind.run_walk -> MeasurementCue(seconds, power = false, talk = true)
+            Kind.cycling_4x4, Kind.walking_intervals -> available(seconds)
+                .lastOrNull { eventId(sectionId, key, it) !in saved }
+            null -> null
+        }
+    }
+
+    fun slotBased() = cyclingIntervals || walkingIntervals
+
     fun due(seconds: Long): MeasurementCue? =
         cues.lastOrNull { it.seconds <= seconds }?.takeIf {
             seconds - it.seconds < if (it.bout != null) 15 else 60
