@@ -60,6 +60,9 @@ internal fun StrengthWorkspace(
     busy: Boolean,
     restMs: Long,
     error: String?,
+    workoutTitle: String,
+    recordedWorkoutSets: Int,
+    prescribedWorkoutSets: Long,
     onDraft: (StrengthSetDraft) -> Unit,
     onSelect: (Int) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
@@ -78,6 +81,8 @@ internal fun StrengthWorkspace(
     if (pending) {
         val prescribed = component.summary().takeIf { it.isNotBlank() } ?: component.name
         if (restMs > 0) {
+            WorkoutScreenTitle(workoutTitle, "Active workout",
+                "$recordedWorkoutSets of $prescribedWorkoutSets sets recorded")
             val totalSeconds = kotlin.math.ceil(component.targets?.restSeconds ?: 0.0).toLong()
             PaideuoPanel(highlighted = true, horizontalAlignment = Alignment.CenterHorizontally) {
                 PaideuoStatus(if (active) "Rest timer" else "Rest timer paused", PaideuoIcon.Clock)
@@ -101,7 +106,9 @@ internal fun StrengthWorkspace(
                 Text(prescribed, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            WorkoutScreenTitle("Record set", component.name, "Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""))
+            WorkoutScreenTitle("Record set", workoutTitle,
+                "Set ${recordedWorkoutSets + 1}" + (if (prescribedWorkoutSets > 0)
+                    " of $prescribedWorkoutSets" else "") + " · ${component.name}")
             PaideuoPanel(highlighted = true) {
                 PaideuoStatus("Prescribed")
                 Text(prescribed, style = MaterialTheme.typography.titleLarge)
