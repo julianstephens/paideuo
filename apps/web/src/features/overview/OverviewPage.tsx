@@ -58,6 +58,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const today = dateKey(localToday());
   const thisMonday = monday(localToday());
   const start = dateKey(thisMonday);
+  const historyStart = dateKey(addDays(thisMonday, -7));
   const end = dateKey(addDays(thisMonday, 6));
   const through = dateKey(addDays(thisMonday, 13));
   const year = localToday().getUTCFullYear();
@@ -78,8 +79,8 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     retry: false,
   });
   const calendar = useQuery({
-    queryKey: [...calendarKey(ownerId), "overview", start, through],
-    queryFn: ({ signal }) => schedulingApi.calendar(start, through, signal),
+    queryKey: [...calendarKey(ownerId), "overview", historyStart, through],
+    queryFn: ({ signal }) => schedulingApi.calendar(historyStart, through, signal),
     retry: false,
   });
   const program = useQuery({
