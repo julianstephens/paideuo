@@ -26,6 +26,9 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun PaideuoSettingsScreen(ownerId: String, onBack: () -> Unit) {
     val context = LocalContext.current
+    val workoutPrefs = context.getSharedPreferences(WORKOUT_SETTINGS, android.content.Context.MODE_PRIVATE)
+    var sound by remember(ownerId) { mutableStateOf(workoutPrefs.getBoolean("$ownerId:cue-sound", true)) }
+    var vibration by remember(ownerId) { mutableStateOf(workoutPrefs.getBoolean("$ownerId:cue-vibration", true)) }
     var config by remember(ownerId) { mutableStateOf(CheckInReminders.config(context, ownerId)) }
     var permissionGranted by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 ||
@@ -46,6 +49,29 @@ internal fun PaideuoSettingsScreen(ownerId: String, onBack: () -> Unit) {
 
     PaideuoScreen(header = { PaideuoHeader("Today", onBack) }) {
         PaideuoTitle("Settings", "TRAIN", "Customize your daily training experience")
+        PaideuoPanel {
+            Text("Workout alerts", style = MaterialTheme.typography.titleLarge)
+            Text("Choose how interval, rest and measurement cues alert you. The active workout notification is required for Android background timing; you can hide its channel in system settings.")
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Cue sound", modifier = Modifier.weight(1f))
+                Switch(checked = sound, onCheckedChange = {
+                    sound = it
+                    workoutPrefs.edit().putBoolean("$ownerId:cue-sound", it).apply()
+                })
+            }
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Cue vibration", modifier = Modifier.weight(1f))
+                Switch(checked = vibration, onCheckedChange = {
+                    vibration = it
+                    workoutPrefs.edit().putBoolean("$ownerId:cue-vibration", it).apply()
+                })
+            }
+            WorkoutSecondaryButton("Android notification settings") {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                })
+            }
+        }
         PaideuoPanel {
             Text("Daily check-in reminder", style = MaterialTheme.typography.titleLarge)
             Text("Get a notification reminding you to complete your daily check-in.",
