@@ -65,6 +65,36 @@ class HeartRateAnalysisModelsTest {
         assertNull(parseHeartDraft(listOf(HeartRangeDraft("squat", "0:05", "0:00")), state))
     }
 
+    @Test fun denseRecordingProducesConnectedAverageTrendRatherThanScatter() {
+        val samples = (0 until 4_800).map { second ->
+            HeartSample(second * 1_000L, if (second % 2 == 0) 100.0 else 120.0)
+        }
+        val segments = heartTrendSegments(samples, 0L, 4_800_000L)
+        assertEquals(1, segments.size)
+        assertTrue(segments.single().size in 100..130)
+        assertTrue(segments.single().all { it.bpm in 109.0..111.0 })
+        assertEquals(110 to 120, heartStats(samples, 0L, 4_800_000L))
+    }
+
+    @Test fun trendSplitsOnlyAtGapsInOriginalSamplesAndKeepsRawDataUntouched() {
+        val samples = (0 until 60).map { HeartSample(it * 1_000L, 90.0) } +
+            (90 until 150).map { HeartSample(it * 1_000L, 145.0) }
+        val segments = heartTrendSegments(samples, 0L, 150_000L, buckets = 8)
+        assertEquals(2, segments.size)
+        assertTrue(segments.first().all { it.bpm == 90.0 })
+        assertTrue(segments.last().all { it.bpm == 145.0 })
+        assertEquals(120, samples.size)
+        assertEquals(145.0, samples.last().bpm, 0.0)
+        assertEquals(emptyList<List<HeartSample>>(), heartTrendSegments(emptyList(), 0L, 10_000L))
+    }
+
+    @Test fun isolatedHeartRateMeasurementsRemainVisible() {
+        val points = listOf(HeartSample(1_000L, 95.0), HeartSample(40_000L, 132.0))
+        val segments = heartTrendSegments(points, 0L, 50_000L)
+        assertEquals(2, segments.size)
+        assertEquals(listOf(95.0, 132.0), segments.map { it.single().bpm })
+    }
+
     @Test fun downsamplingKeepsPeakAndSeparateGaps() {
         val samples = (0 until 1000).map {
             HeartSample(it * 1000L, if (it == 501) 195.0 else 125.0)

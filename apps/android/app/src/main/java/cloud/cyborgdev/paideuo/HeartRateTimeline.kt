@@ -23,8 +23,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /**
- * Touch-oriented timeline: no fake interpolation across missing samples or gaps over 5s.
- * Recording source is explicit; independent providers and device sources are never merged.
+ * Gap-aware heart-rate trend chart. The displayed line averages nearby samples
+ * without bridging genuine recording gaps; touch inspection still uses raw samples.
+ * Each provider/device source is drawn independently.
  */
 @Composable
 internal fun HeartRateTimeline(recording: HeartRecording, source: HeartSource) {
@@ -32,8 +33,8 @@ internal fun HeartRateTimeline(recording: HeartRecording, source: HeartSource) {
     var selected by remember(recording.start, source.label, source.samples.size) {
         mutableIntStateOf(-1)
     }
-    val plot = remember(samples, recording.start, recording.stop) {
-        downsampleHeart(samples, recording.start, recording.stop)
+    val trend = remember(samples, recording.start, recording.stop) {
+        heartTrendSegments(samples, recording.start, recording.stop)
     }
     val tint = PaideuoMint
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -42,7 +43,7 @@ internal fun HeartRateTimeline(recording: HeartRecording, source: HeartSource) {
     val duration = recording.duration.coerceAtLeast(1L)
     PaideuoPanel {
         Text("Heart rate over workout", style = MaterialTheme.typography.titleMedium)
-        Text("${source.label} · ${samples.size} samples", color = muted)
+        Text("${source.label} · ${samples.size} samples · averaged trend", color = muted)
         if (samples.isEmpty()) {
             Text("This source contains no in-window heart-rate samples.")
         } else {
@@ -57,14 +58,17 @@ internal fun HeartRateTimeline(recording: HeartRecording, source: HeartSource) {
                     val y = (1f - ((sample.bpm - minY) / (maxY - minY)).toFloat()) * size.height
                     return Offset(x, y)
                 }
-                // Keep gaps and isolated points visible instead of implying a continuous signal.
-                plot.zipWithNext { previous, next ->
-                    if (next.time - previous.time <= 5_000L) {
-                        drawLine(tint, coordinate(previous), coordinate(next), strokeWidth = 3.dp.toPx())
+                // Check discontinuities in the original measurements, not the
+                // downsampled points: downsampling alone should never break the line.
+                trend.forEach { segment ->
+                    segment.zipWithNext { previous, next ->
+                        drawLine(tint, coordinate(previous), coordinate(next),
+                            strokeWidth = 3.dp.toPx())
                     }
-                }
-                plot.forEach {
-                    drawCircle(tint, radius = 2.dp.toPx(), center = coordinate(it))
+                    if (segment.size == 1) {
+                        drawCircle(tint, radius = 2.5.dp.toPx(),
+                            center = coordinate(segment.first()))
+                    }
                 }
                 samples.getOrNull(selected)?.let {
                     val at = coordinate(it)
