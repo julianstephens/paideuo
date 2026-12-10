@@ -7,6 +7,29 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 
+/**
+ * A successful HTTP response alone cannot confirm individual sets. Compare stable set numbers
+ * and notes to the server-returned component results before clearing the pending local payload.
+ * The server may normalize absent notes to the empty string.
+ */
+internal fun strengthResultsConfirmed(request: JsonObject, response: JsonObject): Boolean {
+    val submitted = (request["componentResults"] as? JsonArray).orEmpty()
+    val returned = (response["componentResults"] as? JsonArray).orEmpty()
+        .mapNotNull { it as? JsonObject }.associateBy { it.string("componentKey") }
+    return submitted.all { raw ->
+        val component = raw as? JsonObject ?: return@all false
+        val records = component["strengthSets"] as? JsonArray ?: return@all true
+        val current = returned[component.string("componentKey")] ?: return@all false
+        val saved = (current["strengthSets"] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }.associateBy { it.string("setNumber") }
+        records.all { record ->
+            val set = record as? JsonObject ?: return@all false
+            val confirmed = saved[set.string("setNumber")] ?: return@all false
+            (set.string("notes") ?: "") == (confirmed.string("notes") ?: "")
+        } && saved.size == records.size
+    }
+}
+
 internal fun HttpException.isExpiredSession() = code() == 401 || code() == 403
 
 internal class WorkoutSync(private val api: PaideuoApi, private val executions: ExecutionRepository) {
@@ -76,8 +99,9 @@ internal class WorkoutSync(private val api: PaideuoApi, private val executions: 
         }
         val revision = response.string("revision")
         check(!revision.isNullOrBlank() && response.string("status") == "completed" &&
-            response["completion"] is JsonObject && response["componentResults"] is JsonArray
-        ) { "Paideuo did not confirm the completion. Retry sync." }
+            response["completion"] is JsonObject && response["componentResults"] is JsonArray &&
+            strengthResultsConfirmed(payload, response)
+        ) { "Paideuo did not confirm the submitted set details. Your local result is preserved." }
         return executions.markSynced(account, execution.id, payload, revision)
     }
 
