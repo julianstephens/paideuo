@@ -2,6 +2,8 @@
 const { ownSession } = require("./calendar-sessions.js");
 const { workoutWindow } = require("./google-health-workout-check.js");
 const recordings = require("./google-health-recordings.js");
+const local = require("./health-connect-recordings.js");
+const { select } = require("./health-recording-selection.js");
 
 const collection = "paideuo_heart_rate_component_ranges";
 
@@ -20,8 +22,11 @@ const context = (db, owner, id) => {
     throw new BadRequestError("Complete the workout before editing heart-rate ranges.");
   }
   const window = workoutWindow(db, id, owner, false);
-  const recording = recordings.read(db, owner, id, window?.exerciseId);
-  if (!recording) throw new NotFoundError("No heart-rate recording is saved for this workout.");
+  // Range basis must describe the same recording selected by the workout recording GET.
+  // Never silently attribute local samples to the cloud provider's timing.
+  const selected = select(local.read(db, owner, id), recordings.read(db, owner, id, window?.exerciseId), window);
+  if (!selected) throw new NotFoundError("No heart-rate recording is saved for this workout.");
+  const recording = selected.recording;
   const basis = {
     startedAt: recording.startedAt,
     stoppedAt: recording.stoppedAt,
