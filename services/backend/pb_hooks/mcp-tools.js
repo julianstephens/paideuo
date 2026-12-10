@@ -682,7 +682,11 @@ const callTool = (event, principal, name, args = {}) => {
     const lib = require(__hooks + "/exercise-library.js");
     const read = name === "list_exercises" || name === "get_exercise_history" ||
       name === "preview_exercise_conversion";
-    requireScope(principal, read ? "programs:read" : "programs:write");
+    const requiredScope = read ? "programs:read" : "programs:write";
+    if (principal.oauthScopes && !principal.oauthScopes.has(requiredScope)) {
+      throw rpcError(403, `Missing required scope: ${requiredScope}.`);
+    }
+    requireScope(principal, requiredScope);
     const owner = principal.ownerId;
     if (name === "list_exercises") return lib.list(event.app, owner);
     if (name === "save_exercise") return lib.save(event.app, owner, args, args.id ?? null);
