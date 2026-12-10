@@ -137,10 +137,15 @@ const change = (event) => {
 
 const currentRanges = (db, owner, id, window) => {
   const stored = find(db, owner, id);
-  const basis = JSON.parse(stored?.getString("basis") || "null");
-  return sameBasis(basis, { ...window, exerciseId: window.exerciseId ?? null })
-    ? JSON.parse(stored.getString("ranges") || "[]")
-    : [];
+  if (!stored) return [];
+  const basis = JSON.parse(stored.getString("basis") || "null");
+  const selected = select(local.read(db, owner, id), recordings.read(db, owner, id, window?.exerciseId), window);
+  if (!selected || selected.stale || !sameBasis(basis, {
+    startedAt: selected.recording.startedAt,
+    stoppedAt: selected.recording.stoppedAt,
+    exerciseId: selected.recording.exerciseId ?? null,
+  })) return [];
+  return JSON.parse(stored.getString("ranges") || "[]");
 };
 
 module.exports = { get, change, currentRanges };
