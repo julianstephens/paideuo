@@ -13,6 +13,63 @@ const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
   ...Array.from(programEdits.operations.values(), ({ tool }) => tool),
   {
+    name: "list_exercises",
+    description: "List the owner's reusable exercise definitions.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "save_exercise",
+    description: "Create or update an owner's exercise definition. Supply id to edit.",
+    annotations: { destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        name: { type: "string", minLength: 1, maxLength: 200 },
+        isLoaded: { type: "boolean" },
+        equipment: { type: ["string", "null"], enum: [
+          "barbell", "dumbbell", "kettlebell", "exercise band", null,
+        ] },
+        instructions: { type: "string", maxLength: 10000 },
+      },
+      required: ["name", "isLoaded"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_exercise_history",
+    description: "Get recent completed load records by stable exercise id.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: { type: "object", properties: {
+      id: { type: "string" }, before: { type: "string", format: "date" },
+    }, required: ["id"], additionalProperties: false },
+  },
+  {
+    name: "preview_exercise_conversion",
+    description: "List historical scheduled component occurrences lacking an exercise identity. Read-only.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "apply_exercise_conversion",
+    description: "Explicitly associate 1–100 previewed components with a stable exercise ID; does not rewrite recorded results.",
+    annotations: { destructiveHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        exerciseId: { type: "string" },
+        selections: { type: "array", minItems: 1, maxItems: 100, items: {
+          type: "object", properties: {
+            sessionId: { type: "string" }, componentKey: { type: "string" },
+            name: { type: "string" },
+          }, required: ["sessionId", "componentKey", "name"], additionalProperties: false,
+        } },
+      },
+      required: ["exerciseId", "selections"], additionalProperties: false,
+    },
+  },
+  {
     name: "list_programs",
     annotations: { readOnlyHint: true, openWorldHint: false },
     description: "List programs owned by the authenticated principal.",
@@ -618,6 +675,22 @@ const deleteOneOffWorkout = (event, principal, args) => {
 };
 
 const callTool = (event, principal, name, args = {}) => {
+  if (name === "list_exercises" || name === "save_exercise" ||
+      name === "get_exercise_history" || name === "preview_exercise_conversion" ||
+      name === "apply_exercise_conversion") {
+    const lib = require(__hooks + "/exercise-library.js");
+    const read = name === "list_exercises" || name === "get_exercise_history" ||
+      name === "preview_exercise_conversion";
+    requireScope(principal, read ? "programs:read" : "programs:write");
+    const owner = principal.ownerId;
+    if (name === "list_exercises") return lib.list(event.app, owner);
+    if (name === "save_exercise") return lib.save(event.app, owner, args, args.id ?? null);
+    if (name === "get_exercise_history") {
+      return lib.exerciseHistory(event.app, owner, args.id, args.before);
+    }
+    if (name === "preview_exercise_conversion") return lib.preview(event.app, owner);
+    return lib.convert(event.app, owner, args);
+  }
   if (name === heartRateTool) {
     if (principal.oauthScopes && !principal.oauthScopes.has(heartRateScope)) {
       throw rpcError(403, `Missing required scope: ${heartRateScope}.`);
@@ -722,7 +795,12 @@ const callTool = (event, principal, name, args = {}) => {
 };
 
 const oauthScopesForTool = (oauthScope, name) => {
-  const toolScope = name === heartRateTool ? heartRateScope : publishedToolScopes.get(name);
+  const exerciseTools = ["list_exercises", "save_exercise", "get_exercise_history",
+    "preview_exercise_conversion", "apply_exercise_conversion"];
+  const exerciseScope = exerciseTools.includes(name)
+    ? (["list_exercises", "get_exercise_history", "preview_exercise_conversion"].includes(name)
+      ? "programs:read" : "programs:write") : null;
+  const toolScope = exerciseScope ?? (name === heartRateTool ? heartRateScope : publishedToolScopes.get(name));
   return toolScope ? [oauthScope, toolScope] : [oauthScope];
 };
 
