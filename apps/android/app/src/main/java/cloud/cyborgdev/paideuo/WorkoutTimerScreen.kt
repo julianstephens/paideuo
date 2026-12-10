@@ -311,6 +311,27 @@ internal fun WorkoutTimerScreen(
     val eventId = remember(execution.id, position, result.records, draft?.ordinal) {
         java.util.UUID.randomUUID().toString()
     }
+    // Immediately latch a set submission until persisted progress confirms it (or fails).
+    // This closes the window where repeated taps enqueue duplicate sets in the gym.
+    var awaitingSetId by remember(execution.id, position) { mutableStateOf<String?>(null) }
+    LaunchedEffect(result.records, action?.error, busy) {
+        val pendingId = awaitingSetId
+        if (pendingId != null && (result.records.any { it.id == pendingId } || action?.error != null)) {
+            awaitingSetId = null
+        }
+    }
+    val remainingComponent = (components.indices.filter { it > position } +
+        components.indices.filter { it < position }).firstOrNull {
+        progress.component(it).status == ComponentStatus.Pending
+    }
+    val allComponentsDone = components.isNotEmpty() && components.indices.all {
+        progress.component(it).status != ComponentStatus.Pending
+    }
+    LaunchedEffect(execution.id, allComponentsDone, execution.state, progress.reviewing, busy) {
+        if (allComponentsDone && execution.state == ExecutionState.active && !progress.reviewing && !busy) {
+            planner.beginReview(execution)
+        }
+    }
     PaideuoScreen(
         header = {
             PaideuoHeader("Workout", onBack, showTrain = false) {
@@ -364,11 +385,28 @@ internal fun WorkoutTimerScreen(
                 !active -> WorkoutPrimaryButton("Resume workout", !busy, icon = PaideuoIcon.Play) {
                     planner.changeExecution(execution.sessionId, execution.id, ExecutionState.active, execution.scheduledDate)
                 }
+                component?.isStrength == true && result.status == ComponentStatus.Complete ->
+                    WorkoutPrimaryButton(
+                        if (remainingComponent == null) "Review workout" else "Continue to next exercise",
+                        !busy, icon = PaideuoIcon.Forward,
+                    ) {
+                        if (remainingComponent == null) planner.beginReview(execution)
+                        else planner.selectComponent(execution, remainingComponent)
+                    }
                 component?.isStrength == true && result.status != ComponentStatus.Skipped && restMs > 0 ->
                     WorkoutPrimaryButton("End rest", enabled, icon = PaideuoIcon.Forward) { planner.endRest(execution) }
                 component?.isStrength == true && result.status != ComponentStatus.Skipped ->
-                    WorkoutPrimaryButton("Save set", enabled && actual != null, icon = PaideuoIcon.Check) {
-                        if (set != null && actual != null) planner.recordSet(execution, position, set.ordinal, actual, eventId)
+                    WorkoutPrimaryButton(
+                        if (awaitingSetId != null || busy) "Saving set…" else
+                            if (component.setTarget?.let { result.sets.size.toLong() + 1 >= it } == true)
+                                "Log final set · Next" else "Log set ${set?.ordinal?.plus(1) ?: 1}",
+                        enabled && actual != null && awaitingSetId == null,
+                        icon = PaideuoIcon.Check,
+                    ) {
+                        if (set != null && actual != null && awaitingSetId == null) {
+                            awaitingSetId = eventId
+                            planner.recordSet(execution, position, set.ordinal, actual, eventId)
+                        }
                     }
                 component != null && result.status == ComponentStatus.Pending -> {
                     if (component.explicitTimer && sectionMs == null) {
@@ -391,11 +429,11 @@ internal fun WorkoutTimerScreen(
                 val context = if (component.isStrength) "Active workout" else {
                     "Active component · ${prescription.sessionType.value.titleLabel()}"
                 }
-                if (!component.isStrength) WorkoutScreenTitle(
-                    component.name,
-                    context,
-                    "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
-                )
+                if (!component.isStrength) PaideuoPanel(highlighted = true) {
+                    PaideuoStatus("Current component · ${position + 1} of ${components.size}")
+                    Text(component.name, style = MaterialTheme.typography.headlineLarge)
+                    Text(context, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
                 if (!component.isStrength) {
                     val summary = component.summary()
                     val duration = workoutDuration(component.durationMin, component.durationMax)
@@ -431,7 +469,9 @@ internal fun WorkoutTimerScreen(
                             },
                             onDelete = { id, done -> planner.deleteSet(execution, position, id, done) },
                             onEdit = { ordinal, set, done -> planner.editSet(execution, position, ordinal, set, done) },
-                            onCompleteExercise = { planner.completeComponent(execution, position) },
+                            onCompleteExercise = {
+                                planner.completeComponent(execution, position)
+                            },
                         )
                     }
                     result.status == ComponentStatus.Complete ->
