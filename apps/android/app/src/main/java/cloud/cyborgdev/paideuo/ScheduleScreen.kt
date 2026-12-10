@@ -146,6 +146,7 @@ internal fun TodayScreen(
     executions: List<WorkoutExecution>,
     onDate: (LocalDate) -> Unit,
     onSignOut: () -> Unit,
+    onSettings: () -> Unit,
     onWorkout: (String, String, Boolean) -> Unit,
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
@@ -180,7 +181,7 @@ internal fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "today-header") {
-                ScheduleHeader(state.date, state.loading, selectDate, onSignOut)
+                ScheduleHeader(state.date, state.loading, selectDate, onSignOut, onSettings)
                 PaideuoTitle(
                     title = if (isToday) "Today" else "Schedule",
                     context = summary.dayLabel ?: lastDayLabel,
@@ -300,11 +301,11 @@ private fun TodayShortcuts(onTab: (TrainTab) -> Unit, onLogMeal: () -> Unit) {
     )
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(
-            onClick = { onTab(TrainTab.Measure) }, modifier = Modifier.weight(1f),
+            onClick = { onTab(TrainTab.CheckIn) }, modifier = Modifier.weight(1f),
             shape = MaterialTheme.shapes.medium, colors = colors,
         ) {
-            ScheduleGlyph(TrainTab.Measure.glyph, surface.onSurface, Modifier.size(18.dp))
-            Text("Measure", Modifier.padding(start = 6.dp))
+            ScheduleGlyph(TrainTab.CheckIn.glyph, surface.onSurface, Modifier.size(18.dp))
+            Text("Check-in", Modifier.padding(start = 6.dp))
         }
         FilledTonalButton(
             onClick = onLogMeal, modifier = Modifier.weight(1f),
@@ -317,7 +318,8 @@ private fun TodayShortcuts(onTab: (TrainTab) -> Unit, onLogMeal: () -> Unit) {
 }
 
 @Composable
-private fun ScheduleHeader(date: LocalDate, loading: Boolean, onDate: (LocalDate) -> Unit, onSignOut: () -> Unit) {
+private fun ScheduleHeader(date: LocalDate, loading: Boolean, onDate: (LocalDate) -> Unit,
+    onSignOut: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     var menu by rememberSaveable { mutableStateOf(false) }
     PaideuoHeader(showTrain = false) {
@@ -346,6 +348,10 @@ private fun ScheduleHeader(date: LocalDate, loading: Boolean, onDate: (LocalDate
                 DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = {
                     menu = false
                     onDate(date)
+                })
+                DropdownMenuItem(text = { Text("Settings") }, onClick = {
+                    menu = false
+                    onSettings()
                 })
                 DropdownMenuItem(text = { Text("Sign out") }, onClick = {
                     menu = false
