@@ -498,7 +498,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
      */
     private fun nextPendingComponent(
         count: Int, current: Int, progress: Map<Int, ComponentProgress>,
-    ): Int? = ((current + 1) until count).firstOrNull {
+    ): Int? = (((current + 1) until count).toList() + (0 until current).toList()).firstOrNull {
         (progress[it]?.status ?: ComponentStatus.Pending) == ComponentStatus.Pending
     }
 
