@@ -300,7 +300,7 @@ private fun SectionDuration(sections: List<TimerSection>, execution: WorkoutExec
 }
 
 @Composable
-private fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boolean, onDraft: (JsonObject?) -> Unit) {
+internal fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Boolean, onDraft: (JsonObject?) -> Unit) {
     val payload = sample.payload as? JsonObject ?: return
     val seconds = payload.field("elapsedSeconds")?.toDoubleOrNull()?.toLong()
     val caption = listOfNotNull(
