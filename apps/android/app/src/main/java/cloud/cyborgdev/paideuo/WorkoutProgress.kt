@@ -10,8 +10,7 @@ data class StrengthSet(val load: Double?, val unit: String?, val reps: String?, 
         (load == null || load.isFinite() && load >= 0) &&
             (load == null || !unit.isNullOrBlank() && unit.length <= 32) &&
             (reps == null || reps.length <= 200) &&
-            (rpe == null || rpe in 1.0..10.0) &&
-        (benchmark == null || benchmark.isValid())
+            (rpe == null || rpe in 1.0..10.0)
 }
 
 @Serializable
@@ -83,7 +82,8 @@ data class ComponentProgress(
 ) {
     fun validActuals() = (durationMin == null || durationMin in 0..MAX_WHOLE_ACTUAL) &&
         (rounds == null || rounds in 0..MAX_WHOLE_ACTUAL) && notes.length <= 10_000 &&
-        (rpe == null || rpe in 1.0..10.0)
+        (rpe == null || rpe in 1.0..10.0) &&
+        (benchmark == null || benchmark.isValid())
 
     val records get() = setRecords.ifEmpty { sets.indices.map { SetRecord(it, "legacy:$it") } }
     val setsByOrdinal get() = records.map { it.ordinal }.zip(sets).toMap()
