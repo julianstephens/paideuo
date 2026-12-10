@@ -3539,7 +3539,18 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         "nutrition:read",
         "nutrition:write",
         "nutrition:estimate",
+        "programs:read",
+        "programs:write",
       ]);
+      assert.deepEqual(metadata.scopes_supported, issuer.scopes_supported);
+      for (const tool of catalog.result.tools) {
+        for (const scheme of tool.securitySchemes) {
+          for (const scope of scheme.scopes) {
+            assert.ok(issuer.scopes_supported.includes(scope), `${tool.name} advertises unsupported scope ${scope}`);
+          }
+        }
+        assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
+      }
       const heartRateTool = catalog.result.tools.find(({ name }) => name === heartRateToolName);
       assert.equal(heartRateTool.annotations.readOnlyHint, true);
       assert.deepEqual(heartRateTool.securitySchemes[0].scopes, ["paideuo:mcp", "heart-rate:read"]);
@@ -3573,6 +3584,50 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         assert.equal(response.status, 200);
         return response.json();
       };
+      const exerciseCall = async (name, args, token) =>
+        (await (await rpc("tools/call", { name, arguments: args }, "Bearer " + token)).json()).result;
+      const exerciseInput = { name: "OAuth exercise", isLoaded: false };
+      const unscopedExercise = await exerciseCall("list_exercises", {}, tokens.access_token);
+      assert.equal(unscopedExercise.structuredContent.status, 403);
+      const exerciseReader = await connectWithScopes("paideuo:mcp programs:read");
+      assert.equal((await exerciseCall("list_exercises", {}, exerciseReader.access_token)).isError, false);
+      assert.equal(
+        (await exerciseCall("save_exercise", exerciseInput, exerciseReader.access_token)).structuredContent.status,
+        403,
+      );
+      const requested = "heart-rate:read nutrition:read nutrition:estimate programs:write nutrition:write programs:read paideuo:mcp";
+      const fullGrant = await connectWithScopes(requested);
+      assert.deepEqual(fullGrant.scope.split(" ").sort(), requested.split(" ").sort());
+      const refreshedFull = await tokenRequest("/token", {
+        grant_type: "refresh_token",
+        refresh_token: fullGrant.refresh_token,
+        scope: requested,
+      });
+      assert.equal(refreshedFull.status, 200);
+      const fullTokens = await refreshedFull.json();
+      assert.deepEqual(fullTokens.scope.split(" ").sort(), requested.split(" ").sort());
+      const savedExercise = await exerciseCall("save_exercise", exerciseInput, fullTokens.access_token);
+      assert.equal(savedExercise.isError, false, JSON.stringify(savedExercise));
+      const narrowedExercise = await tokenRequest("/token", {
+        grant_type: "refresh_token",
+        refresh_token: fullTokens.refresh_token,
+        scope: "paideuo:mcp programs:read",
+      });
+      assert.equal(narrowedExercise.status, 200);
+      const narrowedExerciseTokens = await narrowedExercise.json();
+      assert.equal(narrowedExerciseTokens.scope, "paideuo:mcp programs:read");
+      assert.equal(
+        (await exerciseCall("save_exercise", exerciseInput, narrowedExerciseTokens.access_token)).structuredContent.status,
+        403,
+      );
+      const exerciseEscalation = await tokenRequest("/token", {
+        grant_type: "refresh_token",
+        refresh_token: narrowedExerciseTokens.refresh_token,
+        scope: "paideuo:mcp programs:read programs:write",
+      });
+      assert.equal(exerciseEscalation.status, 400);
+      assert.equal((await exerciseEscalation.json()).error, "invalid_scope");
+
       const heartRateRequest = heartRateToolRequest({ id: "missing" });
       const unscopedRead = await rpc(
         heartRateRequest.method,
