@@ -130,6 +130,7 @@ internal fun WorkoutTimerScreen(
         }.distinctBy { it.eventId }
     } else emptyList()
     var manualPrompt by remember(execution.id, position) { mutableStateOf<MeasurementPrompt?>(null) }
+    var showFocusMode by rememberSaveable(execution.id, position) { mutableStateOf(false) }
     var showObservationHistory by rememberSaveable(execution.id, position) { mutableStateOf(false) }
     var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
@@ -196,17 +197,57 @@ internal fun WorkoutTimerScreen(
     }
 
     val measurement = manualPrompt ?: prompt
+    val dismissMeasurement = {
+        measurement?.let { dismissed = it.eventId }
+        prompt = null
+        manualPrompt = null
+    }
+    LaunchedEffect(measurement?.eventId, savedIds) {
+        if (measurement != null && savedIds?.contains(measurement.eventId) == true) {
+            dismissMeasurement()
+        }
+    }
+
+    if (showFocusMode && component?.explicitTimer == true &&
+        progress.component(position).status == ComponentStatus.Pending
+    ) {
+        val captured = opportunities.count { savedIds?.contains(it.eventId) == true }
+        val outstanding = opportunities.count { savedIds?.contains(it.eventId) == false }
+        TimedComponentFocusScreen(
+            component = component,
+            result = progress.component(position),
+            phases = cues?.phases.orEmpty(),
+            sectionMs = sectionMs,
+            active = active,
+            busy = busy,
+            error = action?.error,
+            observation = measurement,
+            captured = captured,
+            outstanding = outstanding,
+            onMinimize = { showFocusMode = false },
+            onStart = { planner.startComponent(execution, position) },
+            onPause = {
+                planner.changeExecution(execution.sessionId, execution.id, ExecutionState.paused, execution.scheduledDate)
+            },
+            onResume = {
+                planner.changeExecution(execution.sessionId, execution.id, ExecutionState.active, execution.scheduledDate)
+            },
+            onStop = { planner.stopComponent(execution, position) },
+            onComplete = { planner.completeComponent(execution, position) },
+            onDismissCue = dismissMeasurement,
+            onSaveCue = { payload ->
+                measurement?.let { planner.saveMeasurement(execution, it.eventId, payload) }
+            },
+            onHistory = { showObservationHistory = true },
+            onSaveBenchmark = { benchmark, done -> planner.saveBenchmark(execution, position, benchmark, done) },
+            onSaveActual = { actual, done -> planner.updateComponent(execution, position, actual, done) },
+        )
+        return
+    }
+
     if (measurement != null) {
-        val skip = {
-            dismissed = measurement.eventId
-            prompt = null
-            manualPrompt = null
-        }
-        LaunchedEffect(measurement.eventId, savedIds) {
-            if (savedIds?.contains(measurement.eventId) == true) skip()
-        }
-        BackHandler(enabled = !busy, onBack = { skip() })
-        MeasurementScreen(measurement, busy, action?.error, { skip() }) { payload ->
+        BackHandler(enabled = !busy, onBack = dismissMeasurement)
+        MeasurementScreen(measurement, busy, action?.error, dismissMeasurement) { payload ->
             planner.saveMeasurement(execution, measurement.eventId, payload)
         }
         return
@@ -347,6 +388,9 @@ internal fun WorkoutTimerScreen(
                     result.status == ComponentStatus.Skipped ->
                         Text("Skipped", style = MaterialTheme.typography.titleMedium)
                     component.explicitTimer -> {
+                        WorkoutSecondaryButton("Fullscreen focus mode", enabled = !busy) {
+                            showFocusMode = true
+                        }
                         TimedControls(component, cues?.phases.orEmpty(), sectionMs) {
                             if (sectionMs != null) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
