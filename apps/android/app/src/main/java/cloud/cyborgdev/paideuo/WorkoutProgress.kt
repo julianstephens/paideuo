@@ -26,6 +26,7 @@ data class StrengthSetDraft(
         val weight = load.decimalOrNull()
         val effort = rpe.decimalOrNull()
         if ((load.isNotBlank() && weight == null) || (rpe.isNotBlank() && effort == null)) return null
+        if (weight != null && unit !in setOf("lb", "kg")) return null
         return StrengthSet(weight, unit.trim().takeIf { weight != null }, reps.trim().ifBlank { null }, effort, notes.trim())
             .takeIf(StrengthSet::isValid)
     }
