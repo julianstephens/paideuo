@@ -108,7 +108,7 @@ android {
 
 // This task is part of assembleRelease, bundleRelease and aggregate assemble builds,
 // but not debug builds or their tests.
-tasks.named("preReleaseBuild") {
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     dependsOn(verifyReleaseSigningConfiguration)
 }
 
