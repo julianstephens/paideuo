@@ -49,7 +49,7 @@ internal data class HeartRecording(
                 HeartSource(title, points)
             }
             return HeartRecording(json.hrText("provider") ?: "unknown", start, stop,
-                json.hrBool("stale"), json.hrText("exerciseId"), series)
+                json.hrBool("stale"), json.hrText("exerciseId")?.takeUnless { it == "null" }, series)
         }
     }
 }
