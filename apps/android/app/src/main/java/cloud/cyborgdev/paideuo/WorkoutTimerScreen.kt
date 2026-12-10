@@ -320,6 +320,10 @@ internal fun WorkoutTimerScreen(
             awaitingSetId = null
         }
     }
+    val remainingComponent = (components.indices.filter { it > position } +
+        components.indices.filter { it < position }).firstOrNull {
+        progress.component(it).status == ComponentStatus.Pending
+    }
     val allComponentsDone = components.indices.all {
         progress.component(it).status != ComponentStatus.Pending
     }
@@ -382,8 +386,12 @@ internal fun WorkoutTimerScreen(
                     planner.changeExecution(execution.sessionId, execution.id, ExecutionState.active, execution.scheduledDate)
                 }
                 component?.isStrength == true && result.status == ComponentStatus.Complete ->
-                    WorkoutPrimaryButton("Review workout", !busy, icon = PaideuoIcon.Forward) {
-                        planner.beginReview(execution)
+                    WorkoutPrimaryButton(
+                        if (remainingComponent == null) "Review workout" else "Continue to next exercise",
+                        !busy, icon = PaideuoIcon.Forward,
+                    ) {
+                        if (remainingComponent == null) planner.beginReview(execution)
+                        else planner.selectComponent(execution, remainingComponent)
                     }
                 component?.isStrength == true && result.status != ComponentStatus.Skipped && restMs > 0 ->
                     WorkoutPrimaryButton("End rest", enabled, icon = PaideuoIcon.Forward) { planner.endRest(execution) }
