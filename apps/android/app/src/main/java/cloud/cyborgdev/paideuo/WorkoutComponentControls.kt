@@ -85,7 +85,7 @@ internal fun StrengthSetEditor(
     val parsedRpe = rpe.decimalOrNull()
     val loadError = load.isNotBlank() && (parsedLoad == null || !parsedLoad.isFinite() || parsedLoad < 0)
     val rpeError = rpe.isNotBlank() && (parsedRpe == null || parsedRpe !in 1.0..10.0)
-    val unitError = load.isNotBlank() && unit.isBlank()
+    val unitError = load.isNotBlank() && unit !in setOf("lb", "kg")
     val draft = StrengthSet(parsedLoad, unit.trim().takeIf { parsedLoad != null }, reps.trim().ifBlank { null }, parsedRpe, setNotes.trim())
         .takeIf { !loadError && !rpeError && !unitError && it.isValid() }
     LaunchedEffect(draft) { onDraft?.invoke(draft) }
@@ -117,8 +117,13 @@ internal fun StrengthSetEditor(
             }
         }
         if (showUnit && (load.isNotBlank() || unit.isNotBlank())) {
-            MeasurementField("Load unit", unit, { unit = it.take(32) }, enabled, unitError, Modifier.fillMaxWidth(),
-                KeyboardType.Text)
+            Text("Load unit", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("lb", "kg").forEach { option ->
+                    PaideuoChoice(option, unit == option, enabled, Modifier.weight(1f)) { unit = option }
+                }
+            }
+            if (unitError) Text("Choose lb or kg.", color = MaterialTheme.colorScheme.error)
         }
         OutlinedTextField(setNotes, { setNotes = it.take(10_000) }, Modifier.fillMaxWidth(),
             label = { Text("Set note · optional") }, enabled = enabled, minLines = 1, maxLines = 3)
