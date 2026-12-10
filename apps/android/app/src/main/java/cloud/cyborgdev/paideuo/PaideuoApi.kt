@@ -36,6 +36,14 @@ interface PaideuoApi {
     @POST("api/collections/paideuo_users/auth-refresh")
     suspend fun refresh(@Header("Authorization") token: String): AuthResponse
 
+    @GET("api/paideuo/calendar/strength-load-history")
+    suspend fun latestStrengthLoad(
+        @Header("Authorization") token: String,
+        @Query("exercise") exercise: String,
+        @Query("before") before: String,
+        @Query("excludeSession") excludeSession: String,
+    ): JsonObject
+
     @PATCH("api/paideuo/calendar/sessions/{id}/execution")
     suspend fun submitExecution(
         @Header("Authorization") token: String,

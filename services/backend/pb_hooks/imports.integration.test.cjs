@@ -6032,6 +6032,19 @@ test("workout timer persists sections and drives actual duration and session loa
     assert.deepEqual(saved.componentResults[0].strengthSets, normalizedStrengthSets);
     assert.equal(saved.completion.actualDurationMin, 2);
     assert.equal(saved.sessionLoad, 10);
+    const historyUrl = `${root}/strength-load-history?exercise=Squat&before=${date}`;
+    const lastLoad = await request(historyUrl);
+    assert.deepEqual(lastLoad.latest, {
+      date,
+      exerciseName: "Squat",
+      setNumber: 3,
+      load: { value: 65, unit: "kg" },
+      reps: "3",
+    });
+    assert.equal((await request(historyUrl + `&excludeSession=${id}`)).latest, null);
+    assert.equal((await request(
+      `${root}/strength-load-history?exercise=Bench%20Press&before=${date}`,
+    )).latest, null);
     assert.deepEqual(
       saved.completion.timing.sections.map(({ label }) => label),
       [

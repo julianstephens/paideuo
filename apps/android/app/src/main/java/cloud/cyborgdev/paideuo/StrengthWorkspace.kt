@@ -63,6 +63,10 @@ internal fun StrengthWorkspace(
     workoutTitle: String,
     recordedWorkoutSets: Int,
     prescribedWorkoutSets: Long,
+    previousLoad: LastStrengthLoad?,
+    previousLoadLoading: Boolean,
+    previousLoadError: Boolean,
+    onRetryPreviousLoad: () -> Unit,
     onDraft: (StrengthSetDraft) -> Unit,
     onSelect: (Int) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
@@ -79,6 +83,29 @@ internal fun StrengthWorkspace(
         style = MaterialTheme.typography.labelLarge)
     SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
     if (pending) {
+        PaideuoPanel {
+            PaideuoStatus("Last logged load")
+            when {
+                previousLoadLoading -> Text("Looking up previous completed sessions…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                previousLoad != null -> {
+                    Text(previousLoad.summary, style = MaterialTheme.typography.titleLarge)
+                    Text("${previousLoad.date} · Set ${previousLoad.setNumber}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (draft.unit.isNotBlank() && previousLoad.unit != draft.unit) {
+                        Text("Previous load uses ${previousLoad.unit}; current entry uses ${draft.unit}.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                previousLoadError -> {
+                    Text("Previous load unavailable. Check your connection.",
+                        color = MaterialTheme.colorScheme.error)
+                    WorkoutSecondaryButton("Retry load history", onClick = onRetryPreviousLoad)
+                }
+                else -> Text("No previous completed load recorded for this exercise.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         val prescribed = component.summary().takeIf { it.isNotBlank() } ?: component.name
         if (restMs > 0) {
             WorkoutScreenTitle(workoutTitle, "Active workout",
@@ -330,8 +357,18 @@ private fun SetFieldSheet(
                             onDraft(draft.copy(load = ((load ?: 0.0) + step).coerceAtLeast(0.0).targetNumber()))
                         }
                     }
-                    OutlinedTextField(draft.unit, { onDraft(draft.copy(unit = it.take(32))) },
-                        label = { Text("Load unit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("Load unit", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("lb", "kg").forEach { unit ->
+                            PaideuoChoice(unit, draft.unit == unit, true, Modifier.weight(1f)) {
+                                onDraft(draft.copy(unit = unit))
+                            }
+                        }
+                    }
+                    if (draft.unit !in listOf("lb", "kg")) {
+                        Text("Choose lb or kg before saving this set.",
+                            color = MaterialTheme.colorScheme.error)
+                    }
                 }
                 SetField.Reps -> {
                     Text("Set reps", style = MaterialTheme.typography.titleLarge)

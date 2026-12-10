@@ -2,6 +2,7 @@ package cloud.cyborgdev.paideuo
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -220,7 +221,17 @@ private fun ReviewResults(
                     else -> "unfinished"
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(component.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text(component.name, style = MaterialTheme.typography.bodyMedium)
+                        if (component.isStrength) {
+                            val loads = distinctRecordedLoads(recorded.sets)
+                            if (loads.isNotEmpty()) Text("Recorded loads · " +
+                                loads.take(4).joinToString(" · ") +
+                                if (loads.size > 4) " · +${loads.size - 4} more" else "",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Text(if (target != null) "$count/$target sets · $label" else label,
                         color = if (left > 0L) MaterialTheme.colorScheme.tertiary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
