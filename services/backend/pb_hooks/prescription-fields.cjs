@@ -18,6 +18,7 @@ const componentFields = (component, index) => ({
   routine: component.routine ?? null,
   key: component.key,
   name: component.name,
+  exercise_id: component.exerciseId ?? null,
   instructions: component.instructions,
   duration_min: component.durationMin ?? 0,
   duration_specified: component.durationMin != null,
@@ -33,6 +34,7 @@ const presentComponent = (component) => ({
   ...(component.routine ? { routine: component.routine } : {}),
   key: component.key,
   name: component.name,
+  ...(component.exercise_id ? { exerciseId: component.exercise_id } : {}),
   instructions: component.instructions,
   durationMin:
     component.duration_specified || component.duration_min > 0 ? component.duration_min : null,
