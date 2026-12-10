@@ -838,6 +838,11 @@ export const CompletionResults = ({
                         ]
                           .filter(Boolean)
                           .join(" · ")}
+                        {set.notes && (
+                          <Text as="span" display="block" whiteSpace="pre-wrap" color="fg.muted">
+                            {set.notes}
+                          </Text>
+                        )}
                       </Text>
                     ))}
                     {result.notes && <Text whiteSpace="pre-wrap">{result.notes}</Text>}
