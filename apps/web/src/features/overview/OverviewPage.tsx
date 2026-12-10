@@ -1,5 +1,5 @@
 import {
-  Badge, Box, Button, Flex, Grid, Heading, Link, Progress, Stack, Text,
+  Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text,
 } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router";
@@ -12,10 +12,13 @@ import { calendarKey, schedulingApi } from "../calendar/scheduling";
 import type { CalendarSession } from "../calendar/scheduling";
 import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
 import { reviewKey, reviewsApi } from "../reviews/reviews";
-import { planningDecisions, selectCurrentBlock, summarizeWeek } from "./overview";
+import { nextRestDay, planningDecisions, selectCurrentBlock, summarizeWeek } from "./overview";
 
 const dateLabel = (date: string) =>
   formatDate(new Date(date + "T00:00:00Z"), { weekday: "short", month: "short", day: "numeric" });
+
+const restDayLabel = (date: string) =>
+  formatDate(new Date(date + "T00:00:00Z"), { weekday: "long" });
 
 const hours = (minutes: number) =>
   new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(minutes / 60) + " h";
@@ -24,14 +27,14 @@ const Status = ({ children, color = "gray" }: {
   children: string; color?: "gray" | "teal" | "orange" | "green" | "blue";
 }) => <Badge colorPalette={color} variant="subtle">{children}</Badge>;
 
-const Metric = ({ label, value, detail }: {
-  label: string; value: string; detail: string;
+const Metric = ({ label, value, detail, color = "teal.fg" }: {
+  label: string; value: string; detail: string; color?: string;
 }) => (
   <Panel as="section" gap="1" minH="8rem">
     <Text fontSize="xs" fontWeight="bold" letterSpacing="wide" color="fg.muted">
       {label.toUpperCase()}
     </Text>
-    <Heading as="h2" size="2xl" fontWeight="bold" color="teal.fg">
+    <Heading as="h2" size="2xl" fontWeight="bold" color={color}>
       {value}
     </Heading>
     <Text color="fg.muted" fontSize="sm">{detail}</Text>
@@ -103,11 +106,12 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     session => start <= session.scheduledDate && session.scheduledDate <= end,
   );
   const nextSessions = (calendar.data?.sessions ?? [])
-    .filter(s => s.scheduledDate >= today)
+    .filter(s => s.scheduledDate >= today && (s.status === "planned" || s.status === "rest"))
     .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) ||
       a.prescription.title.localeCompare(b.prescription.title))
     .slice(0, 5);
   const stats = summarizeWeek(weeklySessions, start, end, today);
+  const nextRest = nextRestDay(calendar.data?.sessions ?? [], today);
   const decisions = planningDecisions(
     calendar.data?.sessions ?? [],
     reviews.data ?? [], today, activeId || null,
@@ -159,18 +163,26 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
       {calendar.data && (
         <Grid templateColumns={{ base: "1fr", sm: "repeat(2, minmax(0, 1fr))",
           xl: "repeat(4, minmax(0, 1fr))" }} gap="3">
-          <Metric label="Required sessions" value={`${stats.completed} / ${stats.required}`}
-            detail={`${stats.upcoming} upcoming · ${stats.overdue} overdue · ${stats.skipped} skipped`} />
-          <Metric label="Resolved adherence"
+          <Metric label="Current Week" value={`${stats.completed} / ${stats.required}`}
+            detail={block
+              ? `Sessions completed · week ${block.weekPosition ?? "—"} of ${block.totalWeeks}`
+              : `${stats.completed} required sessions completed this week`} />
+          <Metric label="Adherence"
             value={stats.resolvedAdherence === null
               ? "—" : `${Math.round(stats.resolvedAdherence * 100)}%`}
-            detail="Completed ÷ resolved required sessions (excludes upcoming)" />
-          <Metric label="Planned training"
+            detail="Completed of resolved required workouts; upcoming excluded"
+            color="blue.300" />
+          <Metric label="Training Load"
             value={stats.specifiedDurations ? hours(stats.plannedMinutes) : "—"}
             detail={stats.plannedWorkouts === 0 ? "No workouts scheduled"
-              : `Duration specified for ${stats.specifiedDurations} of ${stats.plannedWorkouts} workouts`} />
-          <Metric label="Rest days" value={String(stats.restDays)}
-            detail="Explicitly scheduled recovery days" />
+              : stats.specifiedDurations === stats.plannedWorkouts
+                ? "Planned this week"
+                : `Planned this week · ${stats.specifiedDurations}/${stats.plannedWorkouts} durations known`}
+            color="fg" />
+          <Metric label="Next Rest Day" value={nextRest ? restDayLabel(nextRest) : "—"}
+            detail={nextRest ? `Dedicated recovery · ${dateLabel(nextRest)}`
+              : "No rest day scheduled in the next two weeks"}
+            color="orange.300" />
         </Grid>
       )}
 
@@ -179,7 +191,9 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
         <Stack gap="4">
           <Panel as="section" gap="4">
             <Flex justify="space-between" align="center" wrap="wrap" gap="2">
-              <Heading as="h2" size="lg">Current training block</Heading>
+              <Text as="h2" fontSize="sm" fontWeight="bold" letterSpacing="wide" color="teal.fg">
+                {block?.programName ?? "CURRENT PROGRAM"}
+              </Text>
               {block && <Status color="teal">Active</Status>}
             </Flex>
             {annual.isPending && activeId && <Notice role="status">Finding current block…</Notice>}
@@ -188,24 +202,25 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
             )}
             {block ? (
               <Stack gap="3">
-                <Text fontSize="xs" fontWeight="semibold" color="teal.fg">
-                  {block.programName}
-                </Text>
-                <Heading as="h3" size="xl">{block.blockName}</Heading>
+                <Heading as="h3" size="2xl">{block.blockName}</Heading>
                 <Text color="fg.muted">{block.objective || "No block objective specified."}</Text>
                 <Text fontSize="sm" color="fg.muted">
                   {dateLabel(block.start)} – {dateLabel(block.end)}
                 </Text>
                 {block.weekPosition !== null && block.totalWeeks > 0 && (
-                  <Stack gap="1.5">
-                    <Text fontSize="sm">
-                      Week {block.weekPosition} of {block.totalWeeks}
+                  <Stack gap="2">
+                    <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
+                      WEEK {block.weekPosition} OF {block.totalWeeks}
                       {block.weekLabel ? ` · ${block.weekLabel}` : ""}
+                      {` · ${dateLabel(start)} – ${dateLabel(end)}`}
                     </Text>
-                    <Progress.Root value={Math.min(100, 100 * block.weekPosition / block.totalWeeks)}
-                      size="sm" colorPalette="teal" aria-label="Block week progress">
-                      <Progress.Track><Progress.Range /></Progress.Track>
-                    </Progress.Root>
+                    <Flex gap="1.5" role="img"
+                      aria-label={`Week ${block.weekPosition} of ${block.totalWeeks} in the current block`}>
+                      {Array.from({ length: block.totalWeeks }, (_, index) => (
+                        <Box key={index} flex="1" minW="0" h="2" borderRadius="sm"
+                          bg={index < block.weekPosition ? "teal.solid" : "bg.inset"} />
+                      ))}
+                    </Flex>
                   </Stack>
                 )}
                 <Flex gap="2" wrap="wrap">
@@ -278,12 +293,10 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
             )}
           </Panel>
           <Panel as="section" gap="3">
-            <Heading as="h2" size="lg">Planning actions</Heading>
+            <Heading as="h2" size="lg">Quick actions</Heading>
             <Flex gap="2" wrap="wrap">
               <Action href="/schedule" primary>Adjust schedule</Action>
-              <Action href="/analysis">Review analysis</Action>
-              <Action href={programUrl}>Edit program</Action>
-              <Action href="/annual-plan">Annual plan</Action>
+              <Action href="/analysis">Review metrics</Action>
             </Flex>
           </Panel>
         </Stack>
@@ -302,14 +315,11 @@ const SessionRow = ({ session }: { session: CalendarSession }) => {
         <Text fontSize="sm" color="fg.muted">
           {dateLabel(session.scheduledDate)}
           {session.prescription.plannedDurationMin != null
-            ? ` · ${session.prescription.plannedDurationMin} min planned` : ""}
+            ? ` · ${session.prescription.plannedDurationMin} min` : ""}
         </Text>
       </Stack>
       <Flex gap="2" align="center" wrap="wrap">
-        <Status color={rest ? "blue" : session.status === "completed"
-          ? "green" : session.status === "skipped" ? "orange" : "gray"}>
-          {rest ? "Rest" : session.status}
-        </Status>
+        {rest && <Status color="blue">Rest</Status>}
         <Link asChild variant="underline" fontSize="sm" colorPalette="teal">
           <RouterLink to={`/schedule?${new URLSearchParams({
             date: session.scheduledDate, session: session.id,
