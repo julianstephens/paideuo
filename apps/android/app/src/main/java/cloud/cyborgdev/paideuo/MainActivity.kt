@@ -281,7 +281,12 @@ private fun Train(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PaideuoHeader("Back to Today", { nav.popBackStack() })
-                            if (schedule.loading) CircularProgressIndicator() else Text("Recovery entry unavailable.")
+                            if (schedule.loading && schedule.date.toString() == date) {
+                                CircularProgressIndicator()
+                            } else {
+                                Text("Recovery entry unavailable. Refresh the schedule or return to Today.")
+                                WorkoutSecondaryButton("Refresh schedule") { planner.load(LocalDate.parse(date)) }
+                            }
                         }
                     }
                 }
@@ -331,6 +336,7 @@ private fun Train(
                                 }
                             },
                             onBack = { nav.popBackStack() },
+                            onRetry = { planner.load(LocalDate.parse(date)) },
                             onImportHeartRate = { showHeartImport = true },
                         )
                     }
@@ -419,6 +425,7 @@ private fun Workout(
     otherOpen: Boolean,
     onStart: () -> Unit,
     onBack: () -> Unit,
+    onRetry: () -> Unit,
     onImportHeartRate: () -> Unit,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
@@ -509,7 +516,9 @@ private fun Workout(
             } else if (loading) {
                 CircularProgressIndicator()
             } else {
-                Text("Workout unavailable.")
+                Text("Workout unavailable. Refresh the schedule to try loading it again.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                WorkoutSecondaryButton("Refresh schedule", onClick = onRetry)
             }
         }
         messages.forEach { Text(it) }
