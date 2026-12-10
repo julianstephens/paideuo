@@ -80,12 +80,13 @@ internal fun StrengthSetEditor(
     var unit by rememberSaveable { mutableStateOf(value.unit.orEmpty()) }
     var reps by rememberSaveable { mutableStateOf(value.reps.orEmpty()) }
     var rpe by rememberSaveable { mutableStateOf(value.rpe?.targetNumber().orEmpty()) }
+    var setNotes by rememberSaveable { mutableStateOf(value.notes) }
     val parsedLoad = load.decimalOrNull()
     val parsedRpe = rpe.decimalOrNull()
     val loadError = load.isNotBlank() && (parsedLoad == null || !parsedLoad.isFinite() || parsedLoad < 0)
     val rpeError = rpe.isNotBlank() && (parsedRpe == null || parsedRpe !in 1.0..10.0)
     val unitError = load.isNotBlank() && unit.isBlank()
-    val draft = StrengthSet(parsedLoad, unit.trim().takeIf { parsedLoad != null }, reps.trim().ifBlank { null }, parsedRpe)
+    val draft = StrengthSet(parsedLoad, unit.trim().takeIf { parsedLoad != null }, reps.trim().ifBlank { null }, parsedRpe, setNotes.trim())
         .takeIf { !loadError && !rpeError && !unitError && it.isValid() }
     LaunchedEffect(draft) { onDraft?.invoke(draft) }
 
@@ -119,6 +120,8 @@ internal fun StrengthSetEditor(
             MeasurementField("Load unit", unit, { unit = it.take(32) }, enabled, unitError, Modifier.fillMaxWidth(),
                 KeyboardType.Text)
         }
+        OutlinedTextField(setNotes, { setNotes = it.take(10_000) }, Modifier.fillMaxWidth(),
+            label = { Text("Set note · optional") }, enabled = enabled, minLines = 1, maxLines = 3)
         controls(draft)
     }
 }

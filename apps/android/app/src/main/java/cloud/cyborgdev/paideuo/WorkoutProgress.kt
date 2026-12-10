@@ -5,12 +5,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 @Serializable
-data class StrengthSet(val load: Double?, val unit: String?, val reps: String?, val rpe: Double?) {
+data class StrengthSet(val load: Double?, val unit: String?, val reps: String?, val rpe: Double?, val notes: String = "") {
     internal fun isValid() =
         (load == null || load.isFinite() && load >= 0) &&
             (load == null || !unit.isNullOrBlank() && unit.length <= 32) &&
             (reps == null || reps.length <= 200) &&
-            (rpe == null || rpe in 1.0..10.0)
+            (rpe == null || rpe in 1.0..10.0) && notes.length <= 10_000
 }
 
 @Serializable
@@ -20,12 +20,13 @@ data class StrengthSetDraft(
     val unit: String = "",
     val reps: String = "",
     val rpe: String = "",
+    val notes: String = "",
 ) {
     internal fun actual(): StrengthSet? {
         val weight = load.decimalOrNull()
         val effort = rpe.decimalOrNull()
         if ((load.isNotBlank() && weight == null) || (rpe.isNotBlank() && effort == null)) return null
-        return StrengthSet(weight, unit.trim().takeIf { weight != null }, reps.trim().ifBlank { null }, effort)
+        return StrengthSet(weight, unit.trim().takeIf { weight != null }, reps.trim().ifBlank { null }, effort, notes.trim())
             .takeIf(StrengthSet::isValid)
     }
 }
@@ -41,7 +42,7 @@ internal fun PrescriptionComponent.nextSetDraft(result: ComponentProgress, ordin
     return StrengthSetDraft(
         ordinal, load?.targetNumber().orEmpty(), unit.orEmpty(),
         targets?.reps?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }.orEmpty(),
-        intensity?.targetNumber().orEmpty(),
+        intensity?.targetNumber().orEmpty(), notes = "",
     )
 }
 
@@ -105,6 +106,7 @@ data class WorkoutProgress(
     val components: Map<Int, ComponentProgress> = emptyMap(),
     val restUntilMs: Long? = null,
     val notes: String = "",
+    val sessionRpe: Double? = null,
     val reviewing: Boolean = false,
     val autoPausedAtMs: Long? = null,
     val timezone: String? = null,
@@ -129,6 +131,7 @@ internal data class WorkoutReviewEdits(
     val notes: String,
     val measurements: Map<String, JsonElement>,
     val deletedMeasurements: Set<String> = emptySet(),
+    val sessionRpe: Double? = null,
 )
 
 internal val PrescriptionComponent.isStrength get() = classification?.value == "strength" ||

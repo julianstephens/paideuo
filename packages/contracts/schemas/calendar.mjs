@@ -210,7 +210,8 @@ export const schemas = {
     reps: nullable({ ...text, maxLength: 200 }),
     rpe,
     recordedAt: nullable({ ...timestamp, minimum: 0 }),
-  }),
+    notes: { ...text, maxLength: 10000 },
+  }, ["setNumber", "load", "reps", "rpe", "recordedAt"]),
   ComponentResultInput: object(resultFields, ["componentKey"]),
   ComponentObservation: object({
     category: text,

@@ -362,8 +362,8 @@ internal fun WorkoutTimerScreen(
                 val context = if (component.isStrength) "Active workout" else {
                     "Active component · ${prescription.sessionType.value.titleLabel()}"
                 }
-                WorkoutScreenTitle(
-                    if (component.isStrength) prescription.title else component.name,
+                if (!component.isStrength) WorkoutScreenTitle(
+                    component.name,
                     context,
                     "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
                 )
@@ -382,6 +382,11 @@ internal fun WorkoutTimerScreen(
                     component.isStrength -> draft?.let { current ->
                         StrengthWorkspace(
                             component, result, current, active, busy, restMs, action?.error,
+                            workoutTitle = prescription.title,
+                            recordedWorkoutSets = progress.components.values.sumOf { it.sets.size },
+                            prescribedWorkoutSets = components.sumOf {
+                                if (it.isStrength) it.setTarget ?: 0L else 0L
+                            },
                             onDraft = {
                                 draft = it
                                 planner.saveSetDraft(execution, position, it)

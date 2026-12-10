@@ -50,6 +50,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
                         })
                         put("reps", set.reps)
                         put("rpe", set.rpe)
+                        if (set.notes.isNotBlank()) put("notes", set.notes)
                         put("recordedAt", record.capturedAtMs)
                     }
                 },
@@ -157,6 +158,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
         put("completion", buildJsonObject {
             put("completedDate", progress.completedDate ?: completionDate())
             put("notes", progress.notes)
+            progress.sessionRpe?.let { put("sessionRpe", it) }
             put("aerobicMeasurements", JsonArray(logs))
             put("timing", buildJsonObject {
                 put("startedAt", started)

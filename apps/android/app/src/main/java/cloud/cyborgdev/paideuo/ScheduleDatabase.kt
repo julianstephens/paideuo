@@ -109,7 +109,7 @@ internal fun CachedWorkout.recordedStrengthProgress(components: List<Prescriptio
         if (sets.isEmpty()) return@mapIndexedNotNull null
         index to ComponentProgress(status = ComponentStatus.Complete).withSets(sets.map { set ->
             SetRecord((set.setNumber - 1).toInt(), "remote:${set.setNumber}", set.recordedAt) to
-                StrengthSet(set.load?.value, set.load?.unit, set.reps, set.rpe)
+                StrengthSet(set.load?.value, set.load?.unit, set.reps, set.rpe, set.notes.orEmpty())
         })
     }.toMap()
     return progress.takeIf { it.isNotEmpty() }?.let { WorkoutProgress(components = it) }

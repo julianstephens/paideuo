@@ -67,16 +67,17 @@ internal fun WorkoutReviewScreen(
             if (editing) "Completion review" else "Training log", execution.prescription.title)
         PaideuoPanel(highlighted = true) {
             val prescription = execution.prescription
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WorkoutTile(prescription.sessionType.value, active = true)
-                Text(prescription.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            }
-            PaideuoStatus("Session summary")
-            Text(formatSeconds(execution.elapsedMs / 1000), style = MaterialTheme.typography.headlineMedium)
             val targetSets = prescription.components.sumOf { if (it.isStrength) it.setTarget ?: 0 else 0 }
-            val recordedSets = progress.components.values.sumOf { it.sets.size }
-            if (targetSets > 0) Text("$recordedSets of $targetSets sets recorded", color = PaideuoPale)
-            else if (recordedSets > 0) Text("$recordedSets sets recorded", color = PaideuoPale)
+            val recordedSets = prescription.components.indices.sumOf { progress.component(it).sets.size }
+            Text("Session summary", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("${execution.elapsedMs / 60_000} min", style = MaterialTheme.typography.headlineMedium)
+                Text(if (targetSets > 0) "$recordedSets of $targetSets sets" else "$recordedSets sets",
+                    style = MaterialTheme.typography.titleLarge)
+            }
+            if (editing) Text("Review incomplete exercises before saving.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (prescription.exceedsPlannedDuration(execution.elapsedMs)) {
                 Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
             }
@@ -86,8 +87,7 @@ internal fun WorkoutReviewScreen(
                     execution.state == ExecutionState.synced -> "Synced"
                     busy -> "Syncing workout…"
                     else -> "Saved on this device · Not synced"
-                },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (finished && !editing) {
@@ -145,6 +145,7 @@ internal fun WorkoutReviewScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewResults(
     execution: WorkoutExecution,
@@ -161,11 +162,21 @@ private fun ReviewResults(
     val pending = components.indices.filter { progress.component(it).status == ComponentStatus.Pending }
     var skipped by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
     var notes by rememberSaveable { mutableStateOf(progress.notes) }
+    var sessionRpe by rememberSaveable { mutableStateOf(progress.sessionRpe) }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
     val sets = remember { mutableStateMapOf<Pair<Int, Int>, StrengthSet?>() }
     val samples = remember { mutableStateMapOf<String, JsonObject?>() }
     val actuals = remember { mutableStateMapOf<Int, ComponentProgress?>() }
     var deletedSets by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var deletedSamples by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var confirmedShortSets by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+    val shortStrength = components.indices.filter { index ->
+        val component = components[index]
+        val result = progress.component(index)
+        val remainingRecorded = result.records.count { "$index:${it.id}" !in deletedSets }
+        component.isStrength && result.status != ComponentStatus.Skipped && index !in skipped &&
+            (component.setTarget ?: 0L) > remainingRecorded.toLong()
+    }
     val now = data.now
     PaideuoScreen(
         header = header,
@@ -174,7 +185,8 @@ private fun ReviewResults(
         footer = if (editing) ({
             val valid = sets.values.none { it == null } && samples.values.none { it == null } &&
                 actuals.values.none { it == null }
-            WorkoutPrimaryButton("Save completed workout", !busy && valid && pending.all { it in skipped },
+            WorkoutPrimaryButton("Save completed workout", !busy && valid &&
+                pending.all { it in skipped } && shortStrength.all { it in confirmedShortSets },
                 icon = PaideuoIcon.Check) {
                 val results = components.indices.associateWith { position ->
                     val original = progress.component(position)
@@ -189,13 +201,76 @@ private fun ReviewResults(
                     value?.takeIf { updated -> data.measurements.any { it.id == id && it.payload != updated } }
                         ?.let { id to it }
                 }.toMap()
-                onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet()))
+                onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet(), sessionRpe))
             }
         }) else null,
     ) {
         summary()
+        PaideuoPanel {
+            PaideuoStatus("Components")
+            components.forEachIndexed { position, component ->
+                val recorded = progress.component(position)
+                val count = recorded.sets.size
+                val target = component.setTarget
+                val left = if (component.isStrength) (target?.minus(count) ?: 0L).coerceAtLeast(0L) else 0L
+                val label = when {
+                    position in skipped || recorded.status == ComponentStatus.Skipped -> "skipped"
+                    left > 0L && recorded.status == ComponentStatus.Complete -> "partial"
+                    recorded.status == ComponentStatus.Complete -> "complete"
+                    else -> "unfinished"
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(component.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(if (target != null) "$count/$target sets · $label" else label,
+                        color = if (left > 0L) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (editing && position in shortStrength) {
+                    WorkoutSecondaryButton(
+                        if (position in confirmedShortSets) "Remaining sets acknowledged" else
+                            "Mark remaining sets unperformed",
+                        enabled = !busy,
+                    ) {
+                        val accepted = position in confirmedShortSets
+                        confirmedShortSets = ArrayList(if (accepted) confirmedShortSets - position
+                            else confirmedShortSets + position)
+                    }
+                }
+            }
+        }
+        PaideuoPanel {
+            Text("Session effort", style = MaterialTheme.typography.titleLarge)
+            if (editing) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    (1..10).forEach { effort ->
+                        PaideuoChoice("RPE $effort", sessionRpe == effort.toDouble(), !busy) {
+                            sessionRpe = if (sessionRpe == effort.toDouble()) null else effort.toDouble()
+                        }
+                    }
+                }
+            } else Text(sessionRpe?.let { "RPE ${it.targetNumber()}" } ?: "Not recorded")
+        }
+        PaideuoPanel {
+            Text("Completion notes", style = MaterialTheme.typography.titleLarge)
+            if (editing) OutlinedTextField(
+                value = notes, onValueChange = { notes = it.take(10_000) },
+                modifier = Modifier.fillMaxWidth(), enabled = !busy, minLines = 2,
+                placeholder = { Text("Optional notes about the session") },
+            ) else Text(notes.ifBlank { "No completion notes" })
+        }
+        WorkoutSecondaryButton(if (showDetails) "Hide detailed review" else "Edit individual results",
+            enabled = !busy) { showDetails = !showDetails }
+        if (showDetails) {
         if (editing && pending.any { it !in skipped }) {
-            WorkoutSecondaryButton("Skip all unfinished", enabled = !busy) { skipped = ArrayList(pending) }
+            Text("Skipping an unfinished component is different from leaving prescribed sets unperformed.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            WorkoutSecondaryButton("Skip all unfinished components", enabled = !busy) {
+                skipped = ArrayList(pending)
+            }
         }
         components.forEachIndexed { position, component ->
             val result = progress.component(position)
@@ -212,6 +287,26 @@ private fun ReviewResults(
             PaideuoPanel {
                 Text(component.name, style = MaterialTheme.typography.titleMedium)
                 status?.let { Text(it, color = PaideuoPale) }
+                if (component.isStrength) {
+                    val planned = component.setTarget
+                    val remaining = planned?.let { (it - result.sets.size).coerceAtLeast(0) } ?: 0
+                    if (remaining > 0 && result.status != ComponentStatus.Skipped &&
+                        position !in skipped
+                    ) {
+                        Text("$remaining prescribed sets not performed · recorded sets are preserved",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (editing && position in shortStrength) {
+                    val accepted = position in confirmedShortSets
+                    WorkoutSecondaryButton(
+                        if (accepted) "Confirmed · Leave unperformed sets" else "Confirm unperformed sets",
+                        enabled = !busy,
+                    ) {
+                        confirmedShortSets = ArrayList(if (accepted) confirmedShortSets - position
+                            else confirmedShortSets + position)
+                    }
+                }
                 SectionDuration(sections, execution, now)
                 if (editing) {
                     ComponentActualEditor(result, !busy, component.explicitTimer, component.isAerobic,
@@ -254,6 +349,8 @@ private fun ReviewResults(
                             original.rpe?.let { "RPE ${it.targetNumber()}" },
                         ).joinToString(" · ")
                         Text(recorded.ifBlank { "Set logged" })
+                        if (original.notes.isNotBlank()) Text(original.notes,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (measurements.isNotEmpty()) {
@@ -286,17 +383,14 @@ private fun ReviewResults(
         data.measurements.filter { (it.payload as? JsonObject)?.field("componentKey") !in keys }.forEach { sample ->
             key(sample.id) { ReviewSample(sample, editing, busy) { samples[sample.id] = it } }
         }
-        if (editing) {
-            OutlinedTextField(
-                value = notes, onValueChange = { notes = it.take(10_000) }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Workout notes") }, enabled = !busy, minLines = 2,
-            )
-            if (pending.any { it !in skipped }) {
-                Text("Mark unfinished components as skipped before saving.", style = MaterialTheme.typography.bodySmall)
-            }
-        } else if (notes.isNotBlank()) {
-            Text("Workout notes", style = MaterialTheme.typography.titleMedium)
-            Text(notes)
+        }
+        if (editing && pending.any { it !in skipped }) {
+            Text("Mark unfinished components as skipped before saving.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (editing && shortStrength.any { it !in confirmedShortSets }) {
+            Text("Acknowledge unperformed sets before saving. Only performed sets synchronize.",
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }

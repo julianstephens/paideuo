@@ -1,3 +1,7 @@
+## v0.12.0
+
+- Add android app
+
 ## v0.11.11
 
 - Fix build apk job permissions

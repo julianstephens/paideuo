@@ -84,7 +84,7 @@ const strengthSetResults = (values) => {
   if (!Array.isArray(values) || values.length > 1000) {
     throw new BadRequestError("Enter up to 1,000 recorded sets per component.");
   }
-  const allowed = ["setNumber", "load", "reps", "rpe", "recordedAt"];
+  const allowed = ["setNumber", "load", "reps", "rpe", "recordedAt", "notes"];
   const seen = new Set();
   return values
     .map((set) => {
@@ -107,6 +107,7 @@ const strengthSetResults = (values) => {
         reps: nullableText(set.reps, 200, "Set reps"),
         rpe: nullableRpe(set.rpe),
         recordedAt: nullableWhole(set.recordedAt, "set time in Unix milliseconds"),
+        notes: nullableText(set.notes, 10000, "Set note") ?? "",
       };
     })
     .sort((left, right) => left.setNumber - right.setNumber);

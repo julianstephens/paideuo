@@ -8,6 +8,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -36,6 +37,31 @@ class WorkoutSyncTest {
     private val clock = ExecutionClock { ExecutionTime(start + 60_000, 80_000, 1) }
 
     @Test
+    fun remoteAckMustConfirmEachRecordedSetAndItsNote() {
+        fun jsonBody(body: String) = apiJson.parseToJsonElement(body).jsonObject
+        val sent = jsonBody("""{"componentResults":[{"componentKey":"pull","sets":2,
+            "strengthSets":[{"setNumber":1,"notes":"Good grip"},
+                            {"setNumber":3,"notes":"Left one undone"}]}]}""")
+        val accepted = jsonBody("""{"componentResults":[{"componentKey":"pull","sets":2,
+            "strengthSets":[{"setNumber":1,"notes":"Good grip"},
+                            {"setNumber":3,"notes":"Left one undone"}]}]}""")
+        assertTrue(strengthResultsConfirmed(sent, accepted))
+        assertTrue(!strengthResultsConfirmed(sent, jsonBody("""{"componentResults":[]}""")))
+        assertTrue(!strengthResultsConfirmed(sent, jsonBody("""{"componentResults":[
+            {"componentKey":"pull","strengthSets":[{"setNumber":1,"notes":"Good grip"}]}
+        ]}""")))
+        assertTrue(!strengthResultsConfirmed(sent, jsonBody("""{"componentResults":[
+            {"componentKey":"pull","strengthSets":[{"setNumber":1,"notes":"Good grip"},
+            {"setNumber":3,"notes":""}]}
+        ]}""")))
+        val withoutNotes = jsonBody("""{"componentResults":[{"componentKey":"pull",
+            "strengthSets":[{"setNumber":1}]}]}""")
+        val normalized = jsonBody("""{"componentResults":[{"componentKey":"pull",
+            "strengthSets":[{"setNumber":1,"notes":""}]}]}""")
+        assertTrue(strengthResultsConfirmed(withoutNotes, normalized))
+    }
+
+    @Test
     fun retriesIdenticalRequestAfterDatabaseReopenThenSendsNewerEdits() = runBlocking {
         val name = UUID.randomUUID().toString()
         try {
@@ -50,12 +76,17 @@ class WorkoutSyncTest {
                     assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("Could not reach"))
                     val request = server.request().body.readUtf8()
                     assertEquals(json(request), repo.read(account, id)?.progress?.syncPayload)
+                    assertEquals(JsonPrimitive(7.0),
+                        json(request).getValue("completion").jsonObject["sessionRpe"])
                     repo.beginReview(account, id)
-                    repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Updated offline", emptyMap()))
+                    repo.saveReview(account, id, WorkoutReviewEdits(
+                        emptyMap(), "Updated offline", emptyMap(), sessionRpe = 7.0,
+                    ))
                     request
                 }
                 database(name).useDatabase { db ->
                     val repo = ExecutionRepository(db, clock)
+                    assertTrue(repo.read(account, id)?.progress?.sessionRpe == 7.0)
                     server.enqueue(ack("accepted"))
                     server.enqueue(ack("edited"))
                     assertEquals(LocalDate.parse(date), WorkoutSync(api, repo).submit(account, id, "token"))
@@ -123,7 +154,8 @@ class WorkoutSyncTest {
             id, account.origin, account.ownerId, "session", date, snapshot, "original",
             state = ExecutionState.paused, elapsedMs = 60_000, startedAtMs = start,
         ).withProgress(WorkoutProgress(reviewing = true, timezone = "UTC")))
-        repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Saved", emptyMap()))
+        repo.saveReview(account, id,
+            WorkoutReviewEdits(emptyMap(), "Saved", emptyMap(), sessionRpe = 7.0))
     }
 
     private fun MockWebServer.request() = checkNotNull(takeRequest(5, TimeUnit.SECONDS))

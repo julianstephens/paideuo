@@ -6027,7 +6027,9 @@ test("workout timer persists sections and drives actual duration and session loa
       (error) => error.status === 400,
     );
     const saved = await complete(timing);
-    assert.deepEqual(saved.componentResults[0].strengthSets, strengthSets);
+    // Legacy clients may omit notes; the server normalizes them to empty strings.
+    const normalizedStrengthSets = strengthSets.map((set) => ({ ...set, notes: "" }));
+    assert.deepEqual(saved.componentResults[0].strengthSets, normalizedStrengthSets);
     assert.equal(saved.completion.actualDurationMin, 2);
     assert.equal(saved.sessionLoad, 10);
     assert.deepEqual(
@@ -6062,7 +6064,7 @@ test("workout timer persists sections and drives actual duration and session loa
     });
     assert.equal(edited.completion.actualDurationMin, 2);
     assert.deepEqual(edited.completion.timing, saved.completion.timing);
-    assert.deepEqual(edited.componentResults[0].strengthSets, strengthSets);
+    assert.deepEqual(edited.componentResults[0].strengthSets, normalizedStrengthSets);
     const cleared = await request(path, "PATCH", {
       action: "edit-completion",
       revision: edited.revision,

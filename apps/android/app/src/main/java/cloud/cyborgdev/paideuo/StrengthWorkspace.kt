@@ -60,6 +60,9 @@ internal fun StrengthWorkspace(
     busy: Boolean,
     restMs: Long,
     error: String?,
+    workoutTitle: String,
+    recordedWorkoutSets: Int,
+    prescribedWorkoutSets: Long,
     onDraft: (StrengthSetDraft) -> Unit,
     onSelect: (Int) -> Unit,
     onDelete: (String, () -> Unit) -> Unit,
@@ -71,12 +74,15 @@ internal fun StrengthWorkspace(
     val target = component.setTarget
     var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var noteExpanded by rememberSaveable(ordinal) { mutableStateOf(draft.notes.isNotBlank()) }
     Text(target?.let { "${result.sets.size}/$it sets" } ?: "${result.sets.size} sets",
         style = MaterialTheme.typography.labelLarge)
     SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
     if (pending) {
         val prescribed = component.summary().takeIf { it.isNotBlank() } ?: component.name
         if (restMs > 0) {
+            WorkoutScreenTitle(workoutTitle, "Active workout",
+                "$recordedWorkoutSets of $prescribedWorkoutSets sets recorded")
             val totalSeconds = kotlin.math.ceil(component.targets?.restSeconds ?: 0.0).toLong()
             PaideuoPanel(highlighted = true, horizontalAlignment = Alignment.CenterHorizontally) {
                 PaideuoStatus(if (active) "Rest timer" else "Rest timer paused", PaideuoIcon.Clock)
@@ -100,10 +106,17 @@ internal fun StrengthWorkspace(
                 Text(prescribed, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            WorkoutScreenTitle("Record set", component.name, "Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""))
+            WorkoutScreenTitle("Record set", workoutTitle,
+                "Set ${recordedWorkoutSets + 1}" + (if (prescribedWorkoutSets > 0)
+                    " of $prescribedWorkoutSets" else "") + " · ${component.name}")
             PaideuoPanel(highlighted = true) {
                 PaideuoStatus("Prescribed")
-                Text(prescribed, style = MaterialTheme.typography.titleMedium)
+                Text(prescribed, style = MaterialTheme.typography.titleLarge)
+                component.targets?.restSeconds?.takeIf { it > 0 }?.let {
+                    Text("Rest after set: ${formatSeconds(kotlin.math.ceil(it).toLong())}",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
             Text("Your result", style = MaterialTheme.typography.titleLarge)
             PaideuoPanel {
@@ -137,6 +150,28 @@ internal fun StrengthWorkspace(
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
+            Text("Set note · optional", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium)
+            if (noteExpanded) {
+                OutlinedTextField(
+                    draft.notes,
+                    { onDraft(draft.copy(notes = it.take(10_000))) },
+                    label = { Text("Set note") },
+                    placeholder = { Text("Add a note") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    enabled = !busy,
+                )
+                WorkoutSecondaryButton("Done editing note", enabled = !busy) {
+                    noteExpanded = false
+                }
+            } else {
+                WorkoutSecondaryButton(
+                    draft.notes.ifBlank { "Add a note" },
+                    enabled = !busy,
+                ) { noteExpanded = true }
+            }
         }
         if (result.status == ComponentStatus.Pending) {
             WorkoutSecondaryButton("Complete exercise", enabled = active && !busy, onClick = onCompleteExercise)
@@ -162,7 +197,11 @@ internal fun StrengthWorkspace(
             val values = listOfNotNull(load, set.reps?.let { "$it reps" }, set.rpe?.let { "RPE ${it.targetNumber()}" })
             TextButton(onClick = { editing = index }, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text((listOf("Set $number") + values).joinToString(" · "), Modifier.fillMaxWidth())
+                Column(Modifier.fillMaxWidth()) {
+                    Text((listOf("Set $number") + values).joinToString(" · "))
+                    if (set.notes.isNotBlank()) Text(set.notes,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
