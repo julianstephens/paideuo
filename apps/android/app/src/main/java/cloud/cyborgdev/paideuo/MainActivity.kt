@@ -316,12 +316,21 @@ private fun Train(
                 }
                 var showHeartImport by rememberSaveable(ownerId, id) { mutableStateOf(false) }
                 var showHeartSync by rememberSaveable(ownerId, id) { mutableStateOf(false) }
-                BackHandler(enabled = showHeartImport || showHeartSync) {
-                    if (showHeartImport) showHeartImport = false else showHeartSync = false
+                var showHeartAnalysis by rememberSaveable(ownerId, id) { mutableStateOf(false) }
+                BackHandler(enabled = showHeartImport || showHeartSync || showHeartAnalysis) {
+                    when {
+                        showHeartImport -> showHeartImport = false
+                        showHeartAnalysis -> showHeartAnalysis = false
+                        else -> showHeartSync = false
+                    }
                 }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     if (showHeartImport) {
                         HealthConnectImportScreen(planner.trainingLog, ownerId, id) { showHeartImport = false }
+                    } else if (showHeartAnalysis) {
+                        HeartRateAnalysisScreen(planner.trainingLog, ownerId, id,
+                            onBack = { showHeartAnalysis = false },
+                            onSync = { showHeartSync = true; showHeartAnalysis = false })
                     } else if (showHeartSync) {
                         HeartRateSyncScreen(planner.trainingLog, ownerId, id,
                             onBack = { showHeartSync = false },
@@ -347,6 +356,7 @@ private fun Train(
                             onRetry = { planner.load(LocalDate.parse(date)) },
                             onImportHeartRate = { showHeartImport = true },
                             onHeartRateSync = { showHeartSync = true },
+                            onHeartRateAnalysis = { showHeartAnalysis = true },
                         )
                     }
                 }
@@ -437,6 +447,7 @@ private fun Workout(
     onRetry: () -> Unit,
     onImportHeartRate: () -> Unit,
     onHeartRateSync: () -> Unit,
+    onHeartRateAnalysis: () -> Unit,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
         execution?.prescription ?: workout?.prescriptionOrNull()
@@ -506,6 +517,7 @@ private fun Workout(
             recordedProgress = recordedProgress,
             onImportHeartRate = onImportHeartRate.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
             onHeartRateSync = onHeartRateSync.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
+            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
         )
         return
     }
