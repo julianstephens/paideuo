@@ -170,7 +170,7 @@ function ExerciseConversionPanel({ ownerId, exercises }: {
   });
   const candidates = query.data ?? [];
   const chosen = candidates.filter((entry) =>
-    selected.includes(`${entry.sessionId}/${entry.componentKey}`));
+    selected.includes(`${entry.kind}/${entry.resourceId}/${entry.componentKey}`));
   return <Panel>
     <Stack gap="3">
       <Heading as="h3" size="sm">Link historical components to an exercise</Heading>
@@ -188,12 +188,12 @@ function ExerciseConversionPanel({ ownerId, exercises }: {
       {query.isError && <Notice role="alert">{errorMessage(query.error, "Unable to inspect components.")}</Notice>}
       <Stack maxH="360px" overflowY="auto" gap="2">
         {candidates.map((entry) => {
-          const id = `${entry.sessionId}/${entry.componentKey}`;
+          const id = `${entry.kind}/${entry.resourceId}/${entry.componentKey}`;
           return <label key={id}>
             <input type="checkbox" disabled={!exerciseId || apply.isPending}
               checked={selected.includes(id)} onChange={(event) =>
                 setSelected(event.target.checked ? [...selected, id] : selected.filter((x) => x !== id))} />
-            {" "}{entry.scheduledDate} · {entry.name} · {entry.status}
+            {" "}{entry.kind} · {entry.scheduledDate ?? entry.resourceId} · {entry.name} · {entry.status}
           </label>;
         })}
       </Stack>
