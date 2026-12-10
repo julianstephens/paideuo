@@ -231,7 +231,6 @@ jobs:
 
       - name: Detect hook or schema changes
         id: detect
-        if: inputs.force_deploy_hooks != true
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           tags_pattern: "v*.*.*"
@@ -267,6 +266,18 @@ jobs:
           }
           console.log("Required Measurements and exercise library fields present in production schema export.");
           NODE
+
+      # Import ONLY collections that do not exist on the server.
+      # PocketBase's deleteMissing=false is not enough: included existing collections
+      # would still be replaced by the API, so the sync script filters them out.
+      - name: Create missing PocketBase collections
+        if: steps.detect.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
+        env:
+          PB_SCHEMA_URL: https://paideuo.cyborgdev.cloud
+          PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
+          PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
+        run: |
+          node scripts/sync-pocketbase-collections.mjs
 
       - name: Setup SSH key
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
