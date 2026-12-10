@@ -167,3 +167,74 @@
 .annual-timeline.annual-month {
   min-width: 17rem;
 }
+
+/* Macrocycle overview: labels and equal month cells share one grid. */
+.annual-macrocycle {
+  min-width: 52rem;
+  padding-block: 0.25rem 0.75rem;
+}
+
+.annual-macrocycle-row {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1.8fr) repeat(12, minmax(0, 1fr));
+  gap: 0.35rem;
+  align-items: center;
+  padding-block: 0.8rem;
+}
+
+.annual-macrocycle-header {
+  border-bottom: 1px solid var(--chakra-colors-border);
+  padding-top: 0;
+  padding-bottom: 1rem;
+}
+
+.annual-macrocycle-cell {
+  width: 100%;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 0.35rem;
+}
+
+button.annual-macrocycle-cell[data-recovery] {
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--chakra-colors-bg-panel) 6px 9px);
+}
+
+button.annual-macrocycle-cell:hover {
+  filter: brightness(1.15);
+}
+
+.annual-list-program {
+  padding-block: 0.75rem;
+}
+
+.annual-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(7rem, 0.8fr) minmax(6rem, auto);
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1rem 0.5rem;
+  border-bottom: 1px solid var(--chakra-colors-border);
+}
+
+.annual-list-header {
+  font-size: var(--chakra-font-sizes-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--chakra-colors-fg-muted);
+  padding-block: 0.75rem;
+}
+
+@media (max-width: 48rem) {
+  .annual-list-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 1rem;
+  }
+  .annual-list-row > :first-child,
+  .annual-list-row > :nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  .annual-list-header {
+    display: none;
+  }
+}
