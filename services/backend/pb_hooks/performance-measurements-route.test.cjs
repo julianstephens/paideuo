@@ -75,6 +75,26 @@ test("production collections export defines the Measurements collections", () =>
     index.includes("UNIQUE INDEX idx_perf_rec_operation")));
 });
 
+test("production schema export retains the exercise library used by the current backend", () => {
+  const collections = JSON.parse(fs.readFileSync(
+    path.join(rootDir, "services/backend/paideuo-collections.json"), "utf8",
+  ));
+  const byName = (name) => collections.find((collection) => collection.name === name);
+  const exercises = byName("paideuo_exercises");
+  assert.ok(exercises, "The current exercise-library API requires this collection");
+  for (const name of ["owner", "name", "is_loaded", "equipment", "instructions"]) {
+    assert.ok(exercises.fields.some((field) => field.name === name), name);
+  }
+  assert.equal(exercises.fields.find((field) => field.name === "owner").collectionId,
+    byName("paideuo_users").id);
+  assert.equal(exercises.fields.find((field) => field.name === "owner").required, true);
+  assert.deepEqual(exercises.fields.find((field) => field.name === "equipment").values,
+    ["barbell", "dumbbell", "kettlebell", "exercise band"]);
+  assert.ok(exercises.indexes.some((index) => index.includes("idx_exercises_owner_name")));
+  const components = byName("paideuo_training_components");
+  assert.equal(components.fields.find((field) => field.name === "exercise_id")?.max, 15);
+});
+
 test("release deploys new hook files without using migrations in production", () => {
   assert.match(workflow, /services\\/backend\\/pb_hooks\\/\\*\\*/);
   assert.match(workflow, /services\\/backend\\/paideuo-collections\\.json/);
