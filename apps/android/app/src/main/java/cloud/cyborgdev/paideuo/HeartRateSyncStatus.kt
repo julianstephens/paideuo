@@ -68,7 +68,12 @@ internal data class HeartRateSyncStatus(
                 ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }.orEmpty()
             return HeartRateSyncStatus(
                 kind, headline, explanation,
-                available && connected && eligible && kind !in setOf(HeartRateSyncKind.READY, HeartRateSyncKind.TOO_LARGE),
+                available && connected && eligible && kind !in setOf(
+                    HeartRateSyncKind.READY,
+                    HeartRateSyncKind.TOO_LARGE,
+                    HeartRateSyncKind.NOT_CONNECTED,
+                    HeartRateSyncKind.PERMISSION_DENIED,
+                ),
                 response.number("nextSyncAt"),
                 summary.number("attemptedAt"),
                 provider,
