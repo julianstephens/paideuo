@@ -182,6 +182,7 @@ internal fun WorkoutTimerScreen(
             execution = execution,
             componentKey = key,
             opportunities = opportunities,
+            recordedEventIds = savedIds?.toSet(),
             planner = planner,
             busy = busy,
             error = action?.error,
