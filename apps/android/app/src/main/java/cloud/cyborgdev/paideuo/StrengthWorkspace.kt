@@ -79,8 +79,24 @@ internal fun StrengthWorkspace(
     var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var noteExpanded by rememberSaveable(ordinal) { mutableStateOf(draft.notes.isNotBlank()) }
-    Text(target?.let { "${result.sets.size}/$it sets" } ?: "${result.sets.size} sets",
-        style = MaterialTheme.typography.labelLarge)
+    var showOptionalLoad by rememberSaveable(component.key) {
+        mutableStateOf(component.targets?.load != null || draft.load.isNotBlank())
+    }
+    var showOptionalRpe by rememberSaveable(component.key) {
+        mutableStateOf(component.targets?.intensity != null || draft.rpe.isNotBlank())
+    }
+    PaideuoPanel(highlighted = true) {
+        PaideuoStatus("Current exercise · ${result.sets.size} recorded" +
+            (target?.let { " of $it sets" } ?: " sets"))
+        Text(component.name, style = MaterialTheme.typography.headlineLarge)
+        Text(workoutTitle, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        if (result.records.isNotEmpty()) {
+            Text("✓ Set ${result.records.last().ordinal + 1} recorded · ${result.sets.size} total",
+                style = MaterialTheme.typography.titleMedium)
+        }
+        if (busy) Text("Saving workout change…",
+            color = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
     SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
     if (pending) {
         PaideuoPanel {
@@ -108,8 +124,6 @@ internal fun StrengthWorkspace(
         }
         val prescribed = component.summary().takeIf { it.isNotBlank() } ?: component.name
         if (restMs > 0) {
-            WorkoutScreenTitle(workoutTitle, "Active workout",
-                "$recordedWorkoutSets of $prescribedWorkoutSets sets recorded")
             val totalSeconds = kotlin.math.ceil(component.targets?.restSeconds ?: 0.0).toLong()
             PaideuoPanel(highlighted = true, horizontalAlignment = Alignment.CenterHorizontally) {
                 PaideuoStatus(if (active) "Rest timer" else "Rest timer paused", PaideuoIcon.Clock)
@@ -133,9 +147,8 @@ internal fun StrengthWorkspace(
                 Text(prescribed, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            WorkoutScreenTitle("Record set", workoutTitle,
-                "Set ${recordedWorkoutSets + 1}" + (if (prescribedWorkoutSets > 0)
-                    " of $prescribedWorkoutSets" else "") + " · ${component.name}")
+            Text("Set ${ordinal + 1}" + (target?.let { " of $it" } ?: ""),
+                style = MaterialTheme.typography.titleLarge)
             PaideuoPanel(highlighted = true) {
                 PaideuoStatus("Prescribed")
                 Text(prescribed, style = MaterialTheme.typography.titleLarge)
@@ -150,16 +163,22 @@ internal fun StrengthWorkspace(
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     if (maxWidth >= 255.dp && LocalDensity.current.fontScale <= 1.3f) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SetMeasurementTiles(draft, !busy, Modifier.weight(1f)) { field = it }
+                            SetMeasurementTiles(draft, !busy, showOptionalLoad, Modifier.weight(1f)) { field = it }
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SetMeasurementTiles(draft, !busy, Modifier.fillMaxWidth()) { field = it }
+                            SetMeasurementTiles(draft, !busy, showOptionalLoad, Modifier.fillMaxWidth()) { field = it }
                         }
                     }
                 }
             }
-            PaideuoPanel {
+            if (!showOptionalLoad) {
+                WorkoutSecondaryButton("Add load (optional)", enabled = !busy) {
+                    showOptionalLoad = true
+                    field = SetField.Load
+                }
+            }
+            if (showOptionalRpe) PaideuoPanel {
                 Text("Effort (RPE)", style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..10).forEach { score ->
@@ -172,10 +191,12 @@ internal fun StrengthWorkspace(
                     if (draft.rpe.isBlank()) "Enter decimal RPE" else "Edit or clear RPE · ${draft.rpe}",
                     enabled = !busy,
                 ) { field = SetField.Rpe }
-                if (draft.actual() == null) {
-                    Text("Check the set values before logging.", color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                }
+            } else WorkoutSecondaryButton("Add set RPE (optional)", enabled = !busy) {
+                showOptionalRpe = true
+            }
+            if (draft.actual() == null) {
+                Text("Check the set values before logging.", color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
             }
             Text("Set note · optional", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium)
@@ -201,7 +222,12 @@ internal fun StrengthWorkspace(
             }
         }
         if (result.status == ComponentStatus.Pending) {
-            WorkoutSecondaryButton("Complete exercise", enabled = active && !busy, onClick = onCompleteExercise)
+            WorkoutSecondaryButton(
+                if (target != null && result.sets.size < target) "Finish exercise with ${result.sets.size}/$target sets"
+                else "Finish exercise · Next",
+                enabled = active && !busy,
+                onClick = onCompleteExercise,
+            )
         }
         if (result.status == ComponentStatus.Complete) {
             Text("Completed · Additional sets can still be recorded", style = MaterialTheme.typography.bodySmall)
@@ -310,10 +336,10 @@ private fun SetTracker(
 
 @Composable
 private fun SetMeasurementTiles(
-    draft: StrengthSetDraft, enabled: Boolean, modifier: Modifier, onField: (SetField) -> Unit,
+    draft: StrengthSetDraft, enabled: Boolean, showLoad: Boolean, modifier: Modifier, onField: (SetField) -> Unit,
 ) {
     MeasurementTile("Reps", draft.reps, "", enabled, modifier) { onField(SetField.Reps) }
-    MeasurementTile("Load", draft.load, draft.unit, enabled, modifier) { onField(SetField.Load) }
+    if (showLoad) MeasurementTile("Load", draft.load, draft.unit, enabled, modifier) { onField(SetField.Load) }
 }
 
 @Composable
