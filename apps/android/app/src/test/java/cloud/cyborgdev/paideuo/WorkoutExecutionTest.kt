@@ -455,6 +455,81 @@ class WorkoutExecutionTest {
     }
 
     @Test
+    fun lastPrescribedSetAdvancesToNextExerciseWithoutExtraPress() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        val workout = """{
+            "title":"Gym session","sessionType":"strength","description":"","notes":"",
+            "plannedDurationMin":30,"plannedIntensity":null,
+            "components":[
+                {"key":"pull","name":"Pull-ups","classification":"strength","instructions":"",
+                 "targets":{"sets":2,"reps":"5"}},
+                {"key":"squat","name":"Squats","classification":"strength","instructions":"",
+                 "targets":{"sets":2,"reps":"5"}}
+            ]
+        }"""
+        try {
+            database(name).useDatabase { db ->
+                db.workouts().replaceDay(day, listOf(row().copy(prescriptionJson = workout)))
+                val repository = ExecutionRepository(db) { ExecutionTime(100_000, 50_000, 1) }
+                val ready = repository.open(account, "session", day.date)
+                repository.transition(account, ready.id, ExecutionState.active, selectForExecution = true)
+                val bodyweight = StrengthSet(null, null, "5", null)
+                repository.recordSet(account, ready.id, 0, 0, bodyweight, "set-one")
+                val midway = checkNotNull(repository.unfinished(account).first()).progress
+                assertEquals(0, midway.selected)
+                assertEquals(1, midway.component(0).sets.size)
+                repository.recordSet(account, ready.id, 0, 1, bodyweight, "set-two")
+                val progressed = checkNotNull(repository.unfinished(account).first()).progress
+                assertEquals(1, progressed.selected)
+                assertEquals(ComponentStatus.Complete, progressed.component(0).status)
+                assertEquals(2, progressed.component(0).sets.size)
+                assertEquals(0, progressed.component(1).sets.size)
+                assertEquals(ComponentStatus.Pending, progressed.component(1).status)
+                // Replayed notification/event must never produce an additional set.
+                assertTrue(runCatching {
+                    repository.recordSet(account, ready.id, 0, 1, bodyweight, "set-two")
+                }.isFailure)
+                assertEquals(2, checkNotNull(repository.unfinished(account).first())
+                    .progress.component(0).sets.size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun finishingPartialExerciseAdvancesButDoesNotInventRecordedSets() = runBlocking {
+        val name = UUID.randomUUID().toString()
+        val workout = """{
+            "title":"Gym session","sessionType":"strength","description":"","notes":"",
+            "plannedDurationMin":30,"plannedIntensity":null,
+            "components":[
+                {"key":"pull","name":"Pull-ups","classification":"strength","instructions":"",
+                 "targets":{"sets":2,"reps":"5"}},
+                {"key":"cycle","name":"Bike","classification":"aerobic","instructions":"",
+                 "durationMin":10}
+            ]
+        }"""
+        try {
+            database(name).useDatabase { db ->
+                db.workouts().replaceDay(day, listOf(row().copy(prescriptionJson = workout)))
+                val repository = ExecutionRepository(db) { ExecutionTime(100_000, 50_000, 1) }
+                val ready = repository.open(account, "session", day.date)
+                repository.transition(account, ready.id, ExecutionState.active, selectForExecution = true)
+                repository.recordSet(account, ready.id, 0, 0, StrengthSet(null, null, "5", null), "only-set")
+                repository.completeComponent(account, ready.id, 0)
+                val progress = checkNotNull(repository.unfinished(account).first()).progress
+                assertEquals(1, progress.selected)
+                assertEquals(ComponentStatus.Complete, progress.component(0).status)
+                assertEquals(1, progress.component(0).sets.size)
+                assertEquals(0, progress.component(1).sets.size)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun recordsCorrectsAndRecoversStrengthSetDrafts() = runBlocking {
         val name = UUID.randomUUID().toString()
         var now = ExecutionTime(100_000, 50_000, 1)
