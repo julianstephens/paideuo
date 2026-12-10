@@ -80,6 +80,32 @@ class PaideuoApiTest {
         }
     }
 
+    @Test
+    fun heartRateStatusAndExplicitRetryUseTheExistingAuthenticatedContract() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(json("""{"available":true,"connected":true,"eligible":true,
+                "recording":null,"summary":{"outcome":"empty","attemptedAt":1796900000000},
+                "nextSyncAt":null}"""))
+            server.enqueue(json("""{"available":true,"connected":true,"eligible":true,
+                "recording":{"provider":"google-health","sampleCount":200,"stale":false,"sources":["wahoo"]},
+                "summary":{"outcome":"samples_found","attemptedAt":1796900300000},"nextSyncAt":null}"""))
+            val api = createPaideuoApi(server.url("/").toString())
+            val status = HeartRateSyncStatus.from(api.heartRateCheck("session-token", "workout-1"))
+            assertEquals(HeartRateSyncKind.WAITING, status.kind)
+            val updated = HeartRateSyncStatus.from(api.syncHeartRate("session-token", "workout-1"))
+            assertEquals(HeartRateSyncKind.READY, updated.kind)
+            val initial = server.takeRequest()
+            assertEquals("GET", initial.method)
+            assertEquals("/api/paideuo/v1/google-health/workouts/workout-1/check", initial.path)
+            assertEquals("session-token", initial.getHeader("Authorization"))
+            val retry = server.takeRequest()
+            assertEquals("POST", retry.method)
+            assertEquals(initial.path, retry.path)
+            assertEquals("session-token", retry.getHeader("Authorization"))
+            assertEquals("", retry.body.readUtf8())
+        }
+    }
+
     private fun json(body: String) = MockResponse()
         .setHeader("Content-Type", "application/json")
         .setBody(body)
