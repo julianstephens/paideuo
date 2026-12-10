@@ -276,11 +276,33 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
           role="region"
           aria-label="Scrollable annual timeline"
         >
-          <Box
+          {!zoomed && <Box className="annual-macrocycle">
+            <Box className="annual-macrocycle-row annual-macrocycle-header">
+              <Text fontSize="xs" color="fg.muted">PROGRAM</Text>
+              {months.map(({date, start}) => <Button key={start} size="xs" variant="ghost" minW="0" px="0" color="fg.muted" onClick={() => setView(year, showHours, 0, date.getUTCMonth() + 1)} aria-label={`Zoom to ${formatDate(date, {month: "long"})}`}>{formatDate(date, {month: "short"}).toUpperCase()}</Button>)}
+            </Box>
+            {programs.map(program => {
+              const palette = palettes[allPrograms.indexOf(program) % palettes.length];
+              return <Box key={program.id} className="annual-macrocycle-row">
+                <Stack gap="1" minW="0">
+                  <Link asChild fontWeight="semibold" fontSize="sm"><RouterLink to={`/programs/${program.id}`}>{program.name}</RouterLink></Link>
+                  <Text fontSize="xs" color="fg.muted">{dateRange(program)}</Text>
+                </Stack>
+                {months.map(({date, start, end}) => {
+                  const covered = program.start <= end && program.end >= start;
+                  const blocks = program.blocks.filter(block => block.start <= end && block.end >= start);
+                  const recovery = blocks.some(block => block.weeks.some(week => week.recovery && week.start <= end && week.end >= start));
+                  const label = `${program.name} · ${formatDate(date, {month: "long"})}${blocks.length ? " · " + blocks.map(block => block.name).join(", ") : ""}${recovery ? " · Includes recovery" : ""}`;
+                  return covered ? <Button key={start} className="annual-macrocycle-cell" data-recovery={recovery || undefined} bg={`${palette}.muted`} color={`${palette}.fg`} title={label} aria-label={`${label}. Open month timeline`} onClick={() => { if (blocks.length === 1) select(blocks[0].id); setView(year, showHours, 0, date.getUTCMonth() + 1); }} /> : <Box key={start} className="annual-macrocycle-cell" bg="bg.subtle" aria-hidden="true" />;
+                })}
+              </Box>;
+            })}
+          </Box>}
+          {(zoomed || showHours) && <Box
             className={`annual-timeline${month ? " annual-month" : quarter ? " annual-quarter" : ""}`}
             style={{ "--annual-days": columns } as CSSProperties}
           >
-            <Box className="annual-row annual-gridlines" aria-hidden="true">
+            {zoomed && <Box className="annual-row annual-gridlines" aria-hidden="true">
               {(zoomed ? weeks : months).map((span) => (
                 <Box key={span.start} gridColumn={place(span)} className="annual-divider" />
               ))}
@@ -289,7 +311,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
               {weeks.filter(current).map((week) => (
                 <Box key={week.start} gridColumn={place(week)} className="annual-current" />
               ))}
-            </Box>
+            </Box>}
             <Box className="annual-row annual-months">
               {months.map(({ date, ...span }) => {
                 const label = formatDate(date, { month: month ? "long" : "short" });
@@ -357,7 +379,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
                 })}
               </Box>
             </Box>
-            {programs.map(program => {
+            {zoomed && programs.map(program => {
               const lane = [program];
               return <Box key={program.id} className="annual-programs">
                 <Flex justify="space-between" align="center" gap="2" wrap="wrap" className="annual-program-heading">
@@ -431,17 +453,26 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
                 </Box>
               </Box>;
             })}
-          </Box>
+          </Box>}
         </Box>
-        {listView && <Stack gap="4">
-          {programs.map(program => <Box key={program.id}>
-            <Heading as="h3" size="sm"><Link asChild><RouterLink to={`/programs/${program.id}`}>{program.name}</RouterLink></Link></Heading>
-            <Text color="fg.muted" fontSize="sm">{dateRange(program)}</Text>
-            {program.blocks.filter(visible).map(block => <Flex key={block.id} justify="space-between" align="center" gap="2" wrap="wrap" py="2" borderBottomWidth="1px">
-              <Button size="sm" variant="ghost" aria-pressed={selectedBlock?.id === block.id} onClick={() => select(block.id)}>{block.name}</Button>
-              <Text fontSize="xs" color="fg.muted">{dateRange(block)} · {block.weeks.filter(w => w.recovery && visible(w)).length} recovery weeks</Text>
-              <Link asChild><RouterLink to={blockEditorPath(program.id, block.id)}>Edit block</RouterLink></Link>
-            </Flex>)}
+        {listView && <Stack gap="6">
+          {programs.map(program => <Box key={program.id} className="annual-list-program">
+            <Stack gap="1" pb="4">
+              <Heading as="h3" size="md"><Link asChild><RouterLink to={`/programs/${program.id}`}>{program.name}</RouterLink></Link></Heading>
+              <Text color="fg.muted" fontSize="sm">{dateRange(program)}</Text>
+            </Stack>
+            <Box className="annual-list-row annual-list-header" aria-hidden="true">
+              <Text>Training block</Text><Text>Dates</Text><Text>Recovery</Text><Text textAlign="end">Action</Text>
+            </Box>
+            {program.blocks.filter(visible).map(block => {
+              const recoveryWeeks = block.weeks.filter(w => w.recovery && visible(w)).length;
+              return <Box key={block.id} className="annual-list-row">
+                <Button variant="ghost" justifyContent="start" textAlign="start" whiteSpace="normal" h="auto" minH="10" px="0" aria-pressed={selectedBlock?.id === block.id} onClick={() => select(block.id)}>{block.name}</Button>
+                <Text fontSize="sm" color="fg.muted">{dateRange(block)}</Text>
+                <Text fontSize="sm" color="fg.muted">{recoveryWeeks} {recoveryWeeks === 1 ? "week" : "weeks"} recovery</Text>
+                <Button asChild size="sm" variant="outline" justifySelf="end"><RouterLink to={blockEditorPath(program.id, block.id)}>Edit block</RouterLink></Button>
+              </Box>;
+            })}
           </Box>)}
         </Stack>}
       </Panel>
