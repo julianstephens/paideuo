@@ -26,14 +26,14 @@ class LogWriteLifecycleTest {
         val checkIn = """{"energy":4,"soreness":2}"""
         val observation = """{"definition":{"id":"protocol"},"write":{"operationId":"stable-op","values":{"reps":5}}}"""
         try {
-            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().use { db ->
+            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().useDatabase { db ->
                 val journal = LogWriteJournal(db.logWrites(), origin)
                 val first = journal.stage("owner", "checkin", "2026-12-09", checkIn)
                 val second = journal.stage("owner", "performance", "stable-op", observation)
                 journal.failure(first, WriteState.Pending, "Offline")
                 journal.failure(second, WriteState.Rejected, "Invalid data")
             }
-            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().use { db ->
+            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().useDatabase { db ->
                 val journal = LogWriteJournal(db.logWrites(), origin)
                 val check = checkNotNull(journal.read("owner", "checkin", "2026-12-09"))
                 val performance = journal.measurements("owner").single()
@@ -52,7 +52,7 @@ class LogWriteLifecycleTest {
                 }.isFailure)
                 journal.acknowledged(retry)
             }
-            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().use { db ->
+            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().useDatabase { db ->
                 val journal = LogWriteJournal(db.logWrites(), origin)
                 assertNull(journal.read("owner", "checkin", "2026-12-09"))
                 assertEquals(observation, journal.measurements("owner").single().payload)
