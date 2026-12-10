@@ -3,7 +3,6 @@ package cloud.cyborgdev.paideuo
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -102,9 +101,9 @@ class CrossClientContractTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     paths.add(request.path.orEmpty())
-                    val body = apiJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                     return when (request.path) {
                         "/api/paideuo/v1/nutrition/consumed/create" -> {
+                            val body = apiJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                             assertEquals("2026-12-09", body.getValue("data").jsonObject
                                 .getValue("date").jsonPrimitive.content)
                             json("""{"id":"consumed-record"}""")
