@@ -425,13 +425,11 @@ internal fun WorkoutTimerScreen(
                     var showOpportunities by rememberSaveable { mutableStateOf(false) }
                     val open = opportunities.filter { savedIds?.contains(it.eventId) == false }
                     val captured = opportunities.count { savedIds?.contains(it.eventId) == true }
-                    if (captured > 0 || open.isNotEmpty()) {
-                        PaideuoPanel {
-                            Text("Observations", style = MaterialTheme.typography.titleMedium)
-                            Text("$captured scheduled saved · ${open.size} outstanding", color = PaideuoPale)
-                            WorkoutSecondaryButton("Observation history", enabled = !busy) {
-                                showObservationHistory = true
-                            }
+                    PaideuoPanel {
+                        Text("Observations", style = MaterialTheme.typography.titleMedium)
+                        Text("$captured scheduled saved · ${open.size} outstanding", color = PaideuoPale)
+                        WorkoutSecondaryButton("Observation history", enabled = !busy) {
+                            showObservationHistory = true
                         }
                     }
                     if (open.isNotEmpty()) {
