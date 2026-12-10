@@ -26,7 +26,23 @@ jobs:
       - name: Generate Kotlin models
         run: |
           jar="$RUNNER_TEMP/openapi-generator-cli-7.17.0.jar"
-          curl --fail --silent --show-error --location --retry 3             https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.17.0/openapi-generator-cli-7.17.0.jar             --output "$jar"
+          # Maven Central occasionally returns 429 to GitHub-hosted runners.
+          # Use a second official Central hostname on rate limiting; verify the
+          # pinned artifact digest regardless of which endpoint serves it.
+          artifact="org/openapitools/openapi-generator-cli/7.17.0/openapi-generator-cli-7.17.0.jar"
+          downloaded=false
+          for base in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+            if curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+              --retry-delay 2 --max-time 120 "$base/$artifact" --output "$jar"; then
+              downloaded=true
+              break
+            fi
+            rm -f "$jar"
+          done
+          if [[ "$downloaded" != true ]]; then
+            echo "::error::Unable to download pinned OpenAPI Generator from Maven Central"
+            exit 1
+          fi
           echo "25d6bd8273dd2be99979d544b62ea43f0ce1975f1aa582678b5093d1e7fcfce8  $jar" | sha256sum --check
           OPENAPI_GENERATOR_JAR="$jar" pnpm contracts:kotlin
       - name: Compile generated Kotlin models
