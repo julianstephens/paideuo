@@ -39,6 +39,7 @@ const prescribedFields = {
 };
 const componentFields = {
   key: text,
+  exerciseId: text,
   name: text,
   instructions: text,
   durationMin: duration,
