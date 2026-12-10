@@ -10,7 +10,8 @@ data class StrengthSet(val load: Double?, val unit: String?, val reps: String?, 
         (load == null || load.isFinite() && load >= 0) &&
             (load == null || !unit.isNullOrBlank() && unit.length <= 32) &&
             (reps == null || reps.length <= 200) &&
-            (rpe == null || rpe in 1.0..10.0)
+            (rpe == null || rpe in 1.0..10.0) &&
+        (benchmark == null || benchmark.isValid())
 }
 
 @Serializable
@@ -49,6 +50,25 @@ internal fun PrescriptionComponent.nextSetDraft(result: ComponentProgress, ordin
 enum class ComponentStatus { Pending, Complete, Skipped }
 
 @Serializable
+data class BenchmarkResult(
+    val bike: String,
+    val resistance: Double,
+    val targetRpm: Double,
+    val consoleWatts: Double? = null,
+    val consoleRpm: Double? = null,
+    val durationSeconds: Long? = null,
+    val effort: Double? = null,
+) {
+    fun isValid() = bike.isNotBlank() && bike.length <= 200 &&
+        resistance.isFinite() && resistance in 0.0..10_000.0 &&
+        targetRpm.isFinite() && targetRpm in 1.0..1_000.0 &&
+        (consoleWatts == null || consoleWatts.isFinite() && consoleWatts in 0.0..10_000.0) &&
+        (consoleRpm == null || consoleRpm.isFinite() && consoleRpm in 0.0..1_000.0) &&
+        (durationSeconds == null || durationSeconds in 1..21_600) &&
+        (effort == null || effort.isFinite() && effort in 1.0..10.0)
+}
+
+@Serializable
 data class ComponentProgress(
     val sets: List<StrengthSet> = emptyList(),
     val status: ComponentStatus = ComponentStatus.Pending,
@@ -59,6 +79,7 @@ data class ComponentProgress(
     val rounds: Long? = null,
     val notes: String = "",
     val rpe: Double? = null,
+    val benchmark: BenchmarkResult? = null,
 ) {
     fun validActuals() = (durationMin == null || durationMin in 0..MAX_WHOLE_ACTUAL) &&
         (rounds == null || rounds in 0..MAX_WHOLE_ACTUAL) && notes.length <= 10_000 &&
