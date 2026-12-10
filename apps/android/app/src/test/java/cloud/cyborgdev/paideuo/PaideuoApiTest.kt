@@ -106,6 +106,42 @@ class PaideuoApiTest {
         }
     }
 
+    @Test
+    fun recordingAndComponentRangeEditsUseAuthenticatedVersionedEndpoints() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(json("""{"provider":"health-connect","startedAt":1000,"stoppedAt":11000,
+                "stale":false,"series":[{"source":{"id":"wahoo","app":"Wahoo"},"samples":[[1000,140]]}]}"""))
+            server.enqueue(json("""{"basis":{"startedAt":1000,"stoppedAt":11000,"exerciseId":null},
+                "current":true,"components":[{"key":"cycling","name":"Cycling"}],"saved":null}"""))
+            server.enqueue(json("""{"basis":{"startedAt":1000,"stoppedAt":11000,"exerciseId":null},
+                "current":true,"components":[{"key":"cycling","name":"Cycling"}],
+                "saved":{"revision":"rev-1","stale":false,"basis":{"startedAt":1000,"stoppedAt":11000,"exerciseId":null},
+                "ranges":[{"componentKey":"cycling","startOffsetMs":0,"endOffsetMs":10000}]}}"""))
+            val api = createPaideuoApi(server.url("/").toString())
+            val recording = HeartRecording.from(api.heartRateRecording("auth-token", "session-a"))
+            assertEquals("health-connect", recording.provider)
+            val original = HeartRangeState.from(api.componentRanges("auth-token", "session-a"))
+            assertTrue(original.editable(recording))
+            val updated = HeartRangeState.from(api.saveComponentRanges("auth-token", "session-a",
+                original.request("save", listOf(HeartRange("cycling", 0, 10000)))))
+            assertEquals("rev-1", updated.revision)
+            val endpoint = "/api/paideuo/v1/google-health/workouts/session-a"
+            val first = server.takeRequest()
+            assertEquals("GET", first.method)
+            assertEquals(endpoint + "/recording", first.path)
+            val second = server.takeRequest()
+            assertEquals("GET", second.method)
+            assertEquals(endpoint + "/component-ranges", second.path)
+            val third = server.takeRequest()
+            assertEquals("PATCH", third.method)
+            assertEquals(endpoint + "/component-ranges", third.path)
+            assertEquals("auth-token", third.getHeader("Authorization"))
+            val payload = apiJson.parseToJsonElement(third.body.readUtf8()).jsonObject
+            assertEquals("save", payload.getValue("action").jsonPrimitive.content)
+            assertEquals(10000L, payload.getValue("ranges").jsonArray.single().jsonObject.hrLong("endOffsetMs"))
+        }
+    }
+
     private fun json(body: String) = MockResponse()
         .setHeader("Content-Type", "application/json")
         .setBody(body)
