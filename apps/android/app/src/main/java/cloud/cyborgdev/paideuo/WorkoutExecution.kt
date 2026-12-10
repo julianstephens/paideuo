@@ -520,6 +520,20 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         dao.update(execution.withProgress(progress.copy(components = progress.components + (position to result))))
     }
 
+    internal suspend fun saveBenchmark(account: ExecutionAccount, id: String, position: Int, result: BenchmarkResult) =
+        database.withTransaction {
+            val execution = requireOpenExecution(account, id)
+            val component = execution.prescription.components.getOrNull(position)
+            check(component?.samplingProtocol?.kind?.value == "cycling_benchmark") {
+                "Only cycling benchmark components accept benchmark results."
+            }
+            check(result.isValid()) { "Enter a valid bike, resistance, target cadence and benchmark result." }
+            val progress = execution.progress
+            dao.update(execution.withProgress(progress.copy(
+                components = progress.components + (position to progress.component(position).copy(benchmark = result)),
+            )))
+        }
+
     internal suspend fun beginReview(account: ExecutionAccount, id: String) = database.withTransaction {
         val execution = requireExecution(account, id)
         if (execution.progress.reviewing) return@withTransaction
