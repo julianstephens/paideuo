@@ -244,6 +244,13 @@ internal class PlannerViewModel(
         done()
     }
 
+    internal fun saveBenchmark(
+        execution: WorkoutExecution, position: Int, result: BenchmarkResult, done: () -> Unit,
+    ) = executeWorkoutAction(execution.sessionId) {
+        executions.saveBenchmark(it, execution.id, position, result)
+        done()
+    }
+
     internal fun endRest(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) { executions.endRest(it, execution.id) }
 
