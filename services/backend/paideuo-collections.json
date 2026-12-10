@@ -3112,6 +3112,21 @@
         "required": false,
         "system": false,
         "type": "json"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text00488000006",
+        "max": 15,
+        "min": 0,
+        "name": "exercise_id",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
       }
     ],
     "indexes": [
@@ -5141,6 +5156,108 @@
       "CREATE INDEX idx_perf_rec_owner ON paideuo_performance_records (owner)",
       "CREATE INDEX idx_perf_rec_def ON paideuo_performance_records (owner, definition_id, recorded_at)",
       "CREATE UNIQUE INDEX idx_perf_rec_operation ON paideuo_performance_records (owner, operation_id) WHERE operation_id != ''"
+    ],
+    "system": false
+  },
+  {
+    "id": "pbc_8136204753",
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "name": "paideuo_exercises",
+    "type": "base",
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "help": "",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pai85380df53e11",
+        "help": "",
+        "hidden": false,
+        "id": "relation488000001",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "owner",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text00488000002",
+        "max": 200,
+        "min": 0,
+        "name": "name",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "bool00488000003",
+        "name": "is_loaded",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "bool"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "select488000004",
+        "maxSelect": 1,
+        "name": "equipment",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "select",
+        "values": [
+          "barbell",
+          "dumbbell",
+          "kettlebell",
+          "exercise band"
+        ]
+      },
+      {
+        "autogeneratePattern": "",
+        "help": "",
+        "hidden": false,
+        "id": "text00488000005",
+        "max": 10000,
+        "min": 0,
+        "name": "instructions",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      }
+    ],
+    "indexes": [
+      "CREATE INDEX idx_exercises_owner_name ON paideuo_exercises (owner, name)"
     ],
     "system": false
   }
