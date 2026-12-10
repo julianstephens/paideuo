@@ -1,8 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const Module = require("node:module");
+const path = require("node:path");
 
-global.__hooks = __dirname;
-const { latestLoggedLoad, canonicalExercise } = require("./strength-load-history.js");
+// PocketBase hooks are CommonJS, but Node treats .js as ESM in this repository.
+const filename = path.join(__dirname, "strength-load-history.js");
+const hook = new Module(filename, module);
+hook.filename = filename;
+hook.paths = Module._nodeModulePaths(__dirname);
+hook._compile(fs.readFileSync(filename, "utf8"), filename);
+const { latestLoggedLoad, canonicalExercise } = hook.exports;
 
 const history = (id, date, name, strengthSets, componentKey = "session-key") => ({
   componentKey,
