@@ -64,8 +64,10 @@ internal fun HeartRateSyncScreen(
     suspend fun load(retry: Boolean) {
         try {
             error = null
-            val response = if (retry) log.retryHeartRate(ownerId, sessionId)
-                else log.heartRateStatus(ownerId, sessionId)
+            // POST reports the cloud attempt; GET resolves the canonical selected recording
+            // (including an independently stored Health Connect copy).
+            if (retry) log.retryHeartRate(ownerId, sessionId)
+            val response = log.heartRateStatus(ownerId, sessionId)
             status = HeartRateSyncStatus.from(response)
             lastRequest = if (retry) "Cloud synchronization attempted." else null
         } catch (cancelled: CancellationException) {
