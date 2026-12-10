@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
@@ -79,6 +80,7 @@ internal fun StrengthWorkspace(
     var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var noteExpanded by rememberSaveable(ordinal) { mutableStateOf(draft.notes.isNotBlank()) }
+    var confirmPartial by rememberSaveable(component.key) { mutableStateOf(false) }
     var showOptionalLoad by rememberSaveable(component.key) {
         mutableStateOf(component.targets?.load != null || draft.load.isNotBlank())
     }
@@ -226,7 +228,25 @@ internal fun StrengthWorkspace(
                 if (target != null && result.sets.size < target) "Finish exercise with ${result.sets.size}/$target sets"
                 else "Finish exercise · Next",
                 enabled = active && !busy,
-                onClick = onCompleteExercise,
+            ) {
+                if (target != null && result.sets.size < target) confirmPartial = true
+                else onCompleteExercise()
+            }
+            if (confirmPartial) AlertDialog(
+                onDismissRequest = { confirmPartial = false },
+                title = { Text("Finish with unlogged sets?") },
+                text = { Text("Only ${result.sets.size} of $target prescribed sets are logged. " +
+                    "Finishing moves to the next exercise but does not record the missing sets. " +
+                    "Use Log set for each performed set.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmPartial = false
+                        onCompleteExercise()
+                    }) { Text("Finish without remaining sets") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmPartial = false }) { Text("Keep logging") }
+                },
             )
         }
         if (result.status == ComponentStatus.Complete) {
