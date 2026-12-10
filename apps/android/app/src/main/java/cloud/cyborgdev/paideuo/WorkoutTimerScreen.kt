@@ -102,7 +102,7 @@ internal fun WorkoutTimerScreen(
         previousLoadError = false
         try {
             previousLoad = planner.trainingLog.latestStrengthLoad(
-                execution.ownerId, component.name, execution.scheduledDate, execution.sessionId,
+                execution.ownerId, component.name, component.exerciseId, execution.scheduledDate, execution.sessionId,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
