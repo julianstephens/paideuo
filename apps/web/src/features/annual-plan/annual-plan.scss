@@ -141,3 +141,29 @@
   position: absolute;
   top: 0.15rem;
 }
+
+.annual-program-heading {
+  padding-block: 0.65rem 0.25rem;
+}
+
+.annual-programs {
+  border-top: 1px solid var(--chakra-colors-border);
+  padding-bottom: 0.5rem;
+}
+
+.annual-scroll :is(a, button):focus-visible {
+  outline: 2px solid var(--chakra-colors-teal-fg);
+  outline-offset: -2px;
+}
+
+.annual-timeline {
+  min-width: 48rem;
+}
+
+.annual-timeline.annual-quarter {
+  min-width: 23rem;
+}
+
+.annual-timeline.annual-month {
+  min-width: 17rem;
+}
