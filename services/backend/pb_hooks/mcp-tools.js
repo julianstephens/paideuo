@@ -47,7 +47,7 @@ const tools = [
   },
   {
     name: "preview_exercise_conversion",
-    description: "List historical scheduled component occurrences lacking an exercise identity. Read-only.",
+    description: "Preview unlinked scheduled, completed, template, routine and program components. Read-only.",
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
@@ -61,9 +61,10 @@ const tools = [
         exerciseId: { type: "string" },
         selections: { type: "array", minItems: 1, maxItems: 100, items: {
           type: "object", properties: {
-            sessionId: { type: "string" }, componentKey: { type: "string" },
+            kind: { type: "string", enum: ["scheduled", "template", "routine", "program"] },
+            resourceId: { type: "string" }, componentKey: { type: "string" },
             name: { type: "string" },
-          }, required: ["sessionId", "componentKey", "name"], additionalProperties: false,
+          }, required: ["kind", "resourceId", "componentKey", "name"], additionalProperties: false,
         } },
       },
       required: ["exerciseId", "selections"], additionalProperties: false,
