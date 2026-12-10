@@ -98,6 +98,11 @@ internal class TrainingLog(
         }
     }
 
+    suspend fun latestStrengthLoad(ownerId: String, exercise: String, date: String, sessionId: String): LastStrengthLoad? =
+        authorized(ownerId) { token ->
+            LastStrengthLoad.from(api.latestStrengthLoad(token, exercise, date, sessionId))
+        }
+
     suspend fun heartRateRecording(ownerId: String, sessionId: String) =
         authorized(ownerId) { api.heartRateRecording(it, sessionId) }
 
