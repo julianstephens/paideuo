@@ -27,6 +27,7 @@ import { ProgramScheduling } from "../calendar/ProgramScheduling";
 import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
+import { blockWeekSpans } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
   blockEditorPath,
@@ -80,10 +81,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   const [structureOpen, setStructureOpen] = useState(false);
   const [selectedBlockId, setSelectedBlockId] = useState<string>();
   const selectedBlock = program.blocks.find(b => b.id === selectedBlockId) ?? program.blocks[0];
-  const spans = program.blocks.map((block, index) => {
-    const start = 1 + program.blocks.slice(0, index).reduce((sum, b) => sum + b.durationWeeks, 0);
-    return { block, start, end: start + block.durationWeeks - 1 };
-  });
+  const spans = blockWeekSpans(program.blocks);
   const queryClient = useQueryClient();
   const sync = () => queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
   const update = useMutation({
