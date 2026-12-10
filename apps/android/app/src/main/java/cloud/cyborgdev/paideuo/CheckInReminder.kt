@@ -11,9 +11,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import java.time.Instant
-import java.time.LocalTime
-import java.time.ZoneId
 import java.time.ZonedDateTime
 
 internal const val OPEN_DAILY_CHECK_IN = "cloud.cyborgdev.paideuo.OPEN_DAILY_CHECK_IN"
@@ -141,7 +138,7 @@ internal object CheckInReminders {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         manager.notify(NOTIFICATION_ID, Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_heart)
+            .setSmallIcon(R.drawable.ic_check)
             .setContentTitle("Time for your daily check-in")
             .setContentText("Open Paideuo to record today's check-in.")
             .setContentIntent(open)
