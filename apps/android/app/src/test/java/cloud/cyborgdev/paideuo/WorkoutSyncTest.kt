@@ -36,6 +36,31 @@ class WorkoutSyncTest {
     private val clock = ExecutionClock { ExecutionTime(start + 60_000, 80_000, 1) }
 
     @Test
+    fun remoteAckMustConfirmEachRecordedSetAndItsNote() {
+        fun jsonBody(body: String) = apiJson.parseToJsonElement(body).jsonObject
+        val sent = jsonBody("""{"componentResults":[{"componentKey":"pull","sets":2,
+            "strengthSets":[{"setNumber":1,"notes":"Good grip"},
+                            {"setNumber":3,"notes":"Left one undone"}]}]}""")
+        val accepted = jsonBody("""{"componentResults":[{"componentKey":"pull","sets":2,
+            "strengthSets":[{"setNumber":1,"notes":"Good grip"},
+                            {"setNumber":3,"notes":"Left one undone"}]}]}""")
+        assertTrue(strengthResultsConfirmed(sent, accepted))
+        assertTrue(!strengthResultsConfirmed(sent, jsonBody("""{"componentResults":[]}""")))
+        assertTrue(!strengthResultsConfirmed(sent, jsonBody("""{"componentResults":[
+            {"componentKey":"pull","strengthSets":[{"setNumber":1,"notes":"Good grip"}]}
+        ]}""")))
+        assertTrue(!strengthResultsConfirmed(sent, jsonBody("""{"componentResults":[
+            {"componentKey":"pull","strengthSets":[{"setNumber":1,"notes":"Good grip"},
+            {"setNumber":3,"notes":""}]}
+        ]}""")))
+        val withoutNotes = jsonBody("""{"componentResults":[{"componentKey":"pull",
+            "strengthSets":[{"setNumber":1}]}]}""")
+        val normalized = jsonBody("""{"componentResults":[{"componentKey":"pull",
+            "strengthSets":[{"setNumber":1,"notes":""}]}]}""")
+        assertTrue(strengthResultsConfirmed(withoutNotes, normalized))
+    }
+
+    @Test
     fun retriesIdenticalRequestAfterDatabaseReopenThenSendsNewerEdits() = runBlocking {
         val name = UUID.randomUUID().toString()
         try {
