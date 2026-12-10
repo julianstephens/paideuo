@@ -136,7 +136,9 @@ internal fun WorkoutTimerScreen(
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
     var dismissed by rememberSaveable(execution.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(due?.eventId, savedIds, currentSection?.id, active, overview) {
-        if (!active || prompt?.sectionId != currentSection?.id) prompt = null
+        // Pausing must not discard an in-progress observation. The same Room section
+        // stays current until it is stopped or another component is selected.
+        if (prompt?.sectionId != currentSection?.id) prompt = null
         val saved = savedIds ?: return@LaunchedEffect
         if (prompt?.eventId?.let(saved::contains) == true) prompt = null
         if (!overview && prompt == null && due != null && due.eventId != dismissed && due.eventId !in saved) {
