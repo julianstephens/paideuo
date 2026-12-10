@@ -8,6 +8,7 @@ import { useSession } from "../auth/session";
 import { routineKey, routinesApi } from "../prescriptions/routines";
 import { programKeys } from "../programs/programs";
 import { TemplateForm } from "./TemplateForm";
+import { ExerciseLibrary } from "./ExerciseLibrary";
 import { templateKey, templatesApi } from "./templates";
 import type { SessionTemplate, TemplateFields } from "./templates";
 
@@ -102,6 +103,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
         Search library
         <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </FormField>
+      <ExerciseLibrary ownerId={ownerId} search={search} />
       <RoutineLibrary ownerId={ownerId} search={search} />
       <Heading as="h2" size="md">
         Session templates
