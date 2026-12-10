@@ -25,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -84,6 +86,33 @@ internal fun WorkoutTimerScreen(
     val position = progress.selected ?: section?.componentPosition(components) ?: 0
     val component = components.getOrNull(position)
     val currentSection = section?.takeIf { it.componentPosition(components) == position }
+    var previousLoad by remember(execution.ownerId, execution.id, position) {
+        mutableStateOf<LastStrengthLoad?>(null)
+    }
+    var previousLoadLoading by remember(execution.ownerId, execution.id, position) {
+        mutableStateOf(component?.isStrength == true)
+    }
+    var previousLoadError by remember(execution.ownerId, execution.id, position) {
+        mutableStateOf(false)
+    }
+    var historyAttempt by rememberSaveable(execution.id, position) { mutableIntStateOf(0) }
+    LaunchedEffect(execution.ownerId, execution.id, position, component?.name, historyAttempt) {
+        if (component?.isStrength != true) return@LaunchedEffect
+        previousLoadLoading = true
+        previousLoadError = false
+        try {
+            previousLoad = planner.trainingLog.latestStrengthLoad(
+                execution.ownerId, component.name, execution.scheduledDate, execution.sessionId,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            previousLoad = null
+            previousLoadError = true
+        } finally {
+            previousLoadLoading = false
+        }
+    }
     val cues = remember(component) { component?.takeIf { it.explicitTimer }?.let(::WorkoutCues) }
     val elapsedNow = remember(execution.id) { mutableStateOf(planner.executionTime()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -387,6 +416,10 @@ internal fun WorkoutTimerScreen(
                             prescribedWorkoutSets = components.sumOf {
                                 if (it.isStrength) it.setTarget ?: 0L else 0L
                             },
+                            previousLoad = previousLoad,
+                            previousLoadLoading = previousLoadLoading,
+                            previousLoadError = previousLoadError,
+                            onRetryPreviousLoad = { historyAttempt++ },
                             onDraft = {
                                 draft = it
                                 planner.saveSetDraft(execution, position, it)
