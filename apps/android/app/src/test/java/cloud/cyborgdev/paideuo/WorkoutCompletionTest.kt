@@ -21,7 +21,7 @@ class WorkoutCompletionTest {
             ]}""", "revision", state = ExecutionState.finished,
             startedAtMs = start, finishedAtMs = end,
         ).withProgress(WorkoutProgress(
-            completedDate = "2026-12-08",
+            completedDate = "2026-12-08", sessionRpe = 7.0,
             components = mapOf(0 to ComponentProgress(status = ComponentStatus.Complete).withSets(listOf(
                 SetRecord(0, "first", start + 30_000) to StrengthSet(10.0, "kg", "5", 7.0, "Clean reps"),
                 SetRecord(2, "third", start + 60_000) to StrengthSet(12.5, "kg", "3", 9.0, "Stopped early"),
@@ -30,6 +30,8 @@ class WorkoutCompletionTest {
         val payload = execution.completionPayload(
             WorkoutReviewData(emptyList(), emptyList(), ExecutionTime(end, 120_000, 1)),
         )
+        val completion = payload.getValue("completion").jsonObject
+        assertEquals(JsonPrimitive(7.0), completion["sessionRpe"])
         val result = payload.getValue("componentResults").jsonArray.single().jsonObject
         val sets = result.getValue("strengthSets").jsonArray.map { it.jsonObject }
         assertEquals(2, sets.size)
