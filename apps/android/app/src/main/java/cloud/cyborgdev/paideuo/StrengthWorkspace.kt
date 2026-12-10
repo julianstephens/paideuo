@@ -137,6 +137,15 @@ internal fun StrengthWorkspace(
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
+            OutlinedTextField(
+                draft.notes,
+                { onDraft(draft.copy(notes = it.take(10_000))) },
+                label = { Text("Set note · optional") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 1,
+                maxLines = 3,
+                enabled = !busy,
+            )
         }
         if (result.status == ComponentStatus.Pending) {
             WorkoutSecondaryButton("Complete exercise", enabled = active && !busy, onClick = onCompleteExercise)
@@ -162,7 +171,11 @@ internal fun StrengthWorkspace(
             val values = listOfNotNull(load, set.reps?.let { "$it reps" }, set.rpe?.let { "RPE ${it.targetNumber()}" })
             TextButton(onClick = { editing = index }, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text((listOf("Set $number") + values).joinToString(" · "), Modifier.fillMaxWidth())
+                Column(Modifier.fillMaxWidth()) {
+                    Text((listOf("Set $number") + values).joinToString(" · "))
+                    if (set.notes.isNotBlank()) Text(set.notes,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
