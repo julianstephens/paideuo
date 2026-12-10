@@ -59,7 +59,7 @@ internal fun WorkoutObservationHistory(
             Text("Saved observations", style = MaterialTheme.typography.titleLarge)
             samples.forEach { sample ->
                 val isEditing = editingId == sample.id
-                ReviewSample(sample, editing = isEditing, busy = busy) { correction = it }
+                ReviewSample(sample, editing = isEditing, busy = busy) { if (isEditing) correction = it }
                 if (isEditing) {
                     WorkoutPrimaryButton(
                         "Save correction",
