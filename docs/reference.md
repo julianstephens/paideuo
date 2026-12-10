@@ -1,6 +1,6 @@
 # Paideuo reference guide
 
-Paideuo helps you plan climbing training, log workouts and recovery, and review training and nutrition over time. Sign in with your Paideuo account to open **Calendar**.
+Paideuo helps you plan climbing training, log workouts and recovery, and review training and nutrition over time. Sign in with your Paideuo account to open **Calendar** on the web. The [Android app](android-app.md) uses the same account for gym-side workout execution, check-ins, meals and measurement entry.
 
 | Workspace        | Use it to                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -21,11 +21,11 @@ Use **Annual Plan** to see scheduled programs, blocks, and weeks across the year
 
 ## Use the Library
 
-**Library** holds session templates and component routines. Use a session template for a complete workout prescription and a routine for a reusable group of components within a workout. Create or edit them in Library, then select them when building a prescription. Templates support duplication and JSON import. Link a workout to a template if you want it to follow future edits to that Library entry.
+**Library** holds session templates and component routines. Reusable exercise definitions and stable exercise identities are under development; see [issue #82](https://github.com/julianstephens/paideuo/issues/82) for their implementation status. Use a session template for a complete workout prescription and a routine for a reusable group of components within a workout. Create or edit them in Library, then select them when building a prescription. Templates support duplication and JSON import. Link a workout to a template if you want it to follow future edits to that Library entry.
 
 ## Train and log from Calendar
 
-For prescriptions, timing, completion, and heart rate, see [Workout reference](workout-reference.md).
+For prescriptions, timing, completion, and heart rate, see [Workout reference](workout-reference.md). For workout execution, check-ins and Health Connect imports on a phone, see the [Android app guide](android-app.md).
 
 - **Find your workouts.** Calendar opens to **Today** and shows any **Past workouts to log**. Move between weeks or use **Month** on wider screens. Select a workout to see its prescription, or use the add-workout control on a date to create a one-off workout.
 - **Record a workout.** Open it and select **Log workout**. Enter actual duration, RPE (rating of perceived exertion), notes, and any component results or aerobic measurements. To capture timing during training, select **Start workout timer**, start sections as you go, and stop the timer before saving. Use **Resume log** to return to an active timer.

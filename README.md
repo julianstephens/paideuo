@@ -30,7 +30,7 @@ Open the [PocketBase dashboard](http://127.0.0.1:8090/_/) and follow the superus
 For auth implementation and troubleshooting conventions, see
 [PocketBase and React Development Notes](docs/pocketbase-auth-development.md).
 
-For the Android companion’s setup and smoke tests, see [Paideuo for Android](apps/android/README.md).
+For athlete-facing instructions, see the [Android app guide](docs/android-app.md). For developer setup and smoke tests, see [Paideuo for Android](apps/android/README.md).
 
 See [Paideuo HTTP contracts](packages/contracts/README.md) for API coverage, validation and client model generation.
 
