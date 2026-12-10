@@ -37,6 +37,12 @@ const ownedExercise = (app, owner, id) => {
   return record;
 };
 
+const assertOwnedReferences = (app, owner, components = []) => {
+  const unique = new Set(components.map((component) => component.exerciseId ?? component.exercise_id)
+    .filter(Boolean));
+  for (const id of unique) ownedExercise(app, owner, id);
+};
+
 const list = (app, owner) =>
   app.findRecordsByFilter(collection, "owner = {:owner}", "name,id", 0, 0, { owner }).map(present);
 
@@ -146,4 +152,5 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
   return { exercise, sets: history.slice(0, limit) };
 };
 
-module.exports = { exerciseFields, present, ownedExercise, list, save, preview, convert, exerciseHistory };
+module.exports = { exerciseFields, present, ownedExercise, assertOwnedReferences,
+  list, save, preview, convert, exerciseHistory };
