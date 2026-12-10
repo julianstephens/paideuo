@@ -105,6 +105,8 @@ internal fun TimedComponentFocusScreen(
     onDismissCue: () -> Unit,
     onSaveCue: (JsonObject) -> Unit,
     onHistory: () -> Unit,
+    onEnterObservation: () -> Unit,
+    canEnterObservation: Boolean,
     onSaveBenchmark: (BenchmarkResult, () -> Unit) -> Unit,
     onSaveActual: (ComponentProgress, () -> Unit) -> Unit,
 ) {
@@ -167,6 +169,7 @@ internal fun TimedComponentFocusScreen(
                     Text("Observations", style = MaterialTheme.typography.titleMedium)
                     Text("$captured saved · $outstanding outstanding",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    WorkoutSecondaryButton("Enter observation", enabled = !busy && canEnterObservation, onClick = onEnterObservation)
                     WorkoutSecondaryButton("Observation history", enabled = !busy, onClick = onHistory)
                 }
                 if (component.samplingProtocol?.kind?.value == "cycling_benchmark") {
