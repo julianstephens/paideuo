@@ -60,7 +60,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const start = dateKey(thisMonday);
   const end = dateKey(addDays(thisMonday, 6));
   const through = dateKey(addDays(thisMonday, 13));
-  const year = thisMonday.getUTCFullYear();
+  const year = localToday().getUTCFullYear();
 
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
@@ -112,7 +112,10 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     reviews.data ?? [], today, activeId || null,
     program.data?.pendingScheduleChanges ?? false,
   );
-  const weekHref = block ? blockEditorPath(block.programId, block.blockId) : "/programs";
+  const weekHref = block
+    ? blockEditorPath(block.programId, block.blockId) +
+      (block.weekId ? "?" + new URLSearchParams({ week: block.weekId }) : "")
+    : "/programs";
   const busy = programs.isPending || calendar.isPending;
   const missing = programs.isError || calendar.isError;
   const programUrl = activeId ? `/programs/${encodeURIComponent(activeId)}` : "/programs";
@@ -205,7 +208,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                   </Stack>
                 )}
                 <Flex gap="2" wrap="wrap">
-                  <Action href={weekHref} primary>Open block editor</Action>
+                  <Action href={weekHref} primary>{block.weekId ? "Open current week" : "Open block editor"}</Action>
                   <Action href={programUrl}>Open program</Action>
                 </Flex>
               </Stack>
