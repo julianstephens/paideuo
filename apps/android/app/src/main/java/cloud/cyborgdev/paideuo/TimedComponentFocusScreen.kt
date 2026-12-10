@@ -208,8 +208,13 @@ internal fun TimedComponentFocusScreen(
         Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                !active -> WorkoutPrimaryButton("Resume workout", enabled = !busy,
-                    icon = PaideuoIcon.Play, onClick = onResume)
+                !active -> {
+                    WorkoutPrimaryButton("Resume workout", enabled = !busy,
+                        icon = PaideuoIcon.Play, onClick = onResume)
+                    if (observation != null) {
+                        WorkoutSecondaryButton("Dismiss cue", enabled = !busy, onClick = onDismissCue)
+                    }
+                }
                 observation != null -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WorkoutSecondaryButton("Pause workout", enabled = !busy,
