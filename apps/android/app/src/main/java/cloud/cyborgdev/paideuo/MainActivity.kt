@@ -315,6 +315,7 @@ private fun Train(
                     else entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = false
                 }
                 var showHeartImport by rememberSaveable(id) { mutableStateOf(false) }
+                BackHandler(enabled = showHeartImport) { showHeartImport = false }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     if (showHeartImport) {
                         HealthConnectImportScreen(planner.trainingLog, ownerId, id) { showHeartImport = false }
