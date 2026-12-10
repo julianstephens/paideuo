@@ -256,7 +256,16 @@ jobs:
               throw new Error(`Production schema export is missing Measurements collection or field: ${name}`);
             }
           }
-          console.log("Measurements collections and required fields present in production schema export.");
+          for (const [name, fields] of [
+            ["paideuo_exercises", ["owner", "name", "is_loaded", "equipment", "instructions"]],
+            ["paideuo_training_components", ["exercise_id"]],
+          ]) {
+            const collection = collections.find(item => item.name === name);
+            if (!collection || fields.some(field => !collection.fields.some(item => item.name === field))) {
+              throw new Error(`Production schema export is missing exercise library collection or field: ${name}`);
+            }
+          }
+          console.log("Required Measurements and exercise library fields present in production schema export.");
           NODE
 
       - name: Setup SSH key
