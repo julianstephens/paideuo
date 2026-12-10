@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.heading
@@ -209,7 +211,7 @@ internal fun TodayScreen(
             if (state.error) item(key = "today-schedule-error") {
                 val message = if (state.workouts.isEmpty()) "Could not load the schedule."
                     else "Showing saved schedule. Refresh failed."
-                PaideuoPanel {
+                PaideuoPanel(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                     Text(message, color = MaterialTheme.colorScheme.error)
                     WorkoutSecondaryButton("Retry schedule") { onDate(state.date) }
                 }
