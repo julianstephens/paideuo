@@ -32,9 +32,9 @@ const context = (db, owner, id) => {
     stoppedAt: recording.stoppedAt,
     exerciseId: recording.exerciseId ?? null,
   };
-  const current = Boolean(
-    window && sameBasis(basis, { ...window, exerciseId: window.exerciseId ?? null }),
-  );
+  // A Health Connect recording is window-matched by its timestamps, even when
+  // the independent Google Health account has linked an exercise ID.
+  const current = !selected.stale;
   const snapshot = JSON.parse(session.getString("prescription_snapshot"));
   const components = (snapshot.components ?? [])
     .filter(({ key }) => typeof key === "string" && key)
