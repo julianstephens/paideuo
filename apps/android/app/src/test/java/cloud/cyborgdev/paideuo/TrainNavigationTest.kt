@@ -66,6 +66,18 @@ class TrainNavigationTest {
     }
 
     @Test
+    fun recoveryNavigationReturnsToTodayAndSurvivesRestoration() {
+        val nav = controller()
+        nav.navigate("recovery/2026-12-09/rest-session")
+        assertEquals(RECOVERY_ROUTE, nav.currentDestination?.route)
+        val restored = controller(nav.saveState())
+        assertEquals(RECOVERY_ROUTE, restored.currentDestination?.route)
+        restored.selectTrainTab(TrainTab.Today)
+        assertEquals(TrainTab.Today.route, restored.currentDestination?.route)
+        assertTrue(restored.currentBackStackEntry?.destination?.route != RECOVERY_ROUTE)
+    }
+
+    @Test
     fun mealFormsRestoreTheirDateAndReturnToTheOriginatingTab() {
         val date = LocalDate.parse("2026-12-09")
         val nav = controller()
@@ -117,6 +129,7 @@ class TrainNavigationTest {
                     nullable = true
                     defaultValue = null
                 })) {}
+                composable(RECOVERY_ROUTE) {}
                 composable(WORKOUT_ROUTE, arguments = listOf(navArgument("resume") {
                     type = NavType.BoolType
                     defaultValue = false
