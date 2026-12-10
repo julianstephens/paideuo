@@ -9,8 +9,9 @@ export type Exercise = {
 };
 export type ExerciseFields = Omit<Exercise, "id">;
 export type ExerciseConversion = {
-  sessionId: string;
-  scheduledDate: string;
+  kind: "scheduled" | "template" | "routine" | "program";
+  resourceId: string;
+  scheduledDate?: string;
   status: string;
   componentKey: string;
   name: string;
@@ -39,8 +40,8 @@ export const exercisesApi = {
   convert: (exerciseId: string, selections: ExerciseConversion[]) =>
     apiRequest<{ updated: number }>(`${path}/conversion`, "POST", {
       exerciseId,
-      selections: selections.map(({ sessionId, componentKey, name }) => ({
-        sessionId, componentKey, name,
+      selections: selections.map(({ kind, resourceId, componentKey, name }) => ({
+        kind, resourceId, componentKey, name,
       })),
     }),
 };
