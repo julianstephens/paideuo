@@ -132,6 +132,10 @@ private fun Planner(
     notificationCheckIn: Boolean, onNotificationOpened: () -> Unit,
 ) {
     val session by planner.session.collectAsStateWithLifecycle()
+    val reminderContext = LocalContext.current
+    LaunchedEffect(session) {
+        if (session is SessionState.SignedOut) CheckInReminders.deactivate(reminderContext)
+    }
     val contentPadding = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)
     Column(
         if (session is SessionState.SignedIn) Modifier.fillMaxSize() else contentPadding,
