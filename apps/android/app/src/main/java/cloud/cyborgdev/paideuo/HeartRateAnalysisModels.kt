@@ -144,3 +144,41 @@ internal fun downsampleHeart(points: List<HeartSample>, start: Long, stop: Long,
             listOf(low, high).distinct().sortedBy { it.time }
         }.sortedBy { it.time }
 }
+
+/**
+ * One averaged point per timeline bucket, separated at genuine gaps in the RAW samples.
+ * Bucketing is for presentation only: selected samples and the displayed average/peak
+ * statistics continue to come from the original measurements.
+ *
+ * A fixed 15-second gap threshold prevents the chart from inventing a signal during
+ * missing measurements. Crucially, gaps are checked BEFORE reducing sample density.
+ */
+internal fun heartTrendSegments(
+    points: List<HeartSample>,
+    start: Long,
+    stop: Long,
+    buckets: Int = 120,
+    maxRawGapMs: Long = 15_000L,
+): List<List<HeartSample>> {
+    if (stop <= start || buckets <= 0 || points.isEmpty()) return emptyList()
+    val sorted = points.asSequence().filter { it.time >= start && it.time < stop }
+        .sortedBy { it.time }.toList()
+    if (sorted.isEmpty()) return emptyList()
+    val bucketWidth = ((stop - start) / buckets).coerceAtLeast(1L)
+    val segments = mutableListOf<MutableList<HeartSample>>()
+    for (sample in sorted) {
+        if (segments.isEmpty() || sample.time - segments.last().last().time > maxRawGapMs) {
+            segments.add(mutableListOf())
+        }
+        segments.last().add(sample)
+    }
+    return segments.map { segment ->
+        segment.groupBy { (it.time - start) / bucketWidth }
+            .toSortedMap().values.map { bucket ->
+                HeartSample(
+                    time = bucket[bucket.size / 2].time,
+                    bpm = bucket.map { it.bpm }.average(),
+                )
+            }
+    }
+}
