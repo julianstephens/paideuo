@@ -84,6 +84,42 @@ test("component results preserve optional values independently", () => {
   );
 });
 
+test("per-set notes round-trip, retain set identity, and reject oversized content", () => {
+  const input = [{
+    componentKey: "front-squat",
+    sets: 2,
+    strengthSets: [
+      { setNumber: 1, load: { value: 60, unit: "kg" }, reps: "5", rpe: 7,
+        recordedAt: 1796900000000, notes: "Knees tracked well" },
+      { setNumber: 3, load: null, reps: "3", rpe: null, recordedAt: null },
+    ],
+  }];
+  const result = parseResults(input, snapshot)[0];
+  assert.deepEqual(result.strengthSets.map((set) => [set.setNumber, set.notes]), [
+    [1, "Knees tracked well"], [3, ""],
+  ]);
+  const stored = {
+    getString: (name) => ({
+      component_key: "front-squat", strength_sets: JSON.stringify(result.strengthSets),
+    })[name] ?? "",
+  };
+  assert.equal(resultData(stored).strengthSets[0].notes, "Knees tracked well");
+  assert.throws(
+    () => parseResults([{
+      componentKey: "front-squat",
+      strengthSets: [{ setNumber: 1, notes: "x".repeat(10001) }],
+    }], snapshot),
+    /Set note must be/,
+  );
+  assert.throws(
+    () => parseResults([{
+      componentKey: "front-squat",
+      strengthSets: [{ setNumber: 1, notes: 42 }],
+    }], snapshot),
+    /Set note must be/,
+  );
+});
+
 test("component results must reference unique snapshot components", () => {
   assert.throws(
     () => parseResults([{ componentKey: "missing", notes: "" }], snapshot),
