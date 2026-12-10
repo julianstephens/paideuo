@@ -51,34 +51,6 @@
   border-bottom-width: 1px;
 }
 
-.app-workspaces {
-  display: flex;
-  gap: 0.2rem;
-  padding: 0.2rem;
-  border: 1px solid var(--chakra-colors-border);
-  border-radius: var(--chakra-radii-md);
-  background: var(--chakra-colors-bg-canvas);
-
-  a {
-    display: grid;
-    place-items: center;
-    min-height: 2.75rem;
-    padding-inline: clamp(0.6rem, 2vw, 1.25rem);
-    border-radius: var(--chakra-radii-sm);
-    color: var(--chakra-colors-fg-muted);
-    font-size: 0.875rem;
-    font-weight: 700;
-
-    &:hover {
-      background: var(--chakra-colors-bg-inset);
-    }
-    &[aria-current="true"] {
-      color: var(--chakra-colors-teal-contrast);
-      background: var(--chakra-colors-teal-solid);
-    }
-  }
-}
-
 .app-home {
   display: inline-flex;
   border-radius: var(--chakra-radii-md);
@@ -138,7 +110,7 @@
 .app-nav-secondary {
   display: grid;
   gap: 0.25rem;
-  margin-top: 0.75rem;
+  margin-top: auto;
   padding-top: 0.95rem;
   border-top: 1px solid var(--chakra-colors-border);
 }
@@ -240,7 +212,8 @@
   }
 
   .app-nav-secondary,
-  .app-nav > .app-sidebar-toggle {
+  .app-nav > .app-sidebar-toggle,
+  .app-nav .app-nav-overflow {
     display: none;
   }
   .app-nav-more {
