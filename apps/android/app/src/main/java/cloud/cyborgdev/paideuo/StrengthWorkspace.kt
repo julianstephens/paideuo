@@ -101,7 +101,9 @@ internal fun StrengthWorkspace(
     }
     SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
     if (pending) {
-        PaideuoPanel {
+        // Do not imply a bodyweight movement needs a weight simply because
+        // the history service has no data.
+        if (component.targets?.load != null || previousLoad != null) PaideuoPanel {
             PaideuoStatus("Last logged load")
             when {
                 previousLoadLoading -> Text("Looking up previous completed sessions…",
