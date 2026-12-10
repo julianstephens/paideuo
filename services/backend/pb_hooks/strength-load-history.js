@@ -7,16 +7,17 @@
 const canonicalExercise = (name) =>
   typeof name === "string" ? name.trim().replace(/\s+/g, " ").toLocaleLowerCase("en") : "";
 
-const latestLoggedLoad = (results, exerciseName, excludeSessionId = null) => {
+const latestLoggedLoad = (results, exerciseName, excludeSessionId = null, exerciseId = null) => {
   const target = canonicalExercise(exerciseName);
-  if (!target) return null;
+  if (!exerciseId && !target) return null;
   for (const row of results) {
     const session = row.session;
     if (!session || session.id === excludeSessionId) continue;
     const components = session.prescription?.components;
     if (!Array.isArray(components)) continue;
     const component = components.find((item) => item.key === row.componentKey);
-    if (!component || canonicalExercise(component.name) !== target) continue;
+    if (!component ||
+        (exerciseId ? component.exerciseId !== exerciseId : canonicalExercise(component.name) !== target)) continue;
     // Prefer the last captured set, then its ordinal for legacy entries without timestamps.
     const sets = Array.isArray(row.strengthSets) ? row.strengthSets : [];
     const performed = sets.filter((set) =>
