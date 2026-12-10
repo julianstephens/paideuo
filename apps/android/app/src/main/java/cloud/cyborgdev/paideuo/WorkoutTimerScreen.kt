@@ -421,11 +421,11 @@ internal fun WorkoutTimerScreen(
                 val context = if (component.isStrength) "Active workout" else {
                     "Active component · ${prescription.sessionType.value.titleLabel()}"
                 }
-                if (!component.isStrength) WorkoutScreenTitle(
-                    component.name,
-                    context,
-                    "${position + 1} of ${components.size} ${if (exercises) "exercises" else "components"}",
-                )
+                if (!component.isStrength) PaideuoPanel(highlighted = true) {
+                    PaideuoStatus("Current component · ${position + 1} of ${components.size}")
+                    Text(component.name, style = MaterialTheme.typography.headlineLarge)
+                    Text(context, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
                 if (!component.isStrength) {
                     val summary = component.summary()
                     val duration = workoutDuration(component.durationMin, component.durationMax)
