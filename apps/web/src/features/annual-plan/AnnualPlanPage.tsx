@@ -475,7 +475,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
               return <Box key={block.id} className="annual-list-row">
                 <Button variant="ghost" justifyContent="start" textAlign="start" whiteSpace="normal" h="auto" minH="10" px="0" aria-pressed={selectedBlock?.id === block.id} onClick={() => select(block.id)}>{block.name}</Button>
                 <Text fontSize="sm" color="fg.muted">{dateRange(block)}</Text>
-                <Text fontSize="sm" color="fg.muted">{recoveryWeeks} {recoveryWeeks === 1 ? "week" : "weeks"} recovery</Text>
+                <Text fontSize="sm" color="fg.muted">{recoveryWeeks} {recoveryWeeks === 1 ? "week" : "weeks"}</Text>
                 <Button asChild size="sm" variant="outline" justifySelf="end"><RouterLink to={blockEditorPath(program.id, block.id)}>Edit block</RouterLink></Button>
               </Box>;
             })}
