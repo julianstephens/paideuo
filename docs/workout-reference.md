@@ -1,6 +1,6 @@
 # Workout reference
 
-Open a workout in **Train → Calendar** to see what is prescribed, log what you did, or review a completed session. For workouts that repeat across a training block, start with the [Program reference](program-reference.md).
+Open a workout in **Train → Calendar** to see what is prescribed, log what you did, or review a completed session. For workouts that repeat across a training block, start with the [Program reference](program-reference.md). To perform and record workouts on a phone, use the [Android app guide](android-app.md#record-a-workout-at-the-gym).
 
 ## Create or edit a workout
 
@@ -25,6 +25,10 @@ Use a **Library** template to start from an existing prescription. If you link t
 5. Select **Save completion**. Open the completed workout to review actual duration, effort, session load, component results, and saved timing where available.
 
 Use **Edit completion details** to correct a completed workout and **Save completion details** to apply the edit.
+
+### Recording sets in the Android app
+
+The Android companion can record strength sets individually, including performed reps, load (lb or kg) when applicable, optional per-set RPE and notes. Use **Log set** for every performed set; do not equate finishing a component with recording all its prescribed sets. Review the actual results before saving the session and check whether the workout has synchronized with the server. For the complete step-by-step workflow, see [Record a workout at the gym](android-app.md#record-a-workout-at-the-gym).
 
 ## Aerobic sampling protocols
 
@@ -57,3 +61,6 @@ Open **Observations** to review, edit, or remove an entry. After cycling work in
 Connect your account in **Settings → Google Health** if the integration is available on your instance. After saving a workout, open its **Heart rate** section. Review or link the matching Google Health exercise where offered, then select **Sync heart rate** when the workout is eligible. If automatic sync is enabled, the section can show the next scheduled attempt.
 
 A saved recording shows the heart-rate trace for the workout. Use component ranges to inspect the relevant intervals and adjust the ranges when needed. **Remove recording** clears the saved recording from the workout.
+
+
+For importing an existing recording from Health Connect on an Android phone, see [Review workout heart rate in the Android app](android-app.md#review-workout-heart-rate).
