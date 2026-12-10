@@ -316,13 +316,9 @@ internal fun WorkoutTimerScreen(
     var awaitingSetId by remember(execution.id, position) { mutableStateOf<String?>(null) }
     LaunchedEffect(result.records, action?.error, busy) {
         val pendingId = awaitingSetId
-        if (pendingId != null && (result.records.any { it.id == pendingId } || action?.error != null ||
-                !busy && action?.sessionId == execution.sessionId && action.error != null)) {
+        if (pendingId != null && (result.records.any { it.id == pendingId } || action?.error != null)) {
             awaitingSetId = null
         }
-    }
-    val nextPending = ((position + 1) until components.size).firstOrNull {
-        progress.component(it).status == ComponentStatus.Pending
     }
     val allComponentsDone = components.indices.all {
         progress.component(it).status != ComponentStatus.Pending
