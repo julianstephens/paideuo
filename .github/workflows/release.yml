@@ -237,7 +237,17 @@ jobs:
           files: |
             services/backend/pb_hooks/**
             services/backend/paideuo-collections.json
+            scripts/sync-pocketbase-collections.mjs
             .github/workflows/release.yml
+
+      - name: Detect production schema export changes
+        id: schema
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+        with:
+          tags_pattern: "v*.*.*"
+          files: |
+            services/backend/paideuo-collections.json
+            scripts/sync-pocketbase-collections.mjs
 
       - name: Check exported Measurements schema
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
@@ -271,7 +281,7 @@ jobs:
       # PocketBase's deleteMissing=false is not enough: included existing collections
       # would still be replaced by the API, so the sync script filters them out.
       - name: Create missing PocketBase collections
-        if: steps.detect.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
+        if: steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
         env:
           PB_SCHEMA_URL: https://paideuo.cyborgdev.cloud
           PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
