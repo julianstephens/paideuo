@@ -79,7 +79,9 @@ class WorkoutSyncTest {
                     assertEquals(JsonPrimitive(7.0),
                         json(request).getValue("completion").jsonObject["sessionRpe"])
                     repo.beginReview(account, id)
-                    repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "Updated offline", emptyMap()))
+                    repo.saveReview(account, id, WorkoutReviewEdits(
+                        emptyMap(), "Updated offline", emptyMap(), sessionRpe = 7.0,
+                    ))
                     request
                 }
                 database(name).useDatabase { db ->
