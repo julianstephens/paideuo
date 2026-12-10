@@ -374,6 +374,11 @@ The JSON-RPC 2.0 MCP endpoint is `POST /api/paideuo/v1/service/mcp` for service 
 Direct program edits use `edit_program`, `edit_program_workout`, and
 `edit_session_template`. Use `get_program_workout` to get the cell revision and
 `get_session_template` to get the template's `updated` timestamp before editing.
+OAuth clients need `programs:read` to list exercises, read exercise history, or preview
+exercise conversions, and `programs:write` to save exercises or apply conversions.
+Request these alongside `paideuo:mcp` and obtain fresh consent if the existing grant
+does not include them. Existing program tools retain their base-scope behavior.
+
 Direct tools share validation with the HTTP endpoints used by the program editor
 and Library. Service credentials need `programs:read` for reads and previews and
 `programs:write` for direct writes. Import mutations still require `imports:commit`
