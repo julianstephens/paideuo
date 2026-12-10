@@ -86,6 +86,18 @@ interface PaideuoApi {
         @Body record: PerformanceWrite,
     ): PerformanceRecord
 
+    @GET("api/paideuo/v1/google-health/workouts/{id}/check")
+    suspend fun heartRateCheck(
+        @Header("Authorization") token: String,
+        @Path("id") sessionId: String,
+    ): JsonObject
+
+    @POST("api/paideuo/v1/google-health/workouts/{id}/check")
+    suspend fun syncHeartRate(
+        @Header("Authorization") token: String,
+        @Path("id") sessionId: String,
+    ): JsonObject
+
     @GET("api/paideuo/v1/health-connect/workouts/{id}/window")
     suspend fun healthConnectWindow(
         @Header("Authorization") token: String,

@@ -98,6 +98,12 @@ internal class TrainingLog(
         }
     }
 
+    suspend fun heartRateStatus(ownerId: String, sessionId: String) =
+        authorized(ownerId) { api.heartRateCheck(it, sessionId) }
+
+    suspend fun retryHeartRate(ownerId: String, sessionId: String) =
+        authorized(ownerId) { api.syncHeartRate(it, sessionId) }
+
     suspend fun healthWindow(ownerId: String, sessionId: String) =
         authorized(ownerId) { api.healthConnectWindow(it, sessionId) }
 
