@@ -9,6 +9,40 @@ import org.junit.Test
 
 class WorkoutCompletionTest {
     @Test
+    fun sparseStrengthSetsAndNotesRoundTripWithoutInventingSkippedSets() {
+        val start = 1_796_695_200_000L
+        val end = start + 120_000L
+        val execution = WorkoutExecution(
+            "attempt", "origin", "owner", "strength", "2026-12-08",
+            """{"title":"Strength","sessionType":"strength","description":"","notes":"",
+            "plannedDurationMin":30,"plannedIntensity":null,"components":[
+              {"key":"pull","name":"Pull-up","classification":"strength","instructions":"",
+                "durationMin":30,"targets":{"sets":4,"reps":"5"}}
+            ]}""", "revision", state = ExecutionState.finished,
+            startedAtMs = start, finishedAtMs = end,
+        ).withProgress(WorkoutProgress(
+            completedDate = "2026-12-08",
+            components = mapOf(0 to ComponentProgress(status = ComponentStatus.Complete).withSets(listOf(
+                SetRecord(0, "first", start + 30_000) to StrengthSet(10.0, "kg", "5", 7.0, "Clean reps"),
+                SetRecord(2, "third", start + 60_000) to StrengthSet(12.5, "kg", "3", 9.0, "Stopped early"),
+            ))),
+        ))
+        val payload = execution.completionPayload(
+            WorkoutReviewData(emptyList(), emptyList(), ExecutionTime(end, 120_000, 1)),
+        )
+        val result = payload.getValue("componentResults").jsonArray.single().jsonObject
+        val sets = result.getValue("strengthSets").jsonArray.map { it.jsonObject }
+        assertEquals(2, sets.size)
+        assertEquals(JsonPrimitive(2), result["sets"])
+        assertEquals(JsonPrimitive(1L), sets[0]["setNumber"])
+        assertEquals(JsonPrimitive(3L), sets[1]["setNumber"])
+        assertEquals(JsonPrimitive("Clean reps"), sets[0]["notes"])
+        assertEquals(JsonPrimitive("Stopped early"), sets[1]["notes"])
+        // Set 2 and set 4 are not represented as performed or as a skipped component.
+        assertEquals(JsonPrimitive("pull"), result["componentKey"])
+    }
+
+    @Test
     fun cyclingBenchmarkSetupAndResultSyncWithoutScheduledObservations() {
         val start = 1_796_695_200_000L
         val end = start + 258_000L
