@@ -39,3 +39,25 @@ On a physical Android device with a disposable account:
 - The existing mobility timer and completion mechanics were reused, not replaced by a second UI engine.
 - Mockups are interaction references, not pixel-perfect screenshots. Typography and colors remain those of the shared Train shell.
 - The physical-device checks above are **not** claimed as complete merely because this file exists. Record test results before release.
+
+## MOB-09A — timed-component focus mode (added to PR #71)
+
+This is an alternate fullscreen *presentation* within the existing workout navigation entry. No separate route, timer, or write path is introduced. Local `rememberSaveable` state restores the focus selection and any in-progress cue draft when the workout entry is restored.
+
+- **Enter/exit:** from an active timed component choose **Fullscreen focus mode**; Back or **Minimize** returns to the same component without pausing it. Focus is only offered for pending timed components, not strength set entry.
+- **Clock:** large current phase/remaining duration or elapsed time, phase progress, minimal instructions and a persistent action area. The seconds are computed from `TimerSection.elapsedAt` used by the normal UI.
+- **Controls:** start/stop component timer, pause/resume workout, complete component/movement. All invoke the existing planner actions.
+- **Cue inline:** scheduled or recovered observations render their inputs *below the same timer*; Save and Dismiss do not navigate away. The standard editor and focused editor use the same validation, `ObservationDraft`, and payload generation. Unsaved fields survive minimizing and reopening focus while the cue remains selected.
+- **Additional work:** benchmark setup/results, mobility actuals, and observation history remain accessible without first minimizing focus. Next-phase preview is intentionally omitted.
+
+### Focus-mode device checklist
+
+1. Enter while a continuous cycling timer is running; check the simplified view does not alter the time shown on the standard screen.
+2. Repeat for a prescribed run/walk interval. Cross two phase boundaries and compare remaining time, pause/resume, and the focused progress display to the normal timer. Verify screen lock and activity recreation.
+3. When a cycling observation cue appears in focus, enter partial values, minimize and re-open, then save. Confirm the draft survived, the timestamp and cue ID match the original schedule, and only one observation was persisted.
+4. During a prompt, pause the workout; verify the entered draft and cue remain, then resume/save or dismiss. Check invalid numbers and missing fields cannot be saved as zero.
+5. Force-stop/reopen while focus is shown: app should either restore focus or safely present the underlying workout. Timer and saved samples must survive.
+6. Run a benchmark and mobility timed component in focus, record their existing result/actual fields, complete, and inspect standard completion review.
+7. Check TalkBack, largest font size, narrow/landscape layouts and keyboard appearance. The timer, inline observations, Minimize, and essential actions must remain reachable.
+
+**Unverified:** Android device/UI tests and hands-on accessibility checks; unit tests alone cannot establish these behaviors.
