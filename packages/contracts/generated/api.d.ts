@@ -2333,6 +2333,7 @@ export interface components {
             components: components["schemas"]["PrescriptionComponent"][];
         };
         PrescriptionComponent: {
+            exerciseId?: string;
             key?: string;
             name: string;
             instructions: string;
@@ -2352,6 +2353,7 @@ export interface components {
             targets?: components["schemas"]["ComponentTargets"] | null;
         };
         PrescriptionComponentInput: {
+            exerciseId?: string;
             key?: string | null;
             name: string;
             instructions?: string | null;
