@@ -6,6 +6,7 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
+import { selectedProgramId } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import { ProgramDetail } from "./ProgramPage";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
@@ -49,11 +50,11 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     },
   });
   const visible = programs.data?.filter(p => filter === "all" || p.status === filter) ?? [];
-  const selectedId = programId ?? (visible.find(p => p.status === "active") ?? visible[0])?.id;
+  const selectedId = selectedProgramId(visible, programId);
   // Keep visited editor panes mounted across selection and filter changes. Local
   // unsaved forms belong to their program, never to the newly selected record.
   if (selectedId && !visited.includes(selectedId)) setVisited(previous => [...previous, selectedId]);
-  const mounted = visited.filter(id => !programs.isSuccess || programs.data.some(p => p.id === id) || id === selectedId);
+  const mounted = visited.filter(id => !programs.isSuccess || programs.data?.some(p => p.id === id) || id === selectedId);
   const labels = { all: "All programs", active: "Active", draft: "Drafts", completed: "Completed", archived: "Archived" };
 
   return (
@@ -112,7 +113,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
           })}
         </Stack>
         <Stack minW="0" gap="4">
-          {programId && programs.isSuccess && !visible.some(p => p.id === programId) && programs.data.some(p => p.id === programId) &&
+          {programId && programs.isSuccess && !visible.some(p => p.id === programId) && programs.data?.some(p => p.id === programId) &&
             <Flex align="center" gap="2" wrap="wrap"><Badge>Selection outside filter</Badge><Button size="xs" variant="ghost" onClick={() => setFilter("all")}>Show all programs</Button></Flex>}
           {!selectedId && programs.isSuccess && <Panel><Heading as="h2" size="md">Select a program</Heading><Text color="fg.muted">Choose a training program or create a new draft.</Text></Panel>}
           {mounted.map(id => <Box key={id} hidden={id !== selectedId} minW="0">
