@@ -120,6 +120,18 @@ test("per-set notes round-trip, retain set identity, and reject oversized conten
   );
 });
 
+test("web completion edits preserve Android set notes when strengthSets are omitted", () => {
+  const previouslySaved = [{
+    componentKey: "front-squat",
+    strengthSets: [{ setNumber: 2, notes: "From Android", load: null,
+      reps: "4", rpe: null, recordedAt: null }],
+  }];
+  const edited = parseResults([{ componentKey: "front-squat", notes: "Session edited on web" }],
+    snapshot, previouslySaved);
+  assert.deepEqual(edited[0].strengthSets, previouslySaved[0].strengthSets);
+  assert.equal(edited[0].notes, "Session edited on web");
+});
+
 test("component results must reference unique snapshot components", () => {
   assert.throws(
     () => parseResults([{ componentKey: "missing", notes: "" }], snapshot),
