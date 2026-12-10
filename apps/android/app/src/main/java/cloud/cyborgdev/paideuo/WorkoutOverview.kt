@@ -103,6 +103,7 @@ internal fun WorkoutOverview(
     error: String? = null,
     recordedProgress: WorkoutProgress? = null,
     onImportHeartRate: (() -> Unit)? = null,
+    onHeartRateSync: (() -> Unit)? = null,
 ) {
     val components = prescription.components
     val progress = remember(execution?.id, execution?.progressJson, recordedProgress) {
@@ -206,6 +207,9 @@ internal fun WorkoutOverview(
                     navigationEnabled = actionEnabled,
                 )
             }
+        }
+        if (onHeartRateSync != null) {
+            WorkoutSecondaryButton("Heart-rate sync and diagnostics", onClick = onHeartRateSync)
         }
         if (onImportHeartRate != null) {
             WorkoutSecondaryButton("Import heart rate from Health Connect", onClick = onImportHeartRate)
