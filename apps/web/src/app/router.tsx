@@ -3,7 +3,7 @@ import { RequireSession, SignInPage } from "../features/auth/AuthRoutes";
 import { BlockPage } from "../features/blocks/BlockPage";
 import { ProgramPage } from "../features/programs/ProgramPage";
 import { Link, Stack } from "@chakra-ui/react";
-import { Link as RouterLink, Outlet, createBrowserRouter } from "react-router";
+import { Link as RouterLink, Navigate, Outlet, createBrowserRouter } from "react-router";
 import { RouteErrorBoundary } from "./AppErrorBoundary";
 import { AnnualPlanPage } from "../features/annual-plan/AnnualPlanPage";
 import { CalendarPage } from "../features/calendar/CalendarPage";
@@ -20,6 +20,7 @@ import { AppLayout } from "./AppLayout";
 import { ImportsPage } from "../features/imports/ImportsPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { MeasurementsPage } from "../features/measurements/MeasurementsPage";
+import { OverviewPage } from "../features/overview/OverviewPage";
 
 export const router = createBrowserRouter([
   {
@@ -34,14 +35,16 @@ export const router = createBrowserRouter([
           {
             Component: AppLayout,
             children: [
-              { index: true, Component: CalendarPage },
+              { index: true, Component: OverviewPage },
               { path: "annual-plan", Component: AnnualPlanPage },
-              { path: "metrics", Component: MetricsPage },
               { path: "programs", Component: ProgramsPage },
               { path: "programs/:programId", Component: ProgramPage },
               { path: "programs/:programId/weekly-reviews/:weekId", Component: WeeklyReviewPage },
               { path: "programs/:programId/blocks/:blockId", Component: BlockPage },
+              { path: "schedule", Component: CalendarPage },
               { path: "library", Component: LibraryPage },
+              { path: "analysis", Component: MetricsPage },
+              { path: "metrics", element: <Navigate to="/analysis" replace /> },
               { path: "nutrition", Component: PlannerPage },
               { path: "nutrition/planner", Component: PlannerPage },
               { path: "nutrition/dashboard", Component: NutritionDashboardPage },
@@ -58,7 +61,7 @@ export const router = createBrowserRouter([
                     <PageHeader title="Page not found" />
                     <Panel align="start">
                       <Link asChild variant="underline">
-                        <RouterLink to="/">Back to Calendar</RouterLink>
+                        <RouterLink to="/">Back to Overview</RouterLink>
                       </Link>
                     </Panel>
                   </Stack>
@@ -71,3 +74,4 @@ export const router = createBrowserRouter([
     ],
   },
 ]);
+
