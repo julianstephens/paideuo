@@ -2520,6 +2520,7 @@ export interface components {
              * @description Unix milliseconds.
              */
             recordedAt: number | null;
+            notes?: string;
         };
         ComponentResultInput: {
             componentKey: string;
