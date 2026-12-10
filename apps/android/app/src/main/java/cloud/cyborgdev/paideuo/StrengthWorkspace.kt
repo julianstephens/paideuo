@@ -71,6 +71,7 @@ internal fun StrengthWorkspace(
     val target = component.setTarget
     var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var noteExpanded by rememberSaveable(ordinal) { mutableStateOf(draft.notes.isNotBlank()) }
     Text(target?.let { "${result.sets.size}/$it sets" } ?: "${result.sets.size} sets",
         style = MaterialTheme.typography.labelLarge)
     SetTracker(result, target, ordinal, !busy, onSelect) { editing = it }
@@ -137,15 +138,28 @@ internal fun StrengthWorkspace(
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
-            OutlinedTextField(
-                draft.notes,
-                { onDraft(draft.copy(notes = it.take(10_000))) },
-                label = { Text("Set note · optional") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 1,
-                maxLines = 3,
-                enabled = !busy,
-            )
+            Text("Set note · optional", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium)
+            if (noteExpanded) {
+                OutlinedTextField(
+                    draft.notes,
+                    { onDraft(draft.copy(notes = it.take(10_000))) },
+                    label = { Text("Set note") },
+                    placeholder = { Text("Add a note") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    enabled = !busy,
+                )
+                WorkoutSecondaryButton("Done editing note", enabled = !busy) {
+                    noteExpanded = false
+                }
+            } else {
+                WorkoutSecondaryButton(
+                    draft.notes.ifBlank { "Add a note" },
+                    enabled = !busy,
+                ) { noteExpanded = true }
+            }
         }
         if (result.status == ComponentStatus.Pending) {
             WorkoutSecondaryButton("Complete exercise", enabled = active && !busy, onClick = onCompleteExercise)
