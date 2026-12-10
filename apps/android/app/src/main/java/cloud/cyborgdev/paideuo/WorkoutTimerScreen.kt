@@ -198,14 +198,14 @@ internal fun WorkoutTimerScreen(
     var showObservationHistory by rememberSaveable(execution.id, position) { mutableStateOf(false) }
     var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
-    var dismissed by rememberSaveable(execution.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(due?.eventId, savedIds, currentSection?.id, active, overview) {
+    var dismissed by rememberSaveable(execution.id) { mutableStateOf(arrayListOf<String>()) }
+    LaunchedEffect(due?.eventId, savedIds, currentSection?.id, active, overview, manualPrompt?.eventId) {
         // Pausing must not discard an in-progress observation. The same Room section
         // stays current until it is stopped or another component is selected.
         if (prompt?.sectionId != currentSection?.id) prompt = null
         val saved = savedIds ?: return@LaunchedEffect
         if (prompt?.eventId?.let(saved::contains) == true) prompt = null
-        if (!overview && manualPrompt == null && prompt == null && due != null && due.eventId != dismissed && due.eventId !in saved) {
+        if (!overview && manualPrompt == null && prompt == null && due != null && due.eventId !in dismissed && due.eventId !in saved) {
             prompt = due
         }
     }
@@ -273,7 +273,7 @@ internal fun WorkoutTimerScreen(
         observationDraftJson = apiJson.encodeToString(it)
     }
     val dismissMeasurement = {
-        measurement?.let { dismissed = it.eventId }
+        measurement?.let { dismissed = ArrayList(dismissed + it.eventId) }
         prompt = null
         manualPrompt = null
     }
