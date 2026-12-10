@@ -1,3 +1,7 @@
+## v0.12.1
+
+- Fix bug with android APK signing configuratiion
+
 ## v0.12.0
 
 - Add android app
