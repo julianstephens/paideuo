@@ -298,6 +298,15 @@ private fun OverviewComponent(
                     Text(state, style = MaterialTheme.typography.bodySmall,
                         color = if (current) PaideuoMint else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
+                    if (result.sets.isNotEmpty() && component.isStrength) {
+                        val loads = distinctRecordedLoads(result.sets)
+                        if (loads.isNotEmpty()) Text(
+                            "Recorded loads · " + loads.take(4).joinToString(" · ") +
+                                if (loads.size > 4) " · +${loads.size - 4} more" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     val context = listOfNotNull(
                         component.classification?.value?.titleLabel()?.takeIf { showClassification },
                         "Optional".takeIf { component.optional == true },
