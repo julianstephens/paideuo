@@ -60,31 +60,54 @@ const readComponents = (record) =>
   JSON.parse(record.getString("prescription_snapshot") || "{}").components ?? [];
 
 const preview = (app, owner) => {
-  const rows = app.findRecordsByFilter("paideuo_scheduled_sessions",
+  const sessions = app.findRecordsByFilter("paideuo_scheduled_sessions",
     "owner = {:owner} && deleted = false", "-scheduled_date,id", 0, 0, { owner });
-  return rows.flatMap((session) => readComponents(session).filter((component) =>
-    component && typeof component.name === "string" && !component.exerciseId,
-  ).map((component) => ({
-    sessionId: session.id,
-    scheduledDate: session.getString("scheduled_date"),
-    status: session.getString("status"),
-    componentKey: component.key,
-    name: component.name,
-    classification: component.classification || null,
-  })));
+  const scheduled = sessions.flatMap((session) =>
+    readComponents(session).filter((component) => component?.name && !component.exerciseId)
+      .map((component) => ({
+        kind: "scheduled", resourceId: session.id,
+        scheduledDate: session.getString("scheduled_date"),
+        status: session.getString("status"),
+        componentKey: component.key, name: component.name,
+        classification: component.classification || null,
+      })));
+  const jsonItems = (table, field, kind) =>
+    app.findRecordsByFilter(table, "owner = {:owner}", "name,id", 0, 0, { owner })
+      .flatMap((record) => (JSON.parse(record.getString(field) || "[]"))
+        .filter((component) => component?.name && !component.exerciseId)
+        .map((component) => ({
+          kind, resourceId: record.id, componentKey: component.key, name: component.name,
+          classification: component.classification || null,
+          status: "library",
+        })));
+  const templates = jsonItems("paideuo_session_templates", "components", "template");
+  const routines = jsonItems("paideuo_routines", "components", "routine");
+  const program = app.findRecordsByFilter(
+    "paideuo_training_components",
+    "prescription.program_week.block.program.owner = {:owner} && exercise_id = ''",
+    "position,id", 0, 0, { owner },
+  ).map((record) => ({
+    kind: "program", resourceId: record.id,
+    componentKey: record.getString("external_key") || record.id,
+    name: record.getString("name"),
+    classification: record.getString("classification") || null, status: "program",
+  }));
+  return [...scheduled, ...templates, ...routines, ...program];
 };
 
 /**
- * Explicit selection, not fuzzy name matching. The client must send exact session IDs,
- * component keys and names from a preview. The entire batch either commits or rolls
- * back. Existing set records/results and component occurrence keys are never changed.
+ * Explicit, owner-scoped, transactional selection, never fuzzy matching.
+ * A selection links a component's identity; existing sets/results and occurrence
+ * keys remain intact. The name precondition prevents stale previews being applied.
  */
 const convert = (app, owner, { exerciseId, selections }) => {
+  const supported = new Set(["scheduled", "template", "routine", "program"]);
   if (!Array.isArray(selections) || !selections.length || selections.length > 100 ||
       !selections.every((selection) => selection &&
-        idPattern.test(selection.sessionId ?? "") &&
-        typeof selection.componentKey === "string" && selection.componentKey.length > 0 &&
-        typeof selection.name === "string" && selection.name.length > 0)) {
+        supported.has(selection.kind || "scheduled") &&
+        idPattern.test(selection.resourceId ?? selection.sessionId ?? "") &&
+        typeof selection.componentKey === "string" && !!selection.componentKey &&
+        typeof selection.name === "string" && !!selection.name)) {
     throw new BadRequestError("Select 1–100 existing components from the preview.");
   }
   let count = 0;
@@ -92,23 +115,41 @@ const convert = (app, owner, { exerciseId, selections }) => {
     ownedExercise(tx, owner, exerciseId);
     const unique = new Set();
     for (const selection of selections) {
-      const identity = selection.sessionId + "/" + selection.componentKey;
-      if (unique.has(identity)) throw new BadRequestError("Duplicate component selection.");
-      unique.add(identity);
-      const [session] = tx.findRecordsByFilter(
-        "paideuo_scheduled_sessions",
-        "id = {:id} && owner = {:owner} && deleted = false",
-        "", 1, 0, { id: selection.sessionId, owner },
-      );
-      if (!session) throw new NotFoundError("Scheduled workout no longer available.");
-      const snapshot = JSON.parse(session.getString("prescription_snapshot") || "{}");
-      const component = snapshot.components?.find((item) => item.key === selection.componentKey);
-      if (!component || component.name !== selection.name || component.exerciseId) {
-        throw new BadRequestError("The workout changed since preview. Refresh and choose again.");
+      const kind = selection.kind || "scheduled";
+      const resourceId = selection.resourceId || selection.sessionId;
+      const key = kind + "/" + resourceId + "/" + selection.componentKey;
+      if (unique.has(key)) throw new BadRequestError("Duplicate component selection.");
+      unique.add(key);
+      if (kind === "program") {
+        const [row] = tx.findRecordsByFilter(
+          "paideuo_training_components",
+          "id = {:id} && prescription.program_week.block.program.owner = {:owner}",
+          "", 1, 0, { id: resourceId, owner },
+        );
+        if (!row || (row.getString("external_key") || row.id) !== selection.componentKey ||
+            row.getString("name") !== selection.name || row.getString("exercise_id")) {
+          throw new BadRequestError("Program component changed; refresh the preview.");
+        }
+        row.set("exercise_id", exerciseId);
+        tx.save(row);
+      } else {
+        const table = kind === "scheduled" ? "paideuo_scheduled_sessions" :
+          kind === "template" ? "paideuo_session_templates" : "paideuo_routines";
+        const [row] = tx.findRecordsByFilter(table,
+          "id = {:id} && owner = {:owner}" + (kind === "scheduled" ? " && deleted = false" : ""),
+          "", 1, 0, { id: resourceId, owner });
+        if (!row) throw new NotFoundError("Component source no longer available.");
+        const field = kind === "scheduled" ? "prescription_snapshot" : "components";
+        const document = JSON.parse(row.getString(field) || (kind === "scheduled" ? "{}" : "[]"));
+        const components = kind === "scheduled" ? document.components : document;
+        const component = components?.find((item) => item.key === selection.componentKey);
+        if (!component || component.name !== selection.name || component.exerciseId) {
+          throw new BadRequestError("Component changed since preview; refresh and choose again.");
+        }
+        component.exerciseId = exerciseId;
+        row.set(field, document);
+        tx.save(row);
       }
-      component.exerciseId = exerciseId;
-      session.set("prescription_snapshot", snapshot);
-      tx.save(session);
       count++;
     }
   });
