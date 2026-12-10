@@ -155,6 +155,13 @@ internal fun HeartRateAnalysisScreen(
                                 }
                             }
                         }
+                        if (state.stale && state.revision != null && state.current && state.matches(current) &&
+                            !current.stale) {
+                            Text("The prior custom ranges use an earlier recording basis.")
+                            WorkoutSecondaryButton("Reset stale custom ranges", enabled = !saving) {
+                                submit("reset")
+                            }
+                        }
                         if (state.editable(current)) {
                             WorkoutSecondaryButton(if (editing) "Hide editor" else "Edit component ranges",
                                 enabled = !saving) { editing = !editing }
