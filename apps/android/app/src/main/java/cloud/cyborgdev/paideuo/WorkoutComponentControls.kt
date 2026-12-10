@@ -175,8 +175,10 @@ internal fun TimedControls(
         } else {
             PaideuoStatus(label, PaideuoIcon.Clock)
         }
-        val mainSeconds = if (phase != null && duration != null) duration / 1000
-            else secondsLeft ?: (elapsedMs ?: 0) / 1000
+        val mainSeconds = if (phase != null) secondsLeft ?: 0
+            else if (elapsedMs == null) duration?.div(1000) ?: 0
+            else if (phases.isNotEmpty()) 0
+            else secondsLeft ?: elapsedMs / 1000
         Text(
             formatSeconds(mainSeconds),
             style = MaterialTheme.typography.displayMedium.copy(
@@ -186,6 +188,11 @@ internal fun TimedControls(
         if (component.instructions.isNotBlank()) {
             Text(component.instructions, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge)
+        }
+        if (phase != null) {
+            Text("Interval ${phase.bout.coerceAtLeast(1)} · ${formatSeconds(phase.end - phase.start)} target",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium)
         }
         if (duration != null && duration > 0 && remaining != null) {
             PaideuoProgress({ 1f - (remaining.toFloat() / duration).coerceIn(0f, 1f) })
