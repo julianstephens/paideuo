@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       force_deploy_hooks:
-        description: Deploy PocketBase hooks and migrations even if no backend changes are detected
+        description: Deploy PocketBase hooks even if no backend changes are detected
         type: boolean
         default: false
 
@@ -218,7 +218,7 @@ jobs:
             --clobber
 
   deploy-hooks:
-    name: Deploy PocketBase hooks and migrations
+    name: Deploy PocketBase Hooks
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -229,7 +229,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect backend changes
+      - name: Detect hook or schema changes
         id: detect
         if: inputs.force_deploy_hooks != true
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
@@ -237,8 +237,27 @@ jobs:
           tags_pattern: "v*.*.*"
           files: |
             services/backend/pb_hooks/**
-            services/backend/pb_migrations/**
+            services/backend/paideuo-collections.json
             .github/workflows/release.yml
+
+      - name: Check exported Measurements schema
+        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const collections = JSON.parse(readFileSync("services/backend/paideuo-collections.json", "utf8"));
+          for (const [name, required] of [
+            ["paideuo_performance_definitions", ["slug", "version", "name", "category", "source", "owner", "status", "fields", "comparison"]],
+            ["paideuo_performance_records", ["owner", "definition_id", "definition_version", "definition_snapshot", "recorded_at", "values", "operation_id", "request_hash", "revision"]],
+          ]) {
+            const collection = collections.find(item => item.name === name);
+            if (!collection || required.some(field => !collection.fields.some(item => item.name === field))) {
+              throw new Error(`Production schema export is missing Measurements collection or field: ${name}`);
+            }
+          }
+          console.log("Measurements collections and required fields present in production schema export.");
+          NODE
 
       - name: Setup SSH key
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
@@ -248,24 +267,19 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.PB_DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Synchronize PocketBase migrations before hooks
+      - name: Synchronize PocketBase hooks
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
           host="${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}"
           container="${{ secrets.PB_CONTAINER_NAME }}"
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
-            "docker exec '$container' mkdir -p /app/pb_migrations /app/pb_hooks"
-          tar -cf - -C services/backend/pb_migrations . | \
-            ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
-              "docker cp - '$container':/app/pb_migrations"
           tar -cf - -C services/backend/pb_hooks . | \
             ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
               "docker cp - '$container':/app/pb_hooks"
-          echo "PocketBase migrations and hooks synchronized to $container"
+          echo "PocketBase hooks synchronized to $container"
 
-      - name: Restart PocketBase to apply migrations and reload routes
+      - name: Restart PocketBase to reload hooks
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
         run: |
@@ -273,9 +287,9 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${{ secrets.PB_DEPLOY_USER }}@${{ secrets.PB_DEPLOY_HOST }}" \
             "docker restart '${{ secrets.PB_CONTAINER_NAME }}'"
-          echo "PocketBase container restarted; unapplied JS migrations run at startup"
+          echo "PocketBase container restarted to register current hook routes"
 
-      - name: Verify deployed hooks, migration files and Measurements route
+      - name: Verify deployed hooks and Measurements route
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
         run: |
@@ -285,8 +299,7 @@ jobs:
           for path in \
             pb_hooks/mcp-tools.js \
             pb_hooks/performance-measurements-v1.pb.js \
-            pb_hooks/performance-measurements-v1.js \
-            pb_migrations/1760000051_performance_measurements_v1.js; do
+            pb_hooks/performance-measurements-v1.js; do
             expected=$(sha256sum "services/backend/$path")
             actual=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
               "docker exec '$container' cat '/app/$path'" | sha256sum)
