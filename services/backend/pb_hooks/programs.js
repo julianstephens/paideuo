@@ -202,6 +202,7 @@ const handlePrograms = (event) => {
   });
 
   const copyPrescription = (db, fields, components, weekId, slotId, templateId = "") => {
+    require(__hooks + "/exercise-library.js").assertOwnedReferences(db, owner, components);
     const prescription = save(db, "paideuo_session_prescriptions", {
       ...fields,
       program_week: weekId,
@@ -759,6 +760,8 @@ const handlePrograms = (event) => {
                 for (const [key, value] of Object.entries(fields)) record.set(key, value);
                 record.set("source_template_id", templateId);
                 tx.save(record);
+                require(__hooks + "/exercise-library.js")
+                  .assertOwnedReferences(tx, owner, components);
                 reconcileTrainingComponents(tx, record.id, components);
               } else {
                 copyPrescription(tx, fields, components, weekId, cellSlot, templateId);
@@ -909,7 +912,11 @@ const handlePrograms = (event) => {
                 slot: cellSlot,
               });
             }
-            if (components) reconcileTrainingComponents(tx, record.id, components);
+            if (components) {
+              require(__hooks + "/exercise-library.js")
+                .assertOwnedReferences(tx, owner, components);
+              reconcileTrainingComponents(tx, record.id, components);
+            }
             const storedRecord = tx.findRecordById("paideuo_session_prescriptions", record.id);
             const data = snapshot(tx, storedRecord);
             if (components) {
