@@ -32,8 +32,8 @@ internal data class HeartRateSyncStatus(
             val available = response.flag("available")
             val connected = response.flag("connected")
             val eligible = response.flag("eligible")
-            val summary = (response["summary"] as? JsonObject).orEmpty()
-            val recording = (response["recording"] as? JsonObject).orEmpty()
+            val summary = (response["summary"] as? JsonObject) ?: JsonObject(emptyMap())
+            val recording = (response["recording"] as? JsonObject) ?: JsonObject(emptyMap())
             val outcome = summary["outcome"]?.jsonPrimitive?.content
             val provider = recording["provider"]?.jsonPrimitive?.content
             val hasRecording = recording.isNotEmpty()
