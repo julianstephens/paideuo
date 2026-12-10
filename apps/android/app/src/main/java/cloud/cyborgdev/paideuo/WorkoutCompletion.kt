@@ -50,6 +50,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
                         })
                         put("reps", set.reps)
                         put("rpe", set.rpe)
+                        if (set.notes.isNotBlank()) put("notes", set.notes)
                         put("recordedAt", record.capturedAtMs)
                     }
                 },
