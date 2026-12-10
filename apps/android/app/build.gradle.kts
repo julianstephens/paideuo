@@ -39,6 +39,31 @@ val generateContractModels by tasks.registering(Exec::class) {
     }
 }
 
+// Only release builds consume these variables. Debug builds and unit tests remain
+// independent of the private release keystore.
+val releaseKeystorePath = providers.environmentVariable("PAIDEUO_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("PAIDEUO_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("PAIDEUO_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("PAIDEUO_KEY_PASSWORD").orNull
+
+val verifyReleaseSigningConfiguration by tasks.registering {
+    group = "verification"
+    description = "Fail a release build when the signing identity is not configured."
+    doLast {
+        check(!releaseKeystorePath.isNullOrBlank() &&
+            !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()) {
+            "Release signing requires PAIDEUO_KEYSTORE_PATH, PAIDEUO_KEYSTORE_PASSWORD, " +
+                "PAIDEUO_KEY_ALIAS and PAIDEUO_KEY_PASSWORD."
+        }
+        val keystore = file(releaseKeystorePath!!)
+        check(keystore.isFile && keystore.length() > 0L) {
+            "Release keystore is missing or empty."
+        }
+    }
+}
+
 android {
     namespace = "cloud.cyborgdev.paideuo"
     compileSdk = 36
@@ -52,9 +77,22 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "BACKEND_ORIGIN", "\"$hostedOrigin\"")
     }
+    signingConfigs {
+        create("release") {
+            // Gradle must never silently emit an unsigned release artifact.
+            // Missing settings are reported by verifyReleaseSigningConfiguration.
+            storeFile = file(releaseKeystorePath ?: "missing-release-keystore.jks")
+            storePassword = releaseStorePassword ?: ""
+            keyAlias = releaseKeyAlias ?: ""
+            keyPassword = releaseKeyPassword ?: ""
+        }
+    }
     buildTypes {
         debug {
             buildConfigField("String", "BACKEND_ORIGIN", "\"$debugOrigin\"")
+        }
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     buildFeatures {
@@ -66,6 +104,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+// This task is part of assembleRelease, bundleRelease and aggregate assemble builds,
+// but not debug builds or their tests.
+tasks.named("preReleaseBuild") {
+    dependsOn(verifyReleaseSigningConfiguration)
 }
 
 kotlin {
