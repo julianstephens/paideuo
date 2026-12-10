@@ -277,10 +277,10 @@ jobs:
           console.log("Required Measurements and exercise library fields present in production schema export.");
           NODE
 
-      # Import ONLY collections that do not exist on the server.
-      # PocketBase's deleteMissing=false is not enough: included existing collections
-      # would still be replaced by the API, so the sync script filters them out.
-      - name: Create missing PocketBase collections
+      # Merge this repository's paideuo_* schema with live definitions.
+      # Other projects' collections are excluded from the import payload.
+      # Preserve fields and indexes present only on the server.
+      - name: Merge Paideuo collections into shared PocketBase
         if: steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
         env:
           PB_SCHEMA_URL: https://paideuo.cyborgdev.cloud
