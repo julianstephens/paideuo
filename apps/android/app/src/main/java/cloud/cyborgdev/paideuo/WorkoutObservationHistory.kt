@@ -22,6 +22,7 @@ internal fun WorkoutObservationHistory(
     execution: WorkoutExecution,
     componentKey: String,
     opportunities: List<MeasurementPrompt>,
+    recordedEventIds: Set<String>?,
     planner: PlannerViewModel,
     busy: Boolean,
     error: String?,
@@ -38,7 +39,7 @@ internal fun WorkoutObservationHistory(
             } == true
     }.sortedBy { it.capturedAtMs }
     val recordedIds = samples.map { it.id }.toSet()
-    val outstanding = opportunities.filter { it.eventId !in recordedIds }
+    val outstanding = opportunities.filter { it.eventId !in (recordedEventIds ?: recordedIds) }
     var editingId by rememberSaveable(execution.id, componentKey) { mutableStateOf<String?>(null) }
     var correction by remember(editingId) { mutableStateOf<JsonObject?>(null) }
 
