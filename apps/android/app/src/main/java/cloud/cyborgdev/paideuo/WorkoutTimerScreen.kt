@@ -47,7 +47,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.Locale
 
-private data class MeasurementPrompt(
+internal data class MeasurementPrompt(
     val eventId: String,
     val sectionId: String,
     val cue: MeasurementCue,
@@ -130,6 +130,7 @@ internal fun WorkoutTimerScreen(
         }.distinctBy { it.eventId }
     } else emptyList()
     var manualPrompt by remember(execution.id, position) { mutableStateOf<MeasurementPrompt?>(null) }
+    var showObservationHistory by rememberSaveable(execution.id, position) { mutableStateOf(false) }
     var pendingJump by rememberSaveable(execution.id) { mutableStateOf<Int?>(null) }
     var prompt by remember(execution.id) { mutableStateOf<MeasurementPrompt?>(null) }
     var dismissed by rememberSaveable(execution.id) { mutableStateOf<String?>(null) }
@@ -172,6 +173,23 @@ internal fun WorkoutTimerScreen(
             position = position.takeIf { it in components.indices },
             actionEnabled = !busy && pendingJump == null,
             error = action?.error,
+        )
+        return
+    }
+
+    if (showObservationHistory && component != null && key != null) {
+        WorkoutObservationHistory(
+            execution = execution,
+            componentKey = key,
+            opportunities = opportunities,
+            planner = planner,
+            busy = busy,
+            error = action?.error,
+            onRecover = {
+                manualPrompt = it
+                showObservationHistory = false
+            },
+            onBack = { showObservationHistory = false },
         )
         return
     }
@@ -383,9 +401,14 @@ internal fun WorkoutTimerScreen(
                     var showOpportunities by rememberSaveable { mutableStateOf(false) }
                     val open = opportunities.filter { savedIds?.contains(it.eventId) == false }
                     val captured = opportunities.count { savedIds?.contains(it.eventId) == true }
-                    if (captured > 0) PaideuoPanel {
-                        Text("Captured observations", style = MaterialTheme.typography.titleMedium)
-                        Text("$captured scheduled observations saved", color = PaideuoPale)
+                    if (captured > 0 || open.isNotEmpty()) {
+                        PaideuoPanel {
+                            Text("Observations", style = MaterialTheme.typography.titleMedium)
+                            Text("$captured scheduled saved · ${open.size} outstanding", color = PaideuoPale)
+                            WorkoutSecondaryButton("Observation history", enabled = !busy) {
+                                showObservationHistory = true
+                            }
+                        }
                     }
                     if (open.isNotEmpty()) {
                         WorkoutSecondaryButton(
