@@ -23,8 +23,8 @@ switch (mode) {
       await mkdir(new URL("./generated/", import.meta.url), { recursive: true });
       await writeFile(declarations, generated);
     } else if ((await readFile(declarations, "utf8")) !== generated) {
-      const actual = (await readFile(declarations, "utf8")).split("\\n");
-      const expected = generated.split("\\n");
+      const actual = (await readFile(declarations, "utf8")).split("\n");
+      const expected = generated.split("\n");
       const different = expected.findIndex((line, index) => line !== actual[index]);
       console.error("Generated contract first difference at line", different + 1);
       console.error("Expected:", expected.slice(Math.max(0, different - 4), different + 8));
