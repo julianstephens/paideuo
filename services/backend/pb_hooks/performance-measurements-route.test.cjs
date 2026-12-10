@@ -40,15 +40,51 @@ test("Measurements API registers the definitions route behind account authentica
   assert.ok(routes.some((route) => route.route.endsWith("/records")));
 });
 
-test("release deployment includes new hook files and migrations, with route smoke check", () => {
-  assert.match(workflow, /services\/backend\/pb_hooks\/\*\*/);
-  assert.match(workflow, /services\/backend\/pb_migrations\/\*\*/);
-  assert.match(workflow, /steps\.detect\.outputs\.any_changed/);
-  assert.doesNotMatch(workflow, /steps\.detect\.outputs\.any_modified/);
-  assert.match(workflow, /tar -cf - -C services\/backend\/pb_migrations/);
-  assert.match(workflow, /performance-measurements-v1\.pb\.js/);
-  assert.match(workflow, /performance-measurements-v1\.js/);
-  assert.match(workflow, /1760000051_performance_measurements_v1\.js/);
-  assert.match(workflow, /Measurements endpoint is registered/);
-  assert.match(workflow, /status.*404/);
+test("production collections export defines the Measurements collections", () => {
+  const collections = JSON.parse(fs.readFileSync(
+    path.join(rootDir, "services/backend/paideuo-collections.json"), "utf8",
+  ));
+  const byName = (name) => collections.find((collection) => collection.name === name);
+  const definitions = byName("paideuo_performance_definitions");
+  const records = byName("paideuo_performance_records");
+  assert.ok(definitions);
+  assert.ok(records);
+  assert.equal(byName("paideuo_measurement_definitions"), undefined);
+  assert.equal(byName("paideuo_measurement_attempts"), undefined);
+  for (const name of [
+    "slug", "version", "name", "description", "instructions", "category",
+    "source", "owner", "status", "sort_order", "fields", "comparison",
+  ]) assert.ok(definitions.fields.some((field) => field.name === name), name);
+  for (const name of [
+    "owner", "definition_id", "definition_version", "definition_snapshot",
+    "recorded_at", "local_date", "notes", "values", "operation_id",
+    "request_hash", "revision",
+  ]) assert.ok(records.fields.some((field) => field.name === name), name);
+  for (const collection of [definitions, records]) {
+    const owner = collection.fields.find((field) => field.name === "owner");
+    assert.equal(owner.type, "relation");
+    assert.equal(owner.collectionId, byName("paideuo_users").id);
+    assert.ok(collection.indexes.some((index) => index.includes("owner")));
+    assert.equal(new Set(collection.fields.map((field) => field.id)).size,
+      collection.fields.length, "field IDs should be unique within a collection");
+  }
+  assert.equal(records.fields.find((field) => field.name === "owner").required, true);
+  assert.ok(definitions.indexes.some((index) =>
+    index.includes("UNIQUE INDEX idx_perf_def_slug_version")));
+  assert.ok(records.indexes.some((index) =>
+    index.includes("UNIQUE INDEX idx_perf_rec_operation")));
+});
+
+test("release deploys new hook files without using migrations in production", () => {
+  assert.match(workflow, /services\\/backend\\/pb_hooks\\/\\*\\*/);
+  assert.match(workflow, /services\\/backend\\/paideuo-collections\\.json/);
+  assert.match(workflow, /steps\\.detect\\.outputs\\.any_changed/);
+  assert.doesNotMatch(workflow, /steps\\.detect\\.outputs\\.any_modified/);
+  const deploy = workflow.split("  deploy-hooks:")[1]?.split("  build-docs:")[0];
+  assert.ok(deploy);
+  assert.doesNotMatch(deploy, /pb_migrations/);
+  assert.match(deploy, /performance-measurements-v1\\.pb\\.js/);
+  assert.match(deploy, /performance-measurements-v1\\.js/);
+  assert.match(deploy, /Measurements endpoint is registered/);
+  assert.match(deploy, /status.*404/);
 });
