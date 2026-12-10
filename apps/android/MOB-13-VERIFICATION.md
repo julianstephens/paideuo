@@ -10,6 +10,13 @@ Scope: Android completion/review and web parity for strength sets, observations,
 - **Concurrent changes:** existing revision-based 409 handling, explicit conflict acceptance, offline persisted sync payload and follow-up edits remain in place. The server remains authoritative; the client does not silently overwrite later web edits.
 - **Web completion edits** that omit `strengthSets` continue preserving saved per-set details instead of deleting them.
 
+## Mockup-alignment update (03 — Record set, 16 — Finish workout)
+
+- **Record set:** one screen hierarchy with workout name, workout-wide set progress and exercise name; existing large reps/load targets and 1–10 RPE choices; prescribed post-set rest in the target panel; a compact *Add a note* affordance that expands to a persistable note field. Existing workout header, set tracker, editing sheet and footer remain.
+- **Finish workout:** high-level duration + recorded/prescribed sets in one summary panel; per-component *complete/partial/unfinished/skipped* rows; explicit *Mark remaining sets unperformed* rather than misrepresenting an unperformed set as a skipped whole component; session effort RPE selector, completion notes and pinned **Save completed workout**. Detailed set edits, observation history and component actuals are behind **Edit individual results**.
+- **Session effort:** optional 1–10 RPE persists in Room progress, survives restart, and is sent as `completion.sessionRpe` through the existing contract.
+- The mockup's literal *Mark remaining sets skipped* cannot be implemented honestly without a persisted per-set skip model. No skipped-set markers are fabricated; the UI uses *unperformed* and requires confirmation.
+
 ## Automated tests
 
 - `WorkoutCompletionTest`: preserve sparse set ordinals and optional notes in the exact completion request, without representing the unperformed sets as completed.
