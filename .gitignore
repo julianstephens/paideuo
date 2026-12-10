@@ -12,6 +12,9 @@ dist/
 .idea/
 *.pdf
 auth.json
-screenshots/
-!screenshots/mockups/WEB/**
+screenshots/*
+!screenshots/mockups/
+screenshots/mockups/*
+!screenshots/mockups/WEB/
 !scripts/screenshots/
+*:Zone.Identifier
