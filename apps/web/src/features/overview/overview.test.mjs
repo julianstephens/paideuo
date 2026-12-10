@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planningDecisions, selectCurrentBlock, summarizeWeek } from "./overview.ts";
+import { nextRestDay, planningDecisions, selectCurrentBlock, summarizeWeek } from "./overview.ts";
 
 const workout = (id, date, status, extra = {}) => ({
   id, scheduledDate: date, status, manuallyMoved: false,
@@ -93,4 +93,16 @@ test("decision queue is grounded, owner-scoped by incoming reports and safely li
   assert.equal(result[0].to, "/schedule?date=2026-12-08&session=past");
   assert.equal(result[2].to, "/programs/program-1/weekly-reviews/old");
   assert.deepEqual(planningDecisions([], [], "2026-12-10", null, false), []);
+});
+
+test("next rest day uses the next explicit recovery session, not the rest count", () => {
+  const sessions = [
+    rest("past", "2026-12-06"),
+    workout("strength", "2026-12-11", "planned"),
+    rest("sunday", "2026-12-13"),
+    rest("following", "2026-12-20"),
+  ];
+  assert.equal(nextRestDay(sessions, "2026-12-10"), "2026-12-13");
+  assert.equal(nextRestDay(sessions, "2026-12-14"), "2026-12-20");
+  assert.equal(nextRestDay(sessions, "2026-12-21"), null);
 });
