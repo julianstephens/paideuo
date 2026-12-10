@@ -74,7 +74,7 @@ internal fun StrengthWorkspace(
     onEdit: (Int, StrengthSet, () -> Unit) -> Unit,
     onCompleteExercise: () -> Unit,
 ) {
-    val pending = result.status != ComponentStatus.Skipped
+    val pending = result.status == ComponentStatus.Pending
     val ordinal = draft.ordinal
     val target = component.setTarget
     var field by rememberSaveable(ordinal) { mutableStateOf<SetField?>(null) }
@@ -250,7 +250,8 @@ internal fun StrengthWorkspace(
             )
         }
         if (result.status == ComponentStatus.Complete) {
-            Text("Completed · Additional sets can still be recorded", style = MaterialTheme.typography.bodySmall)
+            Text("Exercise complete · Review or edit recorded sets below.",
+                style = MaterialTheme.typography.bodyMedium)
         }
         field?.let { current ->
             key(current) {
