@@ -156,7 +156,7 @@ const convert = (app, owner, { exerciseId, selections }) => {
   return { updated: count, exerciseId };
 };
 
-const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 40) => {
+const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = null) => {
   const exercise = present(ownedExercise(app, owner, exerciseId));
   const { ownerFilter, componentResultCollection } = require(__hooks + "/calendar-sessions.js");
   const { resultData } = require(__hooks + "/component-results.js");
@@ -190,7 +190,7 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
   }
   history.sort((a, b) => b.date.localeCompare(a.date) ||
     (b.recordedAt ?? 0) - (a.recordedAt ?? 0) || b.setNumber - a.setNumber);
-  return { exercise, sets: history.slice(0, limit) };
+  return { exercise, sets: limit == null ? history : history.slice(0, limit) };
 };
 
 module.exports = { exerciseFields, present, ownedExercise, assertOwnedReferences,
