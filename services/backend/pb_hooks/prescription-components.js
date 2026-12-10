@@ -21,6 +21,9 @@ module.exports = (components, previous = []) => {
       throw new BadRequestError(`Enter a name for component ${position}.`);
     }
     const instructions = component.instructions ?? "";
+    if (component.exerciseId != null && !/^[a-z0-9]{15}$/.test(component.exerciseId)) {
+      throw new BadRequestError(`Choose a valid exercise resource for component ${position}.`);
+    }
     const duration = component.durationMin;
     const durationMax = component.durationMax;
     if (typeof instructions !== "string" || instructions.trim().length > 10000) {
@@ -89,6 +92,7 @@ module.exports = (components, previous = []) => {
           ? { id: routine.id.trim(), name: routine.name.trim(), round: routine.round }
           : null,
         name: component.name.trim(),
+        exerciseId: component.exerciseId ?? null,
         instructions: instructions.trim(),
         classification,
         samplingProtocol,

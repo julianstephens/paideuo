@@ -102,7 +102,7 @@ internal fun WorkoutTimerScreen(
         previousLoadError = false
         try {
             previousLoad = planner.trainingLog.latestStrengthLoad(
-                execution.ownerId, component.name, execution.scheduledDate, execution.sessionId,
+                execution.ownerId, component.name, component.exerciseId, execution.scheduledDate, execution.sessionId,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -111,6 +111,26 @@ internal fun WorkoutTimerScreen(
             previousLoadError = true
         } finally {
             previousLoadLoading = false
+        }
+    }
+    var showLoadHistory by rememberSaveable(execution.id, position) { mutableStateOf(false) }
+    var recentLoads by remember(execution.id, position) { mutableStateOf<List<LastStrengthLoad>>(emptyList()) }
+    var recentLoadsLoading by remember(execution.id, position) { mutableStateOf(false) }
+    var recentLoadsError by remember(execution.id, position) { mutableStateOf(false) }
+    LaunchedEffect(execution.ownerId, execution.id, component?.exerciseId, showLoadHistory) {
+        if (!showLoadHistory || component?.exerciseId == null) return@LaunchedEffect
+        recentLoadsLoading = true
+        recentLoadsError = false
+        try {
+            recentLoads = planner.trainingLog.exerciseLoadHistory(
+                execution.ownerId, component.exerciseId,
+            ).take(8)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            recentLoadsError = true
+        } finally {
+            recentLoadsLoading = false
         }
     }
     val cues = remember(component) { component?.takeIf { it.explicitTimer }?.let(::WorkoutCues) }
@@ -455,6 +475,12 @@ internal fun WorkoutTimerScreen(
                                 if (it.isStrength) it.setTarget ?: 0L else 0L
                             },
                             previousLoad = previousLoad,
+                            exerciseId = component.exerciseId,
+                            showLoadHistory = showLoadHistory,
+                            recentLoads = recentLoads,
+                            recentLoadsLoading = recentLoadsLoading,
+                            recentLoadsError = recentLoadsError,
+                            onToggleLoadHistory = { showLoadHistory = !showLoadHistory },
                             previousLoadLoading = previousLoadLoading,
                             previousLoadError = previousLoadError,
                             onRetryPreviousLoad = { historyAttempt++ },

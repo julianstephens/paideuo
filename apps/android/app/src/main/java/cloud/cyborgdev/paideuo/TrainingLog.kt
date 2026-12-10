@@ -98,9 +98,14 @@ internal class TrainingLog(
         }
     }
 
-    suspend fun latestStrengthLoad(ownerId: String, exercise: String, date: String, sessionId: String): LastStrengthLoad? =
+    suspend fun exerciseLoadHistory(ownerId: String, id: String): List<LastStrengthLoad> =
         authorized(ownerId) { token ->
-            LastStrengthLoad.from(api.latestStrengthLoad(token, exercise, date, sessionId))
+            LastStrengthLoad.fromHistory(api.exerciseLoadHistory(token, id))
+        }
+
+    suspend fun latestStrengthLoad(ownerId: String, exercise: String, exerciseId: String?, date: String, sessionId: String): LastStrengthLoad? =
+        authorized(ownerId) { token ->
+            LastStrengthLoad.from(api.latestStrengthLoad(token, exercise, exerciseId, date, sessionId))
         }
 
     suspend fun heartRateRecording(ownerId: String, sessionId: String) =

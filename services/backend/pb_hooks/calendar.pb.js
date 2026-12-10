@@ -40,10 +40,12 @@ routerAdd(
     event.response.header().set("Cache-Control", "no-store");
     const query = event.request.url.query();
     const name = query.get("exercise");
+    const exerciseId = query.get("exerciseId");
     const before = query.get("before");
     const excludeSession = query.get("excludeSession");
     const { parse } = require(__hooks + "/calendar-dates.js");
-    if (typeof name !== "string" || !name.trim() || name.length > 160 ||
+    if ((!exerciseId && (typeof name !== "string" || !name.trim() || name.length > 160)) ||
+        (exerciseId && !/^[a-z0-9]{15}$/.test(exerciseId)) ||
         !parse(before) || (excludeSession && !/^[a-z0-9]{15}$/.test(excludeSession))) {
       throw new BadRequestError("Choose a valid exercise and scheduled date.");
     }
@@ -52,6 +54,8 @@ routerAdd(
     const { latestLoggedLoad } = require(__hooks + "/strength-load-history.js");
     let match = null;
     event.app.runInTransaction((tx) => {
+      if (exerciseId) require(__hooks + "/exercise-library.js")
+        .ownedExercise(tx, event.auth.id, exerciseId);
       const records = tx.findRecordsByFilter(
         componentResultCollection,
         "session.deleted = false && session.status = 'completed' && " +
@@ -75,7 +79,7 @@ routerAdd(
           },
         };
       }).filter(Boolean);
-      match = latestLoggedLoad(history, name, excludeSession);
+      match = latestLoggedLoad(history, name, excludeSession, exerciseId);
     });
     return event.json(200, { latest: match });
   },

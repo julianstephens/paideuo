@@ -15,6 +15,7 @@ import { Disclosure, FormField, Notice } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { createRoutineKey, groupComponents, routineKey, routinesApi } from "./routines";
+import { exercisesApi, exercisesKey } from "./exercises";
 import {
   componentDraft,
   componentPayload,
@@ -451,9 +452,38 @@ const ComponentFields = ({
 }) => {
   const instructionsId = useId();
   const targetErrorId = useId();
+  const session = useSession();
+  const exercises = useQuery({
+    queryKey: exercisesKey(session.status === "signed-in" ? session.ownerId : ""),
+    queryFn: ({ signal }) => exercisesApi.list(signal),
+    enabled: session.status === "signed-in",
+  });
   const available = targetDefinitions.filter(({ key }) => component.targets[key] === undefined);
   return (
     <>
+      <FormField>
+        Library exercise
+        <NativeSelect.Root disabled={disabled || exercises.isPending}>
+          <NativeSelect.Field value={component.exerciseId ?? ""} onChange={(event) => {
+            const selected = exercises.data?.find((exercise) => exercise.id === event.target.value);
+            change(selected ? {
+              ...component, exerciseId: selected.id, name: selected.name,
+              instructions: selected.instructions,
+              classification: "strength",
+            } : { ...component, exerciseId: undefined });
+          }}>
+            <option value="">Unlinked component (legacy)</option>
+            {exercises.data?.map((exercise) =>
+              <option key={exercise.id} value={exercise.id}>
+                {exercise.name}{exercise.isLoaded ? " · loaded" : ""}
+              </option>)}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        {component.exerciseId && <Text fontSize="sm" color="fg.muted">
+          Linked exercise identity is retained even if this workout's display name changes.
+        </Text>}
+      </FormField>
       <FormField>
         Component name
         <Input

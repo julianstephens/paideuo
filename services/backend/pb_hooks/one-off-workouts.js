@@ -15,6 +15,7 @@ module.exports = (event) => {
   const owner = event.auth.id;
   let id;
   event.app.runInTransaction((tx) => {
+    require(__hooks + "/exercise-library.js").assertOwnedReferences(tx, owner, snapshot.components);
     const collection = "paideuo_scheduled_sessions";
     const [existing] = tx.findRecordsByFilter(
       collection,
