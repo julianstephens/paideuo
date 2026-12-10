@@ -75,7 +75,15 @@ internal fun WorkoutReviewScreen(
             Text(formatSeconds(execution.elapsedMs / 1000), style = MaterialTheme.typography.headlineMedium)
             val targetSets = prescription.components.sumOf { if (it.isStrength) it.setTarget ?: 0 else 0 }
             val recordedSets = progress.components.values.sumOf { it.sets.size }
+            val unperformedSets = prescription.components.indices.sumOf { index ->
+                val component = prescription.components[index]
+                val result = progress.component(index)
+                if (!component.isStrength || result.status == ComponentStatus.Skipped) 0
+                else ((component.setTarget ?: 0) - result.sets.size).coerceAtLeast(0).toInt()
+            }
             if (targetSets > 0) Text("$recordedSets of $targetSets sets recorded", color = PaideuoPale)
+            if (unperformedSets > 0) Text("$unperformedSets prescribed sets not performed (not logged as completed)",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (recordedSets > 0) Text("$recordedSets sets recorded", color = PaideuoPale)
             if (prescription.exceedsPlannedDuration(execution.elapsedMs)) {
                 Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
@@ -195,7 +203,11 @@ private fun ReviewResults(
     ) {
         summary()
         if (editing && pending.any { it !in skipped }) {
-            WorkoutSecondaryButton("Skip all unfinished", enabled = !busy) { skipped = ArrayList(pending) }
+            Text("Skipping an unfinished component is different from leaving prescribed sets unperformed.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            WorkoutSecondaryButton("Skip all unfinished components", enabled = !busy) {
+                skipped = ArrayList(pending)
+            }
         }
         components.forEachIndexed { position, component ->
             val result = progress.component(position)
@@ -212,6 +224,16 @@ private fun ReviewResults(
             PaideuoPanel {
                 Text(component.name, style = MaterialTheme.typography.titleMedium)
                 status?.let { Text(it, color = PaideuoPale) }
+                if (component.isStrength) {
+                    val planned = component.setTarget
+                    val remaining = planned?.let { (it - result.sets.size).coerceAtLeast(0) } ?: 0
+                    if (remaining > 0 && result.status != ComponentStatus.Skipped &&
+                        position !in skipped
+                    ) {
+                        Text("$remaining prescribed sets not performed · recorded sets are preserved",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 SectionDuration(sections, execution, now)
                 if (editing) {
                     ComponentActualEditor(result, !busy, component.explicitTimer, component.isAerobic,
@@ -254,6 +276,8 @@ private fun ReviewResults(
                             original.rpe?.let { "RPE ${it.targetNumber()}" },
                         ).joinToString(" · ")
                         Text(recorded.ifBlank { "Set logged" })
+                        if (original.notes.isNotBlank()) Text(original.notes,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (measurements.isNotEmpty()) {
