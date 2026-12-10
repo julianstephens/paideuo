@@ -117,6 +117,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     reviews.data ?? [], today, activeId || null,
     program.data?.pendingScheduleChanges ?? false,
   );
+  const weekPosition = block?.weekPosition ?? null;
   const weekHref = block
     ? blockEditorPath(block.programId, block.blockId) +
       (block.weekId ? "?" + new URLSearchParams({ week: block.weekId }) : "")
@@ -207,18 +208,18 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                 <Text fontSize="sm" color="fg.muted">
                   {dateLabel(block.start)} – {dateLabel(block.end)}
                 </Text>
-                {block.weekPosition !== null && block.totalWeeks > 0 && (
+                {weekPosition !== null && block.totalWeeks > 0 && (
                   <Stack gap="2">
                     <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
-                      WEEK {block.weekPosition} OF {block.totalWeeks}
+                      WEEK {weekPosition} OF {block.totalWeeks}
                       {block.weekLabel ? ` · ${block.weekLabel}` : ""}
                       {` · ${dateLabel(start)} – ${dateLabel(end)}`}
                     </Text>
                     <Flex gap="1.5" role="img"
-                      aria-label={`Week ${block.weekPosition} of ${block.totalWeeks} in the current block`}>
+                      aria-label={`Week ${weekPosition} of ${block.totalWeeks} in the current block`}>
                       {Array.from({ length: block.totalWeeks }, (_, index) => (
                         <Box key={index} flex="1" minW="0" h="2" borderRadius="sm"
-                          bg={index < block.weekPosition ? "teal.solid" : "bg.inset"} />
+                          bg={index < weekPosition ? "teal.solid" : "bg.inset"} />
                       ))}
                     </Flex>
                   </Stack>
