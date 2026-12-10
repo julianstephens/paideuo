@@ -36,6 +36,7 @@ internal enum class TrainTab(val route: String, val label: String, val glyph: St
     Measure("measure", "Measure", "measure"),
 }
 
+internal const val SETTINGS_ROUTE = "settings"
 internal const val WORKOUT_ROUTE = "workout/{date}/{id}?resume={resume}"
 internal const val MEAL_FORM_ROUTE = "meal-entry/{date}/{action}/{kind}?id={id}"
 internal const val MEAL_FORM_INITIAL_MEAL = "initial-meal"
