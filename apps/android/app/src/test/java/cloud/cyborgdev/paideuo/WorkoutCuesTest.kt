@@ -91,6 +91,24 @@ class WorkoutCuesTest {
         assertEquals(listOf(75_000L), ActiveWorkoutTimer(execution, null, 75_000L).cueTimes(now))
     }
 
+    @Test
+    fun manualObservationsRespectProtocolAndExistingSlots() {
+        val continuous = cues("cycling_continuous")
+        assertEquals(listOf(300L, 600L), continuous.measurementDeadlines().take(2))
+        assertEquals(42L, continuous.manualCue(42, emptySet(), "section", "bike")?.seconds)
+        assertTrue(continuous.manualCue(42, emptySet(), "section", "bike")!!.bikeFields)
+        assertTrue(cues("walking").manualCue(42, emptySet(), "section", "walk")!!.talk)
+        assertNull(continuous.manualCue(21601, emptySet(), "section", "bike"))
+
+        val intervals = cues("cycling_4x4")
+        val first = intervals.manualCue(60, emptySet(), "section", "bike")!!
+        assertEquals(1, first.minute)
+        val saved = setOf(intervals.eventId("section", "bike", first))
+        val representative = intervals.manualCue(60, saved, "section", "bike")!!
+        assertTrue(representative.bikeFields)
+        assertNull(intervals.manualCue(60, saved + intervals.eventId("section", "bike", representative), "section", "bike"))
+    }
+
     private fun cues(kind: String, protocolFields: String = "", targets: String = "null"): WorkoutCues {
         val protocol = listOf(""""kind":"$kind"""", protocolFields).filter { it.isNotEmpty() }.joinToString(",")
         val component = apiJson.decodeFromString<PrescriptionComponent>(

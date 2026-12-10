@@ -160,7 +160,7 @@ class WorkoutTimerService : Service() {
                     !current.execution.isExpired(firedAt) &&
                     current.execution.elapsedAt(firedAt) - deadline in 0..CUE_GRACE_MS
                 ) {
-                    playCue()
+                    playCue(target.account.ownerId)
                 }
             } finally {
                 if (lock.isHeld) lock.release()
@@ -171,15 +171,19 @@ class WorkoutTimerService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun playCue() {
+    private fun playCue(ownerId: String) {
+        val prefs = getSharedPreferences(WORKOUT_SETTINGS, Context.MODE_PRIVATE)
+        val sound = prefs.getBoolean("$ownerId:cue-sound", true)
+        val vibration = prefs.getBoolean("$ownerId:cue-vibration", true)
         val audio = getSystemService(AudioManager::class.java)
         if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return
-        if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        if (sound && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
             runCatching {
                 val generator = tone ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70).also { tone = it }
                 generator.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
             }
         }
+        if (!vibration) return
         val vibrator = if (Build.VERSION.SDK_INT >= 31) {
             getSystemService(VibratorManager::class.java).defaultVibrator
         } else getSystemService(Vibrator::class.java)
