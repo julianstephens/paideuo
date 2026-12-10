@@ -324,7 +324,7 @@ internal fun WorkoutTimerScreen(
         components.indices.filter { it < position }).firstOrNull {
         progress.component(it).status == ComponentStatus.Pending
     }
-    val allComponentsDone = components.indices.all {
+    val allComponentsDone = components.isNotEmpty() && components.indices.all {
         progress.component(it).status != ComponentStatus.Pending
     }
     LaunchedEffect(execution.id, allComponentsDone, execution.state, progress.reviewing, busy) {
