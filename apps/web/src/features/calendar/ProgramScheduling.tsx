@@ -25,7 +25,7 @@ export const ProgramScheduling = ({ program, ownerId }: { program: Program; owne
           Starts {fullDate(program.schedule.startDate)} · {program.schedule.timezone}
         </Text>
         <Link asChild variant="underline">
-          <RouterLink to={`/?date=${program.schedule.startDate}`}>View in Calendar</RouterLink>
+          <RouterLink to={`/schedule?date=${program.schedule.startDate}`}>View in Calendar</RouterLink>
         </Link>
         {program.pendingScheduleChanges && (
           <Notice>

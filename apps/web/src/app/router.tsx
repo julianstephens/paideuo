@@ -1,7 +1,6 @@
 import { McpConsentPage } from "../features/auth/McpConsentPage";
 import { RequireSession, SignInPage } from "../features/auth/AuthRoutes";
 import { BlockPage } from "../features/blocks/BlockPage";
-import { ProgramPage } from "../features/programs/ProgramPage";
 import { Link, Stack } from "@chakra-ui/react";
 import { Link as RouterLink, Navigate, Outlet, createBrowserRouter } from "react-router";
 import { RouteErrorBoundary } from "./AppErrorBoundary";
@@ -37,8 +36,7 @@ export const router = createBrowserRouter([
             children: [
               { index: true, Component: OverviewPage },
               { path: "annual-plan", Component: AnnualPlanPage },
-              { path: "programs", Component: ProgramsPage },
-              { path: "programs/:programId", Component: ProgramPage },
+              { path: "programs/:programId?", Component: ProgramsPage },
               { path: "programs/:programId/weekly-reviews/:weekId", Component: WeeklyReviewPage },
               { path: "programs/:programId/blocks/:blockId", Component: BlockPage },
               { path: "schedule", Component: CalendarPage },
