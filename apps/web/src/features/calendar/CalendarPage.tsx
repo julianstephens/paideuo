@@ -72,6 +72,7 @@ import {
 import { HeartRateCheck } from "./HeartRateCheck";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
 import { WorkoutDialog } from "./WorkoutDialog";
+import { scheduleSummary } from "./scheduleSummary";
 import { ScheduleRevisionReview } from "./ScheduleRevisionReview";
 
 type View = "month" | "week";
@@ -307,7 +308,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     ({ status, scheduledDate, timezone }) =>
       status === "planned" && scheduledDate < todayInTimezone(timezone),
   );
-  const periodSessions = (query.data?.sessions ?? []).filter(s => view === "week" || s.scheduledDate.slice(0, 7) === dateKey(date).slice(0, 7));
+  const { sessions: periodSessions, plannedCount, restCount, moved } = scheduleSummary(query.data?.sessions ?? [], view === "month" ? dateKey(date).slice(0, 7) : undefined);
   const periodProgramIds = Array.from(new Set([
     ...periodSessions.flatMap(s => s.programId ? [s.programId] : []),
     ...(query.data?.trainingWeeks ?? []).map(w => w.programId),
@@ -319,9 +320,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   })) });
   const pendingPrograms = programDetails.flatMap(result =>
     result.data?.pendingScheduleChanges ? [result.data] : []);
-  const plannedCount = periodSessions.filter(s => s.status === "planned" && s.prescription.sessionType !== "rest").length;
-  const restCount = new Set(periodSessions.filter(s => s.status === "rest" || s.prescription.sessionType === "rest").map(s => s.scheduledDate)).size;
-  const moved = periodSessions.filter(s => s.manuallyMoved);
   const selectedRevision = programDetails.find(p => p.data?.id === revisionProgramId)?.data;
   const navigate = (nextDate: Date, nextView: View) => {
     setCheckInDate(undefined);
