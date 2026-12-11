@@ -91,7 +91,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
       <PageHeader title="Library" />
       <Text color="fg.muted">Reusable building blocks for consistent programming and stable exercise history</Text>
       {tab === "exercises" && <ExerciseLibrary ownerId={ownerId} search={search} onSearch={setSearch} resourceFilters={resourceFilters} />}
-      {tab === "routines" && <RoutineLibrary ownerId={ownerId} search={search} onSearch={setSearch} />}
+      {tab === "routines" && <RoutineLibrary ownerId={ownerId} search={search} onSearch={setSearch} resourceFilters={resourceFilters} />}
       {tab === "templates" && <Flex gap="2" wrap="wrap" align="center">
         {resourceFilters}
         <Button onClick={() => open()} disabled={locked}>New template</Button>
