@@ -3,6 +3,7 @@ import {
 } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
 import { LibraryWorkspace } from "./LibraryWorkspace";
 import { errorMessage } from "../../lib/api/request";
@@ -18,7 +19,7 @@ const blank: ExerciseFields = {
 };
 const equipmentOptions = ["barbell", "dumbbell", "kettlebell", "exercise band"] as const;
 
-export function ExerciseLibrary({ ownerId, search, onSearch }: { ownerId: string; search: string; onSearch: (value: string) => void }) {
+export function ExerciseLibrary({ ownerId, search, onSearch, resourceFilters }: { ownerId: string; search: string; onSearch: (value: string) => void; resourceFilters: ReactNode }) {
   const client = useQueryClient();
   const key = exercisesKey(ownerId);
   const exercises = useQuery({ queryKey: key, queryFn: ({ signal }) => exercisesApi.list(signal) });
@@ -51,13 +52,14 @@ export function ExerciseLibrary({ ownerId, search, onSearch }: { ownerId: string
   };
   return (
     <Stack gap="3">
-      <Flex justify="space-between" align="center" wrap="wrap" gap="2">
+      <Flex align="center" wrap="wrap" gap="2">
+        {resourceFilters}
         <NativeSelect.Root size="sm" width="180px"><NativeSelect.Field aria-label="Filter exercises by equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)}><option value="all">All equipment</option><option value="">No equipment</option>{equipmentOptions.map((value) => <option key={value} value={value}>{value}</option>)}</NativeSelect.Field><NativeSelect.Indicator /></NativeSelect.Root>
         <Flex gap="2" wrap="wrap">
+          <Button size="sm" onClick={() => open(null)}>+ New exercise</Button>
           <Button size="sm" variant="outline" onClick={() => setConverting((value) => !value)}>
             {converting ? "Hide conversion" : "Convert past components"}
           </Button>
-          <Button size="sm" onClick={() => open(null)}>New exercise</Button>
         </Flex>
       </Flex>
       {exercises.isPending && <Notice role="status">Loading exercises…</Notice>}
