@@ -159,8 +159,12 @@ internal fun mealAmount(
     if (macro.key in overrides) overrides[macro.key]?.let { nutritionDecimal(it, 1_000_000) }
     else food.macros[macro.key]?.let { amount -> quantity?.multiply(amount.toBigDecimal())?.setScale(3, RoundingMode.HALF_UP) }
 
-internal fun mealTime(value: String?): String? = value?.let {
-    runCatching { OffsetDateTime.parse(it).format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)) }.getOrNull()
+internal fun mealTime(value: String?, timezone: String? = null): String? = value?.let {
+    runCatching {
+        val timestamp = OffsetDateTime.parse(it)
+        val local = if (timezone == null) timestamp.toLocalTime() else timestamp.atZoneSameInstant(ZoneId.of(timezone)).toLocalTime()
+        local.format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+    }.getOrNull()
 }
 
 internal data class MealMacroTotal(val subtotal: Double?, val knownCount: Int)
