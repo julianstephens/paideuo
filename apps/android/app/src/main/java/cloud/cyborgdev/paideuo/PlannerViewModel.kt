@@ -27,7 +27,16 @@ data class ScheduleState(
     val workouts: List<CachedWorkout> = emptyList(),
     val loading: Boolean = false,
     val error: Boolean = false,
+    val offline: Boolean = false,
 ) {
+    internal val unavailable: Boolean get() = error || offline
+    internal val notice: String? get() = when {
+        offline && workouts.isNotEmpty() -> "Offline mode · Showing saved schedule."
+        offline -> "Offline mode · No saved workouts for this date. Connect to refresh your schedule."
+        error && workouts.isNotEmpty() -> "Showing saved schedule. Refresh failed."
+        error -> "Could not load the schedule."
+        else -> null
+    }
     internal val isPrescribedRestDay: Boolean
         get() = workouts.isNotEmpty() && workouts.all { it.status == "rest" }
 }
@@ -48,6 +57,7 @@ internal class PlannerViewModel(
     savedStateHandle: SavedStateHandle,
     nutrition: NutritionRepository,
     journal: LogWriteJournal,
+    private val isOffline: () -> Boolean = { false },
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
@@ -348,21 +358,28 @@ internal class PlannerViewModel(
             previous?.join()
             val day = ScheduleDay(origin, checkNotNull(auth.ownerId), date.toString())
             try {
-                mutableSchedule.value = ScheduleState(date, repository.refresh(day, auth.token))
+                if (isOffline()) {
+                    mutableSchedule.value = ScheduleState(date, repository.cached(day), offline = true)
+                } else {
+                    mutableSchedule.value = ScheduleState(date, repository.refresh(day, auth.token))
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (error is HttpException && error.isExpiredSession()) {
                     endSession("Your session expired. Sign in again.")
                 } else {
+                    var cacheFailed = false
                     val cached = try {
                         repository.cached(day)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
+                        cacheFailed = true
                         emptyList()
                     }
-                    mutableSchedule.value = ScheduleState(date, cached, error = true)
+                    val offline = !cacheFailed && error is IOException && isOffline()
+                    mutableSchedule.value = ScheduleState(date, cached, error = !offline, offline = offline)
                 }
             }
         }
