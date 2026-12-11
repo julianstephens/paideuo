@@ -12,15 +12,13 @@ import {
   Portal,
   Stack,
   Text,
-  VisuallyHidden,
   chakra,
   useBreakpointValue,
 } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router";
-import { AppIcon } from "../../app/AppIcon";
 import { ConfirmationDialog } from "../../components/ConfirmationDialog";
 import { Disclosure, FormField, Notice, PageHeader, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
@@ -74,6 +72,7 @@ import {
 import { HeartRateCheck } from "./HeartRateCheck";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
 import { WorkoutDialog } from "./WorkoutDialog";
+import { ScheduleRevisionReview } from "./ScheduleRevisionReview";
 
 type View = "month" | "week";
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -88,14 +87,6 @@ const sessionStatuses = {
   rest: { label: "Rest", palette: "blue" },
 };
 type DisplayStatus = keyof typeof sessionStatuses;
-const sessionTypeIcons = {
-  climbing: "climbing",
-  strength: "programs",
-  conditioning: "conditioning",
-  mobility: "mobility",
-  other: "workout",
-  rest: "rest",
-} as const satisfies Record<keyof typeof workoutTypes, Parameters<typeof AppIcon>[0]["name"]>;
 
 const displayStatus = (
   session: CalendarSession,
@@ -182,6 +173,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   };
   const [checkInDate, setCheckInDate] = useState<string>();
   const [workoutDate, setWorkoutDate] = useState<string>();
+  const [listView, setListView] = useState(false);
+  const [revisionProgramId, setRevisionProgramId] = useState<string>();
   const workoutTrigger = useRef<HTMLButtonElement>(null);
   const addWorkoutButton = (date: string, compact?: boolean) => (
     <CalendarAction
@@ -314,6 +307,22 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     ({ status, scheduledDate, timezone }) =>
       status === "planned" && scheduledDate < todayInTimezone(timezone),
   );
+  const periodSessions = query.data?.sessions ?? [];
+  const periodProgramIds = Array.from(new Set([
+    ...periodSessions.flatMap(s => s.programId ? [s.programId] : []),
+    ...(query.data?.trainingWeeks ?? []).map(w => w.programId),
+  ]));
+  const programDetails = useQueries({ queries: periodProgramIds.map(id => ({
+    queryKey: programKeys.detail(ownerId, id),
+    queryFn: ({ signal }: { signal: AbortSignal }) => programsApi.get(id, signal),
+    retry: false,
+  })) });
+  const pendingPrograms = programDetails.flatMap(result =>
+    result.data?.pendingScheduleChanges ? [result.data] : []);
+  const plannedCount = periodSessions.filter(s => s.status === "planned" && s.prescription.sessionType !== "rest").length;
+  const restCount = new Set(periodSessions.filter(s => s.status === "rest" || s.prescription.sessionType === "rest").map(s => s.scheduledDate)).size;
+  const moved = periodSessions.filter(s => s.manuallyMoved);
+  const selectedRevision = programDetails.find(p => p.data?.id === revisionProgramId)?.data;
   const navigate = (nextDate: Date, nextView: View) => {
     setCheckInDate(undefined);
     setWorkoutDate(undefined);
@@ -332,7 +341,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap={{ base: "4", md: "5" }}>
-      <PageHeader title="Calendar" />
+      <PageHeader title="Schedule" />
+      <Text color="fg.muted" mt="-3">{period} · Assign sessions, review changes, and protect recovery days</Text>
       {(targetProgramId ||
         targetsHidden ||
         nutrition.data?.days.some((day) => day.targetProgramId)) && (
@@ -354,6 +364,230 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           {errorMessage(nutrition.error, "Unable to load calendar nutrition.")}
         </Notice>
       )}
+      <Box as="section" aria-label="Schedule controls">
+        <Flex justify="space-between" wrap="wrap" gap="3" align="center">
+          <Stack gap="1" me="auto" minW="0" aria-live="polite" display="none">
+            <Heading as="h2" size="lg">
+              {period}
+            </Heading>
+            {view === "week" &&
+              query.data?.trainingWeeks?.map(
+                ({ programId, programName, blockName, week, durationWeeks, startDate }) => (
+                  <Text key={programId + "/" + startDate} fontSize="sm" color="fg.muted">
+                    <Link asChild variant="underline">
+                      <RouterLink to={`/programs/${programId}`}>{programName}</RouterLink>
+                    </Link>
+                    {" · "}
+                    {blockName}
+                    {" · "}Week {week} of {durationWeeks}
+                  </Text>
+                ),
+              )}
+          </Stack>
+          <Flex gap="2" wrap="wrap" aria-label="Calendar navigation" role="group">
+            <Button size="sm" variant="outline" onClick={() => move(-1)}>
+              Previous
+            </Button>
+            <Button
+              ref={calendarTodayButton}
+              size="sm"
+              variant="outline"
+              onClick={() => navigate(today, view)}
+            >
+              {view === "week" ? "This week" : "This month"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => move(1)}>
+              Next
+            </Button>
+          </Flex>
+          {canUseMonthView && (
+            <Flex gap="2" aria-label="Calendar view" role="group">
+              <Button
+                size="sm"
+                aria-pressed={view === "month"}
+                variant={view === "month" ? "solid" : "outline"}
+                onClick={() => navigate(date, "month")}
+              >
+                Month
+              </Button>
+              <Button
+                size="sm"
+                aria-pressed={view === "week"}
+                variant={view === "week" ? "solid" : "outline"}
+                onClick={() => navigate(date, "week")}
+              >
+                Week
+              </Button>
+            </Flex>
+          )}
+          <Button size="sm" colorPalette="teal" onClick={event => { workoutTrigger.current = event.currentTarget; setWorkoutDate(dateKey(date)); }}>+ Add session</Button>
+          {view === "week" && <Button size="sm" variant="outline" aria-pressed={listView} onClick={() => setListView(v => !v)}>{listView ? "Week columns" : "List view"}</Button>}
+        </Flex>
+      </Box>
+      {query.isPending && <Notice role="status">Loading scheduled sessions…</Notice>}
+      {query.isError && (
+        <Flex align="center" gap="2" wrap="wrap">
+          <Notice role="alert">
+            {errorMessage(query.error, "Unable to load scheduled sessions.")}
+          </Notice>
+          <Button size="sm" onClick={() => void query.refetch()}>
+            Retry
+          </Button>
+        </Flex>
+      )}
+      {query.isSuccess && params.has("session") && !selected && (
+        <Flex align="center" gap="2" wrap="wrap">
+          <Notice>The selected session is unavailable in this calendar period.</Notice>
+          <Button size="sm" onClick={() => selectSession()}>
+            Dismiss
+          </Button>
+        </Flex>
+      )}
+      {view === "month" && query.data?.sessions.length === 0 && (
+        <Notice>No sessions scheduled in this view.</Notice>
+      )}
+      <Panel as="section" gap="3" minW="0" aria-label="Scheduled sessions">
+        <Grid
+          templateColumns={isMonth ? "repeat(7, minmax(0, 1fr))" : listView ? "minmax(0, 1fr)" : { base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))", xl: "repeat(7, minmax(0, 1fr))" }}
+          gap={isMonth ? "1px" : "2"}
+          bg={isMonth ? "border" : undefined}
+          borderWidth={isMonth ? "1px" : undefined}
+          borderRadius={isMonth ? "md" : undefined}
+        >
+          {isMonth &&
+            weekdays.map((name) => (
+              <Text
+                key={name}
+                bg="bg.inset"
+                px="2"
+                py="1.5"
+                fontSize="xs"
+                fontWeight="semibold"
+                color="fg.muted"
+              >
+                {name}
+              </Text>
+            ))}
+          {days.map((day) => {
+            const key = dateKey(day);
+            const sessions = byDay.get(key) ?? [];
+            const current = key === dateKey(today);
+            const outside = isMonth && day.getUTCMonth() !== date.getUTCMonth();
+            const extraSessions = sessions.length - monthSessionLimit;
+            return (
+              <Stack
+                as="section"
+                aria-label={fullDate(key)}
+                key={key}
+                minW="0"
+                gap="0"
+                borderWidth={isMonth ? undefined : "1px"}
+                borderColor={current ? "teal.border" : "border"}
+                borderRadius={isMonth ? undefined : "xl"}
+                overflow="clip"
+                minH={isMonth ? "20" : listView ? undefined : { base: "0", xl: "18rem" }}
+                bg={outside ? "bg.inset" : current ? "teal.subtle" : "bg.panel"}
+              >
+                <Flex
+                  align="center"
+                  px={isMonth ? "2" : "3"}
+                  py={isMonth ? "1" : "2.5"}
+                  bg={isMonth ? (current ? "teal.subtle" : "bg.inset") : "transparent"}
+                  color={current ? "teal.fg" : outside ? "fg.muted" : "fg"}
+                  borderBottomWidth={isMonth ? "1px" : "0"}
+                  gap="2"
+                >
+                  <chakra.time
+                    dateTime={key}
+                    fontSize={isMonth ? "sm" : "md"}
+                    fontWeight="bold"
+                    aria-current={current ? "date" : undefined}
+                  >
+                    {isMonth
+                      ? day.getUTCDate()
+                      : <Stack as="span" gap="0"><Text as="span" fontSize="xs" color="fg.muted" textTransform="uppercase">{formatDate(day, { weekday: "short" })}</Text><Text as="span" fontSize="xl">{day.getUTCDate()}</Text></Stack>}
+                  </chakra.time>
+                  {current && isMonth && (
+                    <Badge colorPalette="teal" variant="solid" ms="auto">
+                      Today
+                    </Badge>
+                  )}
+                </Flex>
+                <Stack gap="2" px={isMonth ? "0.5" : "2"} py={isMonth ? "1.5" : "2"} flex="1">
+                  {isMonth && <CalendarDayTotals sessions={sessions} compact />}
+                  {!isMonth && query.isSuccess && sessions.length === 0 && (
+                    <Text color="fg.muted" fontSize="sm" px="1">
+                      No sessions scheduled
+                    </Text>
+                  )}
+                  <SessionButtons
+                    sessions={isMonth ? sessions.slice(0, monthSessionLimit) : sessions}
+                    select={selectSession}
+                    statusFor={statusFor}
+                    compact={isMonth}
+                  />
+                  {isMonth && extraSessions > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      color="teal.fg"
+                      h="5"
+                      px="1.5"
+                      alignSelf="start"
+                      aria-label={`+${extraSessions} more sessions on ${fullDate(key)}`}
+                      onClick={() => navigate(day, "week")}
+                    >
+                      +{extraSessions} more
+                    </Button>
+                  )}
+                  <Stack gap={isMonth ? "1" : "2"} mt="auto">
+                    <Disclosure label="Daily details">
+                    <CalendarNutrition
+                      id={`calendar-nutrition-${key}`}
+                      day={nutritionByDate.get(key)}
+                      onOpen={openNutrition}
+                      compact={isMonth}
+                    />
+                    <Flex gap={isMonth ? "0" : "1"} wrap="wrap">
+                      {checkInButton(key, isMonth)}
+                      {logFoodButton(key, isMonth)}
+                    </Flex>
+                    </Disclosure>
+                    {addWorkoutButton(key, isMonth)}
+                  </Stack>
+                </Stack>
+              </Stack>
+            );
+          })}
+        </Grid>
+        <Text fontSize="xs" color="fg.muted">Select a session to inspect or reschedule it. Rest days remain explicit calendar items.</Text>
+      </Panel>
+      <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1.5fr) minmax(0, 1fr)" }} gap="4" alignItems="start">
+        <Panel as="section" gap="3">
+          <Text fontSize="xs" color="fg.muted" fontWeight="semibold" textTransform="uppercase">Schedule revisions</Text>
+          {programDetails.some(p => p.isPending) && <Notice role="status">Checking program changes…</Notice>}
+          {programDetails.some(p => p.isError) && <Notice role="alert">Some program changes could not be checked.</Notice>}
+          {pendingPrograms.length > 0 && <Heading as="h2" size="lg">{pendingPrograms.length} {pendingPrograms.length === 1 ? "program" : "programs"} with changes to review</Heading>}
+          {pendingPrograms.map(program => <Flex key={program.id} gap="3" justify="space-between" align="center" wrap="wrap">
+            <Text fontWeight="semibold">{program.name}</Text>
+            <Button size="sm" variant="outline" onClick={() => setRevisionProgramId(program.id)}>Review changes</Button>
+          </Flex>)}
+          {query.isSuccess && !pendingPrograms.length && !programDetails.some(p => p.isPending || p.isError) && <Text color="fg.muted">No pending program revisions in this period.</Text>}
+          {moved.map(session => <Flex key={session.id} borderTopWidth="1px" pt="3" align="center" justify="space-between" gap="2" wrap="wrap">
+            <Button size="sm" variant="plain" px="0" onClick={() => selectSession(session.id)}>{session.prescription.title}</Button>
+            <Text fontSize="sm" color="orange.fg">Manually moved · {fullDate(session.scheduledDate)}</Text>
+          </Flex>)}
+        </Panel>
+        <Panel as="section" gap="3">
+          <Text fontSize="xs" color="fg.muted" fontWeight="semibold" textTransform="uppercase">{view === "week" ? "Week summary" : "Month summary"}</Text>
+          {query.isSuccess && <Heading as="h2" size="md">{plannedCount} planned {plannedCount === 1 ? "session" : "sessions"} · {restCount} rest {restCount === 1 ? "day" : "days"}</Heading>}
+          {query.data?.trainingWeeks?.map(w => <Text key={w.programId + "/" + w.startDate} color="fg.muted" fontSize="sm"><Link asChild><RouterLink to={`/programs/${w.programId}`}>{w.programName}</RouterLink></Link> · {w.blockName} · Week {w.week}</Text>)}
+          {pendingPrograms.length > 0 && <Button colorPalette="teal" alignSelf="start" onClick={() => setRevisionProgramId(pendingPrograms[0].id)}>Review schedule changes</Button>}
+          {view === "week" && query.data && <Disclosure label="Week compliance"><CalendarCompliance total={query.data.summary} week={start} /></Disclosure>}
+        </Panel>
+      </Grid>
+      {selectedRevision && <ScheduleRevisionReview key={selectedRevision.id} ownerId={ownerId} programId={selectedRevision.id} close={() => setRevisionProgramId(undefined)} />}
+      <Disclosure label="Workout logging and daily check-ins">
       {query.isSuccess && start <= todayKey && todayKey <= end && (
         <Panel as="section" gap="3">
           <Flex justify="space-between" align="baseline" gap="2" wrap="wrap">
@@ -465,226 +699,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           </Disclosure>
         </Panel>
       )}
-      <Panel as="section" aria-label="Calendar controls" py={{ base: "3", md: "4" }}>
-        <Flex justify="space-between" wrap="wrap" gap="3" align="center">
-          <Stack gap="1" me="auto" minW="0" aria-live="polite">
-            <Heading as="h2" size="lg">
-              {period}
-            </Heading>
-            {view === "week" &&
-              query.data?.trainingWeeks?.map(
-                ({ programId, programName, blockName, week, durationWeeks, startDate }) => (
-                  <Text key={programId + "/" + startDate} fontSize="sm" color="fg.muted">
-                    <Link asChild variant="underline">
-                      <RouterLink to={`/programs/${programId}`}>{programName}</RouterLink>
-                    </Link>
-                    {" · "}
-                    {blockName}
-                    {" · "}Week {week} of {durationWeeks}
-                  </Text>
-                ),
-              )}
-          </Stack>
-          <Flex gap="2" wrap="wrap" aria-label="Calendar navigation" role="group">
-            <Button size="sm" variant="outline" onClick={() => move(-1)}>
-              Previous
-            </Button>
-            <Button
-              ref={calendarTodayButton}
-              size="sm"
-              variant="outline"
-              onClick={() => navigate(today, view)}
-            >
-              Today
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => move(1)}>
-              Next
-            </Button>
-          </Flex>
-          {canUseMonthView && (
-            <Flex gap="2" aria-label="Calendar view" role="group">
-              <Button
-                size="sm"
-                aria-pressed={view === "month"}
-                variant={view === "month" ? "solid" : "outline"}
-                onClick={() => navigate(date, "month")}
-              >
-                Month
-              </Button>
-              <Button
-                size="sm"
-                aria-pressed={view === "week"}
-                variant={view === "week" ? "solid" : "outline"}
-                onClick={() => navigate(date, "week")}
-              >
-                Week
-              </Button>
-            </Flex>
-          )}
-        </Flex>
-      </Panel>
-      {query.isPending && <Notice role="status">Loading scheduled sessions…</Notice>}
-      {query.isError && (
-        <Flex align="center" gap="2" wrap="wrap">
-          <Notice role="alert">
-            {errorMessage(query.error, "Unable to load scheduled sessions.")}
-          </Notice>
-          <Button size="sm" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </Flex>
-      )}
-      {query.isSuccess && params.has("session") && !selected && (
-        <Flex align="center" gap="2" wrap="wrap">
-          <Notice>The selected session is unavailable in this calendar period.</Notice>
-          <Button size="sm" onClick={() => selectSession()}>
-            Dismiss
-          </Button>
-        </Flex>
-      )}
-      {view === "month" && query.data?.sessions.length === 0 && (
-        <Notice>No sessions scheduled in this view.</Notice>
-      )}
-      <Grid
-        gap="3"
-        alignItems="start"
-        templateColumns={
-          view === "week"
-            ? { base: "minmax(0, 1fr)", xl: "minmax(0, 1fr) minmax(15rem, 22%)" }
-            : "minmax(0, 1fr)"
-        }
-      >
-        {view === "week" && query.data && (
-          <CalendarCompliance
-            total={query.data.summary}
-            week={start}
-            gridColumn={{ xl: 2 }}
-            gridRow={1}
-          />
-        )}
-        <Grid
-          gridColumn={1}
-          gridRow={view === "week" && query.data ? { base: 2, xl: 1 } : undefined}
-          templateColumns={
-            view === "month"
-              ? "repeat(7, minmax(0, 1fr))"
-              : {
-                  base: "minmax(0, 1fr)",
-                  md: "repeat(2, minmax(0, 1fr))",
-                  "2xl": "repeat(3, minmax(0, 1fr))",
-                }
-          }
-          gap={isMonth ? "1px" : "3"}
-          bg={isMonth ? "border" : undefined}
-          borderWidth={isMonth ? "1px" : undefined}
-          borderRadius={isMonth ? "md" : undefined}
-        >
-          {isMonth &&
-            weekdays.map((name) => (
-              <Text
-                key={name}
-                bg="bg.inset"
-                px="2"
-                py="1.5"
-                fontSize="xs"
-                fontWeight="semibold"
-                color="fg.muted"
-              >
-                {name}
-              </Text>
-            ))}
-          {days.map((day) => {
-            const key = dateKey(day);
-            const sessions = byDay.get(key) ?? [];
-            const current = key === dateKey(today);
-            const outside = isMonth && day.getUTCMonth() !== date.getUTCMonth();
-            const extraSessions = sessions.length - monthSessionLimit;
-            return (
-              <Stack
-                as="section"
-                aria-label={fullDate(key)}
-                key={key}
-                minW="0"
-                gap="0"
-                borderWidth={isMonth ? undefined : "1px"}
-                borderColor={current ? "teal.border" : "border"}
-                borderRadius={isMonth ? undefined : "xl"}
-                overflow="clip"
-                minH={isMonth ? "20" : undefined}
-                bg={outside ? "bg.inset" : "bg.panel"}
-              >
-                <Flex
-                  align="center"
-                  px={isMonth ? "2" : "4"}
-                  py={isMonth ? "1" : "2.5"}
-                  bg={current ? "teal.subtle" : "bg.inset"}
-                  color={current ? "teal.fg" : outside ? "fg.muted" : "fg"}
-                  borderBottomWidth="1px"
-                  gap="2"
-                >
-                  <chakra.time
-                    dateTime={key}
-                    fontSize={isMonth ? "sm" : "md"}
-                    fontWeight="bold"
-                    aria-current={current ? "date" : undefined}
-                  >
-                    {isMonth
-                      ? day.getUTCDate()
-                      : formatDate(day, { ...dayOptions, weekday: "short" })}
-                  </chakra.time>
-                  {current && (
-                    <Badge colorPalette="teal" variant="solid" ms="auto">
-                      Today
-                    </Badge>
-                  )}
-                </Flex>
-                <Stack gap="2" px={isMonth ? "0.5" : "3"} py={isMonth ? "1.5" : "3"} flex="1">
-                  <PlannedRestLabel sessions={sessions} />
-                  <CalendarDayTotals sessions={sessions} compact={isMonth} />
-                  {!isMonth && query.isSuccess && sessions.length === 0 && (
-                    <Text color="fg.muted" fontSize="sm" px="1">
-                      No sessions scheduled
-                    </Text>
-                  )}
-                  <SessionButtons
-                    sessions={isMonth ? sessions.slice(0, monthSessionLimit) : sessions}
-                    select={selectSession}
-                    statusFor={statusFor}
-                    compact={isMonth}
-                  />
-                  {isMonth && extraSessions > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      color="teal.fg"
-                      h="5"
-                      px="1.5"
-                      alignSelf="start"
-                      aria-label={`+${extraSessions} more sessions on ${fullDate(key)}`}
-                      onClick={() => navigate(day, "week")}
-                    >
-                      +{extraSessions} more
-                    </Button>
-                  )}
-                  <Stack gap={isMonth ? "1" : "2"} mt="auto">
-                    <CalendarNutrition
-                      id={`calendar-nutrition-${key}`}
-                      day={nutritionByDate.get(key)}
-                      onOpen={openNutrition}
-                      compact={isMonth}
-                    />
-                    <Flex gap={isMonth ? "0" : "1"} wrap="wrap">
-                      {checkInButton(key, isMonth)}
-                      {logFoodButton(key, isMonth)}
-                      {addWorkoutButton(key, isMonth)}
-                    </Flex>
-                  </Stack>
-                </Stack>
-              </Stack>
-            );
-          })}
-        </Grid>
-      </Grid>
+
+      </Disclosure>
       {nutritionDetails && (nutritionDetails.quickLog || nutritionDetailDay) && (
         <CalendarNutritionDialog
           key={`${nutritionDetails.date}/${nutritionDetails.quickLog}`}
@@ -781,70 +797,25 @@ const SessionButtons = ({
     const planned = formatPlannedDuration(plannedDurationMin, plannedDurationMax);
     const type = workoutTypes[sessionType];
     const status = statusFor(session);
-    const { palette } = sessionStatuses[status];
-    const summary = status === "completed" ? actualSummary(session, compact).join(" · ") : planned;
-    const icon = (
-      <Box as="span" display="inline-flex" flexShrink="0" title={type.label}>
-        <AppIcon name={sessionTypeIcons[sessionType]} size={compact ? 14 : 17} />
-        <VisuallyHidden as="span">{type.label}</VisuallyHidden>
-      </Box>
-    );
-    const workoutTitle = (
-      <Text
-        as="span"
-        minW="0"
-        truncate={compact}
-        overflowWrap="anywhere"
-        whiteSpace={compact ? undefined : "normal"}
-        fontSize={compact ? "xs" : "sm"}
-        fontWeight="semibold"
-      >
-        {title}
-      </Text>
-    );
+    const rest = status === "rest" || sessionType === "rest";
     return (
-      <Button
-        key={session.id}
-        size="sm"
-        variant="subtle"
-        colorPalette={palette}
-        color="fg"
-        borderWidth="1px"
-        borderColor="colorPalette.border"
-        display="flex"
-        flexDir="column"
-        alignItems="stretch"
-        textAlign="start"
-        h="auto"
-        minW="0"
-        w="full"
-        gap="0.5"
-        px={compact ? "1.5" : "3"}
-        py={compact ? "1" : "2.5"}
-        onClick={() => select(session.id)}
-        title={compact ? `${title} · ${type.label}` : undefined}
-      >
-        <Flex as="span" align="center" gap="1.5" minW="0">
-          {icon}
-          {status === "upcoming" ? (
-            <>
-              {workoutTitle}
-              <VisuallyHidden as="span">{sessionStatuses.upcoming.label}</VisuallyHidden>
-            </>
-          ) : (
-            <StatusBadge status={status} onCard />
-          )}
-        </Flex>
-        {status !== "upcoming" && workoutTitle}
-        <OptionalLabel session={session} />
-        {summary && (!compact || status === "completed") && (
-          <Text as="span" whiteSpace="normal" fontWeight="normal" fontSize="xs" color="fg.muted">
-            {summary}
-          </Text>
-        )}
+      <Button key={session.id} variant="plain" color="fg" bg="bg.inset" borderRadius="lg"
+        borderWidth="1px" borderColor="transparent" _hover={{ borderColor: "teal.muted" }}
+        display="flex" flexDir="column" alignItems="stretch" textAlign="start" h="auto"
+        minH={compact ? "0" : "6.5rem"} minW="0" w="full" gap="1" px={compact ? "1.5" : "2.5"} py={compact ? "1" : "3"}
+        onClick={() => select(session.id)} aria-label={`${title} · ${type.label} · ${sessionStatuses[status].label}`}>
+        <Text as="span" color={rest ? "orange.fg" : `${type.palette}.fg`} fontSize="xs" fontWeight="bold" textTransform="uppercase" whiteSpace="normal">{rest ? "Recovery" : type.label}</Text>
+        <Text as="span" fontSize={compact ? "xs" : "sm"} fontWeight="semibold" whiteSpace="normal" overflowWrap="anywhere">{rest ? title || "Rest day" : title}</Text>
+        {rest ? <Text as="span" fontSize="xs" color="fg.muted">Rest day</Text> : <>
+          {planned && <Text as="span" fontSize="xs" fontWeight="normal" color="fg.muted" whiteSpace="normal">{planned}{status === "completed" ? " planned" : ""}</Text>}
+          {status === "completed" && <Text as="span" fontSize="xs" fontWeight="normal" color="fg.muted" whiteSpace="normal">Actual: {actualSummary(session, compact).join(" · ")}</Text>}
+          {status !== "upcoming" && <StatusBadge status={status} onCard />}
+          <OptionalLabel session={session} />
+        </>}
       </Button>
     );
   });
+
 
 const SessionDetail = ({
   session,
@@ -1183,6 +1154,7 @@ const SessionDetail = ({
                       </>
                     )}
                     <Stack gap="2">
+                      <Text fontSize="xs" color="fg.muted">Changes here affect this scheduled occurrence, not its source program or template.</Text>
                       <Heading as="h3" size="sm">
                         Workout prescription
                       </Heading>
@@ -1219,10 +1191,10 @@ const SessionDetail = ({
               >
                 {session.status !== "rest" &&
                   (session.status === "planned" || session.status === "skipped") && (
-                    <Button disabled={busy || executionConflict} onClick={openCompletion}>
+                    <Button variant="ghost" size="sm" disabled={busy || executionConflict} onClick={openCompletion}>
                       {status === "active" || hasTimerDraft(timerKey)
                         ? "Resume log"
-                        : "Log workout"}
+                        : "Log workout (manual)"}
                     </Button>
                   )}
                 {session.status === "skipped" && !past && (
@@ -1242,6 +1214,10 @@ const SessionDetail = ({
                     Edit completion details
                   </Button>
                 )}
+                {session.status === "planned" && <>
+                  <Button colorPalette="teal" disabled={busy || executionConflict} onClick={() => { move.reset(); setMoveDate(session.scheduledDate); }}>Reschedule</Button>
+                  <Button variant="outline" disabled={busy || executionConflict} onClick={() => setEditing(session)}>Edit session</Button>
+                </>}
                 <Menu.Root positioning={{ placement: "top-end", strategy: "fixed" }}>
                   <Menu.Trigger asChild>
                     <Button ref={actionsTrigger} variant="ghost" disabled={busy}>
