@@ -24,7 +24,6 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
   const [editing, setEditing] = useState<Exercise | null>(null);
   const [fields, setFields] = useState<ExerciseFields | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
-  const selected = exercises.data?.find((exercise) => exercise.id === historyId);
   const [converting, setConverting] = useState(false);
   const save = useMutation({
     mutationFn: async (input: ExerciseFields) => editing
@@ -38,6 +37,7 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
   });
   const matches = exercises.data?.filter((exercise) =>
     exercise.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const selected = matches?.find((exercise) => exercise.id === historyId) ?? matches?.[0];
   const open = (exercise: Exercise | null) => {
     setEditing(exercise);
     setFields(exercise
@@ -58,7 +58,7 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
         </Flex>
       </Flex>
       {exercises.isPending && <Notice role="status">Loading exercises…</Notice>}
-      {exercises.isError && <Notice role="alert">{errorMessage(exercises.error, "Unable to load exercises.")}</Notice>}
+      {exercises.isError && <Panel align="start"><Notice role="alert">{errorMessage(exercises.error, "Unable to load exercises.")}</Notice><Button variant="outline" onClick={() => void exercises.refetch()}>Retry</Button></Panel>}
       {fields && (
         <Panel>
           <Heading as="h3" size="sm">{editing ? "Edit exercise" : "New exercise"}</Heading>
@@ -100,8 +100,16 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
         </Panel>
       )}
       {converting && <ExerciseConversionPanel ownerId={ownerId} exercises={exercises.data ?? []} />}
-      {matches?.length === 0 && <Notice>{search ? "No matching exercises." : "No exercises yet."}</Notice>}
-      <SimpleGrid columns={{ base: 1, lg: 2 }} gap="4" alignItems="start">
+      {exercises.isSuccess && matches?.length === 0 && !fields && (
+        <Panel align="center" textAlign="center" py="12" gap="3">
+          <Heading size="md">{search.trim() ? "No matching exercises" : "Your exercise library is empty"}</Heading>
+          <Text color="fg.muted" maxW="md">
+            {search.trim() ? "Try a different search term." : "Create reusable exercises to assign to workout components and track performance over time."}
+          </Text>
+          {!search.trim() && <Button onClick={() => open(null)}>Create first exercise</Button>}
+        </Panel>
+      )}
+      {exercises.isSuccess && !!matches?.length && <SimpleGrid columns={{ base: 1, lg: 2 }} gap="4" alignItems="start">
       <Stack gap="2">
       {matches?.map((exercise) => (
         <Panel key={exercise.id}>
@@ -116,8 +124,8 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
             </Stack>
             <Flex gap="2">
               <Button size="sm" variant="outline" onClick={() =>
-                setHistoryId(exercise.id)} aria-pressed={historyId === exercise.id}>
-                {historyId === exercise.id ? "Selected" : "View exercise"}
+                setHistoryId(exercise.id)} aria-pressed={selected?.id === exercise.id}>
+                {selected?.id === exercise.id ? "Selected" : "View exercise"}
               </Button>
               <Button size="sm" variant="outline" onClick={() => open(exercise)}>Edit</Button>
             </Flex>
@@ -135,7 +143,7 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
         <Text color="fg.muted">Assign this exercise using the Library exercise selector in a workout component editor.</Text>
         <ExerciseLoadHistory ownerId={ownerId} exerciseId={selected.id} />
       </Panel> : <Panel><Text>Select an exercise to inspect its details and performance history.</Text></Panel>}
-      </SimpleGrid>
+      </SimpleGrid>}
     </Stack>
   );
 }
