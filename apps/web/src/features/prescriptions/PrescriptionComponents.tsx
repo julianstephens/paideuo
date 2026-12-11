@@ -469,8 +469,8 @@ const ComponentFields = ({
             change(selected ? {
               ...component, exerciseId: selected.id, name: selected.name,
               instructions: selected.instructions,
-              classification: "strength",
-            } : { ...component, exerciseId: undefined });
+              classification: component.classification ?? (selected.isLoaded ? "strength" : undefined),
+            } : { ...component, exerciseId: null });
           }}>
             <option value="">Unlinked component (legacy)</option>
             {exercises.data?.map((exercise) =>

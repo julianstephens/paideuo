@@ -42,7 +42,7 @@ const tools = [
     description: "Get recent completed load records by stable exercise id.",
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: { type: "object", properties: {
-      id: { type: "string" }, before: { type: "string", format: "date" },
+      id: { type: "string" }, before: { type: "string", format: "date" }, start: { type: "string", format: "date" }, program: { type: "string" }, block: { type: "string" },
     }, required: ["id"], additionalProperties: false },
   },
   {
@@ -691,7 +691,7 @@ const callTool = (event, principal, name, args = {}) => {
     if (name === "list_exercises") return lib.list(event.app, owner);
     if (name === "save_exercise") return lib.save(event.app, owner, args, args.id ?? null);
     if (name === "get_exercise_history") {
-      return lib.exerciseHistory(event.app, owner, args.id, args.before);
+      return lib.exerciseHistory(event.app, owner, args.id, args.before, null, { start: args.start, program: args.program, block: args.block });
     }
     if (name === "preview_exercise_conversion") return lib.preview(event.app, owner);
     return lib.convert(event.app, owner, args);

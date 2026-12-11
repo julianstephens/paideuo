@@ -21,7 +21,7 @@ export type RoutinePlacement = { id: string; name: string; round: number };
 
 export type PrescriptionComponent = {
   routine?: RoutinePlacement;
-  exerciseId?: string;
+  exerciseId?: string | null;
   key?: string;
   name: string;
   instructions: string;
@@ -38,7 +38,7 @@ type TargetDrafts = Partial<Record<TargetName, string[]>>;
 export type ComponentDraft = {
   key: number;
   snapshotKey?: string;
-  exerciseId?: string;
+  exerciseId?: string | null;
   routine?: RoutinePlacement;
   name: string;
   instructions: string;
@@ -190,7 +190,7 @@ export const componentPayload = ({
   return {
     ...(snapshotKey ? { key: snapshotKey } : {}),
     ...(routine ? { routine } : {}),
-    ...(exerciseId ? { exerciseId } : {}),
+    ...(exerciseId !== undefined ? { exerciseId } : {}),
     name,
     instructions,
     ...(classification ? { classification } : {}),

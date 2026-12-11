@@ -156,8 +156,9 @@ const convert = (app, owner, { exerciseId, selections }) => {
   return { updated: count, exerciseId };
 };
 
-const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = null) => {
+const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = null, filters = {}) => {
   const exercise = present(ownedExercise(app, owner, exerciseId));
+  if (filters.start && (!/^\d{4}-\d{2}-\d{2}$/.test(filters.start) || filters.start > before)) throw new BadRequestError("Choose a valid start date before the end date.");
   const { ownerFilter, componentResultCollection } = require(__hooks + "/calendar-sessions.js");
   const { resultData } = require(__hooks + "/component-results.js");
   const records = app.findRecordsByFilter(
@@ -169,13 +170,27 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
   );
   app.expandRecords(records, ["session"], null);
   const history = [];
+  const occurrences = [];
   for (const record of records) {
     const session = record.expandedOne("session");
     if (!session) continue;
     const snapshot = JSON.parse(session.getString("prescription_snapshot") || "{}");
     const component = snapshot.components?.find((item) => item.key === record.getString("component_key"));
     if (component?.exerciseId !== exerciseId) continue;
-    for (const set of resultData(record).strengthSets ?? []) {
+    const date = session.getString("scheduled_date");
+    if (filters.start && date < filters.start) continue;
+    const schedule = session.getString("schedule");
+    if (filters.program || filters.block) {
+      if (!schedule) continue;
+      const plan = app.findRecordById("paideuo_program_schedules", schedule);
+      if (filters.program && plan.getString("program") !== filters.program) continue;
+      if (filters.block && JSON.parse(session.getString("source_attribution") || "null")?.blockId !== filters.block) continue;
+    }
+    const result = resultData(record);
+    occurrences.push({ date, sessionId: session.id, componentKey: component.key,
+      durationMin: result.durationMin, reps: result.reps, rpe: result.rpe, sets: result.sets,
+      strengthSets: result.strengthSets ?? [], load: result.load });
+    for (const set of result.strengthSets ?? []) {
       if (!Number.isFinite(set?.load?.value) || !set.load.unit) continue;
       history.push({
         date: session.getString("scheduled_date"),
@@ -190,7 +205,16 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
   }
   history.sort((a, b) => b.date.localeCompare(a.date) ||
     (b.recordedAt ?? 0) - (a.recordedAt ?? 0) || b.setNumber - a.setNumber);
-  return { exercise, sets: limit == null ? history : history.slice(0, limit) };
+  const numericReps = (value) => typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : null;
+  const reps = occurrences.flatMap((item) => item.strengthSets.length
+    ? item.strengthSets.map((set) => numericReps(set.reps))
+    : [numericReps(item.reps)]).filter((value) => value !== null);
+  const efforts = occurrences.flatMap((item) => item.rpe != null ? [item.rpe]
+    : item.strengthSets.flatMap((set) => set.rpe == null ? [] : [set.rpe]));
+  return { exercise, sets: limit == null ? history : history.slice(0, limit),
+    occurrences, statistics: { occurrences: occurrences.length,
+      reps: reps.length ? reps.reduce((sum, value) => sum + value, 0) : null,
+      meanRpe: efforts.length ? efforts.reduce((sum, value) => sum + value, 0) / efforts.length : null } };
 };
 
 module.exports = { exerciseFields, present, ownedExercise, assertOwnedReferences,
