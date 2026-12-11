@@ -307,7 +307,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     ({ status, scheduledDate, timezone }) =>
       status === "planned" && scheduledDate < todayInTimezone(timezone),
   );
-  const periodSessions = query.data?.sessions ?? [];
+  const periodSessions = (query.data?.sessions ?? []).filter(s => view === "week" || s.scheduledDate.slice(0, 7) === dateKey(date).slice(0, 7));
   const periodProgramIds = Array.from(new Set([
     ...periodSessions.flatMap(s => s.programId ? [s.programId] : []),
     ...(query.data?.trainingWeeks ?? []).map(w => w.programId),
@@ -326,6 +326,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   const navigate = (nextDate: Date, nextView: View) => {
     setCheckInDate(undefined);
     setWorkoutDate(undefined);
+    setRevisionProgramId(undefined);
     const next = new URLSearchParams({ date: dateKey(nextDate), view: nextView });
     if (programParam) next.set("program", programParam);
     setParams(next);
@@ -342,7 +343,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   return (
     <Stack gap={{ base: "4", md: "5" }}>
       <PageHeader title="Schedule" />
-      <Text color="fg.muted" mt="-3">{period} · Assign sessions, review changes, and protect recovery days</Text>
+      <Text color="fg.muted" mt="-3" aria-live="polite">{period} · Assign sessions, review changes, and protect recovery days</Text>
       {(targetProgramId ||
         targetsHidden ||
         nutrition.data?.days.some((day) => day.targetProgramId)) && (
@@ -365,25 +366,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
         </Notice>
       )}
       <Box as="section" aria-label="Schedule controls">
-        <Flex justify="space-between" wrap="wrap" gap="3" align="center">
-          <Stack gap="1" me="auto" minW="0" aria-live="polite" display="none">
-            <Heading as="h2" size="lg">
-              {period}
-            </Heading>
-            {view === "week" &&
-              query.data?.trainingWeeks?.map(
-                ({ programId, programName, blockName, week, durationWeeks, startDate }) => (
-                  <Text key={programId + "/" + startDate} fontSize="sm" color="fg.muted">
-                    <Link asChild variant="underline">
-                      <RouterLink to={`/programs/${programId}`}>{programName}</RouterLink>
-                    </Link>
-                    {" · "}
-                    {blockName}
-                    {" · "}Week {week} of {durationWeeks}
-                  </Text>
-                ),
-              )}
-          </Stack>
+        <Flex justify="start" wrap="wrap" gap="3" align="center">
           <Flex gap="2" wrap="wrap" aria-label="Calendar navigation" role="group">
             <Button size="sm" variant="outline" onClick={() => move(-1)}>
               Previous
@@ -575,7 +558,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           {query.isSuccess && !pendingPrograms.length && !programDetails.some(p => p.isPending || p.isError) && <Text color="fg.muted">No pending program revisions in this period.</Text>}
           {moved.map(session => <Flex key={session.id} borderTopWidth="1px" pt="3" align="center" justify="space-between" gap="2" wrap="wrap">
             <Button size="sm" variant="plain" px="0" onClick={() => selectSession(session.id)}>{session.prescription.title}</Button>
-            <Text fontSize="sm" color="orange.fg">Manually moved · {fullDate(session.scheduledDate)}</Text>
+            <Text fontSize="sm" color="orange.fg">Moved · {fullDate(session.scheduledDate)} (already scheduled)</Text>
           </Flex>)}
         </Panel>
         <Panel as="section" gap="3">
