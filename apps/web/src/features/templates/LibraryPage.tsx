@@ -1,6 +1,7 @@
 import { Button, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 import { FormField, Notice, PageHeader, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
@@ -79,19 +80,20 @@ const Library = ({ ownerId }: { ownerId: string }) => {
     setEditor({ template });
   };
 
-  return (
-    <Stack gap="5">
-      <PageHeader title="Library" />
-      <Text color="fg.muted">Reusable building blocks for consistent programming and stable exercise history</Text>
-      <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Library resource type">
+  const resourceFilters = (<Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Library resource type">
         {([["exercises", "Exercises"], ["routines", "Routines"], ["templates", "Workout templates"]] as const).map(([value, label]) => (
           <Button key={value} size="sm" borderRadius="full" variant={tab === value ? "solid" : "subtle"} aria-pressed={tab === value}
             disabled={locked} onClick={() => { setTab(value); setSearch(""); }}>{label}</Button>
         ))}
-      </Flex>
-      {tab === "exercises" && <ExerciseLibrary ownerId={ownerId} search={search} onSearch={setSearch} />}
+      </Flex>);
+  return (
+    <Stack gap="5">
+      <PageHeader title="Library" />
+      <Text color="fg.muted">Reusable building blocks for consistent programming and stable exercise history</Text>
+      {tab === "exercises" && <ExerciseLibrary ownerId={ownerId} search={search} onSearch={setSearch} resourceFilters={resourceFilters} />}
       {tab === "routines" && <RoutineLibrary ownerId={ownerId} search={search} onSearch={setSearch} />}
-      {tab === "templates" && <Flex gap="2" wrap="wrap">
+      {tab === "templates" && <Flex gap="2" wrap="wrap" align="center">
+        {resourceFilters}
         <Button onClick={() => open()} disabled={locked}>New template</Button>
         <Button variant="outline" asChild><RouterLink to="/imports?kind=session-templates">Import templates</RouterLink></Button>
       </Flex>}
@@ -197,7 +199,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
   );
 };
 
-const RoutineLibrary = ({ ownerId, search, onSearch }: { ownerId: string; search: string; onSearch: (value: string) => void }) => {
+const RoutineLibrary = ({ ownerId, search, onSearch, resourceFilters }: { ownerId: string; search: string; onSearch: (value: string) => void; resourceFilters: ReactNode }) => {
   const [selectedId, setSelectedId] = useState("");
   const [removing, setRemoving] = useState<string>();
   const [editor, setEditor] = useState<{ routine?: Routine }>();
@@ -222,7 +224,7 @@ const RoutineLibrary = ({ ownerId, search, onSearch }: { ownerId: string; search
   const selected = visible?.find((item) => item.id === selectedId) ?? visible?.[0];
   return (
     <Stack gap="3">
-      <Button alignSelf="start" onClick={() => setEditor({})}>New routine</Button>
+      <Flex gap="2" wrap="wrap" align="center">{resourceFilters}<Button onClick={() => setEditor({})}>New routine</Button></Flex>
       {editor && <RoutineEditor key={editor.routine?.id ?? "new"} routine={editor.routine} ownerId={ownerId} close={() => setEditor(undefined)} />}
       {routines.isPending && <Notice role="status">Loading routines…</Notice>}
       {routines.isError && (
