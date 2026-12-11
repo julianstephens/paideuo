@@ -466,11 +466,13 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 borderColor={current ? "teal.border" : "border"}
                 borderRadius={isMonth ? undefined : "xl"}
                 overflow="clip"
-                minH={isMonth ? "20" : listView ? undefined : { base: "0", xl: "18rem" }}
+                minH={isMonth ? "20" : "0"}
+                h={!isMonth && !listView ? "24rem" : undefined}
                 bg={outside ? "bg.inset" : current ? "teal.subtle" : "bg.panel"}
               >
                 <Flex
                   align="center"
+                  flexShrink="0"
                   px={isMonth ? "2" : "3"}
                   py={isMonth ? "1" : "2.5"}
                   bg={isMonth ? (current ? "teal.subtle" : "bg.inset") : "transparent"}
@@ -494,7 +496,18 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     </Badge>
                   )}
                 </Flex>
-                <Stack gap="2" px={isMonth ? "0.5" : "2"} py={isMonth ? "1.5" : "2"} flex="1">
+                <Stack
+                  gap="2"
+                  px={isMonth ? "0.5" : "2"}
+                  py={isMonth ? "1.5" : "2"}
+                  flex="1"
+                  minH="0"
+                  overflowY={!isMonth && !listView ? "auto" : undefined}
+                  tabIndex={!isMonth && !listView ? 0 : undefined}
+                  role={!isMonth && !listView ? "region" : undefined}
+                  aria-label={!isMonth && !listView ? `Sessions and details for ${fullDate(key)}` : undefined}
+                  css={!isMonth && !listView ? { "& > *": { flexShrink: 0 }, scrollbarWidth: "thin", overscrollBehaviorY: "contain" } : undefined}
+                >
                   {isMonth && <CalendarDayTotals sessions={sessions} compact />}
                   {!isMonth && query.isSuccess && sessions.length === 0 && (
                     <Text color="fg.muted" fontSize="sm" px="1">
@@ -523,16 +536,18 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   )}
                   <Stack gap={isMonth ? "1" : "2"} mt="auto">
                     <Disclosure label="Daily details">
+                      <Stack gap="3">
                     <CalendarNutrition
                       id={`calendar-nutrition-${key}`}
                       day={nutritionByDate.get(key)}
                       onOpen={openNutrition}
                       compact={isMonth}
                     />
-                    <Flex gap={isMonth ? "0" : "1"} wrap="wrap">
+                    <Flex gap={isMonth ? "1" : "2"} wrap="wrap">
                       {checkInButton(key, isMonth)}
                       {logFoodButton(key, isMonth)}
                     </Flex>
+                      </Stack>
                     </Disclosure>
                     {addWorkoutButton(key, isMonth)}
                   </Stack>
