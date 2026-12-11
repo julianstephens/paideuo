@@ -1,3 +1,8 @@
+## v0.14.0
+
+- Add web redesign
+- Fix bug where android did not prompt for notifications
+
 ## v0.13.2
 
 - Fix bug in oauth scope registration
