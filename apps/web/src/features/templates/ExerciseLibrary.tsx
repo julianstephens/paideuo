@@ -1,9 +1,9 @@
 import {
-  Button, Flex, Heading, Input, NativeSelect, Stack, Text, Textarea,
+  Button, Flex, Heading, Input, NativeSelect, SimpleGrid, Stack, Text, Textarea,
 } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
+import { FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import {
   exercisesApi, exercisesKey,
@@ -24,6 +24,7 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
   const [editing, setEditing] = useState<Exercise | null>(null);
   const [fields, setFields] = useState<ExerciseFields | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const selected = exercises.data?.find((exercise) => exercise.id === historyId);
   const [converting, setConverting] = useState(false);
   const save = useMutation({
     mutationFn: async (input: ExerciseFields) => editing
@@ -100,6 +101,8 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
       )}
       {converting && <ExerciseConversionPanel ownerId={ownerId} exercises={exercises.data ?? []} />}
       {matches?.length === 0 && <Notice>{search ? "No matching exercises." : "No exercises yet."}</Notice>}
+      <SimpleGrid columns={{ base: 1, lg: 2 }} gap="4" alignItems="start">
+      <Stack gap="2">
       {matches?.map((exercise) => (
         <Panel key={exercise.id}>
           <Flex justify="space-between" align="start" wrap="wrap">
@@ -109,32 +112,45 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
                 {exercise.isLoaded ? "Loaded" : "Unloaded"}
                 {exercise.equipment ? ` · ${exercise.equipment}` : ""}
               </Text>
-              {exercise.instructions && <Text whiteSpace="pre-wrap">{exercise.instructions}</Text>}
+
             </Stack>
             <Flex gap="2">
               <Button size="sm" variant="outline" onClick={() =>
-                setHistoryId(historyId === exercise.id ? null : exercise.id)}>
-                {historyId === exercise.id ? "Hide history" : "Load history"}
+                setHistoryId(exercise.id)} aria-pressed={historyId === exercise.id}>
+                {historyId === exercise.id ? "Selected" : "View exercise"}
               </Button>
               <Button size="sm" variant="outline" onClick={() => open(exercise)}>Edit</Button>
             </Flex>
           </Flex>
-          {historyId === exercise.id && <ExerciseLoadHistory exerciseId={exercise.id} />}
+
         </Panel>
       ))}
+      </Stack>
+      {selected ? <Panel>
+        <Heading size="md">{selected.name}</Heading>
+        <Text>{selected.isLoaded ? "Loaded" : "Unloaded"} · {selected.equipment ?? "No equipment specified"}</Text>
+        <Text fontSize="xs" color="fg.muted">Exercise ID: {selected.id}</Text>
+        <Text whiteSpace="pre-wrap">{selected.instructions || "No instructions."}</Text>
+        <Button alignSelf="start" variant="outline" onClick={() => open(selected)}>Edit exercise</Button>
+        <Text color="fg.muted">Assign this exercise using the Library exercise selector in a workout component editor.</Text>
+        <ExerciseLoadHistory ownerId={ownerId} exerciseId={selected.id} />
+      </Panel> : <Panel><Text>Select an exercise to inspect its details and performance history.</Text></Panel>}
+      </SimpleGrid>
     </Stack>
   );
 }
 
-function ExerciseLoadHistory({ exerciseId }: { exerciseId: string }) {
+function ExerciseLoadHistory({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
   const query = useQuery({
-    queryKey: ["exercise-load-history", exerciseId],
+    queryKey: ["exercise-load-history", ownerId, exerciseId],
     queryFn: () => exercisesApi.history(exerciseId),
   });
   if (query.isPending) return <Notice>Loading exercise history…</Notice>;
   if (query.isError) return <Notice role="alert">{errorMessage(query.error, "Unable to read history.")}</Notice>;
   return (
-    <Disclosure label={`${query.data.sets.length} recorded sets`}>
+    <Stack gap="2">
+      <Heading size="sm">Performance history</Heading>
+      <Text>{query.data.sets.length} recorded sets</Text>
       <Stack as="ol" gap="1">
         {query.data.sets.map((entry, index) => (
           <Text as="li" key={`${entry.sessionId}-${entry.componentKey}-${entry.setNumber}-${index}`}>
@@ -144,7 +160,7 @@ function ExerciseLoadHistory({ exerciseId }: { exerciseId: string }) {
         ))}
         {!query.data.sets.length && <Text>No linked completed sets yet.</Text>}
       </Stack>
-    </Disclosure>
+    </Stack>
   );
 }
 
