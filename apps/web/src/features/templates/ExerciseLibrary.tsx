@@ -143,15 +143,18 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
 export function ExerciseLoadHistory({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
   const [start, setStart] = useState("");
   const [before, setBefore] = useState("");
+  const [program, setProgram] = useState("");
+  const [block, setBlock] = useState("");
   const query = useQuery({
-    queryKey: ["exercise-load-history", ownerId, exerciseId, start, before],
-    queryFn: () => exercisesApi.history(exerciseId, { start, before }),
+    queryKey: ["exercise-load-history", ownerId, exerciseId, start, before, program, block],
+    queryFn: () => exercisesApi.history(exerciseId, { start, before, program, block }),
   });
 
   return (
     <Stack gap="2">
       <Heading size="sm">Performance history</Heading>
       <Flex gap="2" wrap="wrap"><FormField>From<Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></FormField><FormField>Through<Input type="date" value={before} onChange={(e) => setBefore(e.target.value)} /></FormField></Flex>
+      <Flex gap="2" wrap="wrap"><FormField>Program ID (optional)<Input value={program} onChange={(e) => setProgram(e.target.value)} /></FormField><FormField>Block ID (optional)<Input value={block} onChange={(e) => setBlock(e.target.value)} /></FormField></Flex>
       {query.isPending && <Notice>Loading exercise history…</Notice>}
       {query.isError && <Notice role="alert">{errorMessage(query.error, "Unable to read history.")}</Notice>}
       {query.data && <><Text>{query.data.statistics.occurrences} occurrences · {query.data.statistics.reps ?? "—"} recorded reps · Mean RPE {query.data.statistics.meanRpe?.toFixed(1) ?? "—"}</Text>
