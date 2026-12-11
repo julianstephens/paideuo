@@ -166,5 +166,23 @@ class NutritionRepositoryTest {
             mapOf("calories" to "100.000")).toString())
     }
 
+    @Test
+    fun explicitConsumptionTimeSupportsHistoricalDatesAndClearing() {
+        val zone = ZoneId.of("America/New_York")
+        val now = OffsetDateTime.parse("2026-12-09T11:30:00-05:00")
+        val draft = MealDraft("2026-12-08", food = food, consumptionTime = "08:15")
+        fun data(value: MealDraft) = value.body("op", "external", now, zone).getValue("data").jsonObject
+        assertEquals("2026-12-08T08:15:00-05:00", data(draft).string("consumedAt"))
+        assertEquals("2026-12-08T08:15:00-05:00", data(draft.copy(plannedId = "planned")).string("consumedAt"))
+        assertEquals(JsonNull, data(draft.copy(entryId = "logged", consumptionTime = ""))["consumedAt"])
+        assertNull(data(draft.copy(consumptionTime = ""))["consumedAt"])
+        assertNull(data(draft.copy(kind = MealKind.Planned))["consumedAt"])
+        val saved = draft.copy(entryId = "logged", entryTimezone = "America/New_York",
+            originalConsumedAt = "2026-12-08T13:15:00Z")
+        assertEquals("2026-12-08T13:15:00Z", data(saved).string("consumedAt"))
+        assertEquals("2026-12-09T08:15:00-05:00", data(saved.copy(date = "2026-12-09")).string("consumedAt"))
+        assertFalse(draft.copy(date = "2026-03-08", consumptionTime = "02:30", entryTimezone = zone.id).validTime)
+    }
+
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build()
 }
