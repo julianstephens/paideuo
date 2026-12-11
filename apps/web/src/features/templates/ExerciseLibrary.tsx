@@ -140,16 +140,22 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
   );
 }
 
-function ExerciseLoadHistory({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
+export function ExerciseLoadHistory({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
+  const [start, setStart] = useState("");
+  const [before, setBefore] = useState("");
   const query = useQuery({
-    queryKey: ["exercise-load-history", ownerId, exerciseId],
-    queryFn: () => exercisesApi.history(exerciseId),
+    queryKey: ["exercise-load-history", ownerId, exerciseId, start, before],
+    queryFn: () => exercisesApi.history(exerciseId, { start, before }),
   });
-  if (query.isPending) return <Notice>Loading exercise history…</Notice>;
-  if (query.isError) return <Notice role="alert">{errorMessage(query.error, "Unable to read history.")}</Notice>;
+
   return (
     <Stack gap="2">
       <Heading size="sm">Performance history</Heading>
+      <Flex gap="2" wrap="wrap"><FormField>From<Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></FormField><FormField>Through<Input type="date" value={before} onChange={(e) => setBefore(e.target.value)} /></FormField></Flex>
+      {query.isPending && <Notice>Loading exercise history…</Notice>}
+      {query.isError && <Notice role="alert">{errorMessage(query.error, "Unable to read history.")}</Notice>}
+      {query.data && <><Text>{query.data.statistics.occurrences} occurrences · {query.data.statistics.reps ?? "—"} recorded reps · Mean RPE {query.data.statistics.meanRpe?.toFixed(1) ?? "—"}</Text>
+      {query.data.occurrences.map((entry) => <Text key={`${entry.sessionId}-${entry.componentKey}`}>{entry.date} · {entry.durationMin ?? "—"} min · RPE {entry.rpe ?? "—"}</Text>)}
       <Text>{query.data.sets.length} recorded sets</Text>
       <Stack as="ol" gap="1">
         {query.data.sets.map((entry, index) => (
@@ -159,7 +165,7 @@ function ExerciseLoadHistory({ ownerId, exerciseId }: { ownerId: string; exercis
           </Text>
         ))}
         {!query.data.sets.length && <Text>No linked completed sets yet.</Text>}
-      </Stack>
+      </Stack></>}
     </Stack>
   );
 }
