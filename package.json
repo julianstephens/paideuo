@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "typecheck": "pnpm --filter @paideuo/web typecheck",
     "build": "pnpm --filter @paideuo/web build",
-    "test": "node --test services/backend/pb_hooks/*.test.cjs apps/web/src/features/overview/*.test.mjs apps/web/src/features/annual-plan/*.test.mjs apps/web/src/features/programs/*.test.mjs",
+    "test": "node --test services/backend/pb_hooks/*.test.cjs apps/web/src/features/overview/*.test.mjs apps/web/src/features/annual-plan/*.test.mjs apps/web/src/features/programs/*.test.mjs apps/web/src/features/calendar/*.test.mjs",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "seed:program": "node --env-file-if-exists=.env scripts/seed-program.mjs",
