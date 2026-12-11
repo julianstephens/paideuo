@@ -37,6 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -152,6 +156,9 @@ internal fun MealFormScreen(
                         }
                     }
                     MealLabelPicker(draft.meal, enabled = !save.busy) { edit(draft.copy(meal = it)) }
+                    if (draft.kind == MealKind.Logged) {
+                        MealConsumptionTime(draft, !save.busy) { edit(draft.copy(consumptionTime = it)) }
+                    }
                     if (draft.entryId == null && draft.plannedId == null) {
                         if (draft.food == null || choosingFood) {
                             MealFoodPicker(controller, enabled = !save.busy) {
@@ -329,4 +336,31 @@ private fun SelectedMeal(food: MealFood, draft: MealDraft, enabled: Boolean, edi
             }
         }
     }
+}
+
+@Composable
+private fun MealConsumptionTime(draft: MealDraft, enabled: Boolean, onChange: (String) -> Unit) {
+    val context = LocalContext.current
+    val zone = draft.entryTimezone?.let(ZoneId::of) ?: ZoneId.systemDefault()
+    val selected = draft.consumptionTime?.takeIf { it.isNotEmpty() }?.let(LocalTime::parse)
+    Text("Time eaten (optional)", style = MaterialTheme.typography.labelMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(
+            onClick = {
+                val initial = selected ?: LocalTime.now(zone)
+                TimePickerDialog(context, { _, hour, minute ->
+                    onChange(LocalTime.of(hour, minute).toString())
+                }, initial.hour, initial.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
+            },
+            enabled = enabled, modifier = Modifier.weight(1f),
+        ) {
+            Text(selected?.format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+                ?: if (draft.consumptionTime == null && draft.entryId == null && draft.plannedId == null &&
+                    draft.date == LocalDate.now(zone).toString()) "Current time on save" else "Choose time")
+        }
+        TextButton(onClick = { onChange("") }, enabled = enabled && draft.consumptionTime != "") { Text("Clear") }
+    }
+    Text(zone.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!draft.validTime) Text("Choose a valid local time. This time may be skipped by daylight saving.",
+        color = MaterialTheme.colorScheme.error)
 }
