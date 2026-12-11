@@ -158,6 +158,7 @@ const convert = (app, owner, { exerciseId, selections }) => {
 
 const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = null, filters = {}) => {
   const exercise = present(ownedExercise(app, owner, exerciseId));
+  if (filters.start && (!/^\d{4}-\d{2}-\d{2}$/.test(filters.start) || filters.start > before)) throw new BadRequestError("Choose a valid start date before the end date.");
   const { ownerFilter, componentResultCollection } = require(__hooks + "/calendar-sessions.js");
   const { resultData } = require(__hooks + "/component-results.js");
   const records = app.findRecordsByFilter(
