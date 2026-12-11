@@ -1,9 +1,10 @@
 import {
-  Button, Flex, Heading, Input, NativeSelect, SimpleGrid, Stack, Text, Textarea,
+  Button, Flex, Heading, Input, NativeSelect, Stack, Text, Textarea,
 } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
+import { LibraryWorkspace } from "./LibraryWorkspace";
 import { errorMessage } from "../../lib/api/request";
 import {
   exercisesApi, exercisesKey,
@@ -17,7 +18,7 @@ const blank: ExerciseFields = {
 };
 const equipmentOptions = ["barbell", "dumbbell", "kettlebell", "exercise band"] as const;
 
-export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: string }) {
+export function ExerciseLibrary({ ownerId, search, onSearch }: { ownerId: string; search: string; onSearch: (value: string) => void }) {
   const client = useQueryClient();
   const key = exercisesKey(ownerId);
   const exercises = useQuery({ queryKey: key, queryFn: ({ signal }) => exercisesApi.list(signal) });
@@ -35,8 +36,10 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
       setEditing(null);
     },
   });
+  const [equipment, setEquipment] = useState("all");
+  const [fullHistory, setFullHistory] = useState(false);
   const matches = exercises.data?.filter((exercise) =>
-    exercise.name.toLowerCase().includes(search.trim().toLowerCase()));
+    exercise.name.toLowerCase().includes(search.trim().toLowerCase()) && (equipment === "all" || (exercise.equipment ?? "") === equipment));
   const selected = matches?.find((exercise) => exercise.id === historyId) ?? matches?.[0];
   const open = (exercise: Exercise | null) => {
     setEditing(exercise);
@@ -49,7 +52,7 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
   return (
     <Stack gap="3">
       <Flex justify="space-between" align="center" wrap="wrap" gap="2">
-        <Heading as="h2" size="md">Exercises</Heading>
+        <NativeSelect.Root size="sm" width="180px"><NativeSelect.Field aria-label="Filter exercises by equipment" value={equipment} onChange={(event) => setEquipment(event.target.value)}><option value="all">All equipment</option><option value="">No equipment</option>{equipmentOptions.map((value) => <option key={value} value={value}>{value}</option>)}</NativeSelect.Field><NativeSelect.Indicator /></NativeSelect.Root>
         <Flex gap="2" wrap="wrap">
           <Button size="sm" variant="outline" onClick={() => setConverting((value) => !value)}>
             {converting ? "Hide conversion" : "Convert past components"}
@@ -100,52 +103,40 @@ export function ExerciseLibrary({ ownerId, search }: { ownerId: string; search: 
         </Panel>
       )}
       {converting && <ExerciseConversionPanel ownerId={ownerId} exercises={exercises.data ?? []} />}
-      {exercises.isSuccess && matches?.length === 0 && !fields && (
-        <Panel align="center" textAlign="center" py="12" gap="3">
-          <Heading size="md">{search.trim() ? "No matching exercises" : "Your exercise library is empty"}</Heading>
-          <Text color="fg.muted" maxW="md">
-            {search.trim() ? "Try a different search term." : "Create reusable exercises to assign to workout components and track performance over time."}
-          </Text>
-          {!search.trim() && <Button onClick={() => open(null)}>Create first exercise</Button>}
-        </Panel>
-      )}
-      {exercises.isSuccess && !!matches?.length && <SimpleGrid columns={{ base: 1, lg: 2 }} gap="4" alignItems="start">
-      <Stack gap="2">
-      {matches?.map((exercise) => (
-        <Panel key={exercise.id}>
-          <Flex justify="space-between" align="start" wrap="wrap">
-            <Stack gap="1">
-              <Heading as="h3" size="sm">{exercise.name}</Heading>
-              <Text color="fg.muted">
-                {exercise.isLoaded ? "Loaded" : "Unloaded"}
-                {exercise.equipment ? ` · ${exercise.equipment}` : ""}
-              </Text>
-
-            </Stack>
-            <Flex gap="2">
-              <Button size="sm" variant="outline" onClick={() =>
-                setHistoryId(exercise.id)} aria-pressed={selected?.id === exercise.id}>
-                {selected?.id === exercise.id ? "Selected" : "View exercise"}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => open(exercise)}>Edit</Button>
-            </Flex>
+      {exercises.isSuccess && <LibraryWorkspace items={matches ?? []} selected={selected} onSelect={(id) => { setHistoryId(id); setFullHistory(false); }} search={search} onSearch={onSearch} resource="exercises" onCreate={() => open(null)}
+        empty={equipment !== "all" ? "No exercises match this equipment filter. Choose All equipment to see the complete library." : "Create reusable exercises to assign to workout components and track performance over time."}
+        metadata={(exercise) => `${exercise.isLoaded ? "Loaded" : "Unloaded"} · ${exercise.equipment ?? "No equipment"}`}
+        detail={selected && <>
+          <Text fontSize="xs" color="teal.fg" fontWeight="semibold">STABLE EXERCISE ID</Text>
+          <Heading size="lg">{selected.name}</Heading>
+          <Text color="fg.muted">{selected.isLoaded ? "Loaded" : "Unloaded"} · {selected.equipment ?? "No equipment specified"}</Text>
+          <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">{selected.id}</Text>
+          <Text fontSize="xs" fontWeight="semibold" color="fg.muted">INSTRUCTIONS</Text>
+          <Text whiteSpace="pre-wrap">{selected.instructions || "No instructions."}</Text>
+          <ExerciseHistoryPreview key={selected.id} ownerId={ownerId} exerciseId={selected.id} />
+          <Flex gap="2" wrap="wrap">
+            <Button size="sm" onClick={() => open(selected)}>Edit definition</Button>
+            <Button size="sm" variant="outline" onClick={() => setFullHistory((value) => !value)}>{fullHistory ? "Hide full history" : "View full history"}</Button>
           </Flex>
-
-        </Panel>
-      ))}
-      </Stack>
-      {selected ? <Panel>
-        <Heading size="md">{selected.name}</Heading>
-        <Text>{selected.isLoaded ? "Loaded" : "Unloaded"} · {selected.equipment ?? "No equipment specified"}</Text>
-        <Text fontSize="xs" color="fg.muted">Exercise ID: {selected.id}</Text>
-        <Text whiteSpace="pre-wrap">{selected.instructions || "No instructions."}</Text>
-        <Button alignSelf="start" variant="outline" onClick={() => open(selected)}>Edit exercise</Button>
-        <Text color="fg.muted">Assign this exercise using the Library exercise selector in a workout component editor.</Text>
-        <ExerciseLoadHistory ownerId={ownerId} exerciseId={selected.id} />
-      </Panel> : <Panel><Text>Select an exercise to inspect its details and performance history.</Text></Panel>}
-      </SimpleGrid>}
+          {fullHistory && <ExerciseLoadHistory key={selected.id} ownerId={ownerId} exerciseId={selected.id} />}
+        </>} />}
     </Stack>
   );
+}
+
+function ExerciseHistoryPreview({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
+  const query = useQuery({ queryKey: ["exercise-load-history", ownerId, exerciseId, "", "", "", ""], queryFn: () => exercisesApi.history(exerciseId) });
+  return <Stack gap="2">
+    <Text fontSize="xs" fontWeight="semibold" color="fg.muted">RECENT LOADED SETS</Text>
+    {query.isPending && <Notice role="status">Loading history…</Notice>}
+    {query.isError && <Notice role="alert">{errorMessage(query.error, "Unable to read history.")}</Notice>}
+    {query.data && <>
+      {query.data.sets.slice(0, 3).map((entry, index) => <Flex key={`${entry.sessionId}-${entry.componentKey}-${entry.setNumber}-${index}`} justify="space-between" gap="2" borderBottomWidth="1px" py="2">
+        <Text fontSize="sm">{entry.date}{entry.reps ? ` · ${entry.reps} reps` : ""}</Text><Text fontSize="sm" color="teal.fg">{entry.load.value} {entry.load.unit}</Text>
+      </Flex>)}
+      {!query.data.sets.length && <Text color="fg.muted" fontSize="sm">No linked loaded sets yet.</Text>}
+    </>}
+  </Stack>;
 }
 
 export function ExerciseLoadHistory({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
