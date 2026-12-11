@@ -1,10 +1,14 @@
-import { Button, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
+import { Button, Flex, Heading, Input, Stack, Tabs, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { Disclosure, FormField, Notice, PageHeader, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
+import { PrescriptionComponents } from "../prescriptions/PrescriptionComponents";
+import { componentDraft, componentPayload } from "../prescriptions/components";
+import type { ComponentDraft } from "../prescriptions/components";
+import type { Routine } from "../prescriptions/routines";
 import { routineKey, routinesApi } from "../prescriptions/routines";
 import { programKeys } from "../programs/programs";
 import { TemplateForm } from "./TemplateForm";
@@ -25,6 +29,7 @@ type Command =
 
 const Library = ({ ownerId }: { ownerId: string }) => {
   const [search, setSearch] = useState("");
+  const [tab, setTab] = useState("exercises");
   const [editor, setEditor] = useState<{ template?: SessionTemplate }>();
   const [removing, setRemoving] = useState<SessionTemplate>();
   const queryClient = useQueryClient();
@@ -75,7 +80,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
     <Stack gap="5">
       <PageHeader
         title="Library"
-        action={
+        action={tab === "templates" ? (
           <Flex gap="2" wrap="wrap">
             <Button variant="outline" asChild>
               <RouterLink to="/imports?kind=session-templates">Import templates</RouterLink>
@@ -84,9 +89,9 @@ const Library = ({ ownerId }: { ownerId: string }) => {
               New template
             </Button>
           </Flex>
-        }
+        ) : undefined}
       />
-      {editor && (
+      {tab === "templates" && editor && (
         <TemplateForm
           key={editor.template?.id ?? "new"}
           template={editor.template}
@@ -103,8 +108,16 @@ const Library = ({ ownerId }: { ownerId: string }) => {
         Search library
         <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </FormField>
-      <ExerciseLibrary ownerId={ownerId} search={search} />
-      <RoutineLibrary ownerId={ownerId} search={search} />
+      <Tabs.Root value={tab} onValueChange={({ value }) => setTab(value)} variant="line">
+        <Tabs.List aria-label="Library asset types" flexWrap="wrap">
+          <Tabs.Trigger value="exercises">Exercises</Tabs.Trigger>
+          <Tabs.Trigger value="routines">Routines</Tabs.Trigger>
+          <Tabs.Trigger value="templates">Workout templates</Tabs.Trigger>
+        </Tabs.List>
+      </Tabs.Root>
+      {tab === "exercises" && <ExerciseLibrary ownerId={ownerId} search={search} />}
+      {tab === "routines" && <RoutineLibrary ownerId={ownerId} search={search} />}
+      {tab === "templates" && <Stack gap="3">
       <Heading as="h2" size="md">
         Session templates
       </Heading>
@@ -202,12 +215,14 @@ const Library = ({ ownerId }: { ownerId: string }) => {
           </Flex>
         </Panel>
       ))}
+      </Stack>}
     </Stack>
   );
 };
 
 const RoutineLibrary = ({ ownerId, search }: { ownerId: string; search: string }) => {
   const [removing, setRemoving] = useState<string>();
+  const [editor, setEditor] = useState<{ routine?: Routine }>();
   const queryClient = useQueryClient();
   const queryKey = routineKey(ownerId);
   const routines = useQuery({
@@ -231,6 +246,8 @@ const RoutineLibrary = ({ ownerId, search }: { ownerId: string; search: string }
       <Heading as="h2" size="md">
         Routines
       </Heading>
+      <Button alignSelf="start" onClick={() => setEditor({})}>New routine</Button>
+      {editor && <RoutineEditor key={editor.routine?.id ?? "new"} routine={editor.routine} ownerId={ownerId} close={() => setEditor(undefined)} />}
       {routines.isPending && <Notice role="status">Loading routines…</Notice>}
       {routines.isError && (
         <Stack align="start">
@@ -242,7 +259,7 @@ const RoutineLibrary = ({ ownerId, search }: { ownerId: string; search: string }
         <Notice>
           {search.trim()
             ? "No matching routines."
-            : "Create a routine by selecting components in a workout editor."}
+            : "No routines yet. Create one here or from a workout editor."}
         </Notice>
       )}
       {visible?.map((routine) => (
@@ -250,6 +267,7 @@ const RoutineLibrary = ({ ownerId, search }: { ownerId: string; search: string }
           <Heading as="h3" size="sm">
             {routine.name}
           </Heading>
+          <Button size="sm" variant="outline" alignSelf="start" onClick={() => setEditor({ routine })}>Edit {routine.name}</Button>
           <Disclosure
             label={`${routine.components.length} ${routine.components.length === 1 ? "component" : "components"}`}
           >
@@ -308,3 +326,21 @@ const RoutineLibrary = ({ ownerId, search }: { ownerId: string; search: string }
     </Stack>
   );
 };
+
+function RoutineEditor({ routine, ownerId, close }: { routine?: Routine; ownerId: string; close: () => void }) {
+  const [name, setName] = useState(routine?.name ?? "");
+  const [components, setComponents] = useState<ComponentDraft[]>(() => routine?.components.map((entry, index) => componentDraft(index, entry)) ?? []);
+  const next = useRef(components.length);
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: () => routine ? routinesApi.update(routine.id, name, components.map(componentPayload)) : routinesApi.create(name, components.map(componentPayload)),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: routineKey(ownerId) }); close(); },
+  });
+  return <Panel>
+    <Heading size="md">{routine ? "Edit routine" : "New routine"}</Heading>
+    <FormField>Routine name<Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></FormField>
+    <PrescriptionComponents components={components} change={setComponents} nextKey={() => next.current++} disabled={save.isPending} />
+    {save.isError && <Notice role="alert">{errorMessage(save.error, "Unable to save routine.")}</Notice>}
+    <Flex gap="2"><Button loading={save.isPending} disabled={!name.trim() || !components.length || components.some((entry) => !entry.name.trim())} onClick={() => save.mutate()}>Save routine</Button><Button variant="outline" disabled={save.isPending} onClick={close}>Cancel</Button></Flex>
+  </Panel>;
+}
