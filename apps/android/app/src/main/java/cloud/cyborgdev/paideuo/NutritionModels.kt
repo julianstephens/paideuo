@@ -3,6 +3,8 @@ package cloud.cyborgdev.paideuo
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -45,6 +47,7 @@ internal data class MealEntry(
     val consumedAt: String? = null,
     val canceled: Boolean = false,
     val order: Int = 0,
+    val timezone: String? = null,
 ) {
     fun draft(logEaten: Boolean = false) = MealDraft(
         kind = if (logEaten) MealKind.Logged else kind,
@@ -56,6 +59,11 @@ internal data class MealEntry(
         originalDate = date.takeUnless { logEaten },
         plannedId = if (logEaten) id else plannedId,
         overrides = if (logEaten) emptyMap() else overrides,
+        consumptionTime = if (logEaten) null else consumedAt?.let { timestamp ->
+            runCatching { OffsetDateTime.parse(timestamp).atZoneSameInstant(timezone?.let(ZoneId::of) ?: ZoneId.systemDefault()).toLocalTime().toString() }.getOrNull()
+        },
+        originalConsumedAt = consumedAt.takeUnless { logEaten },
+        entryTimezone = timezone,
     )
 }
 
@@ -70,9 +78,23 @@ internal data class MealDraft(
     val entryId: String? = null,
     val originalDate: String? = null,
     val plannedId: String? = null,
+    val consumptionTime: String? = null,
+    val originalConsumedAt: String? = null,
+    val entryTimezone: String? = null,
 ) {
+    fun consumptionTimestamp(zone: ZoneId): String? {
+        val time = consumptionTime?.takeIf { it.isNotEmpty() } ?: return null
+        val local = LocalDateTime.of(LocalDate.parse(date), LocalTime.parse(time))
+        val targetZone = entryTimezone?.let(ZoneId::of) ?: zone
+        val original = originalConsumedAt?.let(OffsetDateTime::parse)
+        if (original != null && original.atZoneSameInstant(targetZone).toLocalDateTime() == local) return originalConsumedAt
+        val offsets = targetZone.rules.getValidOffsets(local)
+        require(offsets.isNotEmpty()) { "Choose a valid local time; the clock skips this time." }
+        return local.atOffset(offsets.first()).format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX", Locale.ROOT))
+    }
+    val validTime get() = kind != MealKind.Logged || runCatching { consumptionTimestamp(ZoneId.systemDefault()) }.isSuccess
     val servingCount get() = nutritionDecimal(quantity, 1000)
-    val valid get() = food != null && servingCount != null && meal.trim().length <= 100 &&
+    val valid get() = validTime && food != null && servingCount != null && meal.trim().length <= 100 &&
         overrides.values.all { it == null || nutritionDecimal(it, 1_000_000) != null }
 
     fun body(operationId: String, externalId: String, now: OffsetDateTime, zone: ZoneId): JsonObject {
@@ -101,12 +123,17 @@ internal data class MealDraft(
                     else {
                         put("timezone", zone.id)
                         val localNow = now.atZoneSameInstant(zone)
-                        if (kind == MealKind.Logged && date == localNow.toLocalDate().toString()) {
+                        if (kind == MealKind.Logged && consumptionTime == null && date == localNow.toLocalDate().toString()) {
                             put("consumedAt", localNow.format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)))
                         }
                     }
-                } else if (kind == MealKind.Logged && originalDate != date) {
+                } else if (kind == MealKind.Logged && originalDate != date && consumptionTime == null) {
                     put("consumedAt", JsonNull)
+                }
+                if (kind == MealKind.Logged && consumptionTime != null) {
+                    val timestamp = consumptionTimestamp(zone)
+                    if (timestamp != null) put("consumedAt", timestamp)
+                    else if (entryId != null) put("consumedAt", JsonNull)
                 }
             })
         }
