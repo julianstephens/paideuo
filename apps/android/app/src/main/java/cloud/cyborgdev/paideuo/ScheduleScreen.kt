@@ -209,12 +209,12 @@ internal fun TodayScreen(
                     else CircularProgressIndicator(progress = { pullProgress }, modifier = Modifier.size(28.dp))
                 }
             }
-            if (state.error) item(key = "today-schedule-error") {
-                val message = if (state.workouts.isEmpty()) "Could not load the schedule."
-                    else "Showing saved schedule. Refresh failed."
+            if (state.unavailable) item(key = "today-schedule-notice") {
+                val message = checkNotNull(state.notice)
                 PaideuoPanel(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Text(message, color = MaterialTheme.colorScheme.error)
-                    WorkoutSecondaryButton("Retry schedule") { onDate(state.date) }
+                    Text(message, color = if (state.offline) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error)
+                    WorkoutSecondaryButton(if (state.offline) "Refresh schedule" else "Retry schedule") { onDate(state.date) }
                 }
             }
             if (summary.restOnly) {
@@ -222,7 +222,7 @@ internal fun TodayScreen(
                     RestDayContent(isToday, state.workouts, onTab = onTab, onLogMeal = onLogMeal)
                 }
             } else {
-                if (!state.error && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
+                if (!state.unavailable && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
                     summary.history.isEmpty() && summary.recovery.isEmpty() && summary.openWorkout?.scheduledDate != date
                 ) {
                     item(key = "today-empty") {
