@@ -183,13 +183,7 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
       if (!schedule) continue;
       const plan = app.findRecordById("paideuo_program_schedules", schedule);
       if (filters.program && plan.getString("program") !== filters.program) continue;
-      if (filters.block) {
-        const prescription = session.getString("source_prescription");
-        if (!prescription) continue;
-        const source = app.findRecordById("paideuo_session_prescriptions", prescription);
-        const week = app.findRecordById("paideuo_program_weeks", source.getString("program_week"));
-        if (week.getString("block") !== filters.block) continue;
-      }
+      if (filters.block && JSON.parse(session.getString("source_attribution") || "null")?.blockId !== filters.block) continue;
     }
     const result = resultData(record);
     occurrences.push({ date, sessionId: session.id, componentKey: component.key,
