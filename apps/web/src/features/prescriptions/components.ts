@@ -38,7 +38,7 @@ type TargetDrafts = Partial<Record<TargetName, string[]>>;
 export type ComponentDraft = {
   key: number;
   snapshotKey?: string;
-  exerciseId?: string;
+  exerciseId?: string | null;
   routine?: RoutinePlacement;
   name: string;
   instructions: string;
