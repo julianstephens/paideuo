@@ -291,8 +291,16 @@ internal fun WorkoutTimerScreen(
     val onObservationDraft: (ObservationDraft) -> Unit = {
         observationDraftJson = apiJson.encodeToString(it)
     }
+    val observationContext = LocalContext.current
     val dismissMeasurement = {
-        measurement?.let { dismissed = ArrayList(dismissed + it.eventId) }
+        measurement?.let {
+            dismissed = ArrayList(dismissed + it.eventId)
+            val manager = observationContext.getSystemService(android.app.NotificationManager::class.java)
+            if (manager.activeNotifications.any { notification ->
+                    notification.id == WorkoutTimerService.OBSERVATION_NOTIFICATION &&
+                        notification.notification.extras.getString(WORKOUT_OBSERVATION_ID) == it.eventId
+                }) manager.cancel(WorkoutTimerService.OBSERVATION_NOTIFICATION)
+        }
         prompt = null
         manualPrompt = null
     }
