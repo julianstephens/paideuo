@@ -92,6 +92,34 @@ class WorkoutCuesTest {
     }
 
     @Test
+    fun observationNotificationsUseExactScheduledSlotAndActiveClockOffset() {
+        val prescription = """{
+            "title":"Cycling","sessionType":"conditioning","description":"","notes":"",
+            "plannedDurationMin":null,"plannedIntensity":null,
+            "components":[{"key":"bike","name":"Bike","instructions":"","durationMin":40,
+            "classification":"aerobic","samplingProtocol":{"kind":"cycling_endurance"}}]
+        }"""
+        val execution = WorkoutExecution(
+            "exec", "origin", "owner", "session", "2026-12-07", prescription, "revision",
+            state = ExecutionState.active, startedAtMs = 100_000L, elapsedMs = 20_000L,
+            activeWallMs = 300_000L, activeMonotonicMs = 250_000L, activeBoot = 1,
+        )
+        val section = TimerSection("exec", "section", SectionTarget.Component("bike"), "Bike", 105_000L,
+            workoutElapsedAtStartMs = 5_000L)
+        val now = ExecutionTime(320_000L, 270_000L, 1)
+        val timer = ActiveWorkoutTimer(execution, section, 75_000L)
+        assertTrue(605_000L in timer.cueTimes(now))
+        assertNull(timer.observationAt(75_000L, now))
+        assertNull(timer.observationAt(606_000L, now))
+        val observation = checkNotNull(timer.observationAt(605_000L, now))
+        assertEquals("section:600", observation.eventId)
+        assertEquals("bike", observation.componentKey)
+        assertEquals(600L, observation.cueSeconds)
+        assertTrue(observation.cue.talk)
+        assertTrue(observation.cue.power)
+    }
+
+    @Test
     fun manualObservationsRespectProtocolAndExistingSlots() {
         val continuous = cues("cycling_continuous")
         assertEquals(listOf(300L, 600L), continuous.measurementDeadlines().take(2))
