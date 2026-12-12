@@ -66,6 +66,8 @@ internal fun WorkoutTimerScreen(
     action: ExecutionActionState?,
     planner: PlannerViewModel,
     onBack: () -> Unit,
+    requestedObservation: String? = null,
+    onObservationOpened: () -> Unit = {},
 ) {
     val active = execution.state == ExecutionState.active
     val busy = action?.busy == true
@@ -207,6 +209,23 @@ internal fun WorkoutTimerScreen(
         if (prompt?.eventId?.let(saved::contains) == true) prompt = null
         if (!overview && manualPrompt == null && prompt == null && due != null && due.eventId !in dismissed && due.eventId !in saved) {
             prompt = due
+        }
+    }
+
+    LaunchedEffect(requestedObservation, opportunities, savedIds) {
+        val requested = requestedObservation ?: return@LaunchedEffect
+        val saved = savedIds ?: return@LaunchedEffect
+        if (requested in saved) {
+            onObservationOpened()
+        } else {
+            val match = opportunities.firstOrNull { it.eventId == requested }
+            if (match != null) {
+                overview = false
+                showObservationHistory = false
+                prompt = null
+                manualPrompt = match
+                onObservationOpened()
+            }
         }
     }
 
