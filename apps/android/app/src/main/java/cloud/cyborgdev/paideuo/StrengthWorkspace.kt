@@ -64,6 +64,7 @@ internal fun StrengthWorkspace(
     workoutTitle: String,
     recordedWorkoutSets: Int,
     prescribedWorkoutSets: Long,
+    loadHistoryEnabled: Boolean,
     previousLoad: LastStrengthLoad?,
     exerciseId: String?,
     showLoadHistory: Boolean,
@@ -109,7 +110,7 @@ internal fun StrengthWorkspace(
     if (pending) {
         // Do not imply a bodyweight movement needs a weight simply because
         // the history service has no data.
-        if (component.targets?.load != null || previousLoad != null || exerciseId != null) PaideuoPanel {
+        if (loadHistoryEnabled) PaideuoPanel {
             PaideuoStatus("Last logged load")
             when {
                 previousLoadLoading -> Text("Looking up previous completed sessions…",
