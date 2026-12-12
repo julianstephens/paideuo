@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @paideuo/web dev",
     "dev:backend": "node --env-file-if-exists=.env scripts/dev-backend.mjs",
+    "dev:backend:win": "pocketbase serve --http=127.0.0.1:8090 --dir services/backend/pb_data/ --migrationsDir services/backend/pb_migrations --hooksDir services/backend/pb_hooks",
     "lint": "oxlint",
     "typecheck": "pnpm --filter @paideuo/web typecheck",
     "build": "pnpm --filter @paideuo/web build",
