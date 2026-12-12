@@ -88,6 +88,21 @@ internal fun WorkoutTimerScreen(
     val position = progress.selected ?: section?.componentPosition(components) ?: 0
     val component = components.getOrNull(position)
     val currentSection = section?.takeIf { it.componentPosition(components) == position }
+    var definitionLoaded by remember(execution.ownerId, component?.exerciseId) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(execution.ownerId, component?.exerciseId, component?.isStrength) {
+        val id = component?.exerciseId ?: return@LaunchedEffect
+        if (!component.isStrength) return@LaunchedEffect
+        definitionLoaded = try {
+            planner.trainingLog.exerciseIsLoaded(execution.ownerId, id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val loadHistoryEnabled = component?.isStrength == true && showStrengthLoadHistory(
+        component.exerciseId, definitionLoaded, component.targets?.load != null,
+    )
     var previousLoad by remember(execution.ownerId, execution.id, position) {
         mutableStateOf<LastStrengthLoad?>(null)
     }
@@ -98,8 +113,8 @@ internal fun WorkoutTimerScreen(
         mutableStateOf(false)
     }
     var historyAttempt by rememberSaveable(execution.id, position) { mutableIntStateOf(0) }
-    LaunchedEffect(execution.ownerId, execution.id, position, component?.name, historyAttempt) {
-        if (component?.isStrength != true) return@LaunchedEffect
+    LaunchedEffect(execution.ownerId, execution.id, position, component?.name, component?.exerciseId, loadHistoryEnabled, historyAttempt) {
+        if (!loadHistoryEnabled || component == null) return@LaunchedEffect
         previousLoadLoading = true
         previousLoadError = false
         try {
@@ -119,8 +134,8 @@ internal fun WorkoutTimerScreen(
     var recentLoads by remember(execution.id, position) { mutableStateOf<List<LastStrengthLoad>>(emptyList()) }
     var recentLoadsLoading by remember(execution.id, position) { mutableStateOf(false) }
     var recentLoadsError by remember(execution.id, position) { mutableStateOf(false) }
-    LaunchedEffect(execution.ownerId, execution.id, component?.exerciseId, showLoadHistory) {
-        if (!showLoadHistory || component?.exerciseId == null) return@LaunchedEffect
+    LaunchedEffect(execution.ownerId, execution.id, component?.exerciseId, loadHistoryEnabled, showLoadHistory) {
+        if (!loadHistoryEnabled || !showLoadHistory || component?.exerciseId == null) return@LaunchedEffect
         recentLoadsLoading = true
         recentLoadsError = false
         try {
@@ -511,6 +526,7 @@ internal fun WorkoutTimerScreen(
                             prescribedWorkoutSets = components.sumOf {
                                 if (it.isStrength) it.setTarget ?: 0L else 0L
                             },
+                            loadHistoryEnabled = loadHistoryEnabled,
                             previousLoad = previousLoad,
                             exerciseId = component.exerciseId,
                             showLoadHistory = showLoadHistory,
