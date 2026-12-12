@@ -40,4 +40,12 @@ class StrengthLoadHistoryTest {
         )
         assertEquals(listOf("10 lb", "12.5 kg"), distinctRecordedLoads(sets))
     }
+    @Test
+    fun loadHistoryRequiresLoadedDefinitionOrExplicitLegacyTarget() {
+        org.junit.Assert.assertFalse(showStrengthLoadHistory("unloaded", false, true))
+        org.junit.Assert.assertFalse(showStrengthLoadHistory("unknown", null, true))
+        org.junit.Assert.assertTrue(showStrengthLoadHistory("loaded", true, false))
+        org.junit.Assert.assertFalse(showStrengthLoadHistory(null, null, false))
+        org.junit.Assert.assertTrue(showStrengthLoadHistory(null, null, true))
+    }
 }
