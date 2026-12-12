@@ -1,3 +1,7 @@
+## v0.14.1
+
+- Fix observation cue display bug
+
 ## v0.14.0
 
 - Add web redesign
