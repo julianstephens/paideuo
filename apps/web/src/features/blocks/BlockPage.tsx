@@ -66,9 +66,12 @@ const BlockEditor = ({
 
   return (
     <Stack gap="6" minW="0">
-      <Link asChild alignSelf="start" variant="underline">
-        <RouterLink to={`/programs/${encodeURIComponent(programId)}`}>Back to program</RouterLink>
-      </Link>
+      <Flex as="nav" aria-label="Program breadcrumbs" gap="2" wrap="wrap" align="center">
+        <Link asChild variant="underline"><RouterLink to="/programs">Programs</RouterLink></Link>
+        <Text color="fg.muted">/</Text>
+        <Link asChild variant="underline"><RouterLink to={`/programs/${encodeURIComponent(programId)}`}>Back to program</RouterLink></Link>
+        {block.data && <><Text color="fg.muted">/</Text><Text aria-current="page">{block.data.name}</Text></>}
+      </Flex>
       {block.isPending && <Notice role="status">Loading block…</Notice>}
       {block.isError && (
         <Stack align="start">

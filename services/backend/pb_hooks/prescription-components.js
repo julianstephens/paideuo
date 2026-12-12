@@ -92,7 +92,7 @@ module.exports = (components, previous = []) => {
           ? { id: routine.id.trim(), name: routine.name.trim(), round: routine.round }
           : null,
         name: component.name.trim(),
-        exerciseId: component.exerciseId ?? null,
+        exerciseId: component.exerciseId === undefined ? (prior?.exerciseId ?? prior?.exercise_id ?? null) : component.exerciseId,
         instructions: instructions.trim(),
         classification,
         samplingProtocol,

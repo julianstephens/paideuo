@@ -27,6 +27,8 @@ export type ExerciseSetHistory = {
   recordedAt: number | null;
 };
 
+export type ExerciseHistory = { exercise: Exercise; sets: ExerciseSetHistory[]; occurrences: { date: string; sessionId: string; componentKey: string; durationMin: number | null; reps: string | null; rpe: number | null; sets: number | null }[]; statistics: { occurrences: number; reps: number | null; meanRpe: number | null } };
+
 const path = "/api/paideuo/exercises";
 export const exercisesKey = (ownerId: string) => ["exercises", ownerId] as const;
 export const exercisesApi = {
@@ -34,8 +36,11 @@ export const exercisesApi = {
   create: (fields: ExerciseFields) => apiRequest<Exercise>(path, "POST", fields),
   update: (id: string, fields: ExerciseFields) =>
     apiRequest<Exercise>(`${path}/${encodeURIComponent(id)}`, "PATCH", fields),
-  history: (id: string) => apiRequest<{ exercise: Exercise; sets: ExerciseSetHistory[] }>(
-    `${path}/${encodeURIComponent(id)}/history`, "GET"),
+  history: (id: string, filters: { start?: string; before?: string; program?: string; block?: string } = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
+    return apiRequest<ExerciseHistory>(`${path}/${encodeURIComponent(id)}/history?${query}`, "GET");
+  },
   conversionPreview: () => apiRequest<ExerciseConversion[]>(`${path}/conversion/preview`, "GET"),
   convert: (exerciseId: string, selections: ExerciseConversion[]) =>
     apiRequest<{ updated: number }>(`${path}/conversion`, "POST", {

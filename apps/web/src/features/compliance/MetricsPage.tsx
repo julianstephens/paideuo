@@ -1,4 +1,7 @@
-import { Button, Input, Stack, Tabs, Text } from "@chakra-ui/react";
+import { Button, Input, NativeSelect, Stack, Tabs, Text } from "@chakra-ui/react";
+import { useState } from "react";
+import { ExerciseLoadHistory } from "../templates/ExerciseLibrary";
+import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { FormField, Notice, PageHeader } from "../../components/ui";
@@ -27,6 +30,7 @@ const views = {
   load: "Training load",
   recovery: "Recovery & nutrition",
   settings: "Settings",
+  exercises: "Exercises",
 } as const;
 
 const periods = ["weekly", "block", "program", "custom"] as const;
@@ -36,6 +40,7 @@ const sections = {
   load: views.load,
   recovery: views.recovery,
   settings: views.settings,
+  exercises: views.exercises,
 } as const;
 
 export const MetricsPage = () => {
@@ -189,6 +194,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
             </Tabs.Trigger>
           ))}
         </Tabs.List>
+        <Tabs.Content value="exercises"><ExerciseAnalysis ownerId={ownerId} /></Tabs.Content>
         {needsPrograms && programs.isError && (
           <Stack align="start" mt="4">
             <Notice role="alert">{errorMessage(programs.error, "Unable to load programs.")}</Notice>
@@ -418,3 +424,17 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
     </Stack>
   );
 };
+
+function ExerciseAnalysis({ ownerId }: { ownerId: string }) {
+  const [id, setId] = useState("");
+  const exercises = useQuery({ queryKey: exercisesKey(ownerId), queryFn: ({ signal }) => exercisesApi.list(signal) });
+  return <Stack gap="3">
+    <FormField>Exercise<NativeSelect.Root><NativeSelect.Field value={id} onChange={(event) => setId(event.target.value)}>
+      <option value="">Choose an exercise</option>
+      {exercises.data?.map((exercise) => <option key={exercise.id} value={exercise.id}>{exercise.name} · {exercise.id}</option>)}
+    </NativeSelect.Field><NativeSelect.Indicator /></NativeSelect.Root></FormField>
+    {exercises.isPending && <Notice>Loading exercises…</Notice>}
+    {exercises.isError && <Notice role="alert">{errorMessage(exercises.error, "Unable to load exercises.")}</Notice>}
+    {id && <ExerciseLoadHistory key={id} ownerId={ownerId} exerciseId={id} />}
+  </Stack>;
+}

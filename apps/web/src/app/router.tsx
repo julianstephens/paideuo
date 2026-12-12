@@ -1,9 +1,8 @@
 import { McpConsentPage } from "../features/auth/McpConsentPage";
 import { RequireSession, SignInPage } from "../features/auth/AuthRoutes";
 import { BlockPage } from "../features/blocks/BlockPage";
-import { ProgramPage } from "../features/programs/ProgramPage";
 import { Link, Stack } from "@chakra-ui/react";
-import { Link as RouterLink, Navigate, Outlet, createBrowserRouter } from "react-router";
+import { Link as RouterLink, Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
 import { RouteErrorBoundary } from "./AppErrorBoundary";
 import { AnnualPlanPage } from "../features/annual-plan/AnnualPlanPage";
 import { CalendarPage } from "../features/calendar/CalendarPage";
@@ -22,6 +21,17 @@ import { SettingsPage } from "../features/settings/SettingsPage";
 import { MeasurementsPage } from "../features/measurements/MeasurementsPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 
+const LegacyCalendar = () => {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/schedule", search, hash }} replace />;
+};
+const Home = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  return ["date", "view", "session", "log", "program"].some(key => params.has(key))
+    ? <LegacyCalendar /> : <OverviewPage />;
+};
+
 export const router = createBrowserRouter([
   {
     Component: Outlet,
@@ -35,13 +45,13 @@ export const router = createBrowserRouter([
           {
             Component: AppLayout,
             children: [
-              { index: true, Component: OverviewPage },
+              { index: true, Component: Home },
               { path: "annual-plan", Component: AnnualPlanPage },
-              { path: "programs", Component: ProgramsPage },
-              { path: "programs/:programId", Component: ProgramPage },
+              { path: "programs/:programId?", Component: ProgramsPage },
               { path: "programs/:programId/weekly-reviews/:weekId", Component: WeeklyReviewPage },
               { path: "programs/:programId/blocks/:blockId", Component: BlockPage },
               { path: "schedule", Component: CalendarPage },
+              { path: "calendar", Component: LegacyCalendar },
               { path: "library", Component: LibraryPage },
               { path: "analysis", Component: MetricsPage },
               { path: "metrics", element: <Navigate to="/analysis" replace /> },

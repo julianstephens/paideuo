@@ -3,24 +3,26 @@ import {
   Box,
   Button,
   Flex,
+  Grid,
   Heading,
   Link,
   NativeSelect,
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { Link as RouterLink, useSearchParams } from "react-router";
+import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
 import { FormField, Notice, PageHeader, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { addDays, dateKey, formatDate, localToday, monday } from "../calendar/dates";
 import { calendarKey } from "../calendar/scheduling";
-import { blockEditorPath, programKeys } from "../programs/programs";
-import { calendarWeekPath, getAnnualPlan, programLanes, yearKey, yearTimeline } from "./annualPlan";
+import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
+import { calendarWeekPath, getAnnualPlan, plannedStructure, yearKey, yearTimeline } from "./annualPlan";
 import type { Span } from "./annualPlan";
+import { ProgramForm } from "../programs/ProgramForm";
 import "./annual-plan.scss";
 
 const palettes = ["blue", "teal", "orange", "purple"];
@@ -41,6 +43,17 @@ export const AnnualPlanPage = () => {
 const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
   const [params, setParams] = useSearchParams();
   const [selectedId, select] = useState<string>();
+  const [creating, setCreating] = useState(false);
+  const [listView, setListView] = useState(false);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const create = useMutation({
+    mutationFn: programsApi.create,
+    onSuccess: ({ id }) => {
+      void queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
+      void navigate(`/programs/${id}`);
+    },
+  });
   const [hoverWeek, setHoverWeek] = useState<{ start: string; scope: string }>();
   const today = localToday();
   const currentMonday = monday(today);
@@ -78,6 +91,12 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
     queryKey: [...programKeys.owner(ownerId), "annual-plan", year],
     queryFn: ({ signal }) => getAnnualPlan(year, false, signal),
   });
+  // The current block is anchored to today, not the timeline's browsing period.
+  const currentYear = today.getUTCFullYear();
+  const currentPlan = useQuery({
+    queryKey: [...programKeys.owner(ownerId), "annual-plan", currentYear],
+    queryFn: ({ signal }) => getAnnualPlan(currentYear, false, signal),
+  });
   const hours = useQuery({
     queryKey: [...calendarKey(ownerId), "annual-plan-hours", year],
     queryFn: ({ signal }) => getAnnualPlan(year, true, signal),
@@ -90,11 +109,21 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
   const programs = allPrograms.filter(visible);
   const zoom = month ? `month-${month}` : quarter ? `quarter-${quarter}` : "year";
   const zoomed = month > 0 || quarter > 0;
-  const lanes = programLanes(programs);
-  const selectedProgram = programs.find((program) =>
-    program.blocks.some((block) => block.id === selectedId && visible(block)),
-  );
-  const selectedBlock = selectedProgram?.blocks.find(({ id }) => id === selectedId);
+  const programList = useQuery({
+    queryKey: programKeys.list(ownerId),
+    queryFn: ({ signal }) => programsApi.list(signal),
+  });
+  const activeIds = new Set(programList.data?.filter(p => p.status === "active").map(p => p.id));
+  const currentBlock = (currentPlan.data?.programs ?? []).flatMap(program => program.blocks.map(block => ({ program, block })))
+    .find(({ program, block }) => activeIds.has(program.id) && block.start <= dateKey(today) && block.end >= dateKey(today));
+  const selected = allPrograms.flatMap(program => program.blocks.map(block => ({ program, block })))
+    .find(({ block }) => block.id === selectedId);
+  const detail = selected ?? currentBlock;
+  const selectedProgram = detail?.program;
+  const selectedBlock = detail?.block;
+  const structure = plannedStructure(allPrograms, year);
+  const activeCount = programList.isSuccess
+    ? allPrograms.filter(p => activeIds.has(p.id)).length : null;
   const workload = new Map(hours.data?.workload.map((total) => [total.start, total]));
   const maxMinutes = Math.max(1, ...Array.from(workload.values(), ({ minutes }) => minutes));
   const current = (week: Span) => week.start <= currentEnd && week.end >= currentStart;
@@ -108,7 +137,8 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="5">
-      <PageHeader title="Annual Training Plan" />
+      <PageHeader title="Annual plan" />
+      <Text color="fg.muted" mt="-3">{yearKey(year)} macrocycle · Visualize programs, blocks, recovery, and the year’s training focus</Text>
       <Panel gap="4">
         <Flex justify="space-between" align="center" wrap="wrap" gap="3">
           <Flex gap="2" align="center" role="group" aria-label="Year navigation">
@@ -154,6 +184,15 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
           </Button>
         </Flex>
         <Flex gap="3" align="end" wrap="wrap">
+          <Flex role="group" aria-label="Timeline scale" gap="2" wrap="wrap">
+            {(["Year", "Quarter", "Month"] as const).map(scale => (
+              <Button key={scale} size="sm" aria-pressed={scale === (month ? "Month" : quarter ? "Quarter" : "Year")}
+                variant={scale === (month ? "Month" : quarter ? "Quarter" : "Year") ? "solid" : "outline"}
+                onClick={() => setView(year, showHours, scale === "Quarter" ? (quarter || (month ? Math.ceil(month / 3) : Math.floor(today.getUTCMonth() / 3) + 1)) : 0,
+                  scale === "Month" ? (month || (quarter ? (quarter - 1) * 3 + 1 : today.getUTCMonth() + 1)) : 0)}>{scale}</Button>
+            ))}
+          </Flex>
+          <Button size="sm" colorPalette="teal" aria-expanded={creating} disabled={create.isPending} onClick={() => { create.reset(); setCreating(!creating); }}>{creating ? "Cancel" : "+ New program"}</Button>
           <FormField as="div" w={{ base: "full", sm: "16rem" }}>
             <label htmlFor="annual-timeline-zoom">Timeline zoom</label>
             <NativeSelect.Root>
@@ -195,7 +234,13 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
             </Button>
           )}
         </Flex>
+        {creating && <Panel maxW="xl">
+          <Heading as="h3" size="md">New program</Heading>
+          <ProgramForm buttonLabel="Create draft" pending={create.isPending} onSave={create.mutate}
+            error={create.isError ? errorMessage(create.error, "Unable to create program.") : undefined} />
+        </Panel>}
         <Flex gap="2" wrap="wrap">
+          <Button size="xs" variant="outline" aria-pressed={listView} onClick={() => setListView(!listView)}>{listView ? "Timeline view" : "List view"}</Button>
           <Badge colorPalette="teal">Current week</Badge>
           <Badge className="annual-recovery" variant="outline">
             Recovery week
@@ -231,25 +276,48 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
         )}
         <Box
           ref={timeline}
+          hidden={listView}
           className="annual-scroll"
           tabIndex={0}
           role="region"
           aria-label="Scrollable annual timeline"
         >
-          <Box
+          {!zoomed && <Box className="annual-macrocycle">
+            <Box className="annual-macrocycle-row annual-macrocycle-header">
+              <Text fontSize="xs" color="fg.muted">PROGRAM</Text>
+              {months.map(({date, start}) => <Button key={start} size="xs" variant="ghost" minW="0" px="0" color="fg.muted" onClick={() => setView(year, showHours, 0, date.getUTCMonth() + 1)} aria-label={`Zoom to ${formatDate(date, {month: "long"})}`}>{formatDate(date, {month: "short"}).toUpperCase()}</Button>)}
+            </Box>
+            {programs.map(program => {
+              const palette = palettes[allPrograms.indexOf(program) % palettes.length];
+              return <Box key={program.id} className="annual-macrocycle-row">
+                <Stack gap="1" minW="0">
+                  <Link asChild fontWeight="semibold" fontSize="sm"><RouterLink to={`/programs/${program.id}`}>{program.name}</RouterLink></Link>
+                  <Text fontSize="xs" color="fg.muted">{dateRange(program)}</Text>
+                </Stack>
+                {months.map(({date, start, end}) => {
+                  const covered = program.start <= end && program.end >= start;
+                  const blocks = program.blocks.filter(block => block.start <= end && block.end >= start);
+                  const recovery = blocks.some(block => block.weeks.some(week => week.recovery && week.start <= end && week.end >= start));
+                  const label = `${program.name} · ${formatDate(date, {month: "long"})}${blocks.length ? " · " + blocks.map(block => block.name).join(", ") : ""}${recovery ? " · Includes recovery" : ""}`;
+                  return covered ? <Button key={start} className="annual-macrocycle-cell" data-recovery={recovery || undefined} bg={`${palette}.muted`} color={`${palette}.fg`} title={label} aria-label={`${label}. Open month timeline`} onClick={() => { setView(year, showHours, 0, date.getUTCMonth() + 1); }} /> : <Box key={start} className="annual-macrocycle-cell" bg="bg.subtle" aria-hidden="true" />;
+                })}
+              </Box>;
+            })}
+          </Box>}
+          {(zoomed || showHours) && <Box
             className={`annual-timeline${month ? " annual-month" : quarter ? " annual-quarter" : ""}`}
             style={{ "--annual-days": columns } as CSSProperties}
           >
-            <Box className="annual-row annual-gridlines" aria-hidden="true">
+            {zoomed && <Box className="annual-row annual-gridlines" aria-hidden="true">
               {(zoomed ? weeks : months).map((span) => (
                 <Box key={span.start} gridColumn={place(span)} className="annual-divider" />
               ))}
-            </Box>
-            <Box className="annual-row annual-gridlines" aria-hidden="true">
+            </Box>}
+            {zoomed && <Box className="annual-row annual-gridlines" aria-hidden="true">
               {weeks.filter(current).map((week) => (
                 <Box key={week.start} gridColumn={place(week)} className="annual-current" />
               ))}
-            </Box>
+            </Box>}
             <Box className="annual-row annual-months">
               {months.map(({ date, ...span }) => {
                 const label = formatDate(date, { month: month ? "long" : "short" });
@@ -317,8 +385,13 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
                 })}
               </Box>
             </Box>
-            {lanes.map((lane) => (
-              <Box key={lane[0].id} className="annual-programs">
+            {zoomed && programs.map(program => {
+              const lane = [program];
+              return <Box key={program.id} className="annual-programs">
+                <Flex justify="space-between" align="center" gap="2" wrap="wrap" className="annual-program-heading">
+                  <Stack gap="0"><Text fontWeight="semibold">{program.name}</Text><Text fontSize="xs" color="fg.muted">{dateRange(program)}</Text></Stack>
+                  <Button asChild size="xs" variant="ghost"><RouterLink to={`/programs/${program.id}`}>Manage program</RouterLink></Button>
+                </Flex>
                 <Box className="annual-row">
                   {lane.map((program) => {
                     const palette = palettes[allPrograms.indexOf(program) % palettes.length];
@@ -384,19 +457,37 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
                     ),
                   )}
                 </Box>
-              </Box>
-            ))}
-          </Box>
+              </Box>;
+            })}
+          </Box>}
         </Box>
-        {selectedProgram && selectedBlock && (
-          <Stack
-            as="section"
-            aria-label="Selected block"
-            aria-live="polite"
-            gap="2"
-            borderTopWidth="1px"
-            pt="4"
-          >
+        {listView && <Stack gap="6">
+          {programs.map(program => <Box key={program.id} className="annual-list-program">
+            <Stack gap="1" pb="4">
+              <Heading as="h3" size="md"><Link asChild><RouterLink to={`/programs/${program.id}`}>{program.name}</RouterLink></Link></Heading>
+              <Text color="fg.muted" fontSize="sm">{dateRange(program)}</Text>
+            </Stack>
+            <Box className="annual-list-row annual-list-header" aria-hidden="true">
+              <Text>Training block</Text><Text>Dates</Text><Text>Recovery</Text><Text textAlign="end">Action</Text>
+            </Box>
+            {program.blocks.filter(visible).map(block => {
+              const recoveryWeeks = block.weeks.filter(w => w.recovery && visible(w)).length;
+              return <Box key={block.id} className="annual-list-row">
+                <Button variant="ghost" justifyContent="start" textAlign="start" whiteSpace="normal" h="auto" minH="10" px="0" aria-pressed={selectedBlock?.id === block.id} onClick={() => select(block.id)}>{block.name}</Button>
+                <Text fontSize="sm" color="fg.muted">{dateRange(block)}</Text>
+                <Text fontSize="sm" color="fg.muted">{recoveryWeeks} {recoveryWeeks === 1 ? "week" : "weeks"}</Text>
+                <Button asChild size="sm" variant="outline" justifySelf="end"><RouterLink to={blockEditorPath(program.id, block.id)}>Edit block</RouterLink></Button>
+              </Box>;
+            })}
+          </Box>)}
+        </Stack>}
+      </Panel>
+      <Grid templateColumns={{ base: "1fr", lg: "minmax(0, 1.5fr) minmax(0, 1fr)" }} gap="4">
+      {selectedProgram && selectedBlock ? (
+          <Panel as="section" aria-label="Selected block" aria-live="polite" gap="3">
+            <Flex align="center" gap="2" wrap="wrap"><Badge colorPalette="teal">{selected ? "Selected block" : "Current block"}</Badge>
+              {selected && <Button size="xs" variant="ghost" onClick={() => select(undefined)}>Show current block</Button>}
+            </Flex>
             <Flex justify="space-between" wrap="wrap" align="center" gap="2">
               <Heading as="h3" size="md">
                 {selectedBlock.name}
@@ -412,18 +503,23 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
             <Flex gap="2" wrap="wrap">
               <Button asChild size="sm" variant="outline">
                 <RouterLink to={blockEditorPath(selectedProgram.id, selectedBlock.id)}>
-                  Open block editor
+                  Edit block
                 </RouterLink>
               </Button>
+              <Button asChild size="sm" variant="outline"><RouterLink to={`/programs/${selectedProgram.id}`}>Manage blocks</RouterLink></Button>
               <Button asChild size="sm" variant="ghost">
                 <RouterLink to={calendarWeekPath(selectedBlock.start)}>
                   Open first calendar week
                 </RouterLink>
               </Button>
             </Flex>
-          </Stack>
-        )}
-      </Panel>
+          </Panel>
+        ) : <Panel gap="3"><Heading as="h2" size="md">Current block</Heading><Text color="fg.muted">{currentPlan.isPending || programList.isPending ? "Loading current block…" : currentPlan.isError || programList.isError ? "Unable to load the current block." : "No active training block today. Select a block to inspect its details."}</Text>{selectedId && <Button size="sm" onClick={() => select(undefined)}>Clear selection</Button>}<Button asChild size="sm" variant="outline"><RouterLink to="/programs">Manage programs</RouterLink></Button></Panel>}
+        <Panel gap="3" as="section"><Heading as="h2" size="sm">Planned structure</Heading>
+          {([["Active programs", activeCount], ["Training blocks", plan.isSuccess ? structure.blocks : null], ["Recovery weeks", plan.isSuccess ? structure.recoveryWeeks : null], ["Scheduled weeks", plan.isSuccess ? structure.weeks : null]] as const).map(([label, value]) => <Flex key={label} justify="space-between" py="2" borderBottomWidth="1px"><Text>{label}</Text><Text color="fg.muted">{value ?? "—"}</Text></Flex>)}
+          <Text fontSize="xs" color="fg.muted">Full-year totals; overlapping program weeks are counted separately.</Text>
+        </Panel>
+      </Grid>
     </Stack>
   );
 };

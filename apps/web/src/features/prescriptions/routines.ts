@@ -15,6 +15,8 @@ export const routinesApi = {
   list: (signal: AbortSignal) => apiRequest<Routine[]>(endpoint, "GET", undefined, signal),
   create: (name: string, components: PrescriptionComponent[]) =>
     apiRequest<Routine>(endpoint, "POST", { name, components }),
+  update: (id: string, name: string, components: PrescriptionComponent[]) =>
+    apiRequest<Routine>(`${endpoint}/${encodeURIComponent(id)}`, "PATCH", { name, components }),
   remove: (id: string) => apiRequest(`${endpoint}/${encodeURIComponent(id)}`, "DELETE"),
 };
 

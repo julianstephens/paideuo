@@ -1,5 +1,5 @@
 export const sessionCalendarUrl = (date: string, sessionId: string) =>
-  `/?${new URLSearchParams({ view: "week", date, session: sessionId })}`;
+  `/schedule?${new URLSearchParams({ view: "week", date, session: sessionId })}`;
 
 export const selectedCalendarSession = <Session extends { id: string }>(
   sessions: Session[] | undefined,

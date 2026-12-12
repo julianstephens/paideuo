@@ -72,6 +72,31 @@ class ScheduleStateTest {
         assertEquals("Training schedule", ScheduleState().todaySummary(null, emptyList()).dayLabel)
     }
 
+    @Test
+    fun offlineNoticeIsInformationalAndRetainsSavedWorkouts() {
+        val state = ScheduleState(workouts = listOf(rest), offline = true)
+        assertFalse(state.error)
+        assertTrue(state.unavailable)
+        assertEquals("Offline mode · Showing saved schedule.", state.notice)
+        assertTrue(state.isPrescribedRestDay)
+    }
+
+    @Test
+    fun offlineWithoutCacheDoesNotClaimAnEmptyLiveSchedule() {
+        val state = ScheduleState(offline = true)
+        assertTrue(state.unavailable)
+        assertFalse(state.error)
+        assertEquals("Offline mode · No saved workouts for this date. Connect to refresh your schedule.", state.notice)
+    }
+
+    @Test
+    fun genuineRefreshFailuresAndSuccessfulLoadsRemainDistinct() {
+        assertEquals("Showing saved schedule. Refresh failed.", ScheduleState(workouts = listOf(rest), error = true).notice)
+        assertEquals("Could not load the schedule.", ScheduleState(error = true).notice)
+        assertNull(ScheduleState().notice)
+        assertFalse(ScheduleState().unavailable)
+    }
+
     private fun openWorkout(sessionId: String, date: LocalDate) = WorkoutExecution(
         "local-$sessionId", rest.origin, rest.ownerId, sessionId, date.toString(), "{}", "rev",
         state = ExecutionState.active,

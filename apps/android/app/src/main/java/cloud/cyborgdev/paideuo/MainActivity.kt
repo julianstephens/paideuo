@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -82,6 +84,12 @@ class MainActivity : ComponentActivity() {
                     origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
                     app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
                     LogWriteJournal(app.database.logWrites(), origin),
+                    isOffline = {
+                        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+                        val network = connectivity.activeNetwork
+                        network == null || connectivity.getNetworkCapabilities(network)
+                            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true
+                    },
                 )
             }
         }

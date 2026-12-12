@@ -30,12 +30,12 @@ routerAdd("GET", "/api/paideuo/exercises/{id}/history", (event) => {
   const before = event.request.url.query().get("before") || "9999-12-31";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(before)) throw new BadRequestError("Invalid date.");
   const limitText = event.request.url.query().get("limit");
-  const limit = limitText == null ? null : Number(limitText);
+  const limit = !limitText ? null : Number(limitText);
   if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) {
     throw new BadRequestError("Choose a history page limit from 1 to 1000.");
   }
   return event.json(200, library.exerciseHistory(
-    event.app, event.auth.id, event.request.pathValue("id"), before, limit,
+    event.app, event.auth.id, event.request.pathValue("id"), before, limit, { start: event.request.url.query().get("start") || undefined, program: event.request.url.query().get("program") || undefined, block: event.request.url.query().get("block") || undefined },
   ));
 }, $apis.requireAuth("paideuo_users"));
 routerAdd("GET", "/api/paideuo/exercises/conversion/preview", (event) => {

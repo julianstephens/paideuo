@@ -1,5 +1,7 @@
 import {
   Badge,
+  Box,
+  Grid,
   Button,
   Flex,
   Heading,
@@ -14,9 +16,7 @@ import {
   Disclosure,
   FormField,
   Notice,
-  PageHeader,
   Panel,
-  ProgramStatusBadge,
 } from "../../components/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -27,6 +27,7 @@ import { ProgramScheduling } from "../calendar/ProgramScheduling";
 import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
+import { blockWeekSpans } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
   blockEditorPath,
@@ -49,7 +50,7 @@ export const ProgramPage = () => {
   ) : null;
 };
 
-const ProgramDetail = ({ id, ownerId }: { id: string; ownerId: string }) => {
+export const ProgramDetail = ({ id, ownerId, embedded = false }: { id: string; ownerId: string; embedded?: boolean }) => {
   const program = useQuery({
     queryKey: programKeys.detail(ownerId, id),
     queryFn: ({ signal }) => programsApi.get(id, signal),
@@ -58,9 +59,9 @@ const ProgramDetail = ({ id, ownerId }: { id: string; ownerId: string }) => {
 
   return (
     <Stack gap="5" align="stretch">
-      <Link asChild variant="underline" alignSelf="start">
+      {!embedded && <Link asChild variant="underline" alignSelf="start">
         <RouterLink to="/programs">All programs</RouterLink>
-      </Link>
+      </Link>}
       {program.isPending && <Notice role="status">Loading program…</Notice>}
       {program.isError && (
         <Stack align="start">
@@ -77,6 +78,10 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   const editable = isProgramEditable(program.status);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [structureOpen, setStructureOpen] = useState(false);
+  const [selectedBlockId, setSelectedBlockId] = useState<string>();
+  const selectedBlock = program.blocks.find(b => b.id === selectedBlockId) ?? program.blocks[0];
+  const spans = blockWeekSpans(program.blocks);
   const queryClient = useQueryClient();
   const sync = () => queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
   const update = useMutation({
@@ -108,71 +113,46 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
 
   return (
     <>
-      <PageHeader title={program.name} />
-      <Panel>
-        <Flex gap="2" wrap="wrap" align="center">
-          <ProgramStatusBadge status={program.status} />
-          <Badge colorPalette={program.scheduled ? "teal" : "gray"} variant="outline">
-            {program.scheduled ? "Scheduled" : "Unscheduled"}
-          </Badge>
+      <Panel gap="5" minW="0">
+        <Stack gap="2" align="start">
+          <Badge colorPalette={program.status === "active" ? "teal" : "gray"} textTransform="uppercase">{program.status} program</Badge>
+          <Heading as="h2" size="2xl">{program.name}</Heading>
+          {program.objective && <Text color="fg.muted" whiteSpace="pre-wrap">{program.objective}</Text>}
+          {program.description && <Text color="fg.muted" whiteSpace="pre-wrap">{program.description}</Text>}
+        </Stack>
+        <Flex justify="space-between" align="center" wrap="wrap" gap="3">
+          <Heading as="h3" size="lg">Training blocks</Heading>
+          {editable && <Button size="sm" variant="subtle" aria-expanded={structureOpen} onClick={() => setStructureOpen(open => !open)}>{structureOpen ? "Close structure editor" : "Edit structure"}</Button>}
         </Flex>
-        {program.objective && <Text whiteSpace="pre-wrap">{program.objective}</Text>}
-        {program.description && (
-          <Text whiteSpace="pre-wrap" color="fg.muted">
-            {program.description}
-          </Text>
-        )}
-        {editable && (
-          <Button
-            alignSelf="start"
-            variant="outline"
-            aria-expanded={editing}
-            disabled={update.isPending}
-            onClick={() => {
-              update.reset();
-              setEditing((open) => !open);
-            }}
-          >
-            {editing ? "Cancel edit" : "Edit program"}
-          </Button>
-        )}
-        {editable && editing && (
-          <Panel maxW="xl">
-            <ProgramForm
-              initial={program}
-              buttonLabel="Save changes"
-              pending={update.isPending}
-              onSave={update.mutate}
-              error={
-                update.isError
-                  ? errorMessage(update.error, "Unable to save changes. Try again.")
-                  : undefined
-              }
-            />
-          </Panel>
-        )}
-        <ProgramScheduling program={program} ownerId={ownerId} />
+        {program.blocks.length === 0 && <Notice>No blocks yet. {editable ? "Edit structure to add a block." : ""}</Notice>}
+        <Stack gap="3">
+          {spans.map(({block, start, end}, index) => (
+            <Box key={block.id} bg="bg.subtle" borderRadius="lg" p="4" borderWidth="1px" borderColor={selectedBlock?.id === block.id ? "teal.muted" : "transparent"}>
+              <Grid templateColumns={{base: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr) auto"}} alignItems="start" gap="3">
+                <Badge colorPalette="teal" borderRadius="full" px="3" py="1">{String(index + 1).padStart(2, "0")}</Badge>
+                <Stack gap="1" minW="0">
+                  <Button variant="plain" size="sm" h="auto" minH="0" px="0" justifyContent="start" whiteSpace="normal" textAlign="start" aria-pressed={selectedBlock?.id === block.id} onClick={() => setSelectedBlockId(block.id)}>{block.name}</Button>
+                  {block.objective && <Text fontSize="xs" color="fg.muted">{block.objective}</Text>}
+                </Stack>
+                <Link asChild color="teal.fg" fontSize="sm" gridColumn={{base: "2", sm: "auto"}}><RouterLink to={blockEditorPath(program.id, block.id)}>{start === end ? `Week ${start}` : `Weeks ${start}–${end}`}</RouterLink></Link>
+              </Grid>
+            </Box>
+          ))}
+        </Stack>
+        <Flex gap="3" wrap="wrap" align="start">
+          {selectedBlock && <Button asChild colorPalette="teal"><RouterLink to={blockEditorPath(program.id, selectedBlock.id)}>Open week editor</RouterLink></Button>}
+          <ProgramScheduling program={program} ownerId={ownerId} />
+        </Flex>
         <ProgramActions program={program} ownerId={ownerId} onDetailPage />
       </Panel>
-      {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
-      <ProgramTargets ownerId={ownerId} program={program} />
-      <SavedReviews ownerId={ownerId} programId={program.id} />
-      <Stack gap="3">
-        <Flex justify="space-between" align="center" wrap="wrap" gap="3">
-          <Heading as="h2">Blocks</Heading>
-          {editable && (
-            <Button
-              variant={adding ? "outline" : "solid"}
-              aria-expanded={adding}
-              disabled={add.isPending || reorder.isPending}
-              onClick={() => {
-                add.reset();
-                setAdding((open) => !open);
-              }}
-            >
-              {adding ? "Cancel block" : "Add block"}
-            </Button>
-          )}
+      {editable && <Box hidden={!structureOpen}>
+      <Panel gap="4">
+        <Heading as="h3" size="md">Edit structure</Heading>
+        <Button alignSelf="start" size="sm" variant="outline" aria-expanded={editing} disabled={update.isPending} onClick={() => { update.reset(); setEditing(open => !open); }}>{editing ? "Cancel edit" : "Edit program"}</Button>
+        {editing && <ProgramForm initial={program} buttonLabel="Save changes" pending={update.isPending} onSave={update.mutate} error={update.isError ? errorMessage(update.error, "Unable to save changes. Try again.") : undefined} />}
+        <Flex justify="space-between" align="center" gap="3" wrap="wrap">
+          <Heading as="h4" size="sm">Block order and layout</Heading>
+          <Button size="sm" variant={adding ? "outline" : "solid"} aria-expanded={adding} disabled={add.isPending || reorder.isPending} onClick={() => { add.reset(); setAdding(open => !open); }}>{adding ? "Cancel block" : "Add block"}</Button>
         </Flex>
         {editable && adding && (
           <Panel maxW="xl">
@@ -239,7 +219,13 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
             ))}
           </Stack>
         )}
-      </Stack>
+      </Panel>
+      </Box>}
+      <Disclosure label="Program analysis and nutrition">
+        {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
+        <ProgramTargets ownerId={ownerId} program={program} />
+        <SavedReviews ownerId={ownerId} programId={program.id} />
+      </Disclosure>
     </>
   );
 };
