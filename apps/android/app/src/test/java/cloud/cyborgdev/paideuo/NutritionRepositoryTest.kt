@@ -184,5 +184,36 @@ class NutritionRepositoryTest {
         assertFalse(draft.copy(date = "2026-03-08", consumptionTime = "02:30", entryTimezone = zone.id).validTime)
     }
 
+    @Test
+    fun oneOffFoodUsesInlineSnapshotWithoutBankId() {
+        val now = OffsetDateTime.parse("2026-12-09T11:30:00-05:00")
+        val zone = ZoneId.of("America/New_York")
+        val inline = MealFood("Lunch bowl", "One bowl", macros = mapOf("protein" to 25.0, "fat" to 0.0),
+            servingSize = 1.0, servingUnit = "bowl")
+        val draft = MealDraft(date.toString(), food = inline, quantity = "2", consumptionTime = "08:15")
+        for (kind in MealKind.entries) {
+            val restored = apiJson.decodeFromString<MealDraft>(apiJson.encodeToString(draft.copy(kind = kind)))
+            val data = restored.body("op", "external", now, zone).getValue("data").jsonObject
+            val source = data.getValue("source").jsonObject
+            assertEquals("inline", source.string("kind"))
+            assertFalse(source.containsKey("foodId"))
+            val snapshot = source.getValue("food").jsonObject
+            assertEquals("Lunch bowl", snapshot.string("title"))
+            assertEquals("bowl", snapshot.getValue("serving").jsonObject.string("unit"))
+            assertFalse(snapshot.getValue("macros").jsonObject.containsKey("calories"))
+            assertTrue(snapshot.getValue("macros").jsonObject.containsKey("fat"))
+            assertEquals("2", data.getValue("quantity").toString())
+            if (kind == MealKind.Logged) assertEquals("2026-12-09T08:15:00-05:00", data.string("consumedAt"))
+            else assertFalse(data.containsKey("consumedAt"))
+        }
+        assertFalse(draft.copy(food = inline.copy(title = "")).valid)
+        assertFalse(draft.copy(food = inline.copy(servingSize = -1.0)).valid)
+        assertFalse(draft.copy(food = inline.copy(macros = mapOf("protein" to -1.0))).valid)
+        val edit = draft.copy(entryId = "existing").body("edit", "unused", now, zone).getValue("data").jsonObject
+        assertFalse(edit.containsKey("source"))
+        val linked = draft.copy(plannedId = "planned").body("eat", "external", now, zone).getValue("data").jsonObject
+        assertEquals("planned", linked.getValue("source").jsonObject.string("kind"))
+    }
+
     private fun database(name: String) = Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build()
 }
