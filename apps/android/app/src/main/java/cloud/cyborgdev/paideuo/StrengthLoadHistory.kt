@@ -56,3 +56,7 @@ internal data class LastStrengthLoad(
 internal fun distinctRecordedLoads(sets: List<StrengthSet>): List<String> = sets.mapNotNull { set ->
     set.load?.let { "${it.targetNumber()} ${set.unit.orEmpty()}".trim() }
 }.distinct()
+
+/** Linked definitions are authoritative; legacy components need an explicit load target. */
+internal fun showStrengthLoadHistory(exerciseId: String?, isLoaded: Boolean?, hasPrescribedLoad: Boolean): Boolean =
+    if (exerciseId != null) isLoaded == true else hasPrescribedLoad
