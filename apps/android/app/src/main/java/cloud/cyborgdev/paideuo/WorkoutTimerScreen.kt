@@ -283,6 +283,14 @@ internal fun WorkoutTimerScreen(
         }
     }
 
+    if (measurement != null) {
+        BackHandler(enabled = !busy, onBack = dismissMeasurement)
+        MeasurementScreen(measurement, busy, action?.error, observationDraft, onObservationDraft, dismissMeasurement) { payload ->
+            planner.saveMeasurement(execution, measurement.eventId, payload)
+        }
+        return
+    }
+
     if (showFocusMode && component?.explicitTimer == true &&
         progress.component(position).status == ComponentStatus.Pending
     ) {
@@ -296,9 +304,6 @@ internal fun WorkoutTimerScreen(
             active = active,
             busy = busy,
             error = action?.error,
-            observation = measurement,
-            observationDraft = observationDraft,
-            onObservationDraft = onObservationDraft,
             captured = captured,
             outstanding = outstanding,
             onMinimize = { showFocusMode = false },
@@ -311,24 +316,12 @@ internal fun WorkoutTimerScreen(
             },
             onStop = { planner.stopComponent(execution, position) },
             onComplete = { planner.completeComponent(execution, position) },
-            onDismissCue = dismissMeasurement,
-            onSaveCue = { payload ->
-                measurement?.let { planner.saveMeasurement(execution, it.eventId, payload) }
-            },
             onHistory = { showObservationHistory = true },
             onEnterObservation = enterObservation,
             canEnterObservation = manualCue != null,
             onSaveBenchmark = { benchmark, done -> planner.saveBenchmark(execution, position, benchmark, done) },
             onSaveActual = { actual, done -> planner.updateComponent(execution, position, actual, done) },
         )
-        return
-    }
-
-    if (measurement != null) {
-        BackHandler(enabled = !busy, onBack = dismissMeasurement)
-        MeasurementScreen(measurement, busy, action?.error, observationDraft, onObservationDraft, dismissMeasurement) { payload ->
-            planner.saveMeasurement(execution, measurement.eventId, payload)
-        }
         return
     }
 
