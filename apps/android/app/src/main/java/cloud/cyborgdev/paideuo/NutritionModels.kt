@@ -33,7 +33,15 @@ internal data class MealFood(
     val serving: String,
     val bankId: String? = null,
     val macros: Map<String, Double> = emptyMap(),
-)
+    val servingSize: Double = 1.0,
+    val servingUnit: String = "serving",
+) {
+    val validInline get() = title.isNotBlank() && title.trim().length <= 200 &&
+        serving.isNotBlank() && serving.trim().length <= 200 &&
+        servingUnit.isNotBlank() && servingUnit.trim().length <= 100 &&
+        servingSize.isFinite() && servingSize in 0.0..1000.0 &&
+        macros.all { (key, value) -> NutritionMacro.entries.any { it.key == key } && value.isFinite() && value in 0.0..1_000_000.0 }
+}
 
 internal data class MealEntry(
     val id: String,
@@ -94,7 +102,8 @@ internal data class MealDraft(
     }
     val validTime get() = kind != MealKind.Logged || runCatching { consumptionTimestamp(ZoneId.systemDefault()) }.isSuccess
     val servingCount get() = nutritionDecimal(quantity, 1000)
-    val valid get() = validTime && food != null && servingCount != null && meal.trim().length <= 100 &&
+    val valid get() = validTime && food != null &&
+        (entryId != null || plannedId != null || food.bankId != null || food.validInline) && servingCount != null && meal.trim().length <= 100 &&
         overrides.values.all { it == null || nutritionDecimal(it, 1_000_000) != null }
 
     fun body(operationId: String, externalId: String, now: OffsetDateTime, zone: ZoneId): JsonObject {
@@ -114,10 +123,28 @@ internal data class MealDraft(
                 })
                 if (entryId == null) {
                     put("source", buildJsonObject {
-                        if (plannedId == null) {
-                            put("kind", "bank")
-                            put("foodId", checkNotNull(food?.bankId))
-                        } else put("kind", "planned")
+                        when {
+                            plannedId != null -> put("kind", "planned")
+                            food?.bankId != null -> {
+                                put("kind", "bank")
+                                put("foodId", food.bankId)
+                            }
+                            else -> {
+                                val inline = checkNotNull(food)
+                                put("kind", "inline")
+                                put("food", buildJsonObject {
+                                    put("title", inline.title.trim())
+                                    put("serving", buildJsonObject {
+                                        put("description", inline.serving.trim())
+                                        put("size", inline.servingSize)
+                                        put("unit", inline.servingUnit.trim())
+                                    })
+                                    put("macros", buildJsonObject {
+                                        inline.macros.forEach { (key, value) -> put(key, value) }
+                                    })
+                                })
+                            }
+                        }
                     })
                     if (plannedId != null) put("plannedId", plannedId)
                     else {
