@@ -17,7 +17,7 @@ const latestLoggedLoad = (results, exerciseName, excludeSessionId = null, exerci
     if (!Array.isArray(components)) continue;
     const component = components.find((item) => item.key === row.componentKey);
     if (!component ||
-        (exerciseId ? component.exerciseId !== exerciseId : canonicalExercise(component.name) !== target)) continue;
+        (exerciseId ? component.exerciseId !== exerciseId : component.exerciseId || canonicalExercise(component.name) !== target)) continue;
     // Prefer the last captured set, then its ordinal for legacy entries without timestamps.
     const sets = Array.isArray(row.strengthSets) ? row.strengthSets : [];
     const performed = sets.filter((set) =>
