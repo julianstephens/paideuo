@@ -163,7 +163,7 @@ class WorkoutTimerService : Service() {
                     !current.execution.isExpired(firedAt) &&
                     current.execution.elapsedAt(firedAt) - deadline in 0..CUE_GRACE_MS
                 ) {
-                    val observation = current.observationAt(deadline)
+                    val observation = current.observationAt(deadline, firedAt)
                     if (observation != null) {
                         val saved = app.executions.measurementIds(target.account, target.id).first()
                         if (observation.eventId !in saved) publishObservation(target, observation)
@@ -209,6 +209,7 @@ class WorkoutTimerService : Service() {
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_REMINDER)
+            .addExtras(android.os.Bundle().apply { putString(WORKOUT_OBSERVATION_ID, observation.eventId) })
             .setAutoCancel(true)
             .build())
     }
