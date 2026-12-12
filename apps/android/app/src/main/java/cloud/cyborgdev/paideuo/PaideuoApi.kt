@@ -36,6 +36,9 @@ interface PaideuoApi {
     @POST("api/collections/paideuo_users/auth-refresh")
     suspend fun refresh(@Header("Authorization") token: String): AuthResponse
 
+    @GET("api/paideuo/exercises/{id}")
+    suspend fun exerciseDefinition(@Header("Authorization") token: String, @Path("id") id: String): JsonObject
+
     @GET("api/paideuo/exercises/{id}/history")
     suspend fun exerciseLoadHistory(
         @Header("Authorization") token: String,
