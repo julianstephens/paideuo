@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
-import kotlinx.serialization.json.JsonObject
 
 /** Pure projection of the existing Room-backed section clock. Does not advance or store a timer. */
 internal data class FocusClock(
@@ -91,9 +90,6 @@ internal fun TimedComponentFocusScreen(
     active: Boolean,
     busy: Boolean,
     error: String?,
-    observation: MeasurementPrompt?,
-    observationDraft: ObservationDraft,
-    onObservationDraft: (ObservationDraft) -> Unit,
     captured: Int,
     outstanding: Int,
     onMinimize: () -> Unit,
@@ -102,8 +98,6 @@ internal fun TimedComponentFocusScreen(
     onResume: () -> Unit,
     onStop: () -> Unit,
     onComplete: () -> Unit,
-    onDismissCue: () -> Unit,
-    onSaveCue: (JsonObject) -> Unit,
     onHistory: () -> Unit,
     onEnterObservation: () -> Unit,
     canEnterObservation: Boolean,
@@ -141,19 +135,6 @@ internal fun TimedComponentFocusScreen(
                 Text(clock.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 clock.progress?.let { fraction -> PaideuoProgress({ fraction }) }
             }
-            if (observation != null) {
-                PaideuoPanel {
-                    PaideuoStatus("Measurement cue")
-                    Text("Log observation", style = MaterialTheme.typography.titleLarge)
-                    val context = listOfNotNull(
-                        observation.cue.bout?.let { "Bout $it" },
-                        observation.cue.minute?.let { "Minute $it" },
-                        formatSeconds(observation.elapsedSeconds),
-                    ).joinToString(" · ")
-                    Text(context, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                WorkoutObservationEntry(observation, busy, error, observationDraft, onObservationDraft, onSaveCue)
-            } else {
                 if (component.instructions.isNotBlank()) PaideuoPanel(bordered = false) {
                     Text("Instructions", style = MaterialTheme.typography.titleMedium)
                     Text(component.instructions,
@@ -205,7 +186,6 @@ internal fun TimedComponentFocusScreen(
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
@@ -214,17 +194,6 @@ internal fun TimedComponentFocusScreen(
                 !active -> {
                     WorkoutPrimaryButton("Resume workout", enabled = !busy,
                         icon = PaideuoIcon.Play, onClick = onResume)
-                    if (observation != null) {
-                        WorkoutSecondaryButton("Dismiss cue", enabled = !busy, onClick = onDismissCue)
-                    }
-                }
-                observation != null -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkoutSecondaryButton("Pause workout", enabled = !busy,
-                            modifier = Modifier.weight(1f), icon = PaideuoIcon.Pause, onClick = onPause)
-                        WorkoutSecondaryButton("Dismiss cue", enabled = !busy,
-                            modifier = Modifier.weight(1f), onClick = onDismissCue)
-                    }
                 }
                 sectionMs == null -> WorkoutPrimaryButton("Start timer", enabled = !busy,
                     icon = PaideuoIcon.Play, onClick = onStart)
