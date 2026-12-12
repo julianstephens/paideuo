@@ -37,6 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -64,6 +68,7 @@ internal fun MealFormScreen(
     }
     val operationId = rememberSaveable { UUID.randomUUID().toString() }
     var choosingFood by rememberSaveable { mutableStateOf(false) }
+    var choosingInline by rememberSaveable { mutableStateOf(false) }
     var attempts by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     val draft = remember(stored) { stored?.let { apiJson.decodeFromString<MealDraft>(it) } }
@@ -115,7 +120,7 @@ internal fun MealFormScreen(
                         it.plannedId != null -> "Log eaten"
                         else -> "Log ${it.meal.lowercase().ifBlank { "food" }}"
                     }
-                    WorkoutPrimaryButton(label, it.valid && !save.busy, PaideuoIcon.Check) {
+                    WorkoutPrimaryButton(label, it.valid && !save.busy && !choosingFood && !choosingInline, PaideuoIcon.Check) {
                         controller.submit(it, id.takeIf { action == MealFormAction.Review }, operationId, onSaved)
                     }
                 }
@@ -152,17 +157,35 @@ internal fun MealFormScreen(
                         }
                     }
                     MealLabelPicker(draft.meal, enabled = !save.busy) { edit(draft.copy(meal = it)) }
+                    if (draft.kind == MealKind.Logged) {
+                        MealConsumptionTime(draft, !save.busy) { edit(draft.copy(consumptionTime = it)) }
+                    }
                     if (draft.entryId == null && draft.plannedId == null) {
-                        if (draft.food == null || choosingFood) {
-                            MealFoodPicker(controller, enabled = !save.busy) {
-                                edit(draft.copy(food = it))
-                                choosingFood = false
+                        if (draft.food == null || choosingFood || choosingInline) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { choosingInline = false; choosingFood = true }, enabled = !save.busy && choosingInline) { Text("Food bank") }
+                                OutlinedButton(onClick = { choosingInline = true; choosingFood = true }, enabled = !save.busy && !choosingInline) { Text("One-off food") }
+                            }
+                            if (choosingInline) {
+                                InlineMealFoodForm(draft.food?.takeIf { it.bankId == null }, !save.busy) {
+                                    edit(draft.copy(food = it))
+                                    choosingInline = false
+                                    choosingFood = false
+                                }
+                            } else {
+                                MealFoodPicker(controller, enabled = !save.busy) {
+                                    edit(draft.copy(food = it))
+                                    choosingFood = false
+                                }
                             }
                         } else {
-                            TextButton(onClick = { choosingFood = true }, enabled = !save.busy) { Text("Change food") }
+                            TextButton(onClick = {
+                                choosingFood = true
+                                choosingInline = draft.food?.bankId == null
+                            }, enabled = !save.busy) { Text(if (draft.food?.bankId == null) "Edit one-off food" else "Change food") }
                         }
                     }
-                    draft.food?.let { food ->
+                    if (!choosingFood && !choosingInline) draft.food?.let { food ->
                         SelectedMeal(food, draft, !save.busy, edit)
                     }
                     save.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -327,6 +350,84 @@ private fun SelectedMeal(food: MealFood, draft: MealDraft, enabled: Boolean, edi
                 TextButton(onClick = { edit(draft.copy(overrides = draft.overrides + (key to null))) },
                     enabled = enabled && !unknown) { Text("Mark unknown") }
             }
+        }
+    }
+}
+
+@Composable
+private fun MealConsumptionTime(draft: MealDraft, enabled: Boolean, onChange: (String) -> Unit) {
+    val context = LocalContext.current
+    val zone = draft.entryTimezone?.let(ZoneId::of) ?: ZoneId.systemDefault()
+    val selected = draft.consumptionTime?.takeIf { it.isNotEmpty() }?.let(LocalTime::parse)
+    Text("Time eaten (optional)", style = MaterialTheme.typography.labelMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(
+            onClick = {
+                val initial = selected ?: LocalTime.now(zone)
+                TimePickerDialog(context, { _, hour, minute ->
+                    onChange(LocalTime.of(hour, minute).toString())
+                }, initial.hour, initial.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
+            },
+            enabled = enabled, modifier = Modifier.weight(1f),
+        ) {
+            Text(selected?.format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+                ?: if (draft.consumptionTime == null && draft.entryId == null && draft.plannedId == null &&
+                    draft.date == LocalDate.now(zone).toString()) "Current time on save" else "Choose time")
+        }
+        TextButton(onClick = { onChange("") }, enabled = enabled && draft.consumptionTime != "") { Text("Clear") }
+    }
+    Text(zone.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!draft.validTime) Text("Choose a valid local time. This time may be skipped by daylight saving.",
+        color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun InlineMealFoodForm(initial: MealFood?, enabled: Boolean, onSelected: (MealFood) -> Unit) {
+    var title by rememberSaveable { mutableStateOf(initial?.title.orEmpty()) }
+    var serving by rememberSaveable { mutableStateOf(initial?.serving ?: "1 serving") }
+    var size by rememberSaveable { mutableStateOf(initial?.servingSize?.let(::nutritionInput) ?: "1") }
+    var unit by rememberSaveable { mutableStateOf(initial?.servingUnit ?: "serving") }
+    var calories by rememberSaveable { mutableStateOf(initial?.macros?.get("calories")?.let(::nutritionInput).orEmpty()) }
+    var protein by rememberSaveable { mutableStateOf(initial?.macros?.get("protein")?.let(::nutritionInput).orEmpty()) }
+    var carbs by rememberSaveable { mutableStateOf(initial?.macros?.get("carbohydrate")?.let(::nutritionInput).orEmpty()) }
+    var fat by rememberSaveable { mutableStateOf(initial?.macros?.get("fat")?.let(::nutritionInput).orEmpty()) }
+    val values = listOf(calories, protein, carbs, fat)
+    val amounts = NutritionMacro.entries.zip(values).mapNotNull { (macro, value) ->
+        nutritionDecimal(value, 1_000_000)?.let { macro.key to it.toDouble() }
+    }.toMap()
+    val food = MealFood(title.trim(), serving.trim(), macros = amounts,
+        servingSize = nutritionDecimal(size, 1000)?.toDouble() ?: -1.0, servingUnit = unit.trim())
+    PaideuoPanel {
+        Text("One-off food", style = MaterialTheme.typography.titleLarge)
+        Text("Saved with this entry only, not added to the food bank.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(title, { title = it.take(200) }, label = { Text("Food name") },
+            enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(serving, { serving = it.take(200) }, label = { Text("Serving description") },
+            enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(size, { size = it.take(12) }, label = { Text("Serving size") },
+            enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            isError = nutritionDecimal(size, 1000) == null)
+        OutlinedTextField(unit, { unit = it.take(100) }, label = { Text("Serving unit") },
+            enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text("Macros per serving", style = MaterialTheme.typography.titleMedium)
+        Text("Leave unknown amounts blank.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        NutritionMacro.entries.forEachIndexed { index, macro ->
+            OutlinedTextField(values[index], { value ->
+                when (macro) {
+                    NutritionMacro.Calories -> calories = value.take(14)
+                    NutritionMacro.Protein -> protein = value.take(14)
+                    NutritionMacro.Carbs -> carbs = value.take(14)
+                    NutritionMacro.Fat -> fat = value.take(14)
+                }
+            }, label = { Text("${macro.label} (${macro.unit})") },
+                enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                isError = values[index].isNotBlank() && nutritionDecimal(values[index], 1_000_000) == null)
+        }
+        WorkoutSecondaryButton("Use one-off food", enabled = enabled && food.validInline &&
+            values.all { it.isBlank() || nutritionDecimal(it, 1_000_000) != null }) {
+            onSelected(food)
         }
     }
 }

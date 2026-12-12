@@ -66,6 +66,8 @@ internal fun WorkoutTimerScreen(
     action: ExecutionActionState?,
     planner: PlannerViewModel,
     onBack: () -> Unit,
+    requestedObservation: String? = null,
+    onObservationOpened: () -> Unit = {},
 ) {
     val active = execution.state == ExecutionState.active
     val busy = action?.busy == true
@@ -210,6 +212,23 @@ internal fun WorkoutTimerScreen(
         }
     }
 
+    LaunchedEffect(requestedObservation, opportunities, savedIds) {
+        val requested = requestedObservation ?: return@LaunchedEffect
+        val saved = savedIds ?: return@LaunchedEffect
+        if (requested in saved) {
+            onObservationOpened()
+        } else {
+            val match = opportunities.firstOrNull { it.eventId == requested }
+            if (match != null) {
+                overview = false
+                showObservationHistory = false
+                prompt = null
+                manualPrompt = match
+                onObservationOpened()
+            }
+        }
+    }
+
     if (overview) {
         val close = {
             overview = false
@@ -272,8 +291,16 @@ internal fun WorkoutTimerScreen(
     val onObservationDraft: (ObservationDraft) -> Unit = {
         observationDraftJson = apiJson.encodeToString(it)
     }
+    val observationContext = LocalContext.current
     val dismissMeasurement = {
-        measurement?.let { dismissed = ArrayList(dismissed + it.eventId) }
+        measurement?.let {
+            dismissed = ArrayList(dismissed + it.eventId)
+            val manager = observationContext.getSystemService(android.app.NotificationManager::class.java)
+            if (manager.activeNotifications.any { notification ->
+                    notification.id == WorkoutTimerService.OBSERVATION_NOTIFICATION &&
+                        notification.notification.extras.getString(WORKOUT_OBSERVATION_ID) == it.eventId
+                }) manager.cancel(WorkoutTimerService.OBSERVATION_NOTIFICATION)
+        }
         prompt = null
         manualPrompt = null
     }
@@ -281,6 +308,14 @@ internal fun WorkoutTimerScreen(
         if (measurement != null && savedIds?.contains(measurement.eventId) == true) {
             dismissMeasurement()
         }
+    }
+
+    if (measurement != null) {
+        BackHandler(enabled = !busy, onBack = dismissMeasurement)
+        MeasurementScreen(measurement, busy, action?.error, observationDraft, onObservationDraft, dismissMeasurement) { payload ->
+            planner.saveMeasurement(execution, measurement.eventId, payload)
+        }
+        return
     }
 
     if (showFocusMode && component?.explicitTimer == true &&
@@ -296,9 +331,6 @@ internal fun WorkoutTimerScreen(
             active = active,
             busy = busy,
             error = action?.error,
-            observation = measurement,
-            observationDraft = observationDraft,
-            onObservationDraft = onObservationDraft,
             captured = captured,
             outstanding = outstanding,
             onMinimize = { showFocusMode = false },
@@ -311,24 +343,12 @@ internal fun WorkoutTimerScreen(
             },
             onStop = { planner.stopComponent(execution, position) },
             onComplete = { planner.completeComponent(execution, position) },
-            onDismissCue = dismissMeasurement,
-            onSaveCue = { payload ->
-                measurement?.let { planner.saveMeasurement(execution, it.eventId, payload) }
-            },
             onHistory = { showObservationHistory = true },
             onEnterObservation = enterObservation,
             canEnterObservation = manualCue != null,
             onSaveBenchmark = { benchmark, done -> planner.saveBenchmark(execution, position, benchmark, done) },
             onSaveActual = { actual, done -> planner.updateComponent(execution, position, actual, done) },
         )
-        return
-    }
-
-    if (measurement != null) {
-        BackHandler(enabled = !busy, onBack = dismissMeasurement)
-        MeasurementScreen(measurement, busy, action?.error, observationDraft, onObservationDraft, dismissMeasurement) { payload ->
-            planner.saveMeasurement(execution, measurement.eventId, payload)
-        }
         return
     }
 

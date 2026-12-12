@@ -25,10 +25,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal const val OPEN_WORKOUT_TIMER = "cloud.cyborgdev.paideuo.OPEN_WORKOUT_TIMER"
 internal const val WORKOUT_EXECUTION_ID = "execution-id"
+internal const val WORKOUT_OBSERVATION_ID = "observation-id"
 
 class WorkoutTimerService : Service() {
     private val app get() = application as PaideuoApplication
@@ -61,6 +63,7 @@ class WorkoutTimerService : Service() {
         val next = Target(account, id)
         if (target == next) return START_NOT_STICKY
         tracking?.cancel()
+        clearObservation()
         target = next
         publish(next, null)
         tracking = scope.launch {
@@ -160,6 +163,11 @@ class WorkoutTimerService : Service() {
                     !current.execution.isExpired(firedAt) &&
                     current.execution.elapsedAt(firedAt) - deadline in 0..CUE_GRACE_MS
                 ) {
+                    val observation = current.observationAt(deadline, firedAt)
+                    if (observation != null) {
+                        val saved = app.executions.measurementIds(target.account, target.id).first()
+                        if (observation.eventId !in saved) publishObservation(target, observation)
+                    }
                     playCue(target.account.ownerId)
                 }
             } finally {
@@ -168,6 +176,46 @@ class WorkoutTimerService : Service() {
         }
         val untilExpiry = current.execution.remainingActiveMs(app.executions.now())
         if (untilExpiry > 0) delay(untilExpiry)
+    }
+
+    private fun publishObservation(target: Target, observation: MeasurementPrompt) {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        manager.createNotificationChannel(NotificationChannel(
+            OBSERVATION_CHANNEL, "Workout observations", NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            // Existing account-specific cue sound/vibration is delivered separately.
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        })
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java)
+                .setAction(OPEN_WORKOUT_TIMER)
+                .setData(Uri.fromParts("paideuo-workout", target.id, null))
+                .putExtra(WORKOUT_OBSERVATION_ID, observation.eventId)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val detail = listOfNotNull(observation.cue.bout?.let { "Interval $it" },
+            observation.cue.minute?.let { "Minute $it" }, formatSeconds(observation.elapsedSeconds)).joinToString(" · ")
+        manager.notify(OBSERVATION_NOTIFICATION, Notification.Builder(this, OBSERVATION_CHANNEL)
+            .setSmallIcon(R.drawable.ic_clock)
+            .setContentTitle("Log observation")
+            .setContentText("${observation.componentName} · $detail")
+            .setContentIntent(open)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .addExtras(android.os.Bundle().apply { putString(WORKOUT_OBSERVATION_ID, observation.eventId) })
+            .setAutoCancel(true)
+            .build())
+    }
+
+    private fun clearObservation() {
+        getSystemService(NotificationManager::class.java).cancel(OBSERVATION_NOTIFICATION)
     }
 
     @Suppress("DEPRECATION")
@@ -195,12 +243,14 @@ class WorkoutTimerService : Service() {
 
     private fun stopWorkout() {
         target = null
+        clearObservation()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         scope.cancel()
+        clearObservation()
         pauseAction?.cancel()
         tone?.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -210,6 +260,8 @@ class WorkoutTimerService : Service() {
     companion object {
         private const val CHANNEL = "active-workout"
         private const val NOTIFICATION = 1
+        private const val OBSERVATION_CHANNEL = "workout-observations"
+        internal const val OBSERVATION_NOTIFICATION = 21
         private const val PAUSE = "pause-workout"
         private const val OWNER = "workout-owner"
         private const val ACTIVE_GENERATION = "active-generation"

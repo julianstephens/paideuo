@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private var notificationWorkout by mutableStateOf<String?>(null)
+    private var notificationObservation by mutableStateOf<String?>(null)
     private var notificationCheckIn by mutableStateOf(false)
 
     private val planner by viewModels<PlannerViewModel> {
@@ -99,6 +100,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         notificationWorkout = if (savedInstanceState == null) workoutFrom(intent)
             else savedInstanceState.getString(WORKOUT_EXECUTION_ID)
+        notificationObservation = if (savedInstanceState == null) intent.getStringExtra(WORKOUT_OBSERVATION_ID)
+            else savedInstanceState.getString(WORKOUT_OBSERVATION_ID)
         notificationCheckIn = if (savedInstanceState == null) intent.action == OPEN_DAILY_CHECK_IN
             else savedInstanceState.getBoolean(OPEN_DAILY_CHECK_IN, false)
         enableEdgeToEdge(
@@ -108,9 +111,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             PaideuoTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Planner(planner, notificationWorkout, notificationCheckIn,
+                    Planner(planner, notificationWorkout, notificationObservation, notificationCheckIn,
                         onNotificationOpened = {
                             notificationWorkout = null
+                            notificationObservation = null
                             notificationCheckIn = false
                         })
                 }
@@ -121,12 +125,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         notificationWorkout = workoutFrom(intent)
+        notificationObservation = intent.getStringExtra(WORKOUT_OBSERVATION_ID)
         notificationCheckIn = intent.action == OPEN_DAILY_CHECK_IN
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(WORKOUT_EXECUTION_ID, notificationWorkout)
+        outState.putString(WORKOUT_OBSERVATION_ID, notificationObservation)
         outState.putBoolean(OPEN_DAILY_CHECK_IN, notificationCheckIn)
     }
 
@@ -136,7 +142,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Planner(
-    planner: PlannerViewModel, notificationWorkout: String?,
+    planner: PlannerViewModel, notificationWorkout: String?, notificationObservation: String?,
     notificationCheckIn: Boolean, onNotificationOpened: () -> Unit,
 ) {
     val session by planner.session.collectAsStateWithLifecycle()
@@ -160,7 +166,7 @@ private fun Planner(
             }
             is SessionState.SignedOut -> SignIn(auth, planner::signIn)
             is SessionState.SignedIn -> key(auth.navigationId) {
-                Train(planner, auth.ownerId, notificationWorkout, notificationCheckIn, onNotificationOpened)
+                Train(planner, auth.ownerId, notificationWorkout, notificationObservation, notificationCheckIn, onNotificationOpened)
             }
         }
     }
@@ -171,6 +177,7 @@ private fun Train(
     planner: PlannerViewModel,
     ownerId: String,
     notificationWorkout: String?,
+    notificationObservation: String?,
     notificationCheckIn: Boolean,
     onNotificationOpened: () -> Unit,
 ) {
@@ -201,11 +208,12 @@ private fun Train(
         }
     }
 
-    LaunchedEffect(ownerId, notificationWorkout) {
+    LaunchedEffect(ownerId, notificationWorkout, notificationObservation) {
         val requested = notificationWorkout ?: return@LaunchedEffect
         val workout = unfinishedFlow.first()
         if (workout?.id == requested && workout.state in listOf(ExecutionState.active, ExecutionState.paused)) {
             nav.openTrainWorkout(workout.scheduledDate, workout.sessionId, resume = true)
+            nav.currentBackStackEntry?.savedStateHandle?.set(WORKOUT_OBSERVATION_ID, notificationObservation)
         }
         onNotificationOpened()
     }
@@ -381,7 +389,10 @@ private fun Train(
                             onHealthConnect = { showHeartImport = true })
                     } else if (showExecution && current != null && current.state != ExecutionState.ready) {
                         BackHandler(onBack = closeExecution)
-                        WorkoutTimerScreen(current, currentAction, planner, closeExecution)
+                        val requestedObservation by entry.savedStateHandle.getStateFlow<String?>(WORKOUT_OBSERVATION_ID, null).collectAsStateWithLifecycle()
+                        WorkoutTimerScreen(current, currentAction, planner, closeExecution,
+                            requestedObservation = requestedObservation,
+                            onObservationOpened = { entry.savedStateHandle[WORKOUT_OBSERVATION_ID] = null })
                     } else {
                         Workout(
                             workout = workout,

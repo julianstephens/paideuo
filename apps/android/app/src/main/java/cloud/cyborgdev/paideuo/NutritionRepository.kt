@@ -177,13 +177,13 @@ private fun JsonObject.asMealEntry(kind: MealKind): MealEntry {
             val entry = apiJson.decodeFromJsonElement<NutritionPlannedGetResponse>(this)
             val value = entry.data
             MealEntry(entry.id, kind, value.date, value.snapshot.asMealFood(), value.quantity, value.meal, overrides,
-                canceled = value.canceled == true, order = value.order ?: 0)
+                canceled = value.canceled == true, order = value.order ?: 0, timezone = value.timezone)
         }
         MealKind.Logged -> {
             val entry = apiJson.decodeFromJsonElement<NutritionConsumedGetResponse>(this)
             val value = entry.data
             MealEntry(entry.id, kind, value.date, value.snapshot.asMealFood(), value.quantity, value.meal, overrides,
-                plannedId = value.plannedId, consumedAt = value.consumedAt)
+                plannedId = value.plannedId, consumedAt = value.consumedAt, timezone = value.timezone)
         }
     }
 }

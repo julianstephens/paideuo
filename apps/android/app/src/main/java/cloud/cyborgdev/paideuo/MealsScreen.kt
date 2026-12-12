@@ -132,7 +132,7 @@ internal fun MealsScreen(
                         Text(meal ?: "Unassigned", style = MaterialTheme.typography.titleMedium)
                     }
                     val ordered = if (kind == MealKind.Planned) entries.sortedBy { it.order }
-                        else entries.sortedBy { it.consumedAt.orEmpty().ifEmpty { "~" } }
+                        else entries.sortedBy { entry -> entry.consumedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: java.time.Instant.MAX }
                     items(ordered, key = { "entry-${it.id}" }) { entry ->
                         MealEntryCard(entry, entry.id in linked, onEntry)
                     }
@@ -264,7 +264,7 @@ private fun MealEntryCard(
             Column(Modifier.weight(1f)) {
                 Text(entry.food.title, style = MaterialTheme.typography.titleMedium)
                 val description = listOfNotNull(
-                    mealLabel, mealTime(entry.consumedAt), "${nutritionNumber(entry.quantity.toBigDecimal())} servings",
+                    mealLabel, mealTime(entry.consumedAt, entry.timezone), "${nutritionNumber(entry.quantity.toBigDecimal())} servings",
                     "Canceled".takeIf { entry.canceled },
                 )
                 Text(description.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant,

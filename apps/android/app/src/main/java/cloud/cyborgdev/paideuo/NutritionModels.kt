@@ -3,6 +3,8 @@ package cloud.cyborgdev.paideuo
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -31,7 +33,15 @@ internal data class MealFood(
     val serving: String,
     val bankId: String? = null,
     val macros: Map<String, Double> = emptyMap(),
-)
+    val servingSize: Double = 1.0,
+    val servingUnit: String = "serving",
+) {
+    val validInline get() = title.isNotBlank() && title.trim().length <= 200 &&
+        serving.isNotBlank() && serving.trim().length <= 200 &&
+        servingUnit.isNotBlank() && servingUnit.trim().length <= 100 &&
+        servingSize.isFinite() && servingSize in 0.0..1000.0 &&
+        macros.all { (key, value) -> NutritionMacro.entries.any { it.key == key } && value.isFinite() && value in 0.0..1_000_000.0 }
+}
 
 internal data class MealEntry(
     val id: String,
@@ -45,6 +55,7 @@ internal data class MealEntry(
     val consumedAt: String? = null,
     val canceled: Boolean = false,
     val order: Int = 0,
+    val timezone: String? = null,
 ) {
     fun draft(logEaten: Boolean = false) = MealDraft(
         kind = if (logEaten) MealKind.Logged else kind,
@@ -56,6 +67,11 @@ internal data class MealEntry(
         originalDate = date.takeUnless { logEaten },
         plannedId = if (logEaten) id else plannedId,
         overrides = if (logEaten) emptyMap() else overrides,
+        consumptionTime = if (logEaten) null else consumedAt?.let { timestamp ->
+            runCatching { OffsetDateTime.parse(timestamp).atZoneSameInstant(timezone?.let(ZoneId::of) ?: ZoneId.systemDefault()).toLocalTime().toString() }.getOrNull()
+        },
+        originalConsumedAt = consumedAt.takeUnless { logEaten },
+        entryTimezone = timezone,
     )
 }
 
@@ -70,9 +86,24 @@ internal data class MealDraft(
     val entryId: String? = null,
     val originalDate: String? = null,
     val plannedId: String? = null,
+    val consumptionTime: String? = null,
+    val originalConsumedAt: String? = null,
+    val entryTimezone: String? = null,
 ) {
+    fun consumptionTimestamp(zone: ZoneId): String? {
+        val time = consumptionTime?.takeIf { it.isNotEmpty() } ?: return null
+        val local = LocalDateTime.of(LocalDate.parse(date), LocalTime.parse(time))
+        val targetZone = entryTimezone?.let(ZoneId::of) ?: zone
+        val original = originalConsumedAt?.let(OffsetDateTime::parse)
+        if (original != null && original.atZoneSameInstant(targetZone).toLocalDateTime() == local) return originalConsumedAt
+        val offsets = targetZone.rules.getValidOffsets(local)
+        require(offsets.isNotEmpty()) { "Choose a valid local time; the clock skips this time." }
+        return local.atOffset(offsets.first()).format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX", Locale.ROOT))
+    }
+    val validTime get() = kind != MealKind.Logged || runCatching { consumptionTimestamp(ZoneId.systemDefault()) }.isSuccess
     val servingCount get() = nutritionDecimal(quantity, 1000)
-    val valid get() = food != null && servingCount != null && meal.trim().length <= 100 &&
+    val valid get() = validTime && food != null &&
+        (entryId != null || plannedId != null || food.bankId != null || food.validInline) && servingCount != null && meal.trim().length <= 100 &&
         overrides.values.all { it == null || nutritionDecimal(it, 1_000_000) != null }
 
     fun body(operationId: String, externalId: String, now: OffsetDateTime, zone: ZoneId): JsonObject {
@@ -92,21 +123,44 @@ internal data class MealDraft(
                 })
                 if (entryId == null) {
                     put("source", buildJsonObject {
-                        if (plannedId == null) {
-                            put("kind", "bank")
-                            put("foodId", checkNotNull(food?.bankId))
-                        } else put("kind", "planned")
+                        when {
+                            plannedId != null -> put("kind", "planned")
+                            food?.bankId != null -> {
+                                put("kind", "bank")
+                                put("foodId", food.bankId)
+                            }
+                            else -> {
+                                val inline = checkNotNull(food)
+                                put("kind", "inline")
+                                put("food", buildJsonObject {
+                                    put("title", inline.title.trim())
+                                    put("serving", buildJsonObject {
+                                        put("description", inline.serving.trim())
+                                        put("size", inline.servingSize)
+                                        put("unit", inline.servingUnit.trim())
+                                    })
+                                    put("macros", buildJsonObject {
+                                        inline.macros.forEach { (key, value) -> put(key, value) }
+                                    })
+                                })
+                            }
+                        }
                     })
                     if (plannedId != null) put("plannedId", plannedId)
                     else {
                         put("timezone", zone.id)
                         val localNow = now.atZoneSameInstant(zone)
-                        if (kind == MealKind.Logged && date == localNow.toLocalDate().toString()) {
+                        if (kind == MealKind.Logged && consumptionTime == null && date == localNow.toLocalDate().toString()) {
                             put("consumedAt", localNow.format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)))
                         }
                     }
-                } else if (kind == MealKind.Logged && originalDate != date) {
+                } else if (kind == MealKind.Logged && originalDate != date && consumptionTime == null) {
                     put("consumedAt", JsonNull)
+                }
+                if (kind == MealKind.Logged && consumptionTime != null) {
+                    val timestamp = consumptionTimestamp(zone)
+                    if (timestamp != null) put("consumedAt", timestamp)
+                    else if (entryId != null) put("consumedAt", JsonNull)
                 }
             })
         }
@@ -132,8 +186,12 @@ internal fun mealAmount(
     if (macro.key in overrides) overrides[macro.key]?.let { nutritionDecimal(it, 1_000_000) }
     else food.macros[macro.key]?.let { amount -> quantity?.multiply(amount.toBigDecimal())?.setScale(3, RoundingMode.HALF_UP) }
 
-internal fun mealTime(value: String?): String? = value?.let {
-    runCatching { OffsetDateTime.parse(it).format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)) }.getOrNull()
+internal fun mealTime(value: String?, timezone: String? = null): String? = value?.let {
+    runCatching {
+        val timestamp = OffsetDateTime.parse(it)
+        val local = if (timezone == null) timestamp.toLocalTime() else timestamp.atZoneSameInstant(ZoneId.of(timezone)).toLocalTime()
+        local.format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+    }.getOrNull()
 }
 
 internal data class MealMacroTotal(val subtotal: Double?, val knownCount: Int)
