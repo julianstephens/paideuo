@@ -98,6 +98,11 @@ internal class TrainingLog(
         }
     }
 
+    suspend fun exerciseIsLoaded(ownerId: String, id: String): Boolean =
+        authorized(ownerId) { token ->
+            (api.exerciseDefinition(token, id)["isLoaded"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+        }
+
     suspend fun exerciseLoadHistory(ownerId: String, id: String): List<LastStrengthLoad> =
         authorized(ownerId) { token ->
             LastStrengthLoad.fromHistory(api.exerciseLoadHistory(token, id))
