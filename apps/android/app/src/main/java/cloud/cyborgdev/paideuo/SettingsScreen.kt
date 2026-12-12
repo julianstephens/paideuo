@@ -66,6 +66,12 @@ internal fun PaideuoSettingsScreen(ownerId: String, onBack: () -> Unit) {
                     workoutPrefs.edit().putBoolean("$ownerId:cue-vibration", it).apply()
                 })
             }
+            if (!permissionGranted) {
+                Text("Allow notifications to receive observation cues outside Paideuo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                WorkoutSecondaryButton("Allow workout notifications") {
+                    if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
             WorkoutSecondaryButton("Android notification settings") {
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                     putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
