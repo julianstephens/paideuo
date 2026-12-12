@@ -5,12 +5,13 @@ internal data class ActiveWorkoutTimer(
     val section: TimerSection?,
     val restUntilMs: Long?,
 ) {
-    fun observationAt(deadline: Long): MeasurementPrompt? {
+    fun observationAt(deadline: Long, now: ExecutionTime): MeasurementPrompt? {
         val current = section ?: return null
         val components = execution.prescription.components
         val component = current.componentPosition(components)?.let(components::get) ?: return null
         val key = component.key?.takeIf(String::isNotBlank) ?: return null
-        val relative = deadline - current.workoutElapsedAtStartMs
+        val sectionStart = execution.elapsedAt(now) - current.elapsedAt(execution, now)
+        val relative = deadline - sectionStart
         if (relative < 0 || relative % 1000 != 0L) return null
         val cues = WorkoutCues(component)
         val cue = cues.due(relative / 1000)?.takeIf { it.seconds == relative / 1000 } ?: return null
