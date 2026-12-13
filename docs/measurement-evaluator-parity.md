@@ -1,0 +1,29 @@
+# Measurement evaluator parity — stage A (#112)
+
+Shared fixture corpus: `packages/contracts/fixtures/measurement-completeness-v1.json`. Version 1 stores a calendar-session-shaped input and expected reached opportunities, unresolved missing references, indeterminate component keys, and completeness state. Identities are compared as sets; order and human-facing labels are not semantic. Fixtures are authored independently of evaluator output.
+
+## Baseline and policy
+
+- Backend currently validates reached cue dispositions, not full completeness; its fixture test asserts opportunity identities.
+- Web evaluates full missing/indeterminate state; its fixture test asserts that projection.
+- Kotlin fixture test exercises the existing WorkoutCues generator and reference construction. It does not yet exercise live review projection or persisted disposition reconciliation. That requires an adapter around the actual completion payload in stage C.
+- A repeated component timer currently means one protocol position across attempts, with the longest section determining reached opportunities. Do not sum separate attempts. Per-attempt identity would require a new reference version and explicit decision.
+- No required cue for manual run/walk. Unknown duration is indeterminate, zero is known, unavailable never means measured, recorded evidence wins.
+
+## Audit findings (source inspection, not executed parity results)
+
+| Area | Discrepancy / risk | Resolution stage |
+| --- | --- | --- |
+| Full completeness | Backend validates only references; web derives missing/unknown; Android only lists missing and does not expose indeterminate state | B/C |
+| Zero repetitions | Web interval timeline uses logical OR default, backend/Kotlin use nullish default | B/C |
+| Zero-length segments | Android skips them; web/backend can increment bout identity for zero work | B/C |
+| Paused time | Android review uses elapsedAt; completion payload sends wall-clock timestamps, backend/web calculate their difference | B/C: establish one persisted time basis, fixture paused sections |
+| Protocol identity | Web matches stored log protocol kind/interval; local Android observation grouping only uses component key | C |
+| Actual value validation | Android local evaluator tests non-null values; web requires finite nonnegative and RPE range; strength count zero / aggregate behavior differs | C |
+| Recovered disposition | Actual values override acknowledgements in web; review/sync need consistent stale-disposition handling | B/C |
+| Duration | Android always sends session timing; web looks at actualDurationMin; ensure normalized persisted projection and local preview agree | B/C |
+| Repeated sections | Current longest-position policy, distinct attempts not modeled | B/C: preserve explicitly |
+
+## Next work
+
+B: introduce backend pure evaluator producing eligible references, recorded/missing/unavailable, indeterminate and summary counts; use it for persisted attention projection and disposition validation, with generated contract. C: adopt persisted projection in web; evaluate draft independently against same fixture corpus; adapt Android local completion payload to equivalent evaluation and verify offline sync/edit/undo. Extend fixtures for component/session outcomes and all identified divergences as each becomes executable. Do not close #112 with only the baseline cue tests.

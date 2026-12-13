@@ -130,6 +130,9 @@ val prepareRobolectricSdks by tasks.registering(Sync::class) {
 
 tasks.withType<Test>().configureEach {
     dependsOn(prepareRobolectricSdks)
+    val fixtures = contracts.file("fixtures/measurement-completeness-v1.json")
+    inputs.file(fixtures)
+    systemProperty("paideuo.measurementFixtures", fixtures.asFile.absolutePath)
     inputs.files(prepareRobolectricSdks)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricSdkDirectory.get().asFile.absolutePath)
