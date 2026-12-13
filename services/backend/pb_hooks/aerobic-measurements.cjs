@@ -14,6 +14,7 @@ const protocolSchema = {
   properties: {
     kind: { enum: protocolKinds },
     intervalMinutes: { enum: [5, 10], description: "For walking only. Defaults to 10." },
+    requiredCueMeasurements: { type: "array", items: { enum: ["watts", "talk"] }, uniqueItems: true },
   },
   required: ["kind"],
   additionalProperties: false,
@@ -28,14 +29,17 @@ const protocol = (value, invalid = invalidProtocol) => {
   if (
     typeof value !== "object" ||
     !protocolKinds.includes(value.kind) ||
-    Object.keys(value).some((key) => key !== "kind" && key !== "intervalMinutes") ||
+    Object.keys(value).some((key) => key !== "kind" && key !== "intervalMinutes" && key !== "requiredCueMeasurements") ||
     (value.intervalMinutes !== undefined &&
       (value.kind !== "walking" || ![5, 10].includes(value.intervalMinutes)))
   )
     return invalid();
-  return value.kind === "walking"
-    ? { kind: value.kind, intervalMinutes: value.intervalMinutes ?? 10 }
-    : { kind: value.kind };
+  const fields = value.requiredCueMeasurements ?? [];
+  const supported = value.kind === "run_walk" ? [] : value.kind === "cycling_4x4" ? ["watts"] :
+    value.kind.startsWith("cycling_") ? ["watts", "talk"] : ["talk"];
+  if (!Array.isArray(fields) || new Set(fields).size !== fields.length || !fields.every(field => supported.includes(field))) return invalid();
+  return { kind: value.kind, ...(value.kind === "walking" ? { intervalMinutes: value.intervalMinutes ?? 10 } : {}),
+    ...(fields.length ? { requiredCueMeasurements: [...fields].sort() } : {}) };
 };
 
 const numeric = (value, label, max, min = 0) => {

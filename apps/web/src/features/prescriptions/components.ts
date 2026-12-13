@@ -8,7 +8,6 @@ export const measurementLabels = {
   rpe: "Component RPE",
   aerobicWatts: "Cycling power observation",
   aerobicTalk: "Talk-test observation",
-  aerobicPowerCues: "All prescribed cycling 4×4 work-minute power cues",
 } as const;
 export type RequiredMeasurement = keyof typeof measurementLabels;
 

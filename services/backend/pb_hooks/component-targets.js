@@ -14,7 +14,7 @@ module.exports = (targets, position) => {
   const validators = {
     requiredMeasurements: (value) =>
       Array.isArray(value) && new Set(value).size === value.length &&
-      value.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk", "aerobicPowerCues"].includes(field)),
+      value.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"].includes(field)),
     sets: whole,
     reps: (value) => nonempty(value, 200),
     load: (value) =>

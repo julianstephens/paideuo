@@ -453,11 +453,7 @@ routerAdd(
           });
         }
         const { parseUnavailable } = require(__hooks + "/measurement-dispositions.cjs");
-        const unavailableMeasurements = validateAgainstRevision(() => parseUnavailable(
-          completion?.unavailableMeasurements ?? current.completion?.unavailableMeasurements ?? [], snapshot,
-        ));
         details = {
-          ...(unavailableMeasurements.length ? { unavailableMeasurements } : {}),
           completedDate,
           actualDurationMin,
           sessionRpe,
@@ -469,6 +465,10 @@ routerAdd(
           parseResults(componentResults, snapshot, currentResults),
         );
         if (parsed !== undefined) savedResults = parsed;
+        const unavailableMeasurements = validateAgainstRevision(() => parseUnavailable(
+          completion?.unavailableMeasurements ?? current.completion?.unavailableMeasurements ?? [], snapshot, details, savedResults,
+        ));
+        if (unavailableMeasurements.length) details.unavailableMeasurements = unavailableMeasurements;
       }
       const { serialize } = require(__hooks + "/schedule-revisions.js");
       if (
