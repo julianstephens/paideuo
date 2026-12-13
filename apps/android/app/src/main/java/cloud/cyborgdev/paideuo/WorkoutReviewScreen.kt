@@ -208,7 +208,7 @@ private fun ReviewResults(
     ) {
         summary()
         if (execution.prescription.optional != true) {
-            val required = components.filter { it.optional != true }.flatMap { component ->
+            val required = execution.prescription.requiredMeasurements.orEmpty().map { "Session: ${sessionMeasurementLabel(it.value)}" } + components.filter { it.optional != true }.flatMap { component ->
                 component.targets?.requiredMeasurements.orEmpty().map { field -> "${component.name}: ${measurementRequirementLabel(field.value)}" }
             }.distinct()
             if (required.isNotEmpty()) PaideuoPanel {

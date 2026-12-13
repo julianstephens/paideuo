@@ -16,6 +16,7 @@ export type TemplateFields = {
   name: string;
   description: string;
   sessionType: SessionType;
+  requiredMeasurements?: ("duration" | "rpe")[];
   plannedDurationMin: number | null;
   plannedDurationMax?: number | null;
   plannedRpeMin?: number | null;

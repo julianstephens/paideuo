@@ -9,7 +9,7 @@ internal fun measurementRequirementLabel(field: String): String = when (field) {
     "aerobicWatts" -> "Cycling power"
     "aerobicTalk" -> "Talk-test observation"
     "aerobicPowerCues" -> "All prescribed work-minute power cues"
-    "sessionDuration" -> "Session duration"
-    "sessionRpe" -> "Session RPE"
     else -> field
 }
+
+internal fun sessionMeasurementLabel(field: String): String = if (field == "duration") "Actual duration" else "Session RPE"

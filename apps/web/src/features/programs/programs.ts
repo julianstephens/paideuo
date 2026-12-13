@@ -31,6 +31,7 @@ export type PlannedIntensity = (typeof plannedIntensities)[number];
 export type WeekFields = { label: string; focus: string; weekType: "normal" | "recovery" };
 export type ProgramWeek = WeekFields & { id: string; position: number };
 export type PrescriptionFields = {
+  requiredMeasurements?: ("duration" | "rpe")[];
   title: string;
   sessionType: SessionType;
   description: string;

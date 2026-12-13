@@ -110,6 +110,7 @@ export const PrescriptionSnapshot = ({
             "Intensity unspecified"}
         </Text>
       )}
+      {!!prescription.requiredMeasurements?.length && <Text fontSize="sm">Required session records: {prescription.requiredMeasurements.map(field => field === "duration" ? "Actual duration" : "Session RPE").join(", ")}</Text>}
       {prescription.description && <Text whiteSpace="pre-wrap">{prescription.description}</Text>}
       {!compact && prescription.notes && (
         <Stack gap="1">

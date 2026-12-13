@@ -140,6 +140,7 @@ export const prescriptionChanges = (first: SessionSnapshot, second: SessionSnaps
       after: formatPlannedRpe(second.plannedRpeMin, second.plannedRpeMax),
     },
     { label: "Intensity", before: first.plannedIntensity, after: second.plannedIntensity },
+    { label: "Required session measurements", before: first.requiredMeasurements?.slice().sort().join(", ") || null, after: second.requiredMeasurements?.slice().sort().join(", ") || null },
     {
       label: "Description",
       before: first.description || null,

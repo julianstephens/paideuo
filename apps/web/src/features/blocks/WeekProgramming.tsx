@@ -1,3 +1,4 @@
+import { SessionMeasurementFields } from "../prescriptions/SessionMeasurementFields";
 import {
   Button,
   CloseButton,
@@ -301,6 +302,7 @@ const CellForm = ({
       plannedRpeMax: session?.plannedRpeMax ?? null,
       plannedIntensity: session?.plannedIntensity ?? null,
       optional: session?.optional === true,
+      requiredMeasurements: session?.requiredMeasurements ?? [],
     };
   });
   const field = <K extends keyof PrescriptionFields>(key: K, value: PrescriptionFields[K]) =>
@@ -352,8 +354,9 @@ const CellForm = ({
   const dirty =
     components !== originalComponents ||
     Object.entries(fields).some(
-      ([key, value]) =>
-        (key === "optional"
+      ([key, value]) => key === "requiredMeasurements"
+        ? JSON.stringify(value) !== JSON.stringify(cell.prescription?.requiredMeasurements ?? [])
+        : (key === "optional"
           ? cell.prescription?.optional === true
           : cell.prescription?.[key as keyof PrescriptionFields]) !== value,
     );
@@ -378,6 +381,7 @@ const CellForm = ({
       plannedRpeMax: template.plannedRpeMax ?? null,
       plannedIntensity: template.plannedIntensity,
       optional: template.optional === true,
+      requiredMeasurements: template.requiredMeasurements ?? [],
     }));
     setComponents(template.components.map((component) => componentDraft(nextKey(), component)));
     setPanel(undefined);
@@ -534,6 +538,7 @@ const CellForm = ({
               <NativeSelect.Indicator />
             </NativeSelect.Root>
           </FormField>
+          <SessionMeasurementFields value={fields.requiredMeasurements} change={value => field("requiredMeasurements", value)} disabled={pending || action !== undefined} />
           <PrescriptionComponents
             components={components}
             change={setComponents}
