@@ -466,6 +466,7 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       blocks: blocks.map(({ id, label }) => ({ id, label })),
       unassigned: view === "program" ? sessions.filter(({ source }) => !source).length : 0,
       total: { ...summarize(totalSessions, entries, window), ...foodNutrition(window) },
+      ...(query.get("analysis") === "true" && event.auth?.id === owner ? { analysis: require(__hooks + "/analysis-evidence.cjs").analysisEvidence(totalSessions) } : {}),
       periods: groups.map(({ id, label, window: period, sessions }) => ({
         id,
         label,

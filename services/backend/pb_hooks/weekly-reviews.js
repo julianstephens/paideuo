@@ -176,6 +176,7 @@ const detail = (event) => {
         Object.entries(noteFields).map(([key, field]) => [key, record?.getString(field) ?? ""]),
       ),
       total,
+      analysis: require(__hooks + "/analysis-evidence.cjs").analysisEvidence(weekSessions),
       trainingAvailable: Boolean(week),
       days: dailyBreakdown(entries, context.window),
       movementObservations,
