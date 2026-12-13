@@ -1,4 +1,4 @@
-import { missingRequiredMeasurements } from "./measurementCompleteness";
+import { missingRequiredMeasurements } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
 export type PlanningDecision = {
