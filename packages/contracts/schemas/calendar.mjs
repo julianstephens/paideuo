@@ -71,6 +71,7 @@ const completionFields = {
   actualDurationMin: duration,
   timing: ref("WorkoutTiming"),
   aerobicMeasurements: array(ref("AerobicLog")),
+  unavailableMeasurements: array(object({ componentKey: text, field: text, reason: text })),
   sessionRpe: rpe,
   notes: { ...text, maxLength: 10000 },
 };
@@ -136,7 +137,7 @@ export const schemas = {
       angle_degrees: number,
       work_seconds: number,
       rest_seconds: number,
-      requiredMeasurements: array(choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk")),
+      requiredMeasurements: array(choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk", "aerobicPowerCues", "sessionDuration", "sessionRpe")),
     },
     [],
   ),

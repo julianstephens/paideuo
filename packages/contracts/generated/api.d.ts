@@ -2405,7 +2405,7 @@ export interface components {
             angle_degrees?: number;
             work_seconds?: number;
             rest_seconds?: number;
-            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk")[];
+            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues" | "sessionDuration" | "sessionRpe")[];
         };
         SamplingProtocol: {
             /** @enum {string} */
@@ -2557,6 +2557,11 @@ export interface components {
             actualDurationMin: number | null;
             timing?: components["schemas"]["WorkoutTiming"];
             aerobicMeasurements?: components["schemas"]["AerobicLog"][];
+            unavailableMeasurements?: {
+                componentKey: string;
+                field: string;
+                reason: string;
+            }[];
             sessionRpe: number | null;
             notes: string;
         };
@@ -2567,6 +2572,11 @@ export interface components {
             actualDurationMin?: number | null;
             timing?: components["schemas"]["WorkoutTimingInput"];
             aerobicMeasurements?: components["schemas"]["AerobicLog"][];
+            unavailableMeasurements?: {
+                componentKey: string;
+                field: string;
+                reason: string;
+            }[];
             sessionRpe?: number | null;
             notes?: string;
         };

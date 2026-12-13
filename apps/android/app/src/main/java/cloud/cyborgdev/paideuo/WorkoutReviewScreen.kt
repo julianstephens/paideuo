@@ -207,6 +207,16 @@ private fun ReviewResults(
         }) else null,
     ) {
         summary()
+        if (execution.prescription.optional != true) {
+            val required = components.filter { it.optional != true }.flatMap { component ->
+                component.targets?.requiredMeasurements.orEmpty().map { field -> "${component.name}: ${measurementRequirementLabel(field.value)}" }
+            }.distinct()
+            if (required.isNotEmpty()) PaideuoPanel {
+                Text("Required measurements", style = MaterialTheme.typography.titleMedium)
+                required.forEach { Text(it) }
+                Text("Record available outcomes. Missing values can be reviewed in Planning overview; never enter invented measurements.")
+            }
+        }
         PaideuoPanel {
             PaideuoStatus("Components")
             components.forEachIndexed { position, component ->

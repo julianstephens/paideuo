@@ -25,6 +25,7 @@ const ownSession = (db, id, owner) => {
 const completionData = (record) => {
   if (!record) return null;
   const aerobicMeasurements = JSON.parse(record.getString("aerobic_measurements") || "[]") ?? [];
+  const unavailableMeasurements = JSON.parse(record.getString("unavailable_measurements") || "[]") ?? [];
   const timing = JSON.parse(record.getString("timing") || "null");
   const { timingData } = require(__hooks + "/workout-timing.js");
   return {
@@ -32,6 +33,7 @@ const completionData = (record) => {
     actualDurationMin: JSON.parse(record.getString("actual_duration_min") || "null"),
     sessionRpe: JSON.parse(record.getString("session_rpe") || "null"),
     notes: record.getString("notes"),
+    ...(unavailableMeasurements.length ? { unavailableMeasurements } : {}),
     ...(timing ? { timing: timingData(timing) } : {}),
     ...(aerobicMeasurements.length ? { aerobicMeasurements } : {}),
   };

@@ -541,7 +541,7 @@ const ComponentFields = ({
             Select only outcomes that must be recorded. Missing selected values on completed
             required workouts appear in Planning overview. Training targets alone do not require logging.
           </Text>
-          {(Object.entries(measurementLabels) as [RequiredMeasurement, string][]).map(([field, label]) => (
+          {(Object.entries(measurementLabels) as [RequiredMeasurement, string][]).filter(([field]) => component.requiredMeasurements?.includes(field) || (field === "aerobicPowerCues" ? component.samplingProtocol?.kind === "cycling_4x4" : field === "aerobicWatts" ? component.samplingProtocol?.kind.startsWith("cycling_") : field === "aerobicTalk" ? !!component.samplingProtocol : true)).map(([field, label]) => (
             <label key={field}>
               <input type="checkbox" disabled={disabled}
                 checked={component.requiredMeasurements?.includes(field) ?? false}

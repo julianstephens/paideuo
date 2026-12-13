@@ -49,3 +49,7 @@ no active program exists. No persisted decision records.
 - PR A removes the unused review query and prevents a false empty state while
   sources load/fail; final queue presentation, top-three limit, and all-items
   navigation are PR C. No new review or notification state is introduced.
+
+## Follow-up: unavailable outcomes and cue expectations
+
+Completion records can retain explicit unavailable dispositions (component key, field and reason). They suppress attention without substituting actual measurements. Older clients that omit dispositions preserve saved ones. The completion editor supports acknowledging or reopening an unavailable outcome. Existing analytics still use actual values only. Session duration and session RPE may be selected as required outcomes on a component, with the requirement evaluated against the whole session. The cycling 4x4 power-cue requirement checks prescribed work-minute slots individually, not total sample count or console averages. Android overview and completion review expose the configured requirements; unavailable disposition authoring is currently web-only. Other protocol cue families are not yet required by this option.

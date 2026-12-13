@@ -64,6 +64,7 @@ type CompletionDraft = {
   notes: string;
   componentResults: ComponentResultDraft[];
   aerobicMeasurements?: AerobicLog[];
+  unavailableMeasurements?: NonNullable<SessionCompletion["unavailableMeasurements"]>;
   inactiveAerobicLogs?: AerobicLog[];
   observationEntries?: ObservationEntry[];
 };
@@ -100,6 +101,7 @@ const completionDefaults = (session: CalendarSession): CompletionDraft => {
     duration: String(session.completion?.actualDurationMin ?? ""),
     rpe: String(session.completion?.sessionRpe ?? ""),
     notes: session.completion?.notes ?? "",
+    unavailableMeasurements: session.completion?.unavailableMeasurements ?? [],
     aerobicMeasurements:
       (session.completion?.aerobicMeasurements &&
         omitEmptySamples(session.completion.aerobicMeasurements)) ??
@@ -157,6 +159,7 @@ export const CompletionForm = ({
   const [duration, setDuration] = useState(draft.duration);
   const [rpe, setRpe] = useState(draft.rpe);
   const [notes, setNotes] = useState(draft.notes);
+  const [unavailableMeasurements, setUnavailable] = useState(draft.unavailableMeasurements ?? []);
   const [componentResults, setComponentResults] = useState(draft.componentResults);
   const [aerobicMeasurements, setAerobicMeasurements] = useState(() =>
     omitEmptySamples(draft.aerobicMeasurements ?? defaults.aerobicMeasurements ?? []),
@@ -168,6 +171,7 @@ export const CompletionForm = ({
     duration,
     rpe,
     notes,
+    unavailableMeasurements,
     aerobicMeasurements,
     componentResults,
     ...(inactiveAerobicLogs.length ? { inactiveAerobicLogs } : {}),
@@ -227,6 +231,7 @@ export const CompletionForm = ({
           ...(timer.timing ? { timing: timer.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
+          unavailableMeasurements,
           aerobicMeasurements: omitEmptySamples(aerobicMeasurements),
           componentResults: componentResults.flatMap((result) =>
             result.active
@@ -267,8 +272,21 @@ export const CompletionForm = ({
           />
         )}
         {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
-        {session.status === "completed" && missingRequiredMeasurements(session).length > 0 && (
-          <Notice>Required records missing from the saved workout: {missingRequiredMeasurements(session).map(item => `${item.component} – ${item.label}`).join("; ")}. Enter only outcomes you actually recorded or can reliably recover.</Notice>
+        {session.status === "completed" && missingRequiredMeasurements(session, true).length > 0 && (
+          <Stack gap="2">
+            <Heading as="h3" size="sm">Missing required measurements</Heading>
+            <Text fontSize="sm">Record recoverable values below. Mark an outcome unavailable only if it cannot be recovered.</Text>
+            {missingRequiredMeasurements(session, true).map(item => {
+              const existing = unavailableMeasurements.find(value => value.componentKey === item.componentKey && value.field === item.field);
+              return <Stack key={item.componentKey + ":" + item.field} gap="1">
+                <Text fontSize="sm">{item.component} – {item.label}</Text>
+                <label><input type="checkbox" disabled={pending} checked={!!existing}
+                  onChange={event => setUnavailable(previous => event.target.checked
+                    ? [...previous, { componentKey: item.componentKey, field: item.field, reason: "Not recorded; cannot recover" }]
+                    : previous.filter(value => value.componentKey !== item.componentKey || value.field !== item.field))} />{" "}Cannot recover measurement</label>
+              </Stack>;
+            })}
+          </Stack>
         )}
         <Disclosure label="Workout details">
           <PrescriptionSnapshot prescription={prescription} />

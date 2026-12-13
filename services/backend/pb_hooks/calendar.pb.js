@@ -452,7 +452,12 @@ routerAdd(
             return log;
           });
         }
+        const { parseUnavailable } = require(__hooks + "/measurement-dispositions.cjs");
+        const unavailableMeasurements = validateAgainstRevision(() => parseUnavailable(
+          completion?.unavailableMeasurements ?? current.completion?.unavailableMeasurements ?? [], snapshot,
+        ));
         details = {
+          ...(unavailableMeasurements.length ? { unavailableMeasurements } : {}),
           completedDate,
           actualDurationMin,
           sessionRpe,
@@ -490,6 +495,7 @@ routerAdd(
         saved.set("notes", details.notes);
         saved.set("timing", details.timing ?? null);
         saved.set("aerobic_measurements", details.aerobicMeasurements ?? null);
+        saved.set("unavailable_measurements", details.unavailableMeasurements ?? null);
         tx.save(saved);
         if (componentResults !== undefined) {
           const desired = new Map(savedResults.map((result) => [result.componentKey, result]));

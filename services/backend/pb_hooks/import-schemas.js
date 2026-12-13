@@ -189,7 +189,7 @@ const targets = (value, label) => {
   if (has(fields, "requiredMeasurements")) {
     const values = fields.requiredMeasurements;
     if (!Array.isArray(values) || new Set(values).size !== values.length ||
-        !values.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"].includes(field))) {
+        !values.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk", "aerobicPowerCues", "sessionDuration", "sessionRpe"].includes(field))) {
       fail(`${label} requiredMeasurements must contain unique supported measurement names.`);
     }
     normalized.requiredMeasurements = values;

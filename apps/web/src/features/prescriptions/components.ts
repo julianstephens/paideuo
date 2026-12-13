@@ -8,6 +8,9 @@ export const measurementLabels = {
   rpe: "Component RPE",
   aerobicWatts: "Cycling power observation",
   aerobicTalk: "Talk-test observation",
+  aerobicPowerCues: "All prescribed cycling 4×4 work-minute power cues",
+  sessionDuration: "Session duration",
+  sessionRpe: "Session RPE",
 } as const;
 export type RequiredMeasurement = keyof typeof measurementLabels;
 
@@ -45,7 +48,7 @@ export type PrescriptionComponent = {
   targets?: ComponentTargets | null;
 };
 
-type TargetName = keyof ComponentTargets | "duration";
+type TargetName = Exclude<keyof ComponentTargets, "requiredMeasurements"> | "duration";
 type TargetDrafts = Partial<Record<TargetName, string[]>>;
 export type ComponentDraft = {
   key: number;
