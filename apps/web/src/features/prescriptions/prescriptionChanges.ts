@@ -26,6 +26,7 @@ const componentFields = (component: PrescriptionComponent) => {
     "Sampling protocol": component.samplingProtocol
       ? samplingProtocolLabel(component.samplingProtocol)
       : null,
+    "Required cue measurements": component.samplingProtocol?.requiredCueMeasurements?.slice().sort().join(", ") || null,
     Routine: component.routine
       ? `${component.routine.name} · Round ${component.routine.round}`
       : null,

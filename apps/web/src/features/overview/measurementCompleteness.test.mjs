@@ -60,12 +60,29 @@ test("unavailable evidence resolves attention without becoming a recorded value"
   assert.deepEqual(fields(workout), []);
   assert.equal(missingRequiredMeasurements(workout, true).length, 1);
 });
-test("prescribed interval power cues are opt-in", () => {
-  const c = component("bike", ["aerobicPowerCues"], { samplingProtocol: { kind: "cycling_4x4" }, targets: { requiredMeasurements: ["aerobicPowerCues"], repetitions: 1, work_seconds: 120 } });
-  const workout = session([c], [], { completion: { actualDurationMin: 0, sessionRpe: 4, aerobicMeasurements: [{ componentKey: "bike", protocol: c.samplingProtocol, samples: [{ bout: 1, minute: 1, watts: 0 }] }] } });
-  assert.deepEqual(fields(workout), ["aerobicPowerCues"]);
-  workout.completion.aerobicMeasurements[0].samples.push({ bout: 1, minute: 2, watts: 20 });
+test("interval requirements count reached slots only and acknowledge individually", () => {
+  const protocol = { kind: "cycling_4x4", requiredCueMeasurements: ["watts"] };
+  const c = component("bike", [], { samplingProtocol: protocol, targets: { repetitions: 1, work_seconds: 240 } });
+  const workout = session([c], [{ componentKey: "bike", durationMin: 2 }], { completion: { aerobicMeasurements: [{ componentKey: "bike", protocol, samples: [{ bout: 1, minute: 1, watts: 0 }] }] } });
+  const [missing] = missingRequiredMeasurements(workout);
+  assert.equal(missing.measurement.cueKey, "bout:1:minute:2");
+  workout.completion.unavailableMeasurements = [{ measurement: missing.measurement, reason: "Not recorded" }];
   assert.deepEqual(fields(workout), []);
+  assert.equal(missingRequiredMeasurements(workout, true).length, 1);
+});
+test("continuous and walking cues respect actual duration and field identity", () => {
+  for (const [kind, requiredCueMeasurements, durationMin, expected] of [
+    ["cycling_continuous", ["watts", "talk"], 11, 4],
+    ["cycling_endurance", ["watts", "talk"], 25, 4],
+    ["cycling_benchmark", ["watts", "talk"], 10, 5],
+    ["walking", ["talk"], 21, 2],
+    ["walking_intervals", ["talk"], 3, 2],
+    ["run_walk", [], 30, 0],
+  ]) {
+    const c = component("a", [], { samplingProtocol: { kind, requiredCueMeasurements }, targets: { repetitions: 2, work_seconds: 120, rest_seconds: 60 } });
+    assert.equal(fields(session([c], [{ componentKey: "a", durationMin }])).length, expected, kind);
+    assert.equal(fields(session([c])).length, 0, "Unknown execution duration");
+  }
 });
 
 test("componentless workouts support independent session requirements", () => {

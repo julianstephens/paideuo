@@ -1,3 +1,4 @@
+import { samplingCues, workOffsetSeconds } from "../calendar/aerobicMeasurements.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 import type { RequiredMeasurement } from "../prescriptions/components";
 
@@ -9,7 +10,6 @@ const labels: Record<RequiredMeasurement, string> = {
   rpe: "Component RPE",
   aerobicWatts: "Cycling power observation",
   aerobicTalk: "Talk-test observation",
-  aerobicPowerCues: "Power observations at prescribed work-minute cues",
 };
 const number = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -21,7 +21,7 @@ const load = (value: { value: number; unit: string } | null | undefined): boolea
 export type MissingMeasurement = {
   measurement: NonNullable<NonNullable<CalendarSession["completion"]>["unavailableMeasurements"]>[number]["measurement"];
   component: string;
-  field: RequiredMeasurement;
+  field: RequiredMeasurement | "watts" | "talk";
   label: string;
 };
 
@@ -48,12 +48,7 @@ export function missingRequiredMeasurements(session: CalendarSession, includeUna
     const logs = (session.completion?.aerobicMeasurements ?? []).filter(log =>
       log.componentKey === component.key && protocol && log.protocol.kind === protocol.kind &&
       (log.protocol.intervalMinutes ?? null) === (protocol.intervalMinutes ?? null));
-    const durations = component.targets?.segments?.filter(segment => segment.type === "work").slice(0, 4).map(segment => segment.duration_seconds) ?? [];
-    const work = durations.length ? durations : Array(Math.min(component.targets?.repetitions || 4, 4)).fill(component.targets?.work_seconds || 240);
-    const slots = work.flatMap((seconds, index) => Array.from({ length: Math.min(4, Math.floor(seconds / 60)) }, (_, minute) => `${index + 1}:${minute + 1}`));
-    const measuredSlots = new Set(logs.flatMap(log => log.samples.filter(sample => number(sample.watts)).map(sample => `${sample.bout}:${sample.minute}`)));
     const satisfied: Record<RequiredMeasurement, boolean> = {
-      aerobicPowerCues: protocol?.kind === "cycling_4x4" && slots.length > 0 && slots.every(slot => measuredSlots.has(slot)),
       duration: number(result?.durationMin),
       sets: number(result?.sets) || sets.length > 0,
       reps: noSets || text(result?.reps) || allSets(set => text(set.reps)),
@@ -68,9 +63,28 @@ export function missingRequiredMeasurements(session: CalendarSession, includeUna
       if (unavailable(measurement)) continue;
       missing.push({ measurement, component: component.name, field, label: labels[field] });
     }
+    if (!protocol?.requiredCueMeasurements?.length) continue;
+    const sections = (session.completion?.timing?.sections ?? []).filter(s => s.target.kind === "component" && s.target.key === component.key);
+    const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.stoppedAt - s.startedAt) / 1000))) : number(result?.durationMin) ? result.durationMin * 60 : null;
+    if (actual == null) continue;
+    const reached = Math.max(0, actual - workOffsetSeconds(component));
+    for (const cue of samplingCues(protocol, component, reached).filter(c => c.seconds > 0 && c.seconds <= reached)) {
+      const cueKey = cue.minute != null ? `bout:${cue.bout}:minute:${cue.minute}` : cue.phase != null ? `bout:${cue.bout}:${cue.phase}` : `elapsed:${cue.seconds}`;
+      for (const field of new Set(protocol.requiredCueMeasurements)) {
+        if (!(field === "watts" ? cue.power : cue.talk)) continue;
+        const measurement = { scope: "cue" as const, componentKey: component.key, cueKey, field };
+        const recorded = logs.some(log => log.samples.some(sample => {
+          const matches = cue.minute != null ? sample.bout === cue.bout && sample.minute === cue.minute : cue.phase != null ? sample.bout === cue.bout && sample.phase === cue.phase : (sample.cueSeconds ?? sample.elapsedSeconds) === cue.seconds;
+          return matches && (field === "watts" ? number(sample.watts) : ["POS", "EQ", "NEG"].includes(sample.talk ?? ""));
+        }));
+        if (!recorded && !unavailable(measurement) && !missing.some(item => sameMeasurement(item.measurement, measurement))) {
+          missing.push({ measurement, component: component.name, field, label: `${field === "watts" ? "Power" : "Talk test"} · ${cueKey}` });
+        }
+      }
+    }
   }
   return missing;
 }
 
-export const measurementKey = (measurement: MissingMeasurement["measurement"]) => JSON.stringify(measurement.scope === "session" ? ["session", measurement.field] : ["component", measurement.componentKey, measurement.field]);
+export const measurementKey = (measurement: MissingMeasurement["measurement"]) => JSON.stringify(measurement.scope === "session" ? ["session", measurement.field] : [measurement.scope, measurement.componentKey, ...(measurement.scope === "cue" ? [measurement.cueKey] : []), measurement.field]);
 export const sameMeasurement = (left: MissingMeasurement["measurement"], right: MissingMeasurement["measurement"]) => measurementKey(left) === measurementKey(right);

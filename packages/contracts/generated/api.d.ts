@@ -2407,13 +2407,14 @@ export interface components {
             angle_degrees?: number;
             work_seconds?: number;
             rest_seconds?: number;
-            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues")[];
+            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk")[];
         };
         SamplingProtocol: {
             /** @enum {string} */
             kind: "cycling_continuous" | "cycling_endurance" | "cycling_benchmark" | "cycling_4x4" | "walking" | "walking_intervals" | "run_walk";
             /** @enum {integer} */
             intervalMinutes?: 5 | 10;
+            requiredCueMeasurements?: ("watts" | "talk")[];
         };
         BenchmarkSetup: {
             bike: string;
@@ -2570,7 +2571,14 @@ export interface components {
                     scope: "component";
                     componentKey: string;
                     /** @enum {string} */
-                    field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues";
+                    field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk";
+                } | {
+                    /** @enum {string} */
+                    scope: "cue";
+                    componentKey: string;
+                    cueKey: string;
+                    /** @enum {string} */
+                    field: "watts" | "talk";
                 };
                 reason: string;
             }[];
@@ -2595,7 +2603,14 @@ export interface components {
                     scope: "component";
                     componentKey: string;
                     /** @enum {string} */
-                    field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues";
+                    field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk";
+                } | {
+                    /** @enum {string} */
+                    scope: "cue";
+                    componentKey: string;
+                    cueKey: string;
+                    /** @enum {string} */
+                    field: "watts" | "talk";
                 };
                 reason: string;
             }[];
