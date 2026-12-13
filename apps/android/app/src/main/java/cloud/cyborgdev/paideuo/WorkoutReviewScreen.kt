@@ -216,7 +216,10 @@ private fun ReviewResults(
                         ?.let { id to it }
                 }.toMap()
                 onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet(), sessionRpe,
-                    evaluation?.let { reconcileUnavailable(unavailable, it) } ?: progress.unavailableMeasurements))
+                    evaluation?.let { result ->
+                        val reconciled = reconcileUnavailable(unavailable, result)
+                        if (reconciled.isEmpty() && progress.unavailableMeasurements == null && unavailable.isEmpty()) null else reconciled
+                    } ?: progress.unavailableMeasurements))
             }
         }) else null,
     ) {

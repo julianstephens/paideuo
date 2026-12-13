@@ -25,7 +25,7 @@ internal data class MissingOutcome(val reference: OutcomeReference, val label: S
 internal data class EvaluatedOutcome(val reference: OutcomeReference, val component: String, val state: String, val reason: String? = null)
 internal data class OfflineCompleteness(val outcomes: List<EvaluatedOutcome>, val indeterminate: List<String>, val state: String) {
     val missing get() = outcomes.filter { it.state != "recorded" }.map {
-        MissingOutcome(it.reference, "${it.component} · ${measurementRequirementLabel(it.reference.field)}${it.reference.cueKey?.let { key -> " · $key" }.orEmpty()}")
+        MissingOutcome(it.reference, "${it.component} · ${if (it.reference.scope == "session") sessionMeasurementLabel(it.reference.field) else measurementRequirementLabel(it.reference.field)}${it.reference.cueKey?.let { key -> " · $key" }.orEmpty()}")
     }
 }
 private fun JsonObject?.objects(key: String) = (this?.get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

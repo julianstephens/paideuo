@@ -145,6 +145,43 @@ class WorkoutSyncTest {
         }
     }
 
+    @Test
+    fun unavailableAckAndUndoMustBeConfirmedBeforeClearingPendingPayload() = runBlocking {
+        database().useDatabase { db ->
+            val repo = ExecutionRepository(db, clock)
+            val required = snapshot.replace("\"components\":[]", "\"requiredMeasurements\":[\"rpe\"],\"components\":[]")
+            val unavailable = UnavailableOutcome(OutcomeReference("session", "rpe"), "Not recorded")
+            db.executions().insert(WorkoutExecution(
+                id, account.origin, account.ownerId, "session", date, required, "original",
+                state = ExecutionState.paused, elapsedMs = 60_000, startedAtMs = start,
+            ).withProgress(WorkoutProgress(reviewing = true, timezone = "UTC")))
+            repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "", emptyMap(),
+                unavailableMeasurements = listOf(unavailable)))
+            MockWebServer().use { server ->
+                server.start()
+                val sync = WorkoutSync(createPaideuoApi(server.url("/").toString()), repo)
+                server.enqueue(ack("unconfirmed"))
+                assertTrue(runCatching { sync.submit(account, id, "token") }.isFailure)
+                val original = server.request().body.readUtf8()
+                assertEquals(json(original), repo.read(account, id)?.progress?.syncPayload)
+                server.enqueue(MockResponse().setBody("""{"revision":"confirmed","status":"completed","completion":{"unavailableMeasurements":[${unavailable.wire()}]},"componentResults":[]}"""))
+                sync.submit(account, id, "token")
+                assertEquals(original, server.request().body.readUtf8())
+                assertEquals(listOf(unavailable), repo.read(account, id)?.progress?.unavailableMeasurements)
+                repo.beginReview(account, id)
+                repo.saveReview(account, id, WorkoutReviewEdits(emptyMap(), "", emptyMap(),
+                    unavailableMeasurements = emptyList()))
+                server.enqueue(ack("undo"))
+                sync.submit(account, id, "token")
+                val edit = json(server.request().body.readUtf8())
+                assertEquals("edit-completion", edit.string("action"))
+                assertEquals("[]", edit.getValue("completion").jsonObject.getValue("unavailableMeasurements").toString())
+                assertEquals(emptyList<UnavailableOutcome>(), repo.read(account, id)?.progress?.unavailableMeasurements)
+                assertNull(repo.read(account, id)?.progress?.syncPayload)
+            }
+        }
+    }
+
     private fun database(name: String? = null) = if (name == null) {
         Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
     } else Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build()

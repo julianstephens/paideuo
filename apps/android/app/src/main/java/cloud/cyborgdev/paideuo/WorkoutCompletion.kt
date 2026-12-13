@@ -165,6 +165,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
             put("timing", buildJsonObject {
                 put("startedAt", started)
                 put("stoppedAt", stopped)
+                put("activeDurationMs", elapsedMs.coerceIn(0, stopped - started))
                 put("sections", JsonArray(timed))
             })
         })
