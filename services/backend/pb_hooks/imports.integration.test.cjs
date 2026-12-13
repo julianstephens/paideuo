@@ -7508,6 +7508,13 @@ test("analysis evidence follows metrics owner and date scope and preserves unava
     assert.deepEqual(report.analysis.rows.map(r => r.id), [workout.id]);
     assert.equal(report.analysis.rows[0].completeness.outcomes[0].reason, "Not recorded");
     assert.equal((await athlete.send(url)).analysis, undefined);
+    const strength = await athlete.send(url + "&analysis=true&focus=strength");
+    assert.equal(strength.total.compliance.completed, 1);
+    assert.equal(strength.analysisFocus, "strength");
+    const aerobic = await athlete.send(url + "&analysis=true&focus=aerobic");
+    assert.equal(aerobic.total.compliance.completed, 0);
+    assert.deepEqual(aerobic.analysis.rows, []);
+    assert.equal(aerobic.periods.every(p => p.compliance.completed === 0), true);
     assert.deepEqual((await other.send(url + "&analysis=true")).analysis.rows, []);
   });
 });

@@ -25,3 +25,25 @@ test("volume uses only explicit valid set evidence, including zero and pounds", 
   assert.equal(report.strengthVolumeKg, 500 * 0.45359237);
   assert.equal(analysisEvidence([]).strengthVolumeKg, null);
 });
+
+const { categoryAdherence, matchesAnalysisFocus } = require("./analysis-evidence.cjs");
+test("category adherence is scoped to required due workouts, not component measurements", () => {
+  const workout = (id,status,classes,date="2026-12-01",optional=false) => ({
+    id,status,scheduledDate:date,today:"2026-12-13",
+    prescription:{title:id,optional,components:classes.map((classification,index)=>({key:String(index),classification}))},
+  });
+  const sessions = [
+    workout("mixed","completed",["strength","aerobic","strength"]),
+    workout("missed","planned",["strength"]),
+    workout("future","planned",["strength"],"2026-12-14"),
+    workout("skipped","skipped",["aerobic"]),
+    workout("optional","completed",["strength"],"2026-12-01",true),
+    workout("rest","rest",["mobility"]),
+  ];
+  assert.deepEqual(categoryAdherence(sessions), [
+    {name:"strength",completed:1,due:2,scheduled:3,adherence:0.5},
+    {name:"aerobic",completed:1,due:2,scheduled:2,adherence:0.5},
+  ]);
+  assert.deepEqual(sessions.filter(s=>matchesAnalysisFocus(s,"aerobic")).map(s=>s.id),["mixed","skipped"]);
+  assert.deepEqual(sessions.filter(s=>matchesAnalysisFocus(s,"strength")).map(s=>s.id),["mixed","missed","future","optional"]);
+});
