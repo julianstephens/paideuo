@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/debug_network_security">
+    <application android:networkSecurityConfig="@xml/debug_network_security"
+        android:icon="@drawable/ic_dev_launcher">
         <activity
             android:name=".HealthConnectProbeActivity"
             android:exported="true"

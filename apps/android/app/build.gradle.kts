@@ -89,6 +89,8 @@ android {
     }
     buildTypes {
         debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
             buildConfigField("String", "BACKEND_ORIGIN", "\"$debugOrigin\"")
         }
         getByName("release") {

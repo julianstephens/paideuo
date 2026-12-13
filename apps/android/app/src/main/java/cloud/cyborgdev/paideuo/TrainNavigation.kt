@@ -43,6 +43,9 @@ internal const val MEAL_FORM_INITIAL_MEAL = "initial-meal"
 internal const val RECOVERY_ROUTE = "recovery/{date}/{id}"
 internal const val SHOW_WORKOUT_EXECUTION = "show-workout-execution"
 
+internal fun showsTrainNavigation(route: String?): Boolean =
+    route !in setOf(WORKOUT_ROUTE, MEAL_FORM_ROUTE, SETTINGS_ROUTE)
+
 internal fun NavController.selectTrainTab(tab: TrainTab) {
     val route = currentDestination?.route
     if (route == tab.route) return

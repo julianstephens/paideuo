@@ -26,6 +26,20 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class TrainNavigationTest {
     @Test
+    fun allPrimaryTabsKeepBottomNavigationRegardlessOfScreenContent() {
+        val nav = controller()
+        TrainTab.entries.forEach { tab ->
+            nav.selectTrainTab(tab)
+            assertEquals(tab.route, nav.currentDestination?.route)
+            assertTrue(showsTrainNavigation(nav.currentDestination?.route))
+        }
+        assertTrue(showsTrainNavigation(RECOVERY_ROUTE))
+        listOf(WORKOUT_ROUTE, MEAL_FORM_ROUTE, SETTINGS_ROUTE).forEach { route ->
+            org.junit.Assert.assertFalse(showsTrainNavigation(route))
+        }
+    }
+
+    @Test
     fun switchesTabsAndRestoresTheSelectedTabAndTodayEntry() {
         val initial = controller()
         val today = checkNotNull(initial.currentBackStackEntry)
