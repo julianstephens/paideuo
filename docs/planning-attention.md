@@ -13,13 +13,17 @@ no active program exists. No persisted decision records.
 | Pending revision | Program.pendingScheduleChanges | Open program scheduling and resolve source changes | Yes |
 | Manually moved | CalendarSession.manuallyMoved only records a successful move | No outstanding decision implied | Remove |
 | Weekly review | ReviewSummary.updated/window; weekly-reviews.js list returns saved records only | No explicit due/cadence state | Remove until supported |
-| Incomplete record | SessionCompletion, ComponentResult, prescription snapshot | Need explicit per-field evidence requirements; nullable actuals and optional components are not missing requirements | Deferred |
+| Incomplete record | SessionCompletion, ComponentResult, prescription snapshot | Completed required workout with explicit component target requiredMeasurements not satisfied | PR B |
 | Schedule conflict | CalendarSession has date and planned duration, not assigned start/end or athlete time budget | Need explicit conflict semantics | Deferred |
 | Progression/block transition | Program blocks and annual plan, pendingScheduleChanges | Need explicit transition intent or meaningful unplanned state | Deferred |
 | Material deviation | Calendar/metrics results | Need thresholds and agreed review action | Deferred |
 | Aerobic check-in | SamplingProtocol, AerobicLog | Need explicit outcome requirements and protocol matching | Deferred |
 | Recovery/readiness | Check-in records | Need explicit actionable exception rule | Deferred |
 | HR/import gap | Recording/import records | Need explicit recording expectation | Deferred |
+
+## PR B completeness semantics
+
+`targets.requiredMeasurements` is an optional list of required recorded outcomes, separate from desired targets. Supported values: duration, sets, reps, load, rpe, aerobicWatts, aerobicTalk. Only completed required workouts and nonoptional components qualify. Zero is a valid recorded outcome; explicit zero sets means no strength work was performed. Aggregate or complete per-set evidence is accepted. Cycling power may be a matching protocol sample or console average; talk requires a matching sample. No expected cue count is inferred. No HR requirement is introduced. One decision per workout; correcting the saved record clears it. Existing prescriptions do not opt in automatically. An irrecoverable measurement cannot yet be acknowledged independently; do not fabricate a value. A future explicit unavailable-outcome disposition is needed.
 
 ## Lifecycle limitations
 
@@ -41,7 +45,7 @@ no active program exists. No persisted decision records.
 - The generated calendar schema and component-results.js permit omitted component
   results, null duration/RPE/load/reps, and optional sampling values. Prescribed
   targets describe desired execution, not necessarily mandatory logging.
-  PR B must establish a supported completeness predicate before flagging records.
+  PR B adds opt-in component measurement requirements; legacy prescriptions remain unchanged.
 - PR A removes the unused review query and prevents a false empty state while
   sources load/fail; final queue presentation, top-three limit, and all-items
   navigation are PR C. No new review or notification state is introduced.

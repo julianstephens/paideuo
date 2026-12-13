@@ -180,11 +180,20 @@ const targets = (value, label) => {
       "rest_seconds",
       "repetitions",
       "segments",
+      "requiredMeasurements",
     ],
     [],
     label,
   );
   const normalized = {};
+  if (has(fields, "requiredMeasurements")) {
+    const values = fields.requiredMeasurements;
+    if (!Array.isArray(values) || new Set(values).size !== values.length ||
+        !values.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"].includes(field))) {
+      fail(`${label} requiredMeasurements must contain unique supported measurement names.`);
+    }
+    normalized.requiredMeasurements = values;
+  }
   if (has(fields, "sets")) normalized.sets = whole(fields.sets, `${label} sets`);
   if (has(fields, "reps")) normalized.reps = text(fields.reps, `${label} reps`, 200, true);
   if (has(fields, "load")) {

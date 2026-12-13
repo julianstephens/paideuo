@@ -30,6 +30,7 @@ const componentFields = (component: PrescriptionComponent) => {
       ? `${component.routine.name} · Round ${component.routine.round}`
       : null,
     Requirement: component.optional ? "Optional" : "Required",
+    "Required measurements": targets?.requiredMeasurements?.slice().sort().join(", ") || null,
     Duration: formatPlannedDuration(component.durationMin, component.durationMax),
     Sets: targets?.sets?.toString() ?? null,
     Reps: targets?.reps ?? null,

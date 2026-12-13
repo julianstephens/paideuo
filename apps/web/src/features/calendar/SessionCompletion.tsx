@@ -1,3 +1,4 @@
+import { missingRequiredMeasurements } from "../overview/measurementCompleteness";
 import { AerobicMeasurementEditor } from "./AerobicMeasurementEditor";
 import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
 import { hasMeasurement, type AerobicLog, type ObservationEntry } from "./aerobicMeasurements";
@@ -266,6 +267,9 @@ export const CompletionForm = ({
           />
         )}
         {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
+        {session.status === "completed" && missingRequiredMeasurements(session).length > 0 && (
+          <Notice>Required records missing from the saved workout: {missingRequiredMeasurements(session).map(item => `${item.component} – ${item.label}`).join("; ")}. Enter only outcomes you actually recorded or can reliably recover.</Notice>
+        )}
         <Disclosure label="Workout details">
           <PrescriptionSnapshot prescription={prescription} />
         </Disclosure>

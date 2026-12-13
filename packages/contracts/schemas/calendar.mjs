@@ -136,6 +136,7 @@ export const schemas = {
       angle_degrees: number,
       work_seconds: number,
       rest_seconds: number,
+      requiredMeasurements: array(choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk")),
     },
     [],
   ),

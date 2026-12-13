@@ -2405,6 +2405,7 @@ export interface components {
             angle_degrees?: number;
             work_seconds?: number;
             rest_seconds?: number;
+            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk")[];
         };
         SamplingProtocol: {
             /** @enum {string} */
