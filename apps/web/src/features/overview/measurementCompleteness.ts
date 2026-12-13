@@ -85,7 +85,7 @@ function collectMissing(session: CalendarSession, includeUnavailable: boolean, i
     }
     if (!protocol?.requiredCueMeasurements?.length) continue;
     const sections = (session.completion?.timing?.sections ?? []).filter(s => s.target.kind === "component" && s.target.key === component.key);
-    const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.stoppedAt - s.startedAt) / 1000))) : number(result?.durationMin) ? result.durationMin * 60 : null;
+    const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.activeDurationMs ?? (s.stoppedAt - s.startedAt)) / 1000))) : number(result?.durationMin) ? result.durationMin * 60 : null;
     if (actual == null) {
       indeterminate.push({ componentKey: component.key, component: component.name,
         reason: "Actual component duration is unknown; reached sampling cues cannot be established." });

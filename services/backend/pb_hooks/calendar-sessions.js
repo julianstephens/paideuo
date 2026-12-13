@@ -65,6 +65,9 @@ const state = (row, completion, status = row.getString("status"), componentResul
   status,
   completion,
   componentResults,
+  measurementCompleteness: require(__hooks + "/measurement-completeness.cjs").evaluateCompleteness({
+    prescription: JSON.parse(row.getString("prescription_snapshot") || "{}"), status, completion, componentResults,
+  }),
   revision: $security.sha256(
     JSON.stringify([
       row.getString("scheduled_date"),

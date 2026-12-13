@@ -2479,6 +2479,8 @@ export interface components {
              */
             stoppedAt: number;
             sections: components["schemas"]["TimedSection"][];
+            /** Format: int64 */
+            activeDurationMs?: number;
         };
         TimedSection: {
             target: components["schemas"]["TimedComponent"] | components["schemas"]["TimedRoutine"];
@@ -2493,6 +2495,8 @@ export interface components {
              * @description Unix milliseconds.
              */
             stoppedAt: number;
+            /** Format: int64 */
+            activeDurationMs?: number;
         };
         TimedComponent: {
             /** @enum {string} */
@@ -2646,6 +2650,8 @@ export interface components {
              */
             stoppedAt: number;
             sections: components["schemas"]["TimedSectionInput"][];
+            /** Format: int64 */
+            activeDurationMs?: number;
         };
         TimedSectionInput: {
             target: components["schemas"]["TimedComponent"] | components["schemas"]["TimedRoutine"];
@@ -2660,6 +2666,8 @@ export interface components {
              * @description Unix milliseconds.
              */
             stoppedAt: number;
+            /** Format: int64 */
+            activeDurationMs?: number;
         };
         ExecutionUpdate: components["schemas"]["CompleteSession"] | components["schemas"]["ChangeSkippedSession"];
         CompleteSession: {
@@ -2674,6 +2682,55 @@ export interface components {
             /** @enum {string} */
             action: "skip" | "restore";
         };
+        MeasurementReference: {
+            /** @enum {string} */
+            scope: "session";
+            /** @enum {string} */
+            field: "duration" | "rpe";
+        } | {
+            /** @enum {string} */
+            scope: "component";
+            componentKey: string;
+            /** @enum {string} */
+            field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk";
+        } | {
+            /** @enum {string} */
+            scope: "cue";
+            componentKey: string;
+            cueKey: string;
+            /** @enum {string} */
+            field: "watts" | "talk";
+        };
+        MeasurementOutcome: {
+            measurement: components["schemas"]["MeasurementReference"];
+            component: string;
+            /** @enum {string} */
+            state: "recorded" | "missing" | "unavailable";
+            reason?: string;
+        };
+        IndeterminateMeasurement: {
+            componentKey: string;
+            component: string;
+            reason: string;
+        };
+        MeasurementCompleteness: {
+            /** @enum {string} */
+            state: "complete" | "incomplete" | "resolved-unavailable" | "indeterminate" | "not-applicable";
+            outcomes: components["schemas"]["MeasurementOutcome"][];
+            indeterminate: components["schemas"]["IndeterminateMeasurement"][];
+            counts: {
+                /** Format: int64 */
+                eligible: number;
+                /** Format: int64 */
+                recorded: number;
+                /** Format: int64 */
+                missing: number;
+                /** Format: int64 */
+                unavailable: number;
+                /** Format: int64 */
+                indeterminate: number;
+            };
+        };
         SessionExecutionState: {
             revision: string;
             /** @enum {string} */
@@ -2681,6 +2738,7 @@ export interface components {
             completion: components["schemas"]["SessionCompletion"] | null;
             componentResults: components["schemas"]["ComponentResult"][];
             sessionLoad: number | null;
+            measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
         };
         CalendarSession: {
             revision: string;
@@ -2689,6 +2747,7 @@ export interface components {
             completion: components["schemas"]["SessionCompletion"] | null;
             componentResults: components["schemas"]["ComponentResult"][];
             sessionLoad: number | null;
+            measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
             id: string;
             programId: string | null;
             programName: string | null;

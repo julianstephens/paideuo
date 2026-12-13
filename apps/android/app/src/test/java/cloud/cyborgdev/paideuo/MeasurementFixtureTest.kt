@@ -29,7 +29,7 @@ class MeasurementFixtureTest {
                     val seconds = sections.map { it.jsonObject }.filter { section ->
                         val target = section.getValue("target").jsonObject
                         target.string("kind") == "component" && target.string("key") == key
-                    }.maxOfOrNull { (it.getValue("stoppedAt").jsonPrimitive.long - it.getValue("startedAt").jsonPrimitive.long) / 1000 }
+                    }.maxOfOrNull { ((it["activeDurationMs"] as? JsonPrimitive)?.long ?: (it.getValue("stoppedAt").jsonPrimitive.long - it.getValue("startedAt").jsonPrimitive.long)) / 1000 }
                         ?: session.getValue("componentResults").jsonArray.map { it.jsonObject }
                             .firstOrNull { it.string("componentKey") == key }?.string("durationMin")?.toLongOrNull()?.times(60)
                         ?: continue
