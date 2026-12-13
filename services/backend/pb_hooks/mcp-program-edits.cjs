@@ -26,6 +26,7 @@ const prescription = {
   description: text,
   sessionType: text,
   optional: { type: "boolean" },
+  requiredMeasurements: { type: "array", items: { enum: ["duration", "rpe"] }, uniqueItems: true },
   plannedDurationMin: { type: ["integer", "null"], minimum: 0 },
   plannedDurationMax: { type: ["integer", "null"], minimum: 0 },
   plannedRpeMin: { type: ["number", "null"], minimum: 1, maximum: 10 },

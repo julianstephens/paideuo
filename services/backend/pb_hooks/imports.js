@@ -89,7 +89,7 @@ const recordSnapshot = (record, fields) =>
     ? Object.fromEntries(
         fields.map((field) => {
           const value = field.endsWith("_json")
-            ? JSON.parse(record.getString(field.slice(0, -5)) || "null")
+            ? (JSON.parse(record.getString(field.slice(0, -5)) || "null") ?? (field === "required_measurements_json" ? [] : null))
             : record.get(field);
           return [field.replace(/_json$/, ""), value];
         }),
@@ -155,6 +155,7 @@ const templatePlan = (db, owner, template) => {
       description: workout.description,
       session_type: workout.sessionType,
       optional: workout.optional === true,
+      required_measurements_json: workout.requiredMeasurements ?? [],
       planned_duration_min_json: workout.plannedDurationMin,
       planned_duration_max_json: workout.plannedDurationMax ?? null,
       planned_rpe_min_json: workout.plannedRpeMin ?? null,
@@ -416,7 +417,8 @@ const programPlan = (db, owner, data) => {
           {
             external_id: key,
             slot: slotChoice.record?.id ?? prescription.slotExternalId,
-            ...sessionFields(workout),
+            ...Object.fromEntries(Object.entries(sessionFields(workout)).filter(([key]) => key !== "required_measurements")),
+            required_measurements_json: workout.requiredMeasurements ?? [],
           },
           prescriptionChoice.conflict,
         );

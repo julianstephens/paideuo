@@ -166,6 +166,7 @@ const handlePrograms = (event) => {
       "notes",
       "session_type",
       "optional",
+      "required_measurements",
     ]);
 
   const prescriptionComponents = (db, id) =>
@@ -223,6 +224,7 @@ const handlePrograms = (event) => {
     title: record.getString("title"),
     sessionType: record.getString("session_type"),
     optional: record.getBool("optional"),
+    requiredMeasurements: JSON.parse(record.getString("required_measurements") || "null") ?? [],
     plannedDurationMin:
       record.getBool("duration_specified") || record.getInt("planned_duration_min") > 0
         ? record.getInt("planned_duration_min")
@@ -292,6 +294,7 @@ const handlePrograms = (event) => {
           const {
             title,
             optional,
+            requiredMeasurements,
             plannedDurationMin,
             plannedDurationMax,
             plannedRpeMin,
@@ -316,6 +319,7 @@ const handlePrograms = (event) => {
               title,
               sessionType: row.getString("session_type"),
               ...(optional ? { optional: true } : {}),
+              ...(requiredMeasurements.length ? { requiredMeasurements } : {}),
               description: row.getString("description"),
               notes: row.getString("notes"),
               plannedDurationMin,
@@ -787,6 +791,7 @@ const handlePrograms = (event) => {
               planned_rpe_max: data.plannedRpeMax,
               planned_intensity: data.plannedIntensity ?? "",
               optional: data.optional,
+              required_measurements: data.requiredMeasurements,
               components: prescriptionComponents(tx, record.id)
                 .map(componentFields)
                 .map(presentComponent),
@@ -887,6 +892,7 @@ const handlePrograms = (event) => {
               notes: text("notes", 10000, false, input),
               sessionType: input.sessionType,
               optional: input.optional,
+              requiredMeasurements: input.requiredMeasurements,
               plannedDurationMin: duration,
               plannedDurationMax: durationMax,
               plannedRpeMin: rpeMin,
