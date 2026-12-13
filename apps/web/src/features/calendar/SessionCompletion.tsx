@@ -1,4 +1,4 @@
-import { measurementKey, sameMeasurement, missingRequiredMeasurements } from "../overview/measurementCompleteness";
+import { measurementKey, sameMeasurement, missingRequiredMeasurements, evaluateMeasurementCompleteness } from "../overview/measurementCompleteness";
 import { AerobicMeasurementEditor } from "./AerobicMeasurementEditor";
 import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
 import { hasMeasurement, type AerobicLog, type ObservationEntry } from "./aerobicMeasurements";
@@ -226,10 +226,12 @@ export const CompletionForm = ({
     continuousBoutMin: nullableNumber(result.continuousBoutMin), aerobicModality: result.aerobicModality.trim() || null,
     notes: result.notes, observation: result.observation,
   }] : []);
-  const missingDraft = missingRequiredMeasurements({ ...session, status: "completed", componentResults: draftResults,
+  const draftSession: CalendarSession = { ...session, status: "completed", componentResults: draftResults,
     completion: { completedDate, actualDurationMin: timing ? Math.round((timing.stoppedAt - timing.startedAt) / 60000) : nullableNumber(duration),
       sessionRpe: nullableNumber(rpe), notes, ...(timing ? { timing } : {}), aerobicMeasurements: omitEmptySamples(aerobicMeasurements) },
-  }, true);
+  };
+  const missingDraft = missingRequiredMeasurements(draftSession, true);
+  const indeterminateDraft = evaluateMeasurementCompleteness(draftSession).indeterminate;
   const unfinishedComponent = prescription.components.find(
     ({ key }) => key === unfinished?.componentKey,
   );
@@ -286,6 +288,7 @@ export const CompletionForm = ({
           />
         )}
         {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
+        {indeterminateDraft.length > 0 && <Notice role="status">Required cue coverage is unknown for {indeterminateDraft.map(item => item.component).join(", ")}. Record actual component duration if known; no missing cues are inferred.</Notice>}
         {missingDraft.length > 0 && (
           <Stack gap="2">
             <Heading as="h3" size="sm">Missing required measurements</Heading>

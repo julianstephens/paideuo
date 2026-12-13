@@ -19,7 +19,7 @@ test("overdue clears on explicit skip, completion or reschedule", () => {
   assert.deepEqual(derive([{ ...past, status: "skipped" }]), []);
   assert.equal(overdue.kind, "missed-required-work");
   assert.equal(overdue.evidence[1].value, "Overdue");
-  assert.equal(overdue.to, "/schedule?date=2026-12-09&session=past");
+  assert.equal(overdue.to, "/schedule?view=week&date=2026-12-09&session=past");
   assert.deepEqual(derive([{ ...past, status: "completed" }]), []);
   assert.deepEqual(derive([{ ...past, scheduledDate: "2026-12-11" }]), []);
   assert.equal(derive([past])[0].key, overdue.key);
@@ -68,7 +68,7 @@ test("revisions are evidence-backed, stable, ordered and clear", () => {
     "pending-schedule-revision", "missed-required-work", "missed-required-work",
   ]);
   assert.equal(result[0].date, null);
-  assert.equal(result[0].to, "/programs/program-1");
+  assert.equal(result[0].to, "/programs/program-1?reviewSchedule=true");
   assert.equal(derive([], { pendingRevisions: true, now: new Date("2026-12-11") })[0].key,
     result[0].key);
   assert.deepEqual(derive([]), []);

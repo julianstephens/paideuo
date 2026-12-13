@@ -47,7 +47,7 @@ test("one contextual decision per completed required workout; clears with result
   assert.equal(derive([incomplete, incomplete]).length, 1);
   assert.equal(item.kind, "incomplete-required-record");
   assert.equal(item.evidence.length, 3);
-  assert.equal(item.to, "/schedule?date=2026-12-09&session=workout&log=true");
+  assert.equal(item.to, "/schedule?view=week&date=2026-12-09&session=workout&log=true");
   assert.deepEqual(derive([session(components, [{ componentKey: "a", sets: 1, rpe: 5 }, { componentKey: "b", durationMin: 0 }])]), []);
   assert.deepEqual(fields({ ...incomplete, status: "skipped" }), []);
   assert.deepEqual(fields({ ...incomplete, prescription: { ...incomplete.prescription, optional: true } }), []);

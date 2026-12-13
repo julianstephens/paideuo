@@ -1,4 +1,5 @@
-import { missingRequiredMeasurements } from "./measurementCompleteness.ts";
+import { sessionCalendarUrl } from "../calendar/session-links.ts";
+import { evaluateMeasurementCompleteness } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
 export type PlanningDecision = {
@@ -50,19 +51,17 @@ export function planningDecisions({
     const prescription = session.prescription;
     if (session.status === "rest" || prescription.sessionType === "rest" ||
         prescription.kind === "rest" || prescription.rest || prescription.optional) continue;
-    const missing = missingRequiredMeasurements(session);
+    const missing = evaluateMeasurementCompleteness(session).missing;
     if (missing.length) {
       const key = "incomplete-required-record:" + session.id;
       decisions.set(key, {
         key, kind: "incomplete-required-record", severity: "high", programId,
         sourceIds: [session.id], date: session.completion?.completedDate ?? session.scheduledDate,
         title: prescription.title,
-        detail: "Missing required records: " + missing.map(item => item.component + " – " + item.label).join("; "),
+        detail: `${missing.length} required measurement${missing.length === 1 ? "" : "s"} missing from the completed workout.`,
         evidence: missing.map(item => ({ label: item.component, value: item.label })),
         actionLabel: "Edit workout record",
-        to: "/schedule?" + new URLSearchParams({
-          date: session.scheduledDate, session: session.id, log: "true",
-        }),
+        to: sessionCalendarUrl(session.scheduledDate, session.id, true),
       });
     }
     if (!dates.has(session.timezone)) {
@@ -87,9 +86,7 @@ export function planningDecisions({
         { label: "Status", value: "Overdue" },
       ],
       actionLabel: "Review workout",
-      to: "/schedule?" + new URLSearchParams({
-        date: session.scheduledDate, session: session.id,
-      }),
+      to: sessionCalendarUrl(session.scheduledDate, session.id),
     });
   }
   if (programId && pendingRevisions) {
@@ -105,12 +102,55 @@ export function planningDecisions({
       detail: "Program schedule requires revision review",
       evidence: [{ label: "Schedule review pending", value: "Yes" }],
       actionLabel: "Review program schedule",
-      to: "/programs/" + encodeURIComponent(programId),
+      to: "/programs/" + encodeURIComponent(programId) + "?reviewSchedule=true",
     });
   }
   const priority = { high: 0, normal: 1 };
+  const kindPriority = { "pending-schedule-revision": 0, "incomplete-required-record": 1, "missed-required-work": 2 };
   return [...decisions.values()].sort((a, b) =>
     priority[a.severity] - priority[b.severity] ||
+    kindPriority[a.kind] - kindPriority[b.kind] ||
     (a.date ?? "").localeCompare(b.date ?? "") ||
     a.key.localeCompare(b.key));
+}
+
+type Source<T> = ({ status: "ready" } & T) | { status: "loading" | "error" };
+export type AttentionFeed = {
+  decisions: PlanningDecision[];
+  indeterminate: { sessionId: string; title: string; component: string; reason: string; to: string }[];
+  loading: string[];
+  errors: string[];
+  state: "ready" | "loading" | "error" | "partial";
+};
+export function attentionFeed(input: {
+  scope: Source<{ programId: string | null }>;
+  calendar: Source<{ sessions: CalendarSession[] }>;
+  revisions: Source<{ pending: boolean }>;
+  now: Date;
+}): AttentionFeed {
+  const { scope, calendar, revisions, now } = input;
+  if (scope.status !== "ready") return {
+    decisions: [], indeterminate: [], loading: scope.status === "loading" ? ["program scope"] : [],
+    errors: scope.status === "error" ? ["program scope"] : [], state: scope.status,
+  };
+  const sources = [
+    { label: "workout records", status: calendar.status },
+    ...(scope.programId ? [{ label: "schedule revisions", status: revisions.status }] : []),
+  ];
+  const loading = sources.filter(s => s.status === "loading").map(s => s.label);
+  const errors = sources.filter(s => s.status === "error").map(s => s.label);
+  const decisions = planningDecisions({
+    sessions: calendar.status === "ready" ? calendar.sessions : [],
+    programId: scope.programId,
+    pendingRevisions: !!scope.programId && revisions.status === "ready" && revisions.pending,
+    now,
+  });
+  const indeterminate = calendar.status === "ready" ? calendar.sessions.filter(s => s.programId === scope.programId).flatMap(session => evaluateMeasurementCompleteness(session).indeterminate.map(item => ({
+    sessionId: session.id, title: session.prescription.title, component: item.component, reason: item.reason,
+    to: sessionCalendarUrl(session.scheduledDate, session.id, true),
+  }))) : [];
+  const ready = sources.some(s => s.status === "ready");
+  return { decisions, indeterminate, loading, errors, state: loading.length || errors.length
+    ? ready ? "partial" : errors.length ? "error" : "loading"
+    : "ready" };
 }

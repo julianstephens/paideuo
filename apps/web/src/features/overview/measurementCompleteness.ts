@@ -25,7 +25,27 @@ export type MissingMeasurement = {
   label: string;
 };
 
+export type IndeterminateMeasurement = { componentKey: string; component: string; reason: string };
+export type MeasurementCompleteness = {
+  missing: MissingMeasurement[];
+  indeterminate: IndeterminateMeasurement[];
+  state: "complete" | "incomplete" | "resolved-unavailable" | "indeterminate" | "not-applicable";
+};
+export function evaluateMeasurementCompleteness(session: CalendarSession): MeasurementCompleteness {
+  const indeterminate: IndeterminateMeasurement[] = [];
+  const allMissing = collectMissing(session, true, indeterminate);
+  const missing = allMissing.filter(item => !session.completion?.unavailableMeasurements?.some(value => sameMeasurement(value.measurement, item.measurement)));
+  const prescription = session.prescription;
+  const applicable = session.status === "completed" && !prescription.optional && !prescription.rest &&
+    prescription.sessionType !== "rest" && prescription.kind !== "rest";
+  return { missing, indeterminate, state: !applicable ? "not-applicable" :
+    missing.length ? "incomplete" : indeterminate.length ? "indeterminate" :
+    allMissing.length ? "resolved-unavailable" : "complete" };
+}
 export function missingRequiredMeasurements(session: CalendarSession, includeUnavailable = false): MissingMeasurement[] {
+  return collectMissing(session, includeUnavailable, []);
+}
+function collectMissing(session: CalendarSession, includeUnavailable: boolean, indeterminate: IndeterminateMeasurement[]): MissingMeasurement[] {
   const prescription = session.prescription;
   if (session.status !== "completed" || prescription.optional || prescription.rest ||
       prescription.sessionType === "rest" || prescription.kind === "rest") return [];
@@ -66,7 +86,11 @@ export function missingRequiredMeasurements(session: CalendarSession, includeUna
     if (!protocol?.requiredCueMeasurements?.length) continue;
     const sections = (session.completion?.timing?.sections ?? []).filter(s => s.target.kind === "component" && s.target.key === component.key);
     const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.stoppedAt - s.startedAt) / 1000))) : number(result?.durationMin) ? result.durationMin * 60 : null;
-    if (actual == null) continue;
+    if (actual == null) {
+      indeterminate.push({ componentKey: component.key, component: component.name,
+        reason: "Actual component duration is unknown; reached sampling cues cannot be established." });
+      continue;
+    }
     const reached = Math.max(0, actual - workOffsetSeconds(component));
     for (const cue of samplingCues(protocol, component, reached).filter(c => c.seconds > 0 && c.seconds <= reached)) {
       const cueKey = cue.minute != null ? `bout:${cue.bout}:minute:${cue.minute}` : cue.phase != null ? `bout:${cue.bout}:${cue.phase}` : `elapsed:${cue.seconds}`;
