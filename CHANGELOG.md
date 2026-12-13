@@ -1,6 +1,7 @@
 ## v0.14.2
 
 - Fix missing bottom navigation on empty measurements
+- Re-order web navigation menu
 
 ## v0.14.1
 
