@@ -1,3 +1,4 @@
+import type { components } from "../../../../../packages/contracts/generated/api";
 import type { NutritionDaySummary } from "../nutrition/consumed";
 import type { macroLabels } from "../nutrition/targets";
 import type { ComplianceTotals } from "./compliance";
@@ -68,7 +69,19 @@ export type MetricsTotal = {
   nutrition: Record<"adequate" | "likely_insufficient" | "unsure", number>;
 };
 export type MetricsPeriod = MetricsTotal & { id: string; label: string; window: Window | null };
+export type AnalysisCounts = components["schemas"]["MeasurementCompleteness"]["counts"];
+export type AnalysisEvidence = {
+  counts: AnalysisCounts;
+  groups: (AnalysisCounts & { name: string })[];
+  rows: { id: string; date: string; title: string; completeness: components["schemas"]["MeasurementCompleteness"];
+    notReached: { measurement: components["schemas"]["MeasurementReference"]; component: string }[]; hasTiming: boolean }[];
+  restDays: number;
+  completed: number;
+  strengthVolumeKg: number | null;
+  measuredSets: number;
+};
 export type MetricsReport = {
+  analysis?: AnalysisEvidence;
   window: Window | null;
   blockId: string | null;
   blocks: { id: string; label: string }[];

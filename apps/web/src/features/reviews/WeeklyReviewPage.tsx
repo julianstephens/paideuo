@@ -1,3 +1,4 @@
+import { MeasurementEvidence } from "../analysis/AnalysisOverview";
 import { WeeklyAerobicMeasurements } from "./WeeklyAerobicMeasurements";
 import { Box, Button, Flex, Grid, Heading, Link, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,6 +77,7 @@ const Review = ({
     <Stack gap="4">
       <PageHeader title="Weekly review" />
       <Flex gap="3" wrap="wrap">
+        <Link asChild variant="underline"><RouterLink to={"/analysis?" + new URLSearchParams({ view: "reviews", program: programId })}>Back to Analysis</RouterLink></Link>
         <Link asChild variant="underline">
           <RouterLink to={`/programs/${programId}`}>
             {data?.programName ?? "Back to program"}
@@ -160,6 +162,7 @@ const Review = ({
               </Stack>
             </Panel>
           )}
+          {data.trainingAvailable && <MeasurementEvidence evidence={data.analysis} />}
           <GppProgression review={data} unit={preferences.data?.durationUnit ?? "hours"} />
           <Panel as="section">
             <Heading as="h2" size="md">

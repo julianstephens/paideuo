@@ -2,11 +2,11 @@ import { McpConsentPage } from "../features/auth/McpConsentPage";
 import { RequireSession, SignInPage } from "../features/auth/AuthRoutes";
 import { BlockPage } from "../features/blocks/BlockPage";
 import { Link, Stack } from "@chakra-ui/react";
-import { Link as RouterLink, Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
+import { Link as RouterLink, Navigate, Outlet, createBrowserRouter, useLocation, useParams } from "react-router";
 import { RouteErrorBoundary } from "./AppErrorBoundary";
 import { AnnualPlanPage } from "../features/annual-plan/AnnualPlanPage";
 import { CalendarPage } from "../features/calendar/CalendarPage";
-import { MetricsPage } from "../features/compliance/MetricsPage";
+import { AnalysisPage } from "../features/compliance/MetricsPage";
 import { WeeklyReviewPage } from "../features/reviews/WeeklyReviewPage";
 import { ProgramsPage } from "../features/programs/ProgramsPage";
 import { FoodBankPage } from "../features/nutrition/FoodBankPage";
@@ -24,6 +24,15 @@ import { OverviewPage } from "../features/overview/OverviewPage";
 const LegacyCalendar = () => {
   const { search, hash } = useLocation();
   return <Navigate to={{ pathname: "/schedule", search, hash }} replace />;
+};
+const LegacyMetrics = () => {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/analysis", search, hash }} replace />;
+};
+const LegacyWeeklyReview = () => {
+  const { programId, weekId } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: `/analysis/weekly-reviews/${encodeURIComponent(programId ?? "")}/${encodeURIComponent(weekId ?? "")}`, search, hash }} replace />;
 };
 const Home = () => {
   const { search } = useLocation();
@@ -48,13 +57,14 @@ export const router = createBrowserRouter([
               { index: true, Component: Home },
               { path: "annual-plan", Component: AnnualPlanPage },
               { path: "programs/:programId?", Component: ProgramsPage },
-              { path: "programs/:programId/weekly-reviews/:weekId", Component: WeeklyReviewPage },
+              { path: "programs/:programId/weekly-reviews/:weekId", Component: LegacyWeeklyReview },
               { path: "programs/:programId/blocks/:blockId", Component: BlockPage },
               { path: "schedule", Component: CalendarPage },
               { path: "calendar", Component: LegacyCalendar },
               { path: "library", Component: LibraryPage },
-              { path: "analysis", Component: MetricsPage },
-              { path: "metrics", element: <Navigate to="/analysis" replace /> },
+              { path: "analysis", Component: AnalysisPage },
+              { path: "analysis/weekly-reviews/:programId/:weekId", Component: WeeklyReviewPage },
+              { path: "metrics", Component: LegacyMetrics },
               { path: "nutrition", Component: PlannerPage },
               { path: "nutrition/planner", Component: PlannerPage },
               { path: "nutrition/dashboard", Component: NutritionDashboardPage },

@@ -372,7 +372,7 @@ export const MetricsCharts = ({
         !!report.total.nutritionMeasurements?.[metric]?.count)
     );
   });
-  const showTotals = showTotalsOverride ?? (!!chart && isNutritionMeasurement(chart));
+  const showTotals = showTotalsOverride ?? true;
   const periods = chart && weekly && isCheckInMetric(chart) ? report.days : report.periods;
   const rows = chart
     ? periods.map((period) => ({ period, measurements: metricValues(chart, period, durationUnit) }))

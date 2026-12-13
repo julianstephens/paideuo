@@ -86,9 +86,9 @@ export const CalendarCompliance = ({
       )}
       <Link asChild fontSize="sm" variant="underline" alignSelf="start">
         <RouterLink
-          to={`/metrics?${new URLSearchParams({ view: "weekly", week, program: "all" })}`}
+          to={`/analysis?${new URLSearchParams({ view: "weekly", week, program: "all" })}`}
         >
-          Explore metrics
+          Explore Analysis
         </RouterLink>
       </Link>
     </Panel>

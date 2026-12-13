@@ -1,9 +1,9 @@
-import { Button, Input, NativeSelect, Stack, Tabs, Text } from "@chakra-ui/react";
+import { Link, Button, Input, NativeSelect, Stack, Tabs, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { ExerciseLoadHistory } from "../templates/ExerciseLibrary";
 import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
+import { Link as RouterLink, useSearchParams } from "react-router";
 import { FormField, Notice, PageHeader } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
@@ -11,6 +11,8 @@ import { addDays, dateKey, formatDate, localToday, monday, parseDate } from "../
 import { programKeys, programsApi } from "../programs/programs";
 import { RecoveryResults } from "../recovery/RecoveryResults";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
+import { SavedReviews } from "../reviews/SavedReviews";
+import { AnalysisOverview, MeasurementEvidence } from "../analysis/AnalysisOverview";
 import { weeklyReviewUrl } from "../reviews/reviews";
 import { sessionTypes } from "../templates/templates";
 import { BlockComparison } from "./BlockComparison";
@@ -31,6 +33,7 @@ const views = {
   recovery: "Recovery & nutrition",
   settings: "Settings",
   exercises: "Exercises",
+  reviews: "Weekly reviews",
 } as const;
 
 const periods = ["weekly", "block", "program", "custom"] as const;
@@ -41,9 +44,10 @@ const sections = {
   recovery: views.recovery,
   settings: views.settings,
   exercises: views.exercises,
+  reviews: views.reviews,
 } as const;
 
-export const MetricsPage = () => {
+export const AnalysisPage = () => {
   const session = useSession();
   return session.status === "signed-in" ? (
     <Metrics key={session.ownerId} ownerId={session.ownerId} />
@@ -78,7 +82,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const requiresProgram = view === "block" || view === "program";
   const dated = view === "weekly" || view === "custom";
   const selectedProgram = scheduled.find(({ id }) => id === requestedProgram);
-  const program = selectedProgram ?? (dated ? undefined : scheduled[0]);
+  const program = selectedProgram ?? (dated ? undefined : scheduled.find(p => p.status === "active") ?? scheduled[0]);
   const programFilter = dated && requestedProgram !== "all" ? requestedProgram : program?.id;
   const needsPrograms = view !== "settings";
   const currentWeek = monday(localToday());
@@ -117,7 +121,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
       return next;
     });
 
-  const filters = new URLSearchParams({ view });
+  const filters = new URLSearchParams({ view, ...(dashboard ? { analysis: "true" } : {}) });
   if (programFilter) filters.set("program", programFilter);
   if (view === "weekly") filters.set("start", dateKey(reportWeek));
   if (view === "custom") {
@@ -172,7 +176,8 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="4">
-      <PageHeader title="Metrics" />
+      <PageHeader title="Analysis" />
+      <Text color="fg.muted">Compare prescribed training with actual work, then use the evidence to revise your plan.</Text>
       <Tabs.Root
         value={dashboard ? "overview" : requestedView}
         onValueChange={({ value }) => {
@@ -187,13 +192,23 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         lazyMount
         unmountOnExit
       >
-        <Tabs.List aria-label="Metrics views" flexWrap="wrap">
+        <Tabs.List aria-label="Analysis views" flexWrap="wrap">
           {Object.entries(sections).map(([key, label]) => (
             <Tabs.Trigger key={key} value={key}>
               {label}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
+        <Tabs.Content value="reviews">
+          <Stack gap="3">
+            {programs.isPending && <Notice role="status">Loading programs…</Notice>}
+            {programs.isSuccess && !scheduled.length && <Notice>No scheduled programs.</Notice>}
+            {scheduled.length > 0 && <>{programPicker}{program && <>
+              <Link asChild variant="underline" alignSelf="start"><RouterLink to={"/analysis?" + new URLSearchParams({ view: "block", program: program.id })}>Open block analysis to review a week</RouterLink></Link>
+              <SavedReviews ownerId={ownerId} programId={program.id} />
+            </>}</>}
+          </Stack>
+        </Tabs.Content>
         <Tabs.Content value="exercises"><ExerciseAnalysis ownerId={ownerId} /></Tabs.Content>
         {needsPrograms && programs.isError && (
           <Stack align="start" mt="4">
@@ -206,6 +221,10 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         {rangeView && (
           <Tabs.Content value={dashboard ? "overview" : "recovery"}>
             <Stack gap={{ base: "4", md: "6" }}>
+              {dashboard && <Stack direction={{ base: "column", sm: "row" }} gap="2">
+                <Button size="sm" variant={view === "block" ? "solid" : "outline"} disabled={!scheduled.length} onClick={() => updateParams({ view: "block", program: programFilter || scheduled.find(p => p.status === "active")?.id || scheduled[0]?.id || null, block: null })}>Current block</Button>
+                <Button size="sm" variant="outline" onClick={() => updateParams({ view: "custom", start: dateKey(addDays(currentWeek, -35)), end: dateKey(addDays(currentWeek, 6)) })}>Last 6 weeks</Button>
+              </Stack>}
               <MetricsFilters
                 onReset={() => resetFilters(rangeFilters)}
                 resetDisabled={!hasFilters(rangeFilters)}
@@ -347,6 +366,8 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                 !report.isPlaceholderData &&
                 preferences.data &&
                 !dateError && (
+                  <>
+                  <AnalysisOverview report={report.data} unit={preferences.data.durationUnit} programId={program?.id} />
                   <MetricsCharts
                     report={report.data}
                     preferences={preferences.data}
@@ -358,6 +379,8 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                     weekly={view === "weekly"}
                     selected={selected}
                   />
+                  <MeasurementEvidence evidence={report.data.analysis} />
+                  </>
                 )}
               {recovery && report.data && !report.isPlaceholderData && !dateError && (
                 <RecoveryResults
