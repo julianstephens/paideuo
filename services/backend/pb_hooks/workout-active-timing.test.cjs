@@ -1,7 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseTiming, timingData } = require("./workout-timing.js");
-global.BadRequestError = class extends Error {};
+// Execute the actual PocketBase CommonJS hook in its module context, rather
+// than asking Node to interpret a .js file in the root ESM package.
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const filename = path.join(__dirname, "workout-timing.js");
+const hook = { exports: {} };
+vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+  module: hook,
+  BadRequestError: class extends Error {},
+}, { filename });
+const { parseTiming, timingData } = hook.exports;
 test("active durations survive timing normalization, including zero and legacy omission", () => {
   const components = [{key:"bike",name:"Bike"}];
   const timing = {startedAt:1000,stoppedAt:901000,activeDurationMs:299000,

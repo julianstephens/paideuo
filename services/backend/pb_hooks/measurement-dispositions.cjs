@@ -1,6 +1,6 @@
 const parseUnavailable = (values, snapshot, completion, results) => {
   if (!Array.isArray(values) || values.length > 2000) throw new BadRequestError("Enter valid unavailable measurements.");
-  const { evaluateCompleteness, measurementKey } = require(__hooks + "/measurement-completeness.cjs");
+  const { evaluateCompleteness, measurementKey } = require(typeof __hooks === "undefined" ? "./measurement-completeness.cjs" : __hooks + "/measurement-completeness.cjs");
   const eligible = new Set(evaluateCompleteness({ prescription: snapshot, status: "completed", completion, componentResults: results ?? [] })
     .outcomes.map(outcome => measurementKey(outcome.measurement)));
   const seen = new Set();
