@@ -339,6 +339,11 @@ export const paths = {
       },
     ),
   },
+  [calendar + "/attention"]: {
+    get: operation("listAttentionCandidates", tag, "Read planning attention candidates across program history", array(ref("CalendarSession")), {
+      parameters: [parameter("program", text, "query", false)],
+    }),
+  },
   [calendar + "/sessions"]: {
     post: operation("createSession", tag, "Create a one-off workout", ref("SessionId"), {
       body: object({

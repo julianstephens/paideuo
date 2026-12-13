@@ -13,7 +13,7 @@ import { calendarKey, schedulingApi } from "../calendar/scheduling";
 import type { CalendarSession } from "../calendar/scheduling";
 import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
 import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview";
-import { attentionFeed, attentionWindow } from "./attention.ts";
+import { attentionFeed } from "./attention.ts";
 import { AttentionPanel } from "./AttentionPanel";
 
 const dateLabel = (date: string) =>
@@ -64,7 +64,6 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const thisMonday = monday(localToday());
   const start = dateKey(thisMonday);
   const historyStart = start;
-  const window = attentionWindow(today);
   const [showAllDecisions, setShowAllDecisions] = useState(false);
   const end = dateKey(addDays(thisMonday, 6));
   const through = dateKey(addDays(thisMonday, 13));
@@ -91,8 +90,8 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     retry: false,
   });
   const attentionCalendar = useQuery({
-    queryKey: [...calendarKey(ownerId), "planning-attention", window.start, window.end],
-    queryFn: ({ signal }) => schedulingApi.calendar(window.start, window.end, signal),
+    queryKey: [...calendarKey(ownerId), "planning-attention", activeId, today],
+    queryFn: ({ signal }) => schedulingApi.attentionCandidates(activeId || null, signal),
     enabled: programs.isSuccess,
     retry: false,
   });
@@ -119,7 +118,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const feed = attentionFeed({
     scope: programs.isSuccess ? { status: "ready", programId: activeId || null } :
       { status: programs.isError ? "error" : "loading" },
-    calendar: attentionCalendar.isSuccess ? { status: "ready", sessions: attentionCalendar.data.sessions } :
+    calendar: attentionCalendar.isSuccess ? { status: "ready", sessions: attentionCalendar.data } :
       { status: attentionCalendar.isError ? "error" : "loading" },
     revisions: !activeId ? { status: "ready", pending: false } :
       program.isSuccess ? { status: "ready", pending: program.data.pendingScheduleChanges } :
@@ -266,7 +265,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
         </Stack>
 
         <Stack gap="4">
-          <AttentionPanel key={activeId} feed={feed} window={window}
+          <AttentionPanel key={activeId} feed={feed}
             showAll={showAllDecisions} onToggle={() => setShowAllDecisions(value => !value)}
             scopeLabel={programs.isSuccess ? active?.name ?? "Standalone workouts" : "Program scope unavailable"}
             retry={() => {

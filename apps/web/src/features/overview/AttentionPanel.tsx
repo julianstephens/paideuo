@@ -13,9 +13,8 @@ const kindLabels: Record<PlanningDecision["kind"], string> = {
   "missed-required-work": "Overdue workout",
 };
 
-export const AttentionPanel = ({ feed, window, scopeLabel, showAll, onToggle, retry }: {
+export const AttentionPanel = ({ feed, scopeLabel, showAll, onToggle, retry }: {
   feed: AttentionFeed;
-  window: { start: string; end: string };
   scopeLabel: string;
   showAll: boolean;
   onToggle: () => void;
@@ -30,9 +29,9 @@ export const AttentionPanel = ({ feed, window, scopeLabel, showAll, onToggle, re
         {decisions.length > 0 && <Badge colorPalette="orange" variant="subtle">{decisions.length}{state !== "ready" ? "+" : ""}</Badge>}
       </Flex>
       <Text fontSize="xs" color="fg.muted">
-        {scopeLabel} · {dateLabel(window.start)} – {dateLabel(window.end)}
+        {scopeLabel} · All unresolved workout history
       </Text>
-      <Text fontSize="xs" color="fg.muted">Workout records in this range, plus current schedule revisions.</Text>
+      <Text fontSize="xs" color="fg.muted">Current schedule revisions and unresolved workout evidence.</Text>
       {loading.length > 0 && <Notice role="status">Checking {loading.join(" and ")}…</Notice>}
       {errors.length > 0 && <Stack align="start" gap="2">
         <Notice role="alert">Unable to check {errors.join(" and ")}. {state === "partial" ? "Only available decisions are shown." : "The queue could not be fully evaluated."}</Notice>
@@ -40,7 +39,7 @@ export const AttentionPanel = ({ feed, window, scopeLabel, showAll, onToggle, re
       </Stack>}
       {state === "ready" && decisions.length === 0 && <Stack gap="1">
         <Text>No planning decisions need attention</Text>
-        <Text fontSize="sm" color="fg.muted">No unresolved decisions found in this range.</Text>
+        <Text fontSize="sm" color="fg.muted">No unresolved decisions found in this program scope.</Text>
         <Link asChild colorPalette="teal" fontSize="sm"><RouterLink to="/schedule">Open schedule</RouterLink></Link>
       </Stack>}
       {visible.map(decision => <Box as="article" key={decision.key} py="3" borderBottomWidth="1px" borderColor="border">
