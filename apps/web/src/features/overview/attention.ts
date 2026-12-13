@@ -1,3 +1,4 @@
+import { sessionCalendarUrl } from "../calendar/session-links.ts";
 import { evaluateMeasurementCompleteness } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
@@ -60,9 +61,7 @@ export function planningDecisions({
         detail: `${missing.length} required measurement${missing.length === 1 ? "" : "s"} missing from the completed workout.`,
         evidence: missing.map(item => ({ label: item.component, value: item.label })),
         actionLabel: "Edit workout record",
-        to: "/schedule?" + new URLSearchParams({
-          date: session.scheduledDate, session: session.id, log: "true",
-        }),
+        to: sessionCalendarUrl(session.scheduledDate, session.id, true),
       });
     }
     if (!dates.has(session.timezone)) {
@@ -87,9 +86,7 @@ export function planningDecisions({
         { label: "Status", value: "Overdue" },
       ],
       actionLabel: "Review workout",
-      to: "/schedule?" + new URLSearchParams({
-        date: session.scheduledDate, session: session.id,
-      }),
+      to: sessionCalendarUrl(session.scheduledDate, session.id),
     });
   }
   if (programId && pendingRevisions) {
@@ -105,7 +102,7 @@ export function planningDecisions({
       detail: "Program schedule requires revision review",
       evidence: [{ label: "Schedule review pending", value: "Yes" }],
       actionLabel: "Review program schedule",
-      to: "/programs/" + encodeURIComponent(programId),
+      to: "/programs/" + encodeURIComponent(programId) + "?reviewSchedule=true",
     });
   }
   const priority = { high: 0, normal: 1 };
@@ -150,7 +147,7 @@ export function attentionFeed(input: {
   });
   const indeterminate = calendar.status === "ready" ? calendar.sessions.filter(s => s.programId === scope.programId).flatMap(session => evaluateMeasurementCompleteness(session).indeterminate.map(item => ({
     sessionId: session.id, title: session.prescription.title, component: item.component, reason: item.reason,
-    to: "/schedule?" + new URLSearchParams({ date: session.scheduledDate, session: session.id, log: "true" }),
+    to: sessionCalendarUrl(session.scheduledDate, session.id, true),
   }))) : [];
   const ready = sources.some(s => s.status === "ready");
   return { decisions, indeterminate, loading, errors, state: loading.length || errors.length

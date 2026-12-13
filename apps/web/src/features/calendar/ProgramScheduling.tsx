@@ -2,7 +2,7 @@ import { targetKey } from "../nutrition/targets";
 import { Button, Flex, Heading, Input, Link, Stack, Text, chakra } from "@chakra-ui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link as RouterLink } from "react-router";
+import { Link as RouterLink, useSearchParams } from "react-router";
 import { FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { metricsKey } from "../compliance/metrics";
@@ -15,7 +15,13 @@ import type { SchedulePreview } from "./scheduling";
 
 export const ProgramScheduling = ({ program, ownerId }: { program: Program; ownerId: string }) => {
   const [open, setOpen] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const reviewOpen = params.get("reviewSchedule") === "true";
+  const setReviewOpen = (value: boolean) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (value) next.set("reviewSchedule", "true"); else next.delete("reviewSchedule");
+    return next;
+  }, { replace: true });
 
   const editable = isProgramEditable(program.status);
   if (program.schedule) {

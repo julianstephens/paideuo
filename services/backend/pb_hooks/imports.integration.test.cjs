@@ -7416,3 +7416,66 @@ test("Plan-authored measurement protocols are recordable and queryable through t
     assert.deepEqual((await other.send(base + "/records?definitionId=" + published.id)).records, []);
   });
 });
+
+
+test("planning attention keeps historical decisions until source resolution and isolates owners", async () => {
+  const { attentionFeed } = await import("../../../apps/web/src/features/overview/attention.ts");
+  const { selectedCalendarSession } = await import("../../../apps/web/src/features/calendar/session-links.ts");
+  const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client: athlete } = await createAuthedUser(admin, baseUrl, "attention-owner");
+    const { client: stranger } = await createAuthedUser(admin, baseUrl, "attention-other");
+    const calendar = "/api/paideuo/calendar";
+    const date = "2020-01-01";
+    const create = (client, title, prescription = {}, scheduledDate = date) => client.send(calendar + "/sessions", {
+      method: "POST", body: { scheduledDate, timezone: "UTC", operationId: crypto.randomUUID(),
+        prescription: { title, sessionType: "strength", components: [], ...prescription } },
+    });
+    const overdue = await create(athlete, "Historical overdue");
+    const incomplete = await create(athlete, "Historical incomplete", { requiredMeasurements: ["rpe"] });
+    const uncertain = await create(athlete, "Unknown eligibility", { sessionType: "conditioning", components: [{
+      key: "bike", name: "Bike", instructions: "", durationMin: 30, classification: "aerobic",
+      samplingProtocol: { kind: "cycling_endurance", requiredCueMeasurements: ["watts"] },
+    }] });
+    await create(athlete, "Optional", { optional: true });
+    await create(athlete, "Future", {}, "2099-01-01");
+    const other = await create(stranger, "Foreign");
+    const readDate = (d) => athlete.send(calendar + "?start=" + d + "&end=" + d);
+    const execute = async (id, action, completion) => {
+      const row = (await readDate(date)).find(s => s.id === id);
+      return athlete.send(calendar + "/sessions/" + id + "/execution", {
+        method: "PATCH", body: { revision: row.revision, action, ...(completion ? { completion } : {}) },
+      });
+    };
+    await execute(incomplete.id, "complete", { completedDate: date });
+    await execute(uncertain.id, "complete", { completedDate: date });
+    const read = async () => {
+      const sessions = await athlete.send(calendar + "/attention");
+      assertResponse("/api/paideuo/calendar/attention", "GET", 200, sessions);
+      return attentionFeed({ scope: { status: "ready", programId: null },
+        calendar: { status: "ready", sessions }, revisions: { status: "ready", pending: false }, now: new Date() });
+    };
+    const feed = await read();
+    assert.deepEqual(feed.decisions.map(d => d.sourceIds[0]), [incomplete.id, overdue.id]);
+    assert.deepEqual(feed.indeterminate.map(d => d.sessionId), [uncertain.id]);
+    assert.deepEqual((await stranger.send(calendar + "/attention")).map(s => s.id), [other.id]);
+    assert.deepEqual(await athlete.send(calendar + "/attention?program=nonexistent"), []);
+    // Follow the actual action URL through calendar selection and logging mode.
+    for (const decision of feed.decisions) {
+      const url = new URL(decision.to, baseUrl);
+      assert.equal(url.pathname, "/schedule");
+      const sessions = await readDate(url.searchParams.get("date"));
+      assert.equal(selectedCalendarSession(sessions, url.searchParams).id, decision.sourceIds[0]);
+      assert.equal(url.searchParams.get("log") === "true", decision.kind === "incomplete-required-record");
+    }
+    await execute(overdue.id, "skip");
+    await execute(incomplete.id, "edit-completion", { completedDate: date, unavailableMeasurements: [
+      { measurement: { scope: "session", field: "rpe" }, reason: "Cannot recover" },
+    ] });
+    assert.deepEqual((await read()).decisions, []);
+    await execute(incomplete.id, "edit-completion", { completedDate: date, unavailableMeasurements: [] });
+    assert.deepEqual((await read()).decisions.map(d => d.sourceIds[0]), [incomplete.id]);
+    await execute(incomplete.id, "edit-completion", { completedDate: date, sessionRpe: 5 });
+    assert.deepEqual((await read()).decisions, []);
+  });
+});
