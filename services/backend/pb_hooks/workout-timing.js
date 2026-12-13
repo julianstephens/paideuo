@@ -2,6 +2,12 @@
 const isTimestamp = (value) =>
   Number.isSafeInteger(value) && value > 0 && value <= 8640000000000000;
 
+const activeDuration = (value, start, end) => {
+  if (value === undefined) return {};
+  if (!Number.isSafeInteger(value) || value < 0 || value > end - start)
+    throw new BadRequestError("Active timer duration must fit within its wall-clock interval.");
+  return { activeDurationMs: value };
+};
 const parseTiming = (timing, components) => {
   const { startedAt, stoppedAt, sections } = timing ?? {};
   if (
@@ -14,6 +20,7 @@ const parseTiming = (timing, components) => {
     throw new BadRequestError("The workout timer has invalid timestamps or too many sections.");
   }
 
+  const active = activeDuration(timing.activeDurationMs, startedAt, stoppedAt);
   let previousEnd = startedAt;
   const validatedSections = sections.map((section) => {
     const { target, startedAt: start, stoppedAt: end } = section ?? {};
@@ -39,6 +46,7 @@ const parseTiming = (timing, components) => {
             : component.name,
           startedAt: start,
           stoppedAt: end,
+          ...activeDuration(section.activeDurationMs, start, end),
         };
       }
     }
@@ -61,14 +69,17 @@ const parseTiming = (timing, components) => {
     }
     throw new BadRequestError("A timed section is no longer in this workout prescription.");
   });
-  return { startedAt, stoppedAt, sections: validatedSections };
+  if (active.activeDurationMs !== undefined && validatedSections.reduce((sum, s) => sum + (s.activeDurationMs ?? 0), 0) > active.activeDurationMs)
+    throw new BadRequestError("Active section durations exceed the workout active duration.");
+  return { startedAt, stoppedAt, ...active, sections: validatedSections };
 };
 
 // PocketBase can reorder JSON object keys. Keep the revision and retry comparison stable.
-const timingData = ({ startedAt, stoppedAt, sections }) => ({
+const timingData = ({ startedAt, stoppedAt, activeDurationMs, sections }) => ({
   startedAt,
   stoppedAt,
-  sections: sections.map(({ target, label, startedAt: start, stoppedAt: end }) => ({
+  ...(activeDurationMs !== undefined ? { activeDurationMs } : {}),
+  sections: sections.map(({ target, label, startedAt: start, stoppedAt: end, activeDurationMs }) => ({
     target:
       target.kind === "component"
         ? { kind: "component", key: target.key }
@@ -76,6 +87,7 @@ const timingData = ({ startedAt, stoppedAt, sections }) => ({
     label,
     startedAt: start,
     stoppedAt: end,
+    ...(activeDurationMs !== undefined ? { activeDurationMs } : {}),
   })),
 });
 

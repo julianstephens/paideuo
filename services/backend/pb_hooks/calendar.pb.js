@@ -460,7 +460,7 @@ routerAdd(
                 timingData(parseTiming(completion.timing, snapshot.components ?? [])),
               );
         const actualDurationMin = timing
-          ? Math.round((timing.stoppedAt - timing.startedAt) / 60000)
+          ? Math.round((timing.activeDurationMs ?? (timing.stoppedAt - timing.startedAt)) / 60000)
           : manualDuration;
         if (
           actualDurationMin !== null &&
@@ -495,7 +495,7 @@ routerAdd(
               ({ target }) => target.kind === "component" && target.key === log.componentKey,
             );
             const seconds = section
-              ? Math.floor((section.stoppedAt - section.startedAt - workOffset(component)) / 1000)
+              ? Math.floor(((section.activeDurationMs ?? (section.stoppedAt - section.startedAt)) - workOffset(component)) / 1000)
               : 0;
             if (log.benchmarkSeconds == null && seconds > 0) log.benchmarkSeconds = seconds;
             if (
