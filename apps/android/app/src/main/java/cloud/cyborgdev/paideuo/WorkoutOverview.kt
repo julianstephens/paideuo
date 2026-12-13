@@ -108,7 +108,7 @@ internal fun WorkoutOverview(
 ) {
     val components = prescription.components
     val requiredRecords = prescription.requiredMeasurements.orEmpty().map { "Session: ${sessionMeasurementLabel(it.value)}" } + prescription.components.filter { it.optional != true }.flatMap { component ->
-        component.targets?.requiredMeasurements.orEmpty().map { field -> "${component.name}: ${measurementRequirementLabel(field.value)}" }
+        component.targets?.requiredMeasurements.orEmpty().map { field -> "${component.name}: ${measurementRequirementLabel(field.value)}" } + component.samplingProtocol?.requiredCueMeasurements.orEmpty().map { field -> "${component.name}: ${field.value} at applicable reached cues" }
     }.distinct()
     val progress = remember(execution?.id, execution?.progressJson, recordedProgress) {
         execution?.progress ?: recordedProgress

@@ -83,6 +83,8 @@ internal class WorkoutCues(component: PrescriptionComponent) {
         }
     }
 
+    fun requiredCues(seconds: Long): List<MeasurementCue> = cues.filter { it.seconds <= seconds }
+
     fun measurementDeadlines(): List<Long> = cues.map { it.seconds }
 
     // Slot-based protocols retain their server-side uniqueness constraints.

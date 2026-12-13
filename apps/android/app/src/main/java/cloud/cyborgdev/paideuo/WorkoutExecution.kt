@@ -685,6 +685,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
                     result.copy(draft = null, setRecords = records)
                 },
                 notes = edits.notes, sessionRpe = edits.sessionRpe,
+                unavailableMeasurements = edits.unavailableMeasurements ?: progress.unavailableMeasurements,
                 reviewing = false, restUntilMs = null,
             )))
         }

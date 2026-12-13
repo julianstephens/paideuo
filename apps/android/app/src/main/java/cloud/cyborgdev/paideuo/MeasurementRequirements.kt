@@ -8,7 +8,6 @@ internal fun measurementRequirementLabel(field: String): String = when (field) {
     "rpe" -> "Component RPE"
     "aerobicWatts" -> "Cycling power"
     "aerobicTalk" -> "Talk-test observation"
-    "aerobicPowerCues" -> "All prescribed work-minute power cues"
     else -> field
 }
 
