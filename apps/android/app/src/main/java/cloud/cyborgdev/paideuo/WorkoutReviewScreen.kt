@@ -190,7 +190,8 @@ private fun ReviewResults(
     val reviewedSamples = data.measurements.filter { it.id !in deletedSamples }.map { event ->
         event.copy(payload = samples[event.id] ?: event.payload)
     }
-    val missing = execution.missingRequiredOutcomes(reviewedComponents, sessionRpe, data.copy(measurements = reviewedSamples))
+    val evaluation = runCatching { execution.reviewCompleteness(reviewedComponents, sessionRpe, data.copy(measurements = reviewedSamples), unavailable) }.getOrNull()
+    val missing = evaluation?.missing.orEmpty()
     PaideuoScreen(
         header = header,
         scroll = scroll,
@@ -215,11 +216,19 @@ private fun ReviewResults(
                         ?.let { id to it }
                 }.toMap()
                 onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet(), sessionRpe,
-                    if (unavailable == progress.unavailableMeasurements.orEmpty()) progress.unavailableMeasurements else unavailable.filter { value -> missing.any { it.reference == value.reference } }))
+                    evaluation?.let { result ->
+                        val reconciled = reconcileUnavailable(unavailable, result)
+                        if (reconciled.isEmpty() && progress.unavailableMeasurements == null && unavailable.isEmpty()) null else reconciled
+                    } ?: progress.unavailableMeasurements))
             }
         }) else null,
     ) {
         summary()
+        if (evaluation == null) Text("Measurement coverage cannot be evaluated until the recording is valid.", style = MaterialTheme.typography.bodySmall)
+        if (evaluation?.indeterminate?.isNotEmpty() == true) PaideuoPanel {
+            Text("Unknown measurement eligibility", style = MaterialTheme.typography.titleMedium)
+            Text("Actual duration is unknown for " + components.filter { it.key in evaluation.indeterminate }.joinToString { it.name } + ". No missing cues are inferred.")
+        }
         if (missing.isNotEmpty()) PaideuoPanel {
             Text("Missing required measurements", style = MaterialTheme.typography.titleMedium)
             missing.forEach { outcome ->

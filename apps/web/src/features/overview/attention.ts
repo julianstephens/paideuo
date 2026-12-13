@@ -1,5 +1,5 @@
 import { sessionCalendarUrl } from "../calendar/session-links.ts";
-import { evaluateMeasurementCompleteness } from "./measurementCompleteness.ts";
+import { persistedMeasurementCompleteness } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
 export type PlanningDecision = {
@@ -51,7 +51,7 @@ export function planningDecisions({
     const prescription = session.prescription;
     if (session.status === "rest" || prescription.sessionType === "rest" ||
         prescription.kind === "rest" || prescription.rest || prescription.optional) continue;
-    const missing = evaluateMeasurementCompleteness(session).missing;
+    const missing = persistedMeasurementCompleteness(session).missing;
     if (missing.length) {
       const key = "incomplete-required-record:" + session.id;
       decisions.set(key, {
@@ -145,7 +145,7 @@ export function attentionFeed(input: {
     pendingRevisions: !!scope.programId && revisions.status === "ready" && revisions.pending,
     now,
   });
-  const indeterminate = calendar.status === "ready" ? calendar.sessions.filter(s => s.programId === scope.programId).flatMap(session => evaluateMeasurementCompleteness(session).indeterminate.map(item => ({
+  const indeterminate = calendar.status === "ready" ? calendar.sessions.filter(s => s.programId === scope.programId).flatMap(session => persistedMeasurementCompleteness(session).indeterminate.map(item => ({
     sessionId: session.id, title: session.prescription.title, component: item.component, reason: item.reason,
     to: sessionCalendarUrl(session.scheduledDate, session.id, true),
   }))) : [];
