@@ -1,3 +1,4 @@
+import { addDays, dateKey, parseDate } from "../calendar/dates.ts";
 import { missingRequiredMeasurements } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
@@ -57,7 +58,7 @@ export function planningDecisions({
         key, kind: "incomplete-required-record", severity: "high", programId,
         sourceIds: [session.id], date: session.completion?.completedDate ?? session.scheduledDate,
         title: prescription.title,
-        detail: "Missing required records: " + missing.map(item => item.component + " – " + item.label).join("; "),
+        detail: `${missing.length} required measurement${missing.length === 1 ? "" : "s"} missing from the completed workout.`,
         evidence: missing.map(item => ({ label: item.component, value: item.label })),
         actionLabel: "Edit workout record",
         to: "/schedule?" + new URLSearchParams({
@@ -109,8 +110,49 @@ export function planningDecisions({
     });
   }
   const priority = { high: 0, normal: 1 };
+  const kindPriority = { "pending-schedule-revision": 0, "incomplete-required-record": 1, "missed-required-work": 2 };
   return [...decisions.values()].sort((a, b) =>
     priority[a.severity] - priority[b.severity] ||
+    kindPriority[a.kind] - kindPriority[b.kind] ||
     (a.date ?? "").localeCompare(b.date ?? "") ||
     a.key.localeCompare(b.key));
+}
+
+export const attentionWindow = (today: string) => ({
+  start: dateKey(addDays(parseDate(today)!, -41)), end: today,
+});
+type Source<T> = ({ status: "ready" } & T) | { status: "loading" | "error" };
+export type AttentionFeed = {
+  decisions: PlanningDecision[];
+  loading: string[];
+  errors: string[];
+  state: "ready" | "loading" | "error" | "partial";
+};
+export function attentionFeed(input: {
+  scope: Source<{ programId: string | null }>;
+  calendar: Source<{ sessions: CalendarSession[] }>;
+  revisions: Source<{ pending: boolean }>;
+  now: Date;
+}): AttentionFeed {
+  const { scope, calendar, revisions, now } = input;
+  if (scope.status !== "ready") return {
+    decisions: [], loading: scope.status === "loading" ? ["program scope"] : [],
+    errors: scope.status === "error" ? ["program scope"] : [], state: scope.status,
+  };
+  const sources = [
+    { label: "workout records", status: calendar.status },
+    ...(scope.programId ? [{ label: "schedule revisions", status: revisions.status }] : []),
+  ];
+  const loading = sources.filter(s => s.status === "loading").map(s => s.label);
+  const errors = sources.filter(s => s.status === "error").map(s => s.label);
+  const decisions = planningDecisions({
+    sessions: calendar.status === "ready" ? calendar.sessions : [],
+    programId: scope.programId,
+    pendingRevisions: !!scope.programId && revisions.status === "ready" && revisions.pending,
+    now,
+  });
+  const ready = sources.some(s => s.status === "ready");
+  return { decisions, loading, errors, state: loading.length || errors.length
+    ? ready ? "partial" : errors.length ? "error" : "loading"
+    : "ready" };
 }

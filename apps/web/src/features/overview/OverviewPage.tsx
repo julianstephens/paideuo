@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text,
 } from "@chakra-ui/react";
@@ -12,7 +13,8 @@ import { calendarKey, schedulingApi } from "../calendar/scheduling";
 import type { CalendarSession } from "../calendar/scheduling";
 import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
 import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview";
-import { planningDecisions } from "./attention";
+import { attentionFeed, attentionWindow } from "./attention.ts";
+import { AttentionPanel } from "./AttentionPanel";
 
 const dateLabel = (date: string) =>
   formatDate(new Date(date + "T00:00:00Z"), { weekday: "short", month: "short", day: "numeric" });
@@ -61,7 +63,9 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const today = dateKey(localToday());
   const thisMonday = monday(localToday());
   const start = dateKey(thisMonday);
-  const historyStart = dateKey(addDays(thisMonday, -7));
+  const historyStart = start;
+  const window = attentionWindow(today);
+  const [showAllDecisions, setShowAllDecisions] = useState(false);
   const end = dateKey(addDays(thisMonday, 6));
   const through = dateKey(addDays(thisMonday, 13));
   const year = localToday().getUTCFullYear();
@@ -86,6 +90,12 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     queryFn: ({ signal }) => schedulingApi.calendar(historyStart, through, signal),
     retry: false,
   });
+  const attentionCalendar = useQuery({
+    queryKey: [...calendarKey(ownerId), "planning-attention", window.start, window.end],
+    queryFn: ({ signal }) => schedulingApi.calendar(window.start, window.end, signal),
+    enabled: programs.isSuccess,
+    retry: false,
+  });
   const program = useQuery({
     queryKey: programKeys.detail(ownerId, activeId),
     queryFn: ({ signal }) => programsApi.get(activeId, signal),
@@ -106,10 +116,14 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     .slice(0, 5);
   const stats = summarizeWeek(weeklySessions, start, end, today);
   const nextRest = nextRestDay(calendar.data?.sessions ?? [], today);
-  const decisions = planningDecisions({
-    sessions: calendar.isSuccess && programs.isSuccess ? calendar.data.sessions : [],
-    programId: activeId || null,
-    pendingRevisions: program.isSuccess && program.data.pendingScheduleChanges,
+  const feed = attentionFeed({
+    scope: programs.isSuccess ? { status: "ready", programId: activeId || null } :
+      { status: programs.isError ? "error" : "loading" },
+    calendar: attentionCalendar.isSuccess ? { status: "ready", sessions: attentionCalendar.data.sessions } :
+      { status: attentionCalendar.isError ? "error" : "loading" },
+    revisions: !activeId ? { status: "ready", pending: false } :
+      program.isSuccess ? { status: "ready", pending: program.data.pendingScheduleChanges } :
+      { status: program.isError ? "error" : "loading" },
     now: new Date(),
   });
   const weekPosition = block?.weekPosition ?? null;
@@ -252,39 +266,14 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
         </Stack>
 
         <Stack gap="4">
-          <Panel as="section" gap="3">
-            <Flex justify="space-between" align="center" gap="3">
-              <Heading as="h2" size="lg">Needs attention</Heading>
-              {decisions.length > 0 && <Status color="orange">{String(decisions.length)}</Status>}
-            </Flex>
-            {program.isError && (
-              <Notice role="alert">Program schedule revisions could not be checked.</Notice>
-            )}
-            {program.isPending && activeId && (
-              <Notice role="status">Checking program changes…</Notice>
-            )}
-            {decisions.length === 0 && !missing && !busy && (!activeId || program.isSuccess) && (
-              <Text color="fg.muted">
-                No planning decisions need attention in the available schedule.
-              </Text>
-            )}
-            {decisions.slice(0, 6).map(decision => (
-              <Link key={decision.key} asChild colorPalette="teal" variant="plain">
-                <RouterLink to={decision.to}>
-                  <Box py="2" borderBottomWidth="1px" borderColor="border" w="full">
-                    <Text fontWeight="semibold">{decision.title}</Text>
-                    <Text color="fg.muted" fontSize="sm">{decision.detail}</Text>
-                    <Text color="fg.muted" fontSize="xs">{decision.date && dateLabel(decision.date)}</Text>
-                  </Box>
-                </RouterLink>
-              </Link>
-            ))}
-            {decisions.length > 6 && (
-              <Text fontSize="sm" color="fg.muted">
-                Showing 6 of {decisions.length} decisions in this view.
-              </Text>
-            )}
-          </Panel>
+          <AttentionPanel key={activeId} feed={feed} window={window}
+            showAll={showAllDecisions} onToggle={() => setShowAllDecisions(value => !value)}
+            scopeLabel={programs.isSuccess ? active?.name ?? "Standalone workouts" : "Program scope unavailable"}
+            retry={() => {
+              if (programs.isError) void programs.refetch();
+              if (attentionCalendar.isError) void attentionCalendar.refetch();
+              if (program.isError && activeId) void program.refetch();
+            }} />
           <Panel as="section" gap="3">
             <Heading as="h2" size="lg">Quick actions</Heading>
             <Flex gap="2" wrap="wrap">
