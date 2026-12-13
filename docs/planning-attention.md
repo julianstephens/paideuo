@@ -9,7 +9,7 @@ no active program exists. No persisted decision records.
 
 | Signal | Source and trigger | Resolution/action | PR A |
 | --- | --- | --- | --- |
-| Missed required work | CalendarSession status skipped or planned before session-local today; exclude optional/rest | Open affected session; log completion, restore a future skipped workout, or review/adjust the plan | Yes |
+| Missed required work | CalendarSession status planned before session-local today; exclude optional/rest | Open affected session; log completion, explicitly skip or move to today/a future date | Yes |
 | Pending revision | Program.pendingScheduleChanges | Open program scheduling and resolve source changes | Yes |
 | Manually moved | CalendarSession.manuallyMoved only records a successful move | No outstanding decision implied | Remove |
 | Weekly review | ReviewSummary.updated/window; weekly-reviews.js list returns saved records only | No explicit due/cadence state | Remove until supported |
@@ -23,15 +23,14 @@ no active program exists. No persisted decision records.
 
 ## Lifecycle limitations
 
-- `statusFor` projects past planned sessions to skipped using the schedule timezone;
-  the cron in `calendar.pb.js` also persists that transition. Both automatic and
-  deliberate skips use the same status; the API does not expose skip intent.
-  Report only that a required workout is marked skipped, never that it was
-  accidentally missed or has no replacement. A deliberate skip can remain visible
-  until it leaves the queried window; no acknowledgement state exists.
-- Moving is allowed for planned sessions only. Restoring a past skipped session
-  is rejected; the user can log it as completed or adjust future work in the
-  schedule. Do not offer a direct reschedule/restore action for past skips.
+- Execution status is no longer derived from time. The auto-skip cron is removed.
+  Past planned sessions remain open until completed, explicitly skipped or moved.
+  The existing date and status API fields suffice to derive overdue without a new enum.
+- Existing skipped records are preserved as historical outcomes of unknown provenance.
+  They are not automatically reopened. No new skip metadata schema in this change.
+- Schedule revision bulk changes continue to protect past dates; direct rescheduling
+  of a planned session is allowed to today or a future date.
+- Required overdue sessions count against adherence; optional ones do not.
 - Calendar report range is capped at 42 days. PR A retains Overview's existing
   previous/current/next calendar-week query. A separate bounded history policy
   is deferred to PR C. Decisions outside the loaded range are unknown.

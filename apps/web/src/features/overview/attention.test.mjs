@@ -13,14 +13,13 @@ const derive = (sessions, extra = {}) => planningDecisions({
   sessions, now, programId: "program-1", pendingRevisions: false, ...extra,
 });
 
-test("overdue to skipped preserves identity and completion clears it", () => {
+test("overdue clears on explicit skip, completion or reschedule", () => {
   const past = session("past", "2026-12-09");
   const [overdue] = derive([past]);
-  const [skipped] = derive([{ ...past, status: "skipped" }]);
-  assert.equal(overdue.key, skipped.key);
-  assert.equal(skipped.kind, "missed-required-work");
-  assert.equal(skipped.evidence[1].value, "Skipped");
-  assert.equal(skipped.to, "/schedule?date=2026-12-09&session=past");
+  assert.deepEqual(derive([{ ...past, status: "skipped" }]), []);
+  assert.equal(overdue.kind, "missed-required-work");
+  assert.equal(overdue.evidence[1].value, "Overdue");
+  assert.equal(overdue.to, "/schedule?date=2026-12-09&session=past");
   assert.deepEqual(derive([{ ...past, status: "completed" }]), []);
   assert.deepEqual(derive([{ ...past, scheduledDate: "2026-12-11" }]), []);
   assert.equal(derive([past])[0].key, overdue.key);
@@ -38,31 +37,31 @@ test("session timezone controls overdue boundary, including DST", () => {
 
 test("optional, rest, moved future, foreign program and completed sessions are excluded", () => {
   const past = "2026-12-09";
-  const optional = session("optional", past, "skipped");
+  const optional = session("optional", past, "planned");
   const rest = session("rest", past);
   assert.deepEqual(derive([
     { ...optional, prescription: { ...optional.prescription, optional: true } },
     { ...rest, prescription: { ...rest.prescription, rest: true } },
     { ...rest, prescription: { ...rest.prescription, sessionType: "rest" } },
     { ...rest, status: "rest" },
-    session("foreign", past, "skipped", { programId: "other" }),
+    session("foreign", past, "planned", { programId: "other" }),
     session("one-off", past, "skipped", { programId: null }),
     session("done", past, "completed"),
     session("moved", "2026-12-11", "planned", { manuallyMoved: true }),
     session("today", "2026-12-10"),
   ]), []);
-  assert.equal(derive([session("one-off", past, "skipped", { programId: null })],
+  assert.equal(derive([session("one-off", past, "planned", { programId: null })],
     { programId: null }).length, 1);
 });
 
 test("explicitly skipped future workout can be restored", () => {
   const skipped = session("future", "2026-12-11", "skipped");
-  assert.equal(derive([skipped]).length, 1);
+  assert.equal(derive([skipped]).length, 0);
   assert.deepEqual(derive([{ ...skipped, status: "planned" }]), []);
 });
 
 test("revisions are evidence-backed, stable, ordered and clear", () => {
-  const missed = session("missed", "2026-12-09", "skipped");
+  const missed = session("missed", "2026-12-09", "planned");
   const overdue = session("overdue", "2026-12-08");
   const result = derive([missed, overdue, missed], { pendingRevisions: true });
   assert.deepEqual(result.map(d => d.kind), [

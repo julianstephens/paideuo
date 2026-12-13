@@ -166,7 +166,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
           <Metric label="Adherence"
             value={stats.resolvedAdherence === null
               ? "—" : `${Math.round(stats.resolvedAdherence * 100)}%`}
-            detail="Completed of resolved required workouts; upcoming excluded"
+            detail="Completed of overdue or resolved required workouts; upcoming excluded"
             color="blue.300" />
           <Metric label="Training Load"
             value={stats.specifiedDurations ? hours(stats.plannedMinutes) : "—"}

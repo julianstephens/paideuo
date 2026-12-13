@@ -55,20 +55,20 @@ export function planningDecisions({
     const today = dates.get(session.timezone);
     const overdue = session.status === "planned" && today != null &&
       session.scheduledDate < today;
-    if (!overdue && session.status !== "skipped") continue;
+    if (!overdue) continue;
     const key = "missed-required-work:" + session.id;
     decisions.set(key, {
       key,
       kind: "missed-required-work",
-      severity: overdue ? "high" : "normal",
+      severity: "high",
       programId,
       sourceIds: [session.id],
       date: session.scheduledDate,
       title: prescription.title,
-      detail: overdue ? "Required workout is past due" : "Required workout is marked skipped",
+      detail: "Required workout is past due; no execution decision recorded",
       evidence: [
         { label: "Scheduled date", value: session.scheduledDate },
-        { label: "Status", value: overdue ? "Overdue" : "Skipped" },
+        { label: "Status", value: "Overdue" },
       ],
       actionLabel: "Review workout",
       to: "/schedule?" + new URLSearchParams({

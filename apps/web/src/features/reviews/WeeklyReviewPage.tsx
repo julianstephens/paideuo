@@ -108,6 +108,12 @@ const Review = ({
             </Heading>
             {data.window && <Text color="fg.muted">{windowLabel(data.window)}</Text>}
           </Stack>
+          {data.total.compliance.unresolved > 0 && (
+            <Notice>
+              {data.total.compliance.unresolved} past workout(s) remain unresolved, including optional work.
+              Review the source sessions below to log, skip or reschedule. You can still save notes.
+            </Notice>
+          )}
           {preferences.data ? (
             <ReviewMetrics review={data} unit={preferences.data.durationUnit} />
           ) : preferences.isError ? (
