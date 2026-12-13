@@ -1,3 +1,8 @@
+const actualComponentSeconds = (component, completion, result) => {
+  const sections = (completion?.timing?.sections ?? []).filter(s => s.target?.kind === "component" && s.target.key === component.key);
+  return sections.length ? Math.max(...sections.map(s => Math.max(0, (s.activeDurationMs ?? (s.stoppedAt - s.startedAt)) / 1000))) :
+    typeof result?.durationMin === "number" && Number.isFinite(result.durationMin) && result.durationMin >= 0 ? result.durationMin * 60 : null;
+};
 // Cue time is relative to the work portion, matching saved cueSeconds.
 const reachedCueRequirements = (component, completion, result) => {
   const protocol = component.samplingProtocol;
@@ -6,9 +11,7 @@ const reachedCueRequirements = (component, completion, result) => {
   const segments = targets.segments ?? [];
   let warmup = 0;
   for (const segment of segments) { if (segment.type !== "warmup") break; warmup += segment.duration_seconds; }
-  const sections = (completion?.timing?.sections ?? []).filter(s => s.target?.kind === "component" && s.target.key === component.key);
-  const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.stoppedAt - s.startedAt) / 1000))) :
-    typeof result?.durationMin === "number" ? result.durationMin * 60 : null;
+  const actual = actualComponentSeconds(component, completion, result);
   if (actual == null) return [];
   const reached = Math.max(0, actual - warmup);
   const cues = [];
@@ -27,6 +30,7 @@ const reachedCueRequirements = (component, completion, result) => {
     ]).flat();
     let time = explicit ? -warmup : 0, bout = 0;
     for (const phase of phases) {
+      if (phase.duration_seconds <= 0) continue;
       if (phase.type === "work") bout++;
       if (cycling && bout > 4) break;
       const end = time + phase.duration_seconds;
@@ -48,4 +52,4 @@ const reachedCueRequirements = (component, completion, result) => {
   }
   return [...new Map(cues.map(c=>[c.cueKey+":"+c.field,c])).values()];
 };
-module.exports = { reachedCueRequirements };
+module.exports = { reachedCueRequirements, actualComponentSeconds };

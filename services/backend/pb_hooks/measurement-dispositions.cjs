@@ -1,20 +1,16 @@
 const parseUnavailable = (values, snapshot, completion, results) => {
   if (!Array.isArray(values) || values.length > 2000) throw new BadRequestError("Enter valid unavailable measurements.");
-  const components = new Map((snapshot.components ?? []).filter(c => !c.optional).map(c => [c.key, c]));
+  const { evaluateCompleteness, measurementKey } = require(__hooks + "/measurement-completeness.cjs");
+  const eligible = new Set(evaluateCompleteness({ prescription: snapshot, status: "completed", completion, componentResults: results ?? [] })
+    .outcomes.map(outcome => measurementKey(outcome.measurement)));
   const seen = new Set();
   return values.map(value => {
     const measurement = value?.measurement;
     const scope = measurement?.scope;
-    const component = components.get(measurement?.componentKey);
-    let valid = false;
-    if (scope === "session") valid = snapshot.requiredMeasurements?.includes(measurement.field) && !Object.hasOwn(measurement, "componentKey");
-    if (scope === "component") valid = component?.targets?.requiredMeasurements?.includes(measurement.field);
-    if (scope === "cue" && component) {
-      const { reachedCueRequirements } = require(__hooks + "/required-cues.cjs");
-      valid = reachedCueRequirements(component, completion, (results ?? []).find(r => r.componentKey === component.key))
-        .some(c => c.cueKey === measurement.cueKey && c.field === measurement.field);
-    }
-    const key = JSON.stringify([scope, measurement?.componentKey, measurement?.cueKey, measurement?.field]);
+    const key = measurement ? measurementKey(measurement) : "";
+    const valid = eligible.has(key) &&
+      (scope !== "session" || (!Object.hasOwn(measurement, "componentKey") && !Object.hasOwn(measurement, "cueKey"))) &&
+      (scope !== "component" || !Object.hasOwn(measurement, "cueKey"));
     if (!valid || snapshot.optional || snapshot.rest || snapshot.sessionType === "rest" || seen.has(key) ||
         typeof value.reason !== "string" || !value.reason.trim() || value.reason.length > 1000) {
       throw new BadRequestError("Choose a unique required measurement and explain why it is unavailable.");
