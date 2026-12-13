@@ -74,7 +74,7 @@ export const CalendarDayTotals = ({
           <Text as="dt" fontSize="xs" color="fg.muted">
             {label}
           </Text>
-          <Text as="dd" fontSize={compact ? "xs" : "sm"} fontWeight="semibold">
+          <Text as="dd" fontSize={compact ? "xs" : "sm"} fontWeight="semibold" color="fg">
             {value}
             {partial && (
               <Text as="span" fontSize="xs" color="fg.muted" fontWeight="normal">
