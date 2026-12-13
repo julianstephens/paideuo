@@ -71,6 +71,7 @@ export type MetricsTotal = {
 export type MetricsPeriod = MetricsTotal & { id: string; label: string; window: Window | null };
 export type AnalysisCounts = components["schemas"]["MeasurementCompleteness"]["counts"];
 export type AnalysisEvidence = {
+  adherenceGroups?: { name: string; completed: number; due: number; scheduled: number; adherence: number | null }[];
   counts: AnalysisCounts;
   groups: (AnalysisCounts & { name: string })[];
   rows: { id: string; date: string; title: string; completeness: components["schemas"]["MeasurementCompleteness"];
@@ -82,6 +83,7 @@ export type AnalysisEvidence = {
 };
 export type MetricsReport = {
   analysis?: AnalysisEvidence;
+  analysisFocus?: "strength" | "aerobic" | null;
   window: Window | null;
   blockId: string | null;
   blocks: { id: string; label: string }[];

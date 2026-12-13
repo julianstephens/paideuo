@@ -2,6 +2,40 @@
 const { evaluateCompleteness } = require(typeof __hooks === "undefined" ? "./measurement-completeness.cjs" : __hooks + "/measurement-completeness.cjs");
 const { reachedCueRequirements, actualComponentSeconds } = require(typeof __hooks === "undefined" ? "./required-cues.cjs" : __hooks + "/required-cues.cjs");
 
+
+// A workout may contain multiple classifications. Filter whole workouts, not
+// synthetic partial sessions: session RPE, duration and adherence remain intact.
+const categories = session => {
+  const p = session.prescription ?? {};
+  if (session.status === "rest" || p.sessionType === "rest" || p.rest || p.kind === "rest") return [];
+  const values = new Set((p.components ?? []).filter(c => !c.optional && c.classification).map(c =>
+    c.classification === "aerobic" && (["cycling_4x4","walking_intervals","run_walk"].includes(c.samplingProtocol?.kind) ||
+      c.targets?.work_seconds != null || (c.targets?.segments ?? []).some(s => s.type === "recovery")) ? "aerobic intervals" : c.classification));
+  if (!values.size) {
+    if (p.sessionType === "strength" || p.sessionType === "mobility") values.add(p.sessionType);
+    else values.add(p.sessionType === "conditioning" ? "conditioning (unclassified)" : p.sessionType ?? "unclassified");
+  }
+  return [...values];
+};
+const matchesAnalysisFocus = (session, focus) => !focus || categories(session).some(category =>
+  focus === "strength" ? category === "strength" : category === "aerobic" || category === "aerobic intervals");
+function categoryAdherence(sessions) {
+  const groups = new Map();
+  for (const session of sessions) {
+    if (session.prescription?.optional) continue;
+    const due = session.status === "completed" || session.status === "skipped" ||
+      (session.status === "planned" && session.today && session.scheduledDate < session.today);
+    for (const name of categories(session)) {
+      if (!groups.has(name)) groups.set(name, {name, completed:0, due:0, scheduled:0});
+      const group = groups.get(name);
+      group.scheduled++;
+      if (due) group.due++;
+      if (session.status === "completed") group.completed++;
+    }
+  }
+  return [...groups.values()].map(group => ({ ...group, adherence: group.due ? group.completed / group.due : null }));
+}
+
 // Consume exactly the source sessions already selected by metrics/review. In
 // particular, block/week attribution is not reconstructed from calendar dates.
 function analysisEvidence(sessions) {
@@ -61,6 +95,6 @@ function analysisEvidence(sessions) {
     rows.push({ id: session.id, date: session.scheduledDate, title: session.prescription.title,
       completeness: projection, notReached, hasTiming: !!session.completion?.timing });
   }
-  return { counts, groups: [...byComponent.values()], rows, restDays: restDays.size, completed, strengthVolumeKg, measuredSets };
+  return { adherenceGroups: categoryAdherence(sessions), counts, groups: [...byComponent.values()], rows, restDays: restDays.size, completed, strengthVolumeKg, measuredSets };
 }
-module.exports = { analysisEvidence };
+module.exports = { analysisEvidence, matchesAnalysisFocus, categoryAdherence };

@@ -330,6 +330,9 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
   const query = event.request.url.query();
   const view = query.get("view");
   const programId = query.get("program");
+  const analysis = query.get("analysis") === "true" && event.auth?.id === owner;
+  const focus = analysis ? query.get("focus") : "";
+  if (focus && !["strength", "aerobic"].includes(focus)) throw new BadRequestError("Choose a valid analysis focus.");
   if (view === "compare" && event.auth?.id === owner) return compareBlocks(event, query);
   if (!["weekly", "block", "program", "custom"].includes(view)) {
     throw new BadRequestError("Choose a metrics view.");
@@ -391,7 +394,9 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       (programId ? ` && ${prefix}schedule.program = {:programId}` : "") +
       (dated ? ` && ${prefix}scheduled_date >= {:start} && ${prefix}scheduled_date <= {:end}` : "");
     if (dated) Object.assign(params, windowFor(start, end));
-    const sessions = readSessions(tx, sessionFilter, params, bySchedule);
+    const allSessions = readSessions(tx, sessionFilter, params, bySchedule);
+    const { analysisEvidence, matchesAnalysisFocus } = require(__hooks + "/analysis-evidence.cjs");
+    const sessions = focus ? allSessions.filter(session => matchesAnalysisFocus(session, focus)) : allSessions;
 
     let groups;
     let totalSessions = sessions;
@@ -467,7 +472,7 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       blocks: blocks.map(({ id, label }) => ({ id, label })),
       unassigned: view === "program" ? sessions.filter(({ source }) => !source).length : 0,
       total: { ...summarize(totalSessions, entries, window), ...foodNutrition(window) },
-      ...(query.get("analysis") === "true" && event.auth?.id === owner ? { analysis: require(__hooks + "/analysis-evidence.cjs").analysisEvidence(totalSessions) } : {}),
+      ...(analysis ? { analysis: analysisEvidence(totalSessions), analysisFocus: focus || null } : {}),
       periods: groups.map(({ id, label, window: period, sessions }) => ({
         id,
         label,
