@@ -20,7 +20,7 @@ export const AttentionPanel = ({ feed, scopeLabel, showAll, onToggle, retry }: {
   onToggle: () => void;
   retry: () => void;
 }) => {
-  const { decisions, loading, errors, state } = feed;
+  const { decisions, indeterminate, loading, errors, state } = feed;
   const visible = showAll ? decisions : decisions.slice(0, 3);
   return (
     <Panel as="section" gap="3" aria-label="Needs attention">
@@ -37,11 +37,19 @@ export const AttentionPanel = ({ feed, scopeLabel, showAll, onToggle, retry }: {
         <Notice role="alert">Unable to check {errors.join(" and ")}. {state === "partial" ? "Only available decisions are shown." : "The queue could not be fully evaluated."}</Notice>
         <Button size="sm" variant="outline" onClick={retry}>Retry attention checks</Button>
       </Stack>}
-      {state === "ready" && decisions.length === 0 && <Stack gap="1">
+      {state === "ready" && decisions.length === 0 && indeterminate.length === 0 && <Stack gap="1">
         <Text>No planning decisions need attention</Text>
         <Text fontSize="sm" color="fg.muted">No unresolved decisions found in this program scope.</Text>
         <Link asChild colorPalette="teal" fontSize="sm"><RouterLink to="/schedule">Open schedule</RouterLink></Link>
       </Stack>}
+      {indeterminate.length > 0 && <Box as="details" borderWidth="1px" borderColor="border" p="2" borderRadius="md">
+        <Box as="summary" cursor="pointer" fontSize="sm">{indeterminate.length} component{indeterminate.length === 1 ? "" : "s"} with unknown measurement eligibility</Box>
+        <Text fontSize="xs" color="fg.muted" pt="2">No missing cues are inferred. These are not counted as planning decisions.</Text>
+        <Stack gap="2" pt="2">{indeterminate.map((item, index) => <Box key={index}>
+          <Text fontSize="sm">{item.title} · {item.component}</Text><Text fontSize="xs" color="fg.muted">{item.reason}</Text>
+          <Link asChild colorPalette="teal" fontSize="sm"><RouterLink to={item.to}>Open workout record</RouterLink></Link>
+        </Box>)}</Stack>
+      </Box>}
       {visible.map(decision => <Box as="article" key={decision.key} py="3" borderBottomWidth="1px" borderColor="border">
         <Stack gap="2" align="start">
           <Flex gap="2" wrap="wrap" align="center">

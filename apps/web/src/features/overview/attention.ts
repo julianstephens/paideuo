@@ -1,5 +1,4 @@
-import { addDays, dateKey, parseDate } from "../calendar/dates.ts";
-import { missingRequiredMeasurements } from "./measurementCompleteness.ts";
+import { evaluateMeasurementCompleteness } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
 export type PlanningDecision = {
@@ -51,7 +50,7 @@ export function planningDecisions({
     const prescription = session.prescription;
     if (session.status === "rest" || prescription.sessionType === "rest" ||
         prescription.kind === "rest" || prescription.rest || prescription.optional) continue;
-    const missing = missingRequiredMeasurements(session);
+    const missing = evaluateMeasurementCompleteness(session).missing;
     if (missing.length) {
       const key = "incomplete-required-record:" + session.id;
       decisions.set(key, {
@@ -118,12 +117,10 @@ export function planningDecisions({
     a.key.localeCompare(b.key));
 }
 
-export const attentionWindow = (today: string) => ({
-  start: dateKey(addDays(parseDate(today)!, -41)), end: today,
-});
 type Source<T> = ({ status: "ready" } & T) | { status: "loading" | "error" };
 export type AttentionFeed = {
   decisions: PlanningDecision[];
+  indeterminate: { sessionId: string; title: string; component: string; reason: string; to: string }[];
   loading: string[];
   errors: string[];
   state: "ready" | "loading" | "error" | "partial";
@@ -136,7 +133,7 @@ export function attentionFeed(input: {
 }): AttentionFeed {
   const { scope, calendar, revisions, now } = input;
   if (scope.status !== "ready") return {
-    decisions: [], loading: scope.status === "loading" ? ["program scope"] : [],
+    decisions: [], indeterminate: [], loading: scope.status === "loading" ? ["program scope"] : [],
     errors: scope.status === "error" ? ["program scope"] : [], state: scope.status,
   };
   const sources = [
@@ -151,8 +148,12 @@ export function attentionFeed(input: {
     pendingRevisions: !!scope.programId && revisions.status === "ready" && revisions.pending,
     now,
   });
+  const indeterminate = calendar.status === "ready" ? calendar.sessions.filter(s => s.programId === scope.programId).flatMap(session => evaluateMeasurementCompleteness(session).indeterminate.map(item => ({
+    sessionId: session.id, title: session.prescription.title, component: item.component, reason: item.reason,
+    to: "/schedule?" + new URLSearchParams({ date: session.scheduledDate, session: session.id, log: "true" }),
+  }))) : [];
   const ready = sources.some(s => s.status === "ready");
-  return { decisions, loading, errors, state: loading.length || errors.length
+  return { decisions, indeterminate, loading, errors, state: loading.length || errors.length
     ? ready ? "partial" : errors.length ? "error" : "loading"
     : "ready" };
 }

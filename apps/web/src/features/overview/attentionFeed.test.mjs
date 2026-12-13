@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attentionFeed, attentionWindow } from "./attention.ts";
+import { attentionFeed } from "./attention.ts";
 
 const now = new Date("2026-12-13T15:00:00Z");
 const workout = (id, status = "planned") => ({
@@ -11,10 +11,6 @@ const workout = (id, status = "planned") => ({
 const derive = (overrides = {}) => attentionFeed({
   scope: { status: "ready", programId: "p" }, calendar: { status: "ready", sessions: [] },
   revisions: { status: "ready", pending: false }, now, ...overrides,
-});
-test("42-day inclusive history crosses year and leap day", () => {
-  assert.deepEqual(attentionWindow("2026-01-05"), { start: "2025-11-25", end: "2026-01-05" });
-  assert.deepEqual(attentionWindow("2024-03-01"), { start: "2024-01-20", end: "2024-03-01" });
 });
 test("only fully known empty sources produce a ready empty feed", () => {
   assert.equal(derive().state, "ready");
@@ -46,4 +42,16 @@ test("revision, missing measurements, overdue order and deduplication", () => {
   const result = derive({ calendar: { status: "ready", sessions: [workout("overdue"), workout("record", "completed"), workout("overdue")] },
     revisions: { status: "ready", pending: true } });
   assert.deepEqual(result.decisions.map(d => d.kind), ["pending-schedule-revision", "incomplete-required-record", "missed-required-work"]);
+});
+
+test("unresolved decisions survive arbitrary age; unknown cues are separate from decisions", () => {
+  const old = { ...workout("old"), scheduledDate: "2020-01-01" };
+  const uncertain = { ...workout("uncertain", "completed"), prescription: {
+    title: "Cycle", sessionType: "aerobic", components: [{ key: "bike", name: "Bike", samplingProtocol: { kind: "cycling_endurance", requiredCueMeasurements: ["watts"] } }],
+  } };
+  const result = derive({ calendar: { status: "ready", sessions: [old, uncertain] } });
+  assert.deepEqual(result.decisions.map(d => d.sourceIds[0]), ["old"]);
+  assert.equal(result.indeterminate.length, 1);
+  assert.equal(result.indeterminate[0].sessionId, "uncertain");
+  assert.equal(derive({ calendar: { status: "ready", sessions: [{ ...old, status: "skipped" }, { ...uncertain, componentResults: [{ componentKey: "bike", durationMin: 0 }] }] } }).indeterminate.length, 0);
 });
