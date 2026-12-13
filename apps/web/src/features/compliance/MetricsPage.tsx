@@ -12,6 +12,7 @@ import { programKeys, programsApi } from "../programs/programs";
 import { RecoveryResults } from "../recovery/RecoveryResults";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
 import { SavedReviews } from "../reviews/SavedReviews";
+import { analysisPeriodParams } from "../analysis/periodFilters";
 import { AnalysisOverview, MeasurementEvidence, exportAnalysisReport } from "../analysis/AnalysisOverview";
 import { weeklyReviewUrl } from "../reviews/reviews";
 import { sessionTypes } from "../templates/templates";
@@ -88,7 +89,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const dated = view === "weekly" || view === "custom";
   const selectedProgram = scheduled.find(({ id }) => id === requestedProgram);
   const program = selectedProgram ?? (dated ? undefined : scheduled.find(p => p.status === "active") ?? scheduled[0]);
-  const programFilter = dated && requestedProgram !== "all" ? requestedProgram : program?.id;
+  const programFilter = dated ? selectedProgram?.id ?? null : program?.id;
   const needsPrograms = view !== "settings";
   const currentWeek = monday(localToday());
   const requestedWeek = parseDate(params.get("week") ?? params.get("date"));
@@ -231,8 +232,8 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
           <Tabs.Content value={dashboard ? "overview" : "recovery"}>
             <Stack gap={{ base: "4", md: "6" }}>
               {dashboard && <Flex gap="2" align="center" wrap="wrap" role="group" aria-label="Analysis shortcuts">
-                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "block" && !block ? "subtle" : "outline"} aria-pressed={view === "block" && !block} disabled={!scheduled.length} onClick={() => updateParams({ view: "block", program: programFilter || scheduled.find(p => p.status === "active")?.id || scheduled[0]?.id || null, block: null })}>Current block</Button>
-                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday()) ? "subtle" : "outline"} aria-pressed={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday())} onClick={() => updateParams({ view: "custom", start: dateKey(addDays(currentWeek, -35)), end: dateKey(localToday()) })}>Last 6 weeks</Button>
+                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "block" && !block ? "subtle" : "outline"} aria-pressed={view === "block" && !block} disabled={!scheduled.length} onClick={() => updateParams(analysisPeriodParams("current", scheduled, requestedProgram, localToday()))}>Current block</Button>
+                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday()) ? "subtle" : "outline"} aria-pressed={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday())} onClick={() => updateParams(analysisPeriodParams("recent", scheduled, requestedProgram, localToday()))}>Last 6 weeks</Button>
                 {(["strength", "aerobic"] as const).map(value => <Button key={value} size="sm" borderRadius="full" colorPalette="teal" variant={focus === value ? "subtle" : "outline"} aria-pressed={focus === value} onClick={() => updateParams({focus: focus === value ? null : value, view})}>{value === "strength" ? "Strength" : "Aerobic"}</Button>)}
                 <Button size="sm" variant="outline" disabled={!report.data || report.isPlaceholderData || report.isFetching || report.isError || dateError} onClick={() => report.data && exportAnalysisReport(report.data)}>Export report</Button>
               </Flex>}
