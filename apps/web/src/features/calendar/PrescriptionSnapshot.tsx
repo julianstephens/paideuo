@@ -2,7 +2,7 @@ import { samplingProtocolLabel } from "../prescriptions/samplingProtocols";
 import { Badge, Box, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
 import { useId, useState } from "react";
 import { Disclosure } from "../../components/ui";
-import { componentDraft, targetDefinitions } from "../prescriptions/components";
+import { componentDraft, measurementLabels, targetDefinitions } from "../prescriptions/components";
 import { formatPlannedDuration, formatPlannedRpe } from "../prescriptions/format";
 import { groupComponents } from "../prescriptions/routines";
 import type { SessionSnapshot } from "./scheduling";
@@ -73,6 +73,9 @@ export const PrescriptionSnapshot = ({
           {component.samplingProtocol && (
             <Badge>{samplingProtocolLabel(component.samplingProtocol)}</Badge>
           )}
+          {showDetails && !!component.targets?.requiredMeasurements?.length && (
+            <Badge whiteSpace="normal">Required records: {component.targets.requiredMeasurements.map(field => measurementLabels[field]).join(", ")}</Badge>
+          )}
           {targetDefinitions.map(
             ({ key, label }) =>
               targets?.[key] &&
@@ -107,6 +110,7 @@ export const PrescriptionSnapshot = ({
             "Intensity unspecified"}
         </Text>
       )}
+      {!!prescription.requiredMeasurements?.length && <Text fontSize="sm">Required session records: {prescription.requiredMeasurements.map(field => field === "duration" ? "Actual duration" : "Session RPE").join(", ")}</Text>}
       {prescription.description && <Text whiteSpace="pre-wrap">{prescription.description}</Text>}
       {!compact && prescription.notes && (
         <Stack gap="1">

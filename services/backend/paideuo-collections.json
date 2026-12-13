@@ -2431,6 +2431,17 @@
         "required": false,
         "system": false,
         "type": "json"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json826407119",
+        "maxSize": 262144,
+        "name": "unavailable_measurements",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
       }
     ],
     "indexes": [
@@ -2634,6 +2645,17 @@
         "required": false,
         "system": false,
         "type": "bool"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json826407120",
+        "maxSize": 512,
+        "name": "required_measurements",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
       }
     ],
     "indexes": [
@@ -2927,6 +2949,17 @@
         "required": false,
         "system": false,
         "type": "bool"
+      },
+      {
+        "help": "",
+        "hidden": false,
+        "id": "json826407121",
+        "maxSize": 512,
+        "name": "required_measurements",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "json"
       }
     ],
     "indexes": [

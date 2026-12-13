@@ -452,6 +452,7 @@ routerAdd(
             return log;
           });
         }
+        const { parseUnavailable } = require(__hooks + "/measurement-dispositions.cjs");
         details = {
           completedDate,
           actualDurationMin,
@@ -464,6 +465,15 @@ routerAdd(
           parseResults(componentResults, snapshot, currentResults),
         );
         if (parsed !== undefined) savedResults = parsed;
+        const unavailableMeasurements = validateAgainstRevision(() => parseUnavailable(
+          completion?.unavailableMeasurements ?? (current.completion?.unavailableMeasurements ?? []).filter(value => {
+            if (value.measurement.scope !== "cue") return true;
+            const component = snapshot.components?.find(c => c.key === value.measurement.componentKey);
+            if (!component) return false;
+            return require(__hooks + "/required-cues.cjs").reachedCueRequirements(component, details, savedResults.find(r => r.componentKey === component.key)).some(c => c.cueKey === value.measurement.cueKey && c.field === value.measurement.field);
+          }), snapshot, details, savedResults,
+        ));
+        if (unavailableMeasurements.length) details.unavailableMeasurements = unavailableMeasurements;
       }
       const { serialize } = require(__hooks + "/schedule-revisions.js");
       if (
@@ -490,6 +500,7 @@ routerAdd(
         saved.set("notes", details.notes);
         saved.set("timing", details.timing ?? null);
         saved.set("aerobic_measurements", details.aerobicMeasurements ?? null);
+        saved.set("unavailable_measurements", details.unavailableMeasurements ?? null);
         tx.save(saved);
         if (componentResults !== undefined) {
           const desired = new Map(savedResults.map((result) => [result.componentKey, result]));

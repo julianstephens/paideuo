@@ -24,6 +24,7 @@ const parsePrescription = (prescription, previous = []) => {
     kind = null,
     rest = false,
     optional = false,
+    requiredMeasurements = [],
   } = prescription;
   if (typeof optional !== "boolean") {
     throw new BadRequestError("Choose a valid optional setting for the session.");
@@ -72,7 +73,9 @@ const parsePrescription = (prescription, previous = []) => {
   }
   const { presentComponent } = require(__hooks + "/prescription-fields.cjs");
   const componentValues = require(__hooks + "/prescription-components.js");
+  const required = require(__hooks + "/session-measurements.cjs").parseSessionMeasurements(requiredMeasurements);
   return {
+    ...(required.length ? { requiredMeasurements: required } : {}),
     title: text(title, "title", 200, true),
     sessionType,
     ...(optional ? { optional: true } : {}),

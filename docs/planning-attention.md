@@ -13,13 +13,17 @@ no active program exists. No persisted decision records.
 | Pending revision | Program.pendingScheduleChanges | Open program scheduling and resolve source changes | Yes |
 | Manually moved | CalendarSession.manuallyMoved only records a successful move | No outstanding decision implied | Remove |
 | Weekly review | ReviewSummary.updated/window; weekly-reviews.js list returns saved records only | No explicit due/cadence state | Remove until supported |
-| Incomplete record | SessionCompletion, ComponentResult, prescription snapshot | Need explicit per-field evidence requirements; nullable actuals and optional components are not missing requirements | Deferred |
+| Incomplete record | SessionCompletion, ComponentResult, prescription snapshot | Completed required workout with explicit component target requiredMeasurements not satisfied | PR B |
 | Schedule conflict | CalendarSession has date and planned duration, not assigned start/end or athlete time budget | Need explicit conflict semantics | Deferred |
 | Progression/block transition | Program blocks and annual plan, pendingScheduleChanges | Need explicit transition intent or meaningful unplanned state | Deferred |
 | Material deviation | Calendar/metrics results | Need thresholds and agreed review action | Deferred |
 | Aerobic check-in | SamplingProtocol, AerobicLog | Need explicit outcome requirements and protocol matching | Deferred |
 | Recovery/readiness | Check-in records | Need explicit actionable exception rule | Deferred |
 | HR/import gap | Recording/import records | Need explicit recording expectation | Deferred |
+
+## PR B completeness semantics
+
+`targets.requiredMeasurements` is an optional list of required recorded outcomes, separate from desired targets. Supported values: duration, sets, reps, load, rpe, aerobicWatts, aerobicTalk. Only completed required workouts and nonoptional components qualify. Zero is a valid recorded outcome; explicit zero sets means no strength work was performed. Aggregate or complete per-set evidence is accepted. Cycling power may be a matching protocol sample or console average; talk requires a matching sample. No expected cue count is inferred. No HR requirement is introduced. One decision per workout; correcting the saved record clears it. Existing prescriptions do not opt in automatically. An irrecoverable measurement cannot yet be acknowledged independently; do not fabricate a value. A future explicit unavailable-outcome disposition is needed.
 
 ## Lifecycle limitations
 
@@ -41,7 +45,15 @@ no active program exists. No persisted decision records.
 - The generated calendar schema and component-results.js permit omitted component
   results, null duration/RPE/load/reps, and optional sampling values. Prescribed
   targets describe desired execution, not necessarily mandatory logging.
-  PR B must establish a supported completeness predicate before flagging records.
+  PR B adds opt-in component measurement requirements; legacy prescriptions remain unchanged.
 - PR A removes the unused review query and prevents a false empty state while
   sources load/fail; final queue presentation, top-three limit, and all-items
   navigation are PR C. No new review or notification state is introduced.
+
+## Follow-up: unavailable outcomes and cue expectations
+
+Completion records can retain explicit unavailable dispositions (scoped measurement reference and reason). They suppress attention without substituting actual measurements. Older clients that omit dispositions preserve saved ones. The completion editor supports acknowledging or reopening an unavailable outcome. Existing analytics still use actual values only. Session duration and session RPE are independent workout-level requirements, propagated through templates and programmed prescriptions into scheduled snapshots. Unavailable dispositions use scoped references, so session RPE and component RPE remain independent. Cue requirements and Android acknowledgement are described below.
+
+## Protocol-owned cue requirements
+
+All scheduled cue families use optional requiredCueMeasurements on the sampling protocol. Each reached cue and field has a stable scope=cue reference; run_walk remains manual-only. Actual component timer sections take precedence over recorded component minutes. Unknown duration produces no inferred cue gaps. Multiple sections currently use the longest section, with one opportunity per protocol position (not independent repeated attempts). Web and Android use their existing cue generators; backend derives the same schedule for validating dispositions. Android completion review persists unavailable outcomes in progress JSON and sends them through the existing revisioned completion sync payload. Earlier clients omit the field and preserve saved dispositions. No new Room column is needed. Dedicated analysis reporting and conflict-specific remote disposition merging are still outstanding.

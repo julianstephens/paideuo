@@ -234,3 +234,12 @@ test("snapshot component identifiers are unique", () => {
     /unique identifiers/,
   );
 });
+
+
+test("explicit measurement requirements survive prescription target validation", () => {
+  const targets = { sets: 3, requiredMeasurements: ["sets", "rpe", "load"] };
+  assert.deepEqual(componentTargets(targets, 1), targets);
+  for (const value of [["hr"], ["sets", "sets"], "sets", null]) {
+    assert.throws(() => componentTargets({ requiredMeasurements: value }, 1), /invalid/);
+  }
+});

@@ -1,8 +1,9 @@
+import { missingRequiredMeasurements } from "./measurementCompleteness.ts";
 import type { CalendarSession } from "../calendar/scheduling";
 
 export type PlanningDecision = {
   key: string;
-  kind: "missed-required-work" | "pending-schedule-revision";
+  kind: "missed-required-work" | "pending-schedule-revision" | "incomplete-required-record";
   severity: "high" | "normal";
   programId: string | null;
   sourceIds: string[];
@@ -49,6 +50,21 @@ export function planningDecisions({
     const prescription = session.prescription;
     if (session.status === "rest" || prescription.sessionType === "rest" ||
         prescription.kind === "rest" || prescription.rest || prescription.optional) continue;
+    const missing = missingRequiredMeasurements(session);
+    if (missing.length) {
+      const key = "incomplete-required-record:" + session.id;
+      decisions.set(key, {
+        key, kind: "incomplete-required-record", severity: "high", programId,
+        sourceIds: [session.id], date: session.completion?.completedDate ?? session.scheduledDate,
+        title: prescription.title,
+        detail: "Missing required records: " + missing.map(item => item.component + " – " + item.label).join("; "),
+        evidence: missing.map(item => ({ label: item.component, value: item.label })),
+        actionLabel: "Edit workout record",
+        to: "/schedule?" + new URLSearchParams({
+          date: session.scheduledDate, session: session.id, log: "true",
+        }),
+      });
+    }
     if (!dates.has(session.timezone)) {
       dates.set(session.timezone, localDate(session.timezone, now));
     }

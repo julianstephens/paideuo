@@ -117,6 +117,7 @@ data class WorkoutProgress(
     val remoteCompleted: Boolean = false,
     val strengthSetsSynced: Boolean = false,
     val completedDate: String? = null,
+    val unavailableMeasurements: List<UnavailableOutcome>? = null,
 ) {
     fun component(position: Int) = components[position] ?: ComponentProgress()
 }
@@ -133,6 +134,7 @@ internal data class WorkoutReviewEdits(
     val measurements: Map<String, JsonElement>,
     val deletedMeasurements: Set<String> = emptySet(),
     val sessionRpe: Double? = null,
+    val unavailableMeasurements: List<UnavailableOutcome>? = null,
 )
 
 internal val PrescriptionComponent.isStrength get() = classification?.value == "strength" ||

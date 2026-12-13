@@ -1,6 +1,18 @@
 import type { SamplingProtocol } from "./samplingProtocols";
 
+export const measurementLabels = {
+  duration: "Component duration",
+  sets: "Actual set count",
+  reps: "Actual repetitions",
+  load: "Actual load",
+  rpe: "Component RPE",
+  aerobicWatts: "Cycling power observation",
+  aerobicTalk: "Talk-test observation",
+} as const;
+export type RequiredMeasurement = keyof typeof measurementLabels;
+
 export type ComponentTargets = {
+  requiredMeasurements?: RequiredMeasurement[];
   sets?: number;
   reps?: string;
   repetitions?: number;
@@ -33,7 +45,7 @@ export type PrescriptionComponent = {
   targets?: ComponentTargets | null;
 };
 
-type TargetName = keyof ComponentTargets | "duration";
+type TargetName = Exclude<keyof ComponentTargets, "requiredMeasurements"> | "duration";
 type TargetDrafts = Partial<Record<TargetName, string[]>>;
 export type ComponentDraft = {
   key: number;
@@ -46,6 +58,7 @@ export type ComponentDraft = {
   optional?: boolean;
   samplingProtocol?: SamplingProtocol | null;
   targets: TargetDrafts;
+  requiredMeasurements?: RequiredMeasurement[];
 };
 
 export const componentDraft = (
@@ -73,6 +86,7 @@ export const componentDraft = (
   classification,
   samplingProtocol,
   optional,
+  requiredMeasurements: targets?.requiredMeasurements,
   targets: {
     ...(durationMin != null || durationMax != null
       ? {
@@ -166,6 +180,7 @@ export const componentPayload = ({
   classification,
   samplingProtocol,
   optional,
+  requiredMeasurements,
   targets,
 }: ComponentDraft): PrescriptionComponent => {
   const {
@@ -199,6 +214,7 @@ export const componentPayload = ({
     durationMin,
     ...(durationMax != null ? { durationMax } : {}),
     targets: {
+      ...(requiredMeasurements?.length ? { requiredMeasurements } : {}),
       ...(sets ? { sets: Number(sets[0]) } : {}),
       ...(reps ? { reps: reps[0].trim() } : {}),
       ...(load ? { load: { value: Number(load[0]), unit: load[1].trim() } } : {}),

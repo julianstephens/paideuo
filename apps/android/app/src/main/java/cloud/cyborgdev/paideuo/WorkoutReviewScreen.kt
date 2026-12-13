@@ -179,6 +179,18 @@ private fun ReviewResults(
             (component.setTarget ?: 0L) > remainingRecorded.toLong()
     }
     val now = data.now
+    var unavailable by remember(execution.id, editing) { mutableStateOf(progress.unavailableMeasurements.orEmpty()) }
+    val reviewedComponents = components.indices.associateWith { position ->
+        val original = progress.component(position)
+        val entries = original.records.zip(original.sets).mapIndexedNotNull { ordinal, (record, set) ->
+            if ("$position:${record.id}" in deletedSets) null else record to (sets[position to ordinal] ?: set)
+        }
+        (actuals[position] ?: original).withSets(entries)
+    }
+    val reviewedSamples = data.measurements.filter { it.id !in deletedSamples }.map { event ->
+        event.copy(payload = samples[event.id] ?: event.payload)
+    }
+    val missing = execution.missingRequiredOutcomes(reviewedComponents, sessionRpe, data.copy(measurements = reviewedSamples))
     PaideuoScreen(
         header = header,
         scroll = scroll,
@@ -202,11 +214,27 @@ private fun ReviewResults(
                     value?.takeIf { updated -> data.measurements.any { it.id == id && it.payload != updated } }
                         ?.let { id to it }
                 }.toMap()
-                onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet(), sessionRpe))
+                onSave(WorkoutReviewEdits(results, notes, corrections, deletedSamples.toSet(), sessionRpe,
+                    if (unavailable == progress.unavailableMeasurements.orEmpty()) progress.unavailableMeasurements else unavailable.filter { value -> missing.any { it.reference == value.reference } }))
             }
         }) else null,
     ) {
         summary()
+        if (missing.isNotEmpty()) PaideuoPanel {
+            Text("Missing required measurements", style = MaterialTheme.typography.titleMedium)
+            missing.forEach { outcome ->
+                val acknowledged = unavailable.any { it.reference == outcome.reference }
+                Text(outcome.label, style = MaterialTheme.typography.bodyMedium)
+                if (editing) WorkoutSecondaryButton(
+                    if (acknowledged) "Unavailable · Undo" else "Cannot recover measurement",
+                    enabled = !busy,
+                ) {
+                    unavailable = if (acknowledged) unavailable.filter { it.reference != outcome.reference }
+                        else unavailable + UnavailableOutcome(outcome.reference, "Not recorded; cannot recover")
+                } else Text(if (acknowledged) "Confirmed unavailable" else "Missing", style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Use the existing result editors to record recoverable values. Missing outcomes do not block saving.")
+        }
         PaideuoPanel {
             PaideuoStatus("Components")
             components.forEachIndexed { position, component ->

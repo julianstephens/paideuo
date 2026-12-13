@@ -110,11 +110,29 @@ android {
 }
 
 
-// Robolectric fetches Android runtime jars outside Gradle's dependency resolver.
-// The default repo1.maven.org URL can rate-limit fresh CI runners, failing all
-// Robolectric class initializers before any assertions execute.
+// Resolve instrumented SDKs through Gradle before starting Robolectric.
+// Keep versions aligned with Robolectric 4.16.1: API 34 is used by @Config;
+// API 36 is needed for app resources. Separate configurations prevent Gradle
+// from resolving the two versions of android-all-instrumented to just one.
+val robolectricSdk34 by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val robolectricSdk36 by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val robolectricSdkDirectory = layout.buildDirectory.dir("robolectric-sdks")
+val prepareRobolectricSdks by tasks.registering(Sync::class) {
+    from(robolectricSdk34, robolectricSdk36)
+    into(robolectricSdkDirectory)
+}
+
 tasks.withType<Test>().configureEach {
-    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    dependsOn(prepareRobolectricSdks)
+    inputs.files(prepareRobolectricSdks)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricSdkDirectory.get().asFile.absolutePath)
 }
 
 // This task is part of assembleRelease, bundleRelease and aggregate assemble builds,
@@ -152,6 +170,8 @@ dependencies {
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
+    add(robolectricSdk34.name, "org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    add(robolectricSdk36.name, "org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core)
 }

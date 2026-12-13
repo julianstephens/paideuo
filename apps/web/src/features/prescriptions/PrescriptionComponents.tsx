@@ -19,11 +19,12 @@ import { exercisesApi, exercisesKey } from "./exercises";
 import {
   componentDraft,
   componentPayload,
+  measurementLabels,
   segmentError,
   targetDefinitions,
   targetRangeError,
 } from "./components";
-import type { ComponentDraft } from "./components";
+import type { ComponentDraft, RequiredMeasurement } from "./components";
 
 type Props = {
   components: ComponentDraft[];
@@ -520,6 +521,7 @@ const ComponentFields = ({
       </FormField>
       {component.classification === "aerobic" && (
         <SamplingProtocolFields
+          authorRequirements
           value={component.samplingProtocol}
           change={(samplingProtocol) => change({ ...component, samplingProtocol })}
           disabled={disabled}
@@ -534,6 +536,24 @@ const ComponentFields = ({
         />{" "}
         Optional recovery extra
       </label>
+      <Disclosure label="Required measurements">
+        <Stack gap="2">
+          <Text fontSize="sm" color="fg.muted">
+            Select only outcomes that must be recorded. Missing selected values on completed
+            required workouts appear in Planning overview. Training targets alone do not require logging.
+          </Text>
+          {(Object.entries(measurementLabels) as [RequiredMeasurement, string][]).filter(([field]) => component.requiredMeasurements?.includes(field) || (field === "aerobicWatts" ? component.samplingProtocol?.kind.startsWith("cycling_") : field === "aerobicTalk" ? !!component.samplingProtocol : true)).map(([field, label]) => (
+            <label key={field}>
+              <input type="checkbox" disabled={disabled}
+                checked={component.requiredMeasurements?.includes(field) ?? false}
+                onChange={(event) => change({ ...component, requiredMeasurements: event.target.checked
+                  ? [...(component.requiredMeasurements ?? []), field]
+                  : (component.requiredMeasurements ?? []).filter(value => value !== field) })} />{" "}
+              {label}
+            </label>
+          ))}
+        </Stack>
+      </Disclosure>
       <Stack gap="1.5">
         <FormField htmlFor={instructionsId}>Component instructions</FormField>
         <Textarea

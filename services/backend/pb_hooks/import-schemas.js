@@ -180,11 +180,20 @@ const targets = (value, label) => {
       "rest_seconds",
       "repetitions",
       "segments",
+      "requiredMeasurements",
     ],
     [],
     label,
   );
   const normalized = {};
+  if (has(fields, "requiredMeasurements")) {
+    const values = fields.requiredMeasurements;
+    if (!Array.isArray(values) || new Set(values).size !== values.length ||
+        !values.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"].includes(field))) {
+      fail(`${label} requiredMeasurements must contain unique supported measurement names.`);
+    }
+    normalized.requiredMeasurements = values;
+  }
   if (has(fields, "sets")) normalized.sets = whole(fields.sets, `${label} sets`);
   if (has(fields, "reps")) normalized.reps = text(fields.reps, `${label} reps`, 200, true);
   if (has(fields, "load")) {
@@ -347,6 +356,7 @@ const prescription = (value, index) => {
       "description",
       "notes",
       "plannedDurationMin",
+      "requiredMeasurements",
       "plannedDurationMax",
       "plannedRpeMin",
       "plannedRpeMax",
@@ -415,6 +425,11 @@ const prescription = (value, index) => {
     sessionType: choice(fields.sessionType, sessionTypes, "session type"),
     description: text(fields.description ?? "", `${label} description`, 10000),
     notes: text(fields.notes ?? "", `${label} notes`, 10000),
+    ...(fields.requiredMeasurements !== undefined ? { requiredMeasurements: (() => {
+      const values = fields.requiredMeasurements;
+      if (!Array.isArray(values) || new Set(values).size !== values.length || !values.every(value => ["duration", "rpe"].includes(value))) fail(`${label} has invalid session measurement requirements.`);
+      return [...values].sort();
+    })() } : {}),
     plannedDurationMin,
     ...(plannedDurationMax != null ? { plannedDurationMax } : {}),
     ...(plannedRpeMin != null ? { plannedRpeMin } : {}),
@@ -451,6 +466,7 @@ const normalizeTemplates = (value, context) => {
         "sessionType",
         "description",
         "plannedDurationMin",
+      "requiredMeasurements",
         "plannedDurationMax",
         "plannedRpeMin",
         "plannedRpeMax",

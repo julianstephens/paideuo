@@ -1,3 +1,4 @@
+import { SessionMeasurementFields } from "../prescriptions/SessionMeasurementFields";
 import { useIsMutating } from "@tanstack/react-query";
 import { Button, Flex, Heading, Input, NativeSelect, Stack, Textarea } from "@chakra-ui/react";
 import { useRef, useState } from "react";
@@ -30,6 +31,7 @@ export const TemplateForm = ({ template, pending: saving, error, onSave, onCance
   const [plannedDurationMax, setDurationMax] = useState(template?.plannedDurationMax ?? null);
   const [plannedRpeMin, setRpeMin] = useState(template?.plannedRpeMin ?? null);
   const [plannedRpeMax, setRpeMax] = useState(template?.plannedRpeMax ?? null);
+  const [requiredMeasurements, setRequiredMeasurements] = useState<("duration" | "rpe")[]>(template?.requiredMeasurements ?? []);
   const [optional, setOptional] = useState(template?.optional === true);
   const [plannedIntensity, setIntensity] = useState(template?.plannedIntensity ?? null);
   const [components, setComponents] = useState(
@@ -56,6 +58,7 @@ export const TemplateForm = ({ template, pending: saving, error, onSave, onCance
             plannedRpeMax,
             plannedIntensity,
             optional,
+            requiredMeasurements,
             components: components.map(componentPayload),
           });
         }}
@@ -169,6 +172,7 @@ export const TemplateForm = ({ template, pending: saving, error, onSave, onCance
               <NativeSelect.Indicator />
             </NativeSelect.Root>
           </FormField>
+          <SessionMeasurementFields value={requiredMeasurements} change={setRequiredMeasurements} disabled={pending} />
           <PrescriptionComponents
             components={components}
             change={setComponents}

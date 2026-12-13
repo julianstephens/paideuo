@@ -1,3 +1,4 @@
+import { SessionMeasurementFields } from "../prescriptions/SessionMeasurementFields";
 import {
   Button,
   Dialog,
@@ -115,6 +116,7 @@ export const WorkoutDialog = ({
       plannedRpeMax: plannedRpeMax ?? null,
       plannedIntensity,
       optional: optional === true,
+      requiredMeasurements: template.requiredMeasurements ?? [],
     }));
     setComponents(template.components.map((component) => componentDraft(nextKey(), component)));
     setShowTemplates(false);
@@ -326,6 +328,7 @@ export const WorkoutDialog = ({
                       <NativeSelect.Indicator />
                     </NativeSelect.Root>
                   </FormField>
+                  <SessionMeasurementFields value={fields.requiredMeasurements} change={value => field("requiredMeasurements", value)} disabled={pending || showTemplates} />
                   <PrescriptionComponents
                     components={components}
                     change={setComponents}
