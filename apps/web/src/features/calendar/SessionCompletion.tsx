@@ -216,6 +216,20 @@ export const CompletionForm = ({
           componentKey === entry.componentKey && protocol.kind === entry.kind,
       ),
   );
+  const draftResults = componentResults.flatMap(result => result.active ? [{
+    ...session.componentResults.find(saved => saved.componentKey === result.componentKey),
+    componentKey: result.componentKey,
+    load: result.load === "" || result.unit === "" ? null : { value: Number(result.load), unit: result.unit },
+    sets: nullableNumber(result.sets), reps: result.reps || null, rpe: nullableNumber(result.rpe),
+    durationMin: nullableNumber(result.durationMin), rounds: nullableNumber(result.rounds),
+    runningMin: nullableNumber(result.runningMin), walkingMin: nullableNumber(result.walkingMin),
+    continuousBoutMin: nullableNumber(result.continuousBoutMin), aerobicModality: result.aerobicModality.trim() || null,
+    notes: result.notes, observation: result.observation,
+  }] : []);
+  const missingDraft = missingRequiredMeasurements({ ...session, status: "completed", componentResults: draftResults,
+    completion: { completedDate, actualDurationMin: timing ? Math.round((timing.stoppedAt - timing.startedAt) / 60000) : nullableNumber(duration),
+      sessionRpe: nullableNumber(rpe), notes, ...(timing ? { timing } : {}), aerobicMeasurements: omitEmptySamples(aerobicMeasurements) },
+  }, true);
   const unfinishedComponent = prescription.components.find(
     ({ key }) => key === unfinished?.componentKey,
   );
@@ -231,7 +245,7 @@ export const CompletionForm = ({
           ...(timer.timing ? { timing: timer.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
-          unavailableMeasurements,
+          unavailableMeasurements: unavailableMeasurements.filter(value => missingDraft.some(item => sameMeasurement(value.measurement, item.measurement))),
           aerobicMeasurements: omitEmptySamples(aerobicMeasurements),
           componentResults: componentResults.flatMap((result) =>
             result.active
@@ -272,11 +286,11 @@ export const CompletionForm = ({
           />
         )}
         {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
-        {session.status === "completed" && missingRequiredMeasurements(session, true).length > 0 && (
+        {missingDraft.length > 0 && (
           <Stack gap="2">
             <Heading as="h3" size="sm">Missing required measurements</Heading>
             <Text fontSize="sm">Record recoverable values below. Mark an outcome unavailable only if it cannot be recovered.</Text>
-            {missingRequiredMeasurements(session, true).map(item => {
+            {missingDraft.map(item => {
               const existing = unavailableMeasurements.find(value => sameMeasurement(value.measurement, item.measurement));
               return <Stack key={measurementKey(item.measurement)} gap="1">
                 <Text fontSize="sm">{item.component} – {item.label}</Text>

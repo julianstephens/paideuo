@@ -600,7 +600,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             payload
         }
 
-    internal suspend fun markSynced(account: ExecutionAccount, id: String, payload: JsonObject, revision: String) =
+    internal suspend fun markSynced(account: ExecutionAccount, id: String, payload: JsonObject, revision: String, confirmedUnavailable: JsonArray? = null) =
         database.withTransaction {
             val execution = requireExecution(account, id)
             check(execution.progress.syncPayload == payload)
@@ -614,6 +614,13 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             dao.update(execution.copy(state = state, revision = revision).withProgress(progress.copy(
                 syncPayload = null, remoteCompleted = true, editsAfterSyncAttempt = false,
                 strengthSetsSynced = !needsFollowUp,
+                unavailableMeasurements = if (needsFollowUp || confirmedUnavailable == null) progress.unavailableMeasurements else confirmedUnavailable.mapNotNull { raw ->
+                    val value = raw as? JsonObject ?: return@mapNotNull null
+                    val measurement = value["measurement"] as? JsonObject ?: return@mapNotNull null
+                    val scope = measurement.string("scope") ?: return@mapNotNull null
+                    val field = measurement.string("field") ?: return@mapNotNull null
+                    UnavailableOutcome(OutcomeReference(scope, field, measurement.string("componentKey"), measurement.string("cueKey")), value.string("reason") ?: return@mapNotNull null)
+                },
             )))
             needsFollowUp
         }

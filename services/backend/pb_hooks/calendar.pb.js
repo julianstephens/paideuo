@@ -466,7 +466,12 @@ routerAdd(
         );
         if (parsed !== undefined) savedResults = parsed;
         const unavailableMeasurements = validateAgainstRevision(() => parseUnavailable(
-          completion?.unavailableMeasurements ?? current.completion?.unavailableMeasurements ?? [], snapshot, details, savedResults,
+          completion?.unavailableMeasurements ?? (current.completion?.unavailableMeasurements ?? []).filter(value => {
+            if (value.measurement.scope !== "cue") return true;
+            const component = snapshot.components?.find(c => c.key === value.measurement.componentKey);
+            if (!component) return false;
+            return require(__hooks + "/required-cues.cjs").reachedCueRequirements(component, details, savedResults.find(r => r.componentKey === component.key)).some(c => c.cueKey === value.measurement.cueKey && c.field === value.measurement.field);
+          }), snapshot, details, savedResults,
         ));
         if (unavailableMeasurements.length) details.unavailableMeasurements = unavailableMeasurements;
       }

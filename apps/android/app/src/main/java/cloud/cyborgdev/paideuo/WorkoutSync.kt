@@ -30,6 +30,12 @@ internal fun strengthResultsConfirmed(request: JsonObject, response: JsonObject)
     }
 }
 
+internal fun unavailableResultsConfirmed(request: JsonObject, response: JsonObject): Boolean {
+    val submitted = (request["completion"] as? JsonObject)?.get("unavailableMeasurements") as? JsonArray ?: return true
+    val returned = ((response["completion"] as? JsonObject)?.get("unavailableMeasurements") as? JsonArray).orEmpty()
+    return submitted.size == returned.size && submitted.toSet() == returned.toSet()
+}
+
 internal fun HttpException.isExpiredSession() = code() == 401 || code() == 403
 
 internal class WorkoutSync(private val api: PaideuoApi, private val executions: ExecutionRepository) {
@@ -78,6 +84,7 @@ internal class WorkoutSync(private val api: PaideuoApi, private val executions: 
                     val localTimezone = executions.read(account, execution.id)?.progress?.timezone
                     val status = remote.string("status")
                     check(prescription != null && components(prescription) == components(local) &&
+                        (prescription["requiredMeasurements"] as? JsonArray).orEmpty() == (local["requiredMeasurements"] as? JsonArray).orEmpty() &&
                         (localTimezone == null || localTimezone == remote.string("timezone")) &&
                         status in listOf("planned", "skipped", "completed")
                     ) { "The workout prescription changed on Paideuo. Your recording is saved on this device." }
@@ -100,9 +107,9 @@ internal class WorkoutSync(private val api: PaideuoApi, private val executions: 
         val revision = response.string("revision")
         check(!revision.isNullOrBlank() && response.string("status") == "completed" &&
             response["completion"] is JsonObject && response["componentResults"] is JsonArray &&
-            strengthResultsConfirmed(payload, response)
-        ) { "Paideuo did not confirm the submitted set details. Your local result is preserved." }
-        return executions.markSynced(account, execution.id, payload, revision)
+            strengthResultsConfirmed(payload, response) && unavailableResultsConfirmed(payload, response)
+        ) { "Paideuo did not confirm the submitted measurement or set details. Your local result is preserved." }
+        return executions.markSynced(account, execution.id, payload, revision, (response["completion"] as? JsonObject)?.get("unavailableMeasurements") as? JsonArray ?: JsonArray(emptyList()))
     }
 
     private fun components(prescription: JsonObject) =

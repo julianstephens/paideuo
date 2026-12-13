@@ -72,12 +72,11 @@ const state = (row, completion, status = row.getString("status"), componentResul
       row.getBool("manually_edited"),
       status,
       row.getString("prescription_snapshot"),
-      completion?.aerobicMeasurements
+      completion?.aerobicMeasurements || completion?.unavailableMeasurements
         ? {
             ...completion,
-            aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
-              completion.aerobicMeasurements,
-            ),
+            ...(completion.aerobicMeasurements ? { aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(completion.aerobicMeasurements) } : {}),
+            ...(completion.unavailableMeasurements ? { unavailableMeasurements: require(__hooks + "/schedule-revisions.js").serialize(completion.unavailableMeasurements) } : {}),
           }
         : completion,
       componentResults.some(({ strengthSets }) => strengthSets?.length)
