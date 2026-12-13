@@ -64,6 +64,7 @@ const parseTiming = (timing, components) => {
           label: `${routine.name} · Round ${routine.round}`,
           startedAt: start,
           stoppedAt: end,
+          ...activeDuration(section.activeDurationMs, start, end),
         };
       }
     }

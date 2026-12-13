@@ -1606,6 +1606,403 @@
         "indeterminate": [],
         "state": "not-applicable"
       }
+    },
+    {
+      "id": "paused-section-active-time",
+      "session": {
+        "id": "paused-section-active-time",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "continuous-exact-first",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1900000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1900000,
+                "activeDurationMs": 299000
+              }
+            ],
+            "activeDurationMs": 299000
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "explicit-zero-repetitions",
+      "session": {
+        "id": "explicit-zero-repetitions",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "four-by-four-shortened",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_4x4",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {
+                "repetitions": 0,
+                "work_seconds": 120,
+                "rest_seconds": 60
+              }
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 3,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1180000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1180000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "session-component-rpe-separate",
+      "session": {
+        "id": "session-component-rpe-separate",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 0,
+          "sessionRpe": null
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 1,
+            "reps": "5",
+            "load": {
+              "value": 0,
+              "unit": "kg"
+            },
+            "rpe": 6
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [
+          {
+            "scope": "session",
+            "field": "rpe"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "partial-strength-sets",
+      "session": {
+        "id": "partial-strength-sets",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 30,
+          "sessionRpe": 5
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 2,
+            "strengthSets": [
+              {
+                "reps": "5",
+                "load": {
+                  "value": 0,
+                  "unit": "kg"
+                },
+                "rpe": 6
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [
+          {
+            "scope": "component",
+            "componentKey": "lift",
+            "field": "reps"
+          },
+          {
+            "scope": "component",
+            "componentKey": "lift",
+            "field": "load"
+          },
+          {
+            "scope": "component",
+            "componentKey": "lift",
+            "field": "rpe"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "explicit-zero-strength-sets",
+      "session": {
+        "id": "explicit-zero-strength-sets",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 0,
+          "sessionRpe": 5
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 0
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "recorded-wins-over-disposition",
+      "session": {
+        "id": "recorded-wins-over-disposition",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 0,
+          "sessionRpe": 5,
+          "unavailableMeasurements": [
+            {
+              "measurement": {
+                "scope": "session",
+                "field": "rpe"
+              },
+              "reason": "Previously missing"
+            }
+          ]
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 0
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
     }
   ]
 }
