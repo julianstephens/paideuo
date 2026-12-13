@@ -223,8 +223,7 @@ private fun Train(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (route != WORKOUT_ROUTE && route != MEAL_FORM_ROUTE &&
-                route != TrainTab.Measure.route && route != SETTINGS_ROUTE) TrainNavigationBar(selectedTab, nav::selectTrainTab)
+            if (showsTrainNavigation(route)) TrainNavigationBar(selectedTab, nav::selectTrainTab)
         },
     ) { padding ->
         NavHost(
