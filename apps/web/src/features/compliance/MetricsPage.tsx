@@ -1,10 +1,10 @@
-import { Link, Button, Input, NativeSelect, Stack, Tabs, Text } from "@chakra-ui/react";
+import { Box, Flex, Link, Button, Input, NativeSelect, Stack, Tabs, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { ExerciseLoadHistory } from "../templates/ExerciseLibrary";
 import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useSearchParams } from "react-router";
-import { FormField, Notice, PageHeader } from "../../components/ui";
+import { Disclosure, FormField, Notice, PageHeader } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { addDays, dateKey, formatDate, localToday, monday, parseDate } from "../calendar/dates";
@@ -12,7 +12,7 @@ import { programKeys, programsApi } from "../programs/programs";
 import { RecoveryResults } from "../recovery/RecoveryResults";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
 import { SavedReviews } from "../reviews/SavedReviews";
-import { AnalysisOverview, MeasurementEvidence } from "../analysis/AnalysisOverview";
+import { AnalysisOverview, MeasurementEvidence, exportAnalysisReport } from "../analysis/AnalysisOverview";
 import { weeklyReviewUrl } from "../reviews/reviews";
 import { sessionTypes } from "../templates/templates";
 import { BlockComparison } from "./BlockComparison";
@@ -66,6 +66,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const requestedProgram = params.get("program");
   const tab = params.get("tab") ?? "";
   const requested = params.get("view") ?? tab;
+  const defaultBlock = !requested && scheduled.some(p => p.status === "active");
   const requestedView =
     requested === "compliance"
       ? "program"
@@ -73,7 +74,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         ? "recovery"
         : Object.hasOwn(views, requested)
           ? (requested as keyof typeof views)
-          : "weekly";
+          : defaultBlock ? "block" : "weekly";
   const savedPeriod = periods.find((period) => period === params.get("period"));
   const dashboard = periods.some((period) => period === requestedView);
   const recovery = requestedView === "recovery";
@@ -97,7 +98,9 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
     view === "custom" &&
     (!first || !last || +last - +first < 0 || +last - +first >= 366 * 86_400_000);
   const loadFilter = sessionTypes.find((type) => type === params.get("sessionType")) ?? "all";
+  const focus = dashboard && ["strength", "aerobic"].includes(params.get("focus") ?? "") ? params.get("focus") : null;
   const rangeFilters = [
+    "focus",
     "program",
     "week",
     "date",
@@ -123,6 +126,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
 
   const filters = new URLSearchParams({ view, ...(dashboard ? { analysis: "true" } : {}) });
   if (programFilter) filters.set("program", programFilter);
+  if (focus) filters.set("focus", focus);
   if (view === "weekly") filters.set("start", dateKey(reportWeek));
   if (view === "custom") {
     filters.set("start", start);
@@ -176,6 +180,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="4">
+      <Text color="teal.fg" fontWeight="bold" fontSize="xs">PLANNING / ANALYSIS</Text>
       <PageHeader title="Analysis" />
       <Text color="fg.muted">Compare prescribed training with actual work, then use the evidence to revise your plan.</Text>
       <Tabs.Root
@@ -221,10 +226,14 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         {rangeView && (
           <Tabs.Content value={dashboard ? "overview" : "recovery"}>
             <Stack gap={{ base: "4", md: "6" }}>
-              {dashboard && <Stack direction={{ base: "column", sm: "row" }} gap="2">
-                <Button size="sm" variant={view === "block" ? "solid" : "outline"} disabled={!scheduled.length} onClick={() => updateParams({ view: "block", program: programFilter || scheduled.find(p => p.status === "active")?.id || scheduled[0]?.id || null, block: null })}>Current block</Button>
-                <Button size="sm" variant="outline" onClick={() => updateParams({ view: "custom", start: dateKey(addDays(currentWeek, -35)), end: dateKey(localToday()) })}>Last 6 weeks</Button>
-              </Stack>}
+              {dashboard && <Flex gap="2" align="center" wrap="wrap" role="group" aria-label="Analysis shortcuts">
+                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "block" && !block ? "subtle" : "outline"} aria-pressed={view === "block" && !block} disabled={!scheduled.length} onClick={() => updateParams({ view: "block", program: programFilter || scheduled.find(p => p.status === "active")?.id || scheduled[0]?.id || null, block: null })}>Current block</Button>
+                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday()) ? "subtle" : "outline"} aria-pressed={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday())} onClick={() => updateParams({ view: "custom", start: dateKey(addDays(currentWeek, -35)), end: dateKey(localToday()) })}>Last 6 weeks</Button>
+                {(["strength", "aerobic"] as const).map(value => <Button key={value} size="sm" borderRadius="full" colorPalette="teal" variant={focus === value ? "subtle" : "outline"} aria-pressed={focus === value} onClick={() => updateParams({focus: focus === value ? null : value, view})}>{value === "strength" ? "Strength" : "Aerobic"}</Button>)}
+                <Button size="sm" variant="outline" disabled={!report.data || report.isPlaceholderData || report.isFetching || report.isError || dateError} onClick={() => report.data && exportAnalysisReport(report.data)}>Export report</Button>
+              </Flex>}
+              <Box as="details" open={dashboard ? undefined : true} borderBottomWidth="1px" pb="2">
+                <Box as="summary" cursor="pointer" color="fg.muted" fontSize="sm" py="1">Period & program filters{report.data?.window && !report.isPlaceholderData ? " · " + report.data.window.start + " – " + report.data.window.end : ""}</Box>
               <MetricsFilters
                 onReset={() => resetFilters(rangeFilters)}
                 resetDisabled={!hasFilters(rangeFilters)}
@@ -334,6 +343,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                   <Notice role="alert">Choose valid dates spanning at most 366 days.</Notice>
                 )}
               </MetricsFilters>
+              </Box>
               {((requiresProgram && programs.isPending) ||
                 report.isLoading ||
                 report.isPlaceholderData ||
@@ -368,6 +378,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                 !dateError && (
                   <>
                   <AnalysisOverview report={report.data} unit={preferences.data.durationUnit} programId={program?.id} />
+                  <Disclosure label="Detailed metrics and trends">
                   <MetricsCharts
                     report={report.data}
                     preferences={preferences.data}
@@ -379,6 +390,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                     weekly={view === "weekly"}
                     selected={selected}
                   />
+                  </Disclosure>
                   <MeasurementEvidence evidence={report.data.analysis} />
                   </>
                 )}
