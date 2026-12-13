@@ -1,3 +1,7 @@
+## v0.14.2
+
+- Fix missing bottom navigation on empty measurements
+
 ## v0.14.1
 
 - Fix observation cue display bug
