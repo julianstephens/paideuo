@@ -8,6 +8,20 @@ import org.junit.Test
 
 class MeasurementFixtureTest {
     @Test
+    fun sharedFullCompleteness() {
+        val corpus = apiJson.parseToJsonElement(File(requireNotNull(System.getProperty("paideuo.measurementFixtures"))).readText()).jsonObject
+        for (fixture in corpus.getValue("fixtures").jsonArray.map { it.jsonObject }) {
+            val id = fixture.getValue("id").jsonPrimitive.content
+            val result = evaluateOfflineCompleteness(fixture.getValue("session").jsonObject)
+            val expected = fixture.getValue("expected").jsonObject
+            val missing = expected.getValue("missing").jsonArray.map { apiJson.decodeFromString<OutcomeReference>(it.toString()) }.toSet()
+            assertEquals(id, missing, result.outcomes.filter { it.state == "missing" }.map { it.reference }.toSet())
+            assertEquals(id, expected.getValue("state").jsonPrimitive.content, result.state)
+            assertEquals(id, expected.getValue("indeterminate").jsonArray.map { it.jsonPrimitive.content }.toSet(), result.indeterminate.toSet())
+        }
+    }
+
+    @Test
     fun sharedReachedCueOpportunities() {
         val file = File(requireNotNull(System.getProperty("paideuo.measurementFixtures")))
         val corpus = apiJson.parseToJsonElement(file.readText()).jsonObject
