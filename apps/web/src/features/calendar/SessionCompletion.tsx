@@ -227,7 +227,7 @@ export const CompletionForm = ({
     notes: result.notes, observation: result.observation,
   }] : []);
   const draftSession: CalendarSession = { ...session, status: "completed", componentResults: draftResults,
-    completion: { completedDate, actualDurationMin: timing ? Math.round((timing.stoppedAt - timing.startedAt) / 60000) : nullableNumber(duration),
+    completion: { completedDate, actualDurationMin: timing ? Math.round((timing.activeDurationMs ?? (timing.stoppedAt - timing.startedAt)) / 60000) : nullableNumber(duration),
       sessionRpe: nullableNumber(rpe), notes, ...(timing ? { timing } : {}), aerobicMeasurements: omitEmptySamples(aerobicMeasurements) },
   };
   const missingDraft = missingRequiredMeasurements(draftSession, true);

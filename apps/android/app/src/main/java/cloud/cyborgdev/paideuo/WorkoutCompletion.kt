@@ -135,6 +135,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
         buildJsonObject {
             put("startedAt", section.startedAtMs)
             put("stoppedAt", end)
+            section.closedElapsedMs?.let { put("activeDurationMs", it) }
             put("target", buildJsonObject {
                 when (val target = section.target) {
                     is SectionTarget.Component -> {
@@ -164,6 +165,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
             put("timing", buildJsonObject {
                 put("startedAt", started)
                 put("stoppedAt", stopped)
+                put("activeDurationMs", elapsedMs.coerceIn(0, stopped - started))
                 put("sections", JsonArray(timed))
             })
         })

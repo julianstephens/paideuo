@@ -1,24 +1,12 @@
 import { Button, Flex, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useCallback, useEffect, useState } from "react";
 import { Disclosure, FormField, Notice } from "../../components/ui";
+import type { components } from "../../../../../packages/contracts/generated/api";
 import type { PrescriptionComponent } from "../prescriptions/components";
 
-type SectionTarget =
-  | { kind: "component"; key: string }
-  | { kind: "routine"; id: string; round: number };
-
-type TimedSection = {
-  target: SectionTarget;
-  label: string;
-  startedAt: number;
-  stoppedAt: number;
-};
-
-export type WorkoutTiming = {
-  startedAt: number;
-  stoppedAt: number;
-  sections: TimedSection[];
-};
+export type WorkoutTiming = components["schemas"]["WorkoutTiming"];
+type TimedSection = components["schemas"]["TimedSection"];
+type SectionTarget = TimedSection["target"];
 
 type TimerDraft = Omit<WorkoutTiming, "stoppedAt"> & {
   stoppedAt: number | null;

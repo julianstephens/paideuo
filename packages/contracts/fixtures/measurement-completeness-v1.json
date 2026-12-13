@@ -1,0 +1,2008 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "continuous-before-first",
+      "session": {
+        "id": "continuous-before-first",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "continuous-before-first",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1299000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1299000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "continuous-exact-first",
+      "session": {
+        "id": "continuous-exact-first",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "continuous-exact-first",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "endurance-shortened",
+      "session": {
+        "id": "endurance-shortened",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "endurance-shortened",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_endurance",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 25,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 2500000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 2500000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:1200",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:1200",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:1200",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:1200",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "benchmark-independent-cadence",
+      "session": {
+        "id": "benchmark-independent-cadence",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "benchmark-independent-cadence",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_benchmark",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 15,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1900000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1900000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:180",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:360",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:540",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:720",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:900",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:900",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:180",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:360",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:540",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:720",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:900",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:900",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "four-by-four-shortened",
+      "session": {
+        "id": "four-by-four-shortened",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "four-by-four-shortened",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_4x4",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {
+                "repetitions": 2,
+                "work_seconds": 120,
+                "rest_seconds": 60
+              }
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 3,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1180000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1180000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:1",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:2",
+            "field": "watts"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:1",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:2",
+            "field": "watts"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "four-by-four-second-bout",
+      "session": {
+        "id": "four-by-four-second-bout",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "four-by-four-second-bout",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_4x4",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {
+                "repetitions": 2,
+                "work_seconds": 120,
+                "rest_seconds": 60
+              }
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 4,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1240000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1240000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:1",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:2",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:2:minute:1",
+            "field": "watts"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:1",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:minute:2",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:2:minute:1",
+            "field": "watts"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "walking-five-warmup-cooldown",
+      "session": {
+        "id": "walking-five-warmup-cooldown",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "walking-five-warmup-cooldown",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "walking",
+                "requiredCueMeasurements": [
+                  "talk"
+                ],
+                "intervalMinutes": 5
+              },
+              "targets": {
+                "segments": [
+                  {
+                    "type": "warmup",
+                    "duration_seconds": 120
+                  },
+                  {
+                    "type": "work",
+                    "duration_seconds": 600
+                  },
+                  {
+                    "type": "cooldown",
+                    "duration_seconds": 300
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 17,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 2020000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 2020000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "walking-default-ten",
+      "session": {
+        "id": "walking-default-ten",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "walking-default-ten",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "walking",
+                "requiredCueMeasurements": [
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 10,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1600000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1600000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "walking-interval-boundaries",
+      "session": {
+        "id": "walking-interval-boundaries",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "walking-interval-boundaries",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "walking_intervals",
+                "requiredCueMeasurements": [
+                  "talk"
+                ]
+              },
+              "targets": {
+                "repetitions": 2,
+                "work_seconds": 120,
+                "rest_seconds": 60
+              }
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:work",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:recovery",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:2:work",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:work",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:1:recovery",
+            "field": "talk"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "bout:2:work",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "run-walk-manual-only",
+      "session": {
+        "id": "run-walk-manual-only",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "run_walk",
+                "requiredCueMeasurements": []
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 30,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 2800000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 2800000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "unknown-duration",
+      "session": {
+        "id": "unknown-duration",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "unknown-duration",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_endurance",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": null,
+          "sessionRpe": null,
+          "notes": ""
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [
+          "bike"
+        ],
+        "state": "indeterminate"
+      }
+    },
+    {
+      "id": "zero-duration-known",
+      "session": {
+        "id": "zero-duration-known",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "zero-duration-known",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_endurance",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": null,
+          "sessionRpe": null,
+          "notes": ""
+        },
+        "componentResults": [
+          {
+            "componentKey": "bike",
+            "durationMin": 0
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "late-entry-zero-power",
+      "session": {
+        "id": "late-entry-zero-power",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "late-entry-zero-power",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          },
+          "aerobicMeasurements": [
+            {
+              "componentKey": "bike",
+              "protocol": {
+                "kind": "cycling_continuous"
+              },
+              "samples": [
+                {
+                  "elapsedSeconds": 320,
+                  "cueSeconds": 300,
+                  "watts": 0
+                }
+              ]
+            }
+          ]
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "unavailable-one-field",
+      "session": {
+        "id": "unavailable-one-field",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "unavailable-one-field",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          },
+          "aerobicMeasurements": [
+            {
+              "componentKey": "bike",
+              "protocol": {
+                "kind": "cycling_continuous"
+              },
+              "samples": [
+                {
+                  "elapsedSeconds": 300,
+                  "watts": 0
+                }
+              ]
+            }
+          ],
+          "unavailableMeasurements": [
+            {
+              "measurement": {
+                "scope": "cue",
+                "componentKey": "bike",
+                "cueKey": "elapsed:300",
+                "field": "talk"
+              },
+              "reason": "Not recorded"
+            }
+          ]
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "watts"
+          },
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "talk"
+          }
+        ],
+        "missing": [],
+        "indeterminate": [],
+        "state": "resolved-unavailable"
+      }
+    },
+    {
+      "id": "protocol-mismatch",
+      "session": {
+        "id": "protocol-mismatch",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "protocol-mismatch",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          },
+          "aerobicMeasurements": [
+            {
+              "componentKey": "bike",
+              "protocol": {
+                "kind": "cycling_endurance"
+              },
+              "samples": [
+                {
+                  "elapsedSeconds": 300,
+                  "watts": 100
+                }
+              ]
+            }
+          ]
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "watts"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:300",
+            "field": "watts"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "repeated-sections-longest-position",
+      "session": {
+        "id": "repeated-sections-longest-position",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "repeated-sections-longest-position",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_endurance",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 20,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 2200000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1600000
+              },
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1600000,
+                "stoppedAt": 2200000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "watts"
+          }
+        ],
+        "missing": [
+          {
+            "scope": "cue",
+            "componentKey": "bike",
+            "cueKey": "elapsed:600",
+            "field": "watts"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "optional-session",
+      "session": {
+        "id": "optional-session",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "optional",
+          "sessionType": "conditioning",
+          "optional": true,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "not-applicable"
+      }
+    },
+    {
+      "id": "optional-component",
+      "session": {
+        "id": "optional-component",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "optional-component",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {},
+              "optional": true
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "rest",
+      "session": {
+        "id": "rest",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "rest",
+        "prescription": {
+          "title": "rest",
+          "sessionType": "rest",
+          "components": []
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1300000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1300000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "not-applicable"
+      }
+    },
+    {
+      "id": "paused-section-active-time",
+      "session": {
+        "id": "paused-section-active-time",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "continuous-exact-first",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_continuous",
+                "requiredCueMeasurements": [
+                  "watts",
+                  "talk"
+                ]
+              },
+              "targets": {}
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 5,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1900000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1900000,
+                "activeDurationMs": 299000
+              }
+            ],
+            "activeDurationMs": 299000
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "explicit-zero-repetitions",
+      "session": {
+        "id": "explicit-zero-repetitions",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "four-by-four-shortened",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "bike",
+              "name": "Cardio",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "aerobic",
+              "samplingProtocol": {
+                "kind": "cycling_4x4",
+                "requiredCueMeasurements": [
+                  "watts"
+                ]
+              },
+              "targets": {
+                "repetitions": 0,
+                "work_seconds": 120,
+                "rest_seconds": 60
+              }
+            }
+          ]
+        },
+        "completion": {
+          "completedDate": "2026-12-13",
+          "actualDurationMin": 3,
+          "sessionRpe": null,
+          "notes": "",
+          "timing": {
+            "startedAt": 1000000,
+            "stoppedAt": 1180000,
+            "sections": [
+              {
+                "target": {
+                  "kind": "component",
+                  "key": "bike"
+                },
+                "label": "Cardio",
+                "startedAt": 1000000,
+                "stoppedAt": 1180000
+              }
+            ]
+          }
+        },
+        "componentResults": []
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "session-component-rpe-separate",
+      "session": {
+        "id": "session-component-rpe-separate",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 0,
+          "sessionRpe": null
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 1,
+            "reps": "5",
+            "load": {
+              "value": 0,
+              "unit": "kg"
+            },
+            "rpe": 6
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [
+          {
+            "scope": "session",
+            "field": "rpe"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "partial-strength-sets",
+      "session": {
+        "id": "partial-strength-sets",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 30,
+          "sessionRpe": 5
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 2,
+            "strengthSets": [
+              {
+                "reps": "5",
+                "load": {
+                  "value": 0,
+                  "unit": "kg"
+                },
+                "rpe": 6
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [
+          {
+            "scope": "component",
+            "componentKey": "lift",
+            "field": "reps"
+          },
+          {
+            "scope": "component",
+            "componentKey": "lift",
+            "field": "load"
+          },
+          {
+            "scope": "component",
+            "componentKey": "lift",
+            "field": "rpe"
+          }
+        ],
+        "indeterminate": [],
+        "state": "incomplete"
+      }
+    },
+    {
+      "id": "explicit-zero-strength-sets",
+      "session": {
+        "id": "explicit-zero-strength-sets",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 0,
+          "sessionRpe": 5
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 0
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    },
+    {
+      "id": "recorded-wins-over-disposition",
+      "session": {
+        "id": "recorded-wins-over-disposition",
+        "programId": null,
+        "scheduledDate": "2026-12-13",
+        "timezone": "UTC",
+        "status": "completed",
+        "prescription": {
+          "title": "run-walk-manual-only",
+          "sessionType": "conditioning",
+          "description": "",
+          "notes": "",
+          "plannedDurationMin": null,
+          "plannedIntensity": null,
+          "components": [
+            {
+              "key": "lift",
+              "name": "Lift",
+              "instructions": "",
+              "durationMin": null,
+              "classification": "strength",
+              "targets": {
+                "requiredMeasurements": [
+                  "sets",
+                  "reps",
+                  "load",
+                  "rpe"
+                ]
+              }
+            }
+          ],
+          "requiredMeasurements": [
+            "duration",
+            "rpe"
+          ]
+        },
+        "completion": {
+          "actualDurationMin": 0,
+          "sessionRpe": 5,
+          "unavailableMeasurements": [
+            {
+              "measurement": {
+                "scope": "session",
+                "field": "rpe"
+              },
+              "reason": "Previously missing"
+            }
+          ]
+        },
+        "componentResults": [
+          {
+            "componentKey": "lift",
+            "sets": 0
+          }
+        ]
+      },
+      "expected": {
+        "opportunities": [],
+        "missing": [],
+        "indeterminate": [],
+        "state": "complete"
+      }
+    }
+  ]
+}

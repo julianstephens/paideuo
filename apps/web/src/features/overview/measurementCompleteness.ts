@@ -85,7 +85,7 @@ function collectMissing(session: CalendarSession, includeUnavailable: boolean, i
     }
     if (!protocol?.requiredCueMeasurements?.length) continue;
     const sections = (session.completion?.timing?.sections ?? []).filter(s => s.target.kind === "component" && s.target.key === component.key);
-    const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.stoppedAt - s.startedAt) / 1000))) : number(result?.durationMin) ? result.durationMin * 60 : null;
+    const actual = sections.length ? Math.max(...sections.map(s => Math.max(0, (s.activeDurationMs ?? (s.stoppedAt - s.startedAt)) / 1000))) : number(result?.durationMin) ? result.durationMin * 60 : null;
     if (actual == null) {
       indeterminate.push({ componentKey: component.key, component: component.name,
         reason: "Actual component duration is unknown; reached sampling cues cannot be established." });
@@ -112,3 +112,22 @@ function collectMissing(session: CalendarSession, includeUnavailable: boolean, i
 
 export const measurementKey = (measurement: MissingMeasurement["measurement"]) => JSON.stringify(measurement.scope === "session" ? ["session", measurement.field] : [measurement.scope, measurement.componentKey, ...(measurement.scope === "cue" ? [measurement.cueKey] : []), measurement.field]);
 export const sameMeasurement = (left: MissingMeasurement["measurement"], right: MissingMeasurement["measurement"]) => measurementKey(left) === measurementKey(right);
+
+// Persisted records use the server projection. The fallback supports older servers;
+// draft evaluation deliberately remains local and never consults a saved projection.
+export function persistedMeasurementCompleteness(session: CalendarSession): MeasurementCompleteness {
+  const projection = session.measurementCompleteness;
+  if (!projection) return evaluateMeasurementCompleteness(session);
+  return {
+    state: projection.state,
+    indeterminate: projection.indeterminate,
+    missing: projection.outcomes.filter(item => item.state === "missing").map(item => {
+      const measurement = item.measurement;
+      const field = measurement.field;
+      const label = measurement.scope === "session" ? field === "duration" ? "Actual duration" : "Session RPE" :
+        measurement.scope === "cue" ? (field === "watts" ? "Power" : "Talk test") + " · " + measurement.cueKey :
+        labels[measurement.field];
+      return { measurement, component: item.component, field, label };
+    }),
+  };
+}

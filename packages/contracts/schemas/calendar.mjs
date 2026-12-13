@@ -82,6 +82,7 @@ const executionFields = {
   completion: nullable(ref("SessionCompletion")),
   componentResults: array(ref("ComponentResult")),
   sessionLoad: nullable(number),
+  measurementCompleteness: ref("MeasurementCompleteness"),
 };
 const counts = { scheduled: integer, completed: integer, skipped: integer };
 const intensityBucket = object({ sessions: integer, plannedMinutes: nullable(number) });
@@ -191,13 +192,15 @@ export const schemas = {
     startedAt: timestamp,
     stoppedAt: timestamp,
     sections: array(ref("TimedSection")),
-  }),
+    activeDurationMs: { ...integer, minimum: 0 },
+  }, ["startedAt", "stoppedAt", "sections"]),
   TimedSection: object({
     target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
     label: text,
     startedAt: timestamp,
     stoppedAt: timestamp,
-  }),
+    activeDurationMs: { ...integer, minimum: 0 },
+  }, ["target", "label", "startedAt", "stoppedAt"]),
   TimedComponent: object({ kind: choice("component"), key: text }),
   TimedRoutine: object({ kind: choice("routine"), id: text, round: integer }),
   ComponentResult: object(
@@ -237,13 +240,15 @@ export const schemas = {
     startedAt: timestamp,
     stoppedAt: timestamp,
     sections: array(ref("TimedSectionInput")),
-  }),
+    activeDurationMs: { ...integer, minimum: 0 },
+  }, ["startedAt", "stoppedAt", "sections"]),
   TimedSectionInput: object(
     {
       target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
       label: text,
       startedAt: timestamp,
       stoppedAt: timestamp,
+      activeDurationMs: { ...integer, minimum: 0 },
     },
     ["target", "startedAt", "stoppedAt"],
   ),
@@ -258,7 +263,11 @@ export const schemas = {
     ["revision", "action", "completion"],
   ),
   ChangeSkippedSession: object({ revision: text, action: choice("skip", "restore") }),
-  SessionExecutionState: object(executionFields),
+  MeasurementReference: { oneOf: [object({ scope: choice("session"), field: choice("duration", "rpe") }), object({ scope: choice("component"), componentKey: text, field: choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk") }), object({ scope: choice("cue"), componentKey: text, cueKey: text, field: choice("watts", "talk") })] },
+  MeasurementOutcome: object({ measurement: ref("MeasurementReference"), component: text, state: choice("recorded", "missing", "unavailable"), reason: text }, ["measurement", "component", "state"]),
+  IndeterminateMeasurement: object({ componentKey: text, component: text, reason: text }),
+  MeasurementCompleteness: object({ state: choice("complete", "incomplete", "resolved-unavailable", "indeterminate", "not-applicable"), outcomes: array(ref("MeasurementOutcome")), indeterminate: array(ref("IndeterminateMeasurement")), counts: object({ eligible: integer, recorded: integer, missing: integer, unavailable: integer, indeterminate: integer }) }),
+  SessionExecutionState: object(executionFields, Object.keys(executionFields).filter(key => key !== "measurementCompleteness")),
   CalendarSession: object({
     ...executionFields,
     id: text,
@@ -269,7 +278,7 @@ export const schemas = {
     originalDate: date,
     manuallyMoved: boolean,
     prescription: ref("PrescriptionSnapshot"),
-  }),
+  }, [...Object.keys(executionFields).filter(key => key !== "measurementCompleteness"), "id", "programId", "programName", "timezone", "scheduledDate", "originalDate", "manuallyMoved", "prescription"]),
   CalendarTrainingWeek: object({
     programId: text,
     programName: text,

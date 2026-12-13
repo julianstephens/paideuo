@@ -125,7 +125,7 @@ export const intervalTimeline = (component: PrescriptionComponent, cycling: bool
   const segments = targets?.segments ?? [];
   const workSeconds = targets?.work_seconds || (cycling ? 240 : 0);
   const restSeconds = targets?.rest_seconds ?? (cycling ? 180 : 0);
-  const repetitions = Math.min(targets?.repetitions || (cycling ? 4 : 0), cycling ? 4 : 360);
+  const repetitions = Math.min(targets?.repetitions ?? (cycling ? 4 : 0), cycling ? 4 : 360);
   const timeline = segments.some(({ type }) => type === "work")
     ? segments
     : Array.from({ length: workSeconds ? repetitions : 0 }, (_, index) => [
@@ -138,6 +138,7 @@ export const intervalTimeline = (component: PrescriptionComponent, cycling: bool
   let bout = 0;
   const phases: { start: number; end: number; bout: number; phase: "work" | "recovery" }[] = [];
   for (const { type, duration_seconds: duration } of timeline) {
+    if (duration <= 0) continue;
     if (type === "work") bout++;
     if (cycling && bout > 4) break;
     if (bout > 0 && (type === "work" || type === "recovery")) {
