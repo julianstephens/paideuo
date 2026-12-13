@@ -1,4 +1,4 @@
-import { Box, Flex, Link, Button, Input, NativeSelect, Stack, Tabs, Text } from "@chakra-ui/react";
+import { Box, Flex, Link, Button, Input, NativeSelect, Stack, Tabs, Text, chakra } from "@chakra-ui/react";
 import { useState } from "react";
 import { ExerciseLoadHistory } from "../templates/ExerciseLibrary";
 import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
@@ -22,6 +22,10 @@ import { FilterFields, FilterSelect, MetricsFilters } from "./MetricsFilters";
 import { TrainingLoad } from "./TrainingLoad";
 import type { MetricsReport } from "./metrics";
 import { metricKeys, metricLabels, metricsKey } from "./metrics";
+
+const FilterDetails = chakra("details", {
+  base: { borderBottomWidth: "1px", pb: "2" },
+});
 
 const views = {
   weekly: "Weekly",
@@ -232,7 +236,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                 {(["strength", "aerobic"] as const).map(value => <Button key={value} size="sm" borderRadius="full" colorPalette="teal" variant={focus === value ? "subtle" : "outline"} aria-pressed={focus === value} onClick={() => updateParams({focus: focus === value ? null : value, view})}>{value === "strength" ? "Strength" : "Aerobic"}</Button>)}
                 <Button size="sm" variant="outline" disabled={!report.data || report.isPlaceholderData || report.isFetching || report.isError || dateError} onClick={() => report.data && exportAnalysisReport(report.data)}>Export report</Button>
               </Flex>}
-              <Box as="details" open={dashboard ? undefined : true} borderBottomWidth="1px" pb="2">
+              <FilterDetails key={dashboard ? "overview" : "recovery"} open={dashboard ? undefined : true}>
                 <Box as="summary" cursor="pointer" color="fg.muted" fontSize="sm" py="1">Period & program filters{report.data?.window && !report.isPlaceholderData ? " · " + report.data.window.start + " – " + report.data.window.end : ""}</Box>
               <MetricsFilters
                 onReset={() => resetFilters(rangeFilters)}
@@ -343,7 +347,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                   <Notice role="alert">Choose valid dates spanning at most 366 days.</Notice>
                 )}
               </MetricsFilters>
-              </Box>
+              </FilterDetails>
               {((requiresProgram && programs.isPending) ||
                 report.isLoading ||
                 report.isPlaceholderData ||
