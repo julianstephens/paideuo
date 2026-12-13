@@ -1,31 +1,3 @@
-cronAdd("paideuo-skip-overdue-workouts", "* * * * *", () => {
-  const { statusFor, calendarTodayIn } = require(__hooks + "/calendar-sessions.js");
-  const now = new DateTime();
-  const latest =
-    calendarTodayIn("Pacific/Kiritimati", now) ??
-    new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  $app.runInTransaction((tx) => {
-    const rows = tx.findRecordsByFilter(
-      "paideuo_scheduled_sessions",
-      "deleted = false && status = 'planned' && scheduled_date < {:latest}",
-      "",
-      0,
-      0,
-      { latest },
-    );
-    tx.expandRecords(rows, ["schedule"], null);
-    const dates = new Map();
-    for (const row of rows) {
-      const timezone = (row.expandedOne("schedule") ?? row).getString("timezone");
-      if (!dates.has(timezone)) dates.set(timezone, calendarTodayIn(timezone, now));
-      if (statusFor(row, dates.get(timezone)) === "skipped") {
-        row.set("status", "skipped");
-        tx.save(row);
-      }
-    }
-  });
-});
-
 routerAdd(
   "POST",
   "/api/paideuo/calendar/sessions",
@@ -287,6 +259,9 @@ routerAdd(
         throw new BadRequestError("Only planned sessions can be moved.");
       }
       if (row.getString("scheduled_date") === scheduledDate) return;
+      if (today === null || scheduledDate < today) {
+        throw new BadRequestError("Choose today or a future date in the session’s timezone.");
+      }
       if (state(row, null).revision !== revision) {
         throw new BadRequestError("This session changed. Reopen it before rescheduling.");
       }

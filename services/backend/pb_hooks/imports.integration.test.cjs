@@ -2816,7 +2816,7 @@ test("weekly review compares persisted aerobic plans and results and links exact
         source(jog, "completed"),
         source(cycle, "completed"),
         source(missing, "completed"),
-        source(skipped, "skipped"),
+        source(skipped, "planned"),
       ],
     });
     const metrics = (
@@ -3199,7 +3199,9 @@ test("optional sessions stay out of required completion totals and retain logged
     const { sessions, summary } = await calendar();
     const optional = sessions.find(({ prescription }) => prescription.optional);
     assert.equal(optional.prescription.title, "Bonus conditioning");
-    assert.deepEqual(summary.required, { scheduled: 1, skipped: 1, completed: 0 });
+    assert.deepEqual(summary.required, { scheduled: 1, skipped: 0, completed: 0 });
+    assert.equal(summary.unresolved, 2);
+    assert.equal(summary.adherence, 0);
 
     const outcome = await request(
       `/api/paideuo/calendar/sessions/${optional.id}/execution`,

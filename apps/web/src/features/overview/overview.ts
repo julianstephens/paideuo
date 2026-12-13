@@ -1,7 +1,6 @@
 import type { AnnualProgram } from "../annual-plan/annualPlan";
 import type { CalendarSession } from "../calendar/scheduling";
 import type { ProgramSummary } from "../programs/programs";
-import type { ReviewSummary } from "../reviews/reviews";
 
 export type CurrentBlock = {
   programId: string;
@@ -100,63 +99,4 @@ export function nextRestDay(sessions: CalendarSession[], today: string): string 
       (session.status === "rest" || session.prescription.sessionType === "rest"))
     .map(session => session.scheduledDate)
     .sort()[0] ?? null;
-}
-
-export type PlanningDecision = {
-  key: string;
-  title: string;
-  detail: string;
-  to: string;
-  kind: "overdue" | "moved" | "revisions" | "review";
-  date: string;
-};
-
-export function planningDecisions(
-  sessions: CalendarSession[],
-  reviews: ReviewSummary[],
-  today: string,
-  programId: string | null,
-  pendingRevisions: boolean,
-): PlanningDecision[] {
-  const decisions: PlanningDecision[] = [];
-  const sessionLink = (session: CalendarSession) =>
-    "/schedule?" + new URLSearchParams({ date: session.scheduledDate, session: session.id });
-  for (const session of sessions) {
-    if (session.status === "rest" || session.prescription.sessionType === "rest") continue;
-    if (session.status === "planned" && session.scheduledDate < today &&
-        !session.prescription.optional) {
-      decisions.push({
-        key: "overdue-" + session.id, kind: "overdue", date: session.scheduledDate,
-        title: session.prescription.title, detail: "Past-due session needs review",
-        to: sessionLink(session),
-      });
-    } else if (session.manuallyMoved && session.status === "planned") {
-      decisions.push({
-        key: "moved-" + session.id, kind: "moved", date: session.scheduledDate,
-        title: session.prescription.title, detail: "Manually moved · inspect schedule",
-        to: sessionLink(session),
-      });
-    }
-  }
-  if (programId && pendingRevisions) {
-    decisions.push({
-      key: "revisions-" + programId, kind: "revisions", date: today,
-      title: "Program schedule revisions", detail: "Changes awaiting schedule review",
-      to: "/programs/" + encodeURIComponent(programId),
-    });
-  }
-  for (const review of reviews) {
-    if (!programId || review.updated || !review.window ||
-        review.window.end >= today) continue;
-    decisions.push({
-      key: "review-" + review.weekId, kind: "review", date: review.window.end,
-      title: review.label || "Weekly review",
-      detail: "Completed week awaiting review",
-      to: "/programs/" + encodeURIComponent(programId) +
-        "/weekly-reviews/" + encodeURIComponent(review.weekId),
-    });
-  }
-  const priority = { overdue: 0, revisions: 1, review: 2, moved: 3 };
-  return decisions.sort((a, b) => priority[a.kind] - priority[b.kind] ||
-    a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
 }
