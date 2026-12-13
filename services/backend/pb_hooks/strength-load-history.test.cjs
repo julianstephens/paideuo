@@ -54,3 +54,11 @@ test("does not match a different component key in a session", () => {
   row.componentKey = "other";
   assert.equal(latestLoggedLoad([row], "Squat"), null);
 });
+
+test("legacy name lookup never borrows load from a linked exercise variant", () => {
+  const linked = history("linked", "2026-12-08", "Pull-up", [{ setNumber: 1, load: { value: 20, unit: "kg" } }]);
+  linked.session.prescription.components[0].exerciseId = "weighted";
+  assert.equal(latestLoggedLoad([linked], "Pull-up"), null);
+  assert.equal(latestLoggedLoad([linked], "Pull-up", null, "unweighted"), null);
+  assert.equal(latestLoggedLoad([linked], "Pull-up", null, "weighted").load.value, 20);
+});

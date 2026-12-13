@@ -26,8 +26,8 @@ routerAdd(
     const { latestLoggedLoad } = require(__hooks + "/strength-load-history.js");
     let match = null;
     event.app.runInTransaction((tx) => {
-      if (exerciseId) require(__hooks + "/exercise-library.js")
-        .ownedExercise(tx, event.auth.id, exerciseId);
+      if (exerciseId && !require(__hooks + "/exercise-library.js")
+        .ownedExercise(tx, event.auth.id, exerciseId).getBool("is_loaded")) return;
       const records = tx.findRecordsByFilter(
         componentResultCollection,
         "session.deleted = false && session.status = 'completed' && " +

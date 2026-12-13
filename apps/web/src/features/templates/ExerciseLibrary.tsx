@@ -77,6 +77,7 @@ export function ExerciseLibrary({ ownerId, search, onSearch, resourceFilters }: 
                 onChange={(event) => setFields({ ...fields, isLoaded: event.target.checked })} />
               {" "}Exercise is loaded (weight can be logged)
             </label>
+            <Text fontSize="sm" color="fg.muted">Create separate exercise definitions for loaded and unloaded variations of a movement.</Text>
             <FormField>Equipment
               <NativeSelect.Root>
                 <NativeSelect.Field value={fields.equipment ?? ""} onChange={(event) =>
@@ -115,7 +116,7 @@ export function ExerciseLibrary({ ownerId, search, onSearch, resourceFilters }: 
           <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">{selected.id}</Text>
           <Text fontSize="xs" fontWeight="semibold" color="fg.muted">INSTRUCTIONS</Text>
           <Text whiteSpace="pre-wrap">{selected.instructions || "No instructions."}</Text>
-          <ExerciseHistoryPreview key={selected.id} ownerId={ownerId} exerciseId={selected.id} />
+          {selected.isLoaded && <ExerciseHistoryPreview key={selected.id} ownerId={ownerId} exerciseId={selected.id} />}
           <Flex gap="2" wrap="wrap">
             <Button size="sm" onClick={() => open(selected)}>Edit definition</Button>
             <Button size="sm" variant="outline" onClick={() => setFullHistory((value) => !value)}>{fullHistory ? "Hide full history" : "View full history"}</Button>

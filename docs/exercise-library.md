@@ -11,7 +11,7 @@ join logged sets, timed sections and component results.
 Exercise definitions have `name`, required `isLoaded`, optional `equipment` (barbell,
 dumbbell, kettlebell, exercise band) and optional `instructions`. Renaming a definition
 does not change its identifier. A prescribed component may have a different display
-name while retaining the same `exerciseId`.
+name while retaining the same `exerciseId`. Loaded and unloaded variations should use distinct exercise definitions and IDs. Last-load guidance is only shown for loaded definitions; historical records are preserved.
 
 Existing prescriptions without `exerciseId` remain readable. Reusable routines already exist
 and retain independently keyed component occurrences. The exercise association lives on the
