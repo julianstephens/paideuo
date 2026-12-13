@@ -56,14 +56,24 @@ test("one contextual decision per completed required workout; clears with result
 
 test("unavailable evidence resolves attention without becoming a recorded value", () => {
   const c = component("squat", ["rpe"]);
-  const workout = session([c], [], { completion: { unavailableMeasurements: [{ componentKey: "squat", field: "rpe", reason: "not recorded" }] } });
+  const workout = session([c], [], { completion: { unavailableMeasurements: [{ measurement: { scope: "component", componentKey: "squat", field: "rpe" }, reason: "not recorded" }] } });
   assert.deepEqual(fields(workout), []);
   assert.equal(missingRequiredMeasurements(workout, true).length, 1);
 });
-test("session measurements and prescribed interval power cues are opt-in", () => {
-  const c = component("bike", ["sessionDuration", "sessionRpe", "aerobicPowerCues"], { samplingProtocol: { kind: "cycling_4x4" }, targets: { requiredMeasurements: ["sessionDuration", "sessionRpe", "aerobicPowerCues"], repetitions: 1, work_seconds: 120 } });
+test("prescribed interval power cues are opt-in", () => {
+  const c = component("bike", ["aerobicPowerCues"], { samplingProtocol: { kind: "cycling_4x4" }, targets: { requiredMeasurements: ["aerobicPowerCues"], repetitions: 1, work_seconds: 120 } });
   const workout = session([c], [], { completion: { actualDurationMin: 0, sessionRpe: 4, aerobicMeasurements: [{ componentKey: "bike", protocol: c.samplingProtocol, samples: [{ bout: 1, minute: 1, watts: 0 }] }] } });
   assert.deepEqual(fields(workout), ["aerobicPowerCues"]);
   workout.completion.aerobicMeasurements[0].samples.push({ bout: 1, minute: 2, watts: 20 });
   assert.deepEqual(fields(workout), []);
+});
+
+test("componentless workouts support independent session requirements", () => {
+  const workout = session([], [], { prescription: { title: "Climb", sessionType: "climbing", components: [], requiredMeasurements: ["duration", "rpe"] } });
+  assert.deepEqual(fields(workout), ["duration", "rpe"]);
+  workout.completion.unavailableMeasurements = [{ measurement: { scope: "session", field: "rpe" }, reason: "not recorded" }];
+  assert.deepEqual(fields(workout), ["duration"]);
+  workout.completion.actualDurationMin = 0;
+  assert.deepEqual(fields(workout), []);
+  assert.equal(missingRequiredMeasurements(workout, true).length, 1);
 });

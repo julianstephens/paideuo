@@ -2298,6 +2298,7 @@ export interface components {
             sessionType: "climbing" | "strength" | "conditioning" | "mobility" | "other" | "rest";
             description?: string;
             notes?: string;
+            requiredMeasurements?: ("duration" | "rpe")[];
             /** Format: int64 */
             plannedDurationMin?: number | null;
             /** Format: int64 */
@@ -2320,6 +2321,7 @@ export interface components {
             sessionType: "climbing" | "strength" | "conditioning" | "mobility" | "other" | "rest";
             description: string;
             notes: string;
+            requiredMeasurements?: ("duration" | "rpe")[];
             /** Format: int64 */
             plannedDurationMin: number | null;
             /** Format: int64 */
@@ -2405,7 +2407,7 @@ export interface components {
             angle_degrees?: number;
             work_seconds?: number;
             rest_seconds?: number;
-            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues" | "sessionDuration" | "sessionRpe")[];
+            requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues")[];
         };
         SamplingProtocol: {
             /** @enum {string} */
@@ -2558,8 +2560,18 @@ export interface components {
             timing?: components["schemas"]["WorkoutTiming"];
             aerobicMeasurements?: components["schemas"]["AerobicLog"][];
             unavailableMeasurements?: {
-                componentKey: string;
-                field: string;
+                measurement: {
+                    /** @enum {string} */
+                    scope: "session";
+                    /** @enum {string} */
+                    field: "duration" | "rpe";
+                } | {
+                    /** @enum {string} */
+                    scope: "component";
+                    componentKey: string;
+                    /** @enum {string} */
+                    field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues";
+                };
                 reason: string;
             }[];
             sessionRpe: number | null;
@@ -2573,8 +2585,18 @@ export interface components {
             timing?: components["schemas"]["WorkoutTimingInput"];
             aerobicMeasurements?: components["schemas"]["AerobicLog"][];
             unavailableMeasurements?: {
-                componentKey: string;
-                field: string;
+                measurement: {
+                    /** @enum {string} */
+                    scope: "session";
+                    /** @enum {string} */
+                    field: "duration" | "rpe";
+                } | {
+                    /** @enum {string} */
+                    scope: "component";
+                    componentKey: string;
+                    /** @enum {string} */
+                    field: "duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk" | "aerobicPowerCues";
+                };
                 reason: string;
             }[];
             sessionRpe?: number | null;

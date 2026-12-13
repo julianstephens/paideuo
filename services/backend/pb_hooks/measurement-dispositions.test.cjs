@@ -2,13 +2,17 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 global.BadRequestError = class extends Error {};
 const { parseUnavailable } = require("./measurement-dispositions.cjs");
-const snapshot = { components: [{ key: "a", targets: { requiredMeasurements: ["rpe"] } }] };
-const value = { componentKey: "a", field: "rpe", reason: "Not recorded" };
-test("unavailable dispositions require a unique configured field and reason", () => {
-  assert.deepEqual(parseUnavailable([value], snapshot), [value]);
+const { parseSessionMeasurements } = require("./session-measurements.cjs");
+const snapshot = { requiredMeasurements: ["rpe"], components: [{ key: "a", targets: { requiredMeasurements: ["rpe"] } }] };
+const value = { measurement: { scope: "component", componentKey: "a", field: "rpe" }, reason: "Not recorded" };
+const session = { measurement: { scope: "session", field: "rpe" }, reason: "Not recorded" };
+test("session and component measurements have independent identities", () => {
+  assert.deepEqual(parseUnavailable([value, session], snapshot), [value, session]);
   assert.deepEqual(parseUnavailable([], snapshot), []);
-  for (const invalid of [[value, value], [{ ...value, field: "load" }], [{ ...value, reason: "" }], [{ ...value, componentKey: "foreign" }]]) {
-    assert.throws(() => parseUnavailable(invalid, snapshot));
-  }
+  for (const invalid of [[value, value], [{ ...value, reason: "" }], [{ ...value, measurement: { ...value.measurement, componentKey: "foreign" } }], [{ ...session, measurement: { ...session.measurement, field: "duration" } }]]) assert.throws(() => parseUnavailable(invalid, snapshot));
   assert.throws(() => parseUnavailable([value], { ...snapshot, optional: true }));
+});
+test("session requirements validate without components", () => {
+  assert.deepEqual(parseSessionMeasurements(["rpe", "duration"]), ["duration", "rpe"]);
+  for (const value of [["load"], ["rpe","rpe"], "rpe", null]) assert.throws(() => parseSessionMeasurements(value));
 });

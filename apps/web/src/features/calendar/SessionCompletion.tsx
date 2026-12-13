@@ -1,4 +1,4 @@
-import { missingRequiredMeasurements } from "../overview/measurementCompleteness";
+import { measurementKey, sameMeasurement, missingRequiredMeasurements } from "../overview/measurementCompleteness";
 import { AerobicMeasurementEditor } from "./AerobicMeasurementEditor";
 import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
 import { hasMeasurement, type AerobicLog, type ObservationEntry } from "./aerobicMeasurements";
@@ -277,13 +277,13 @@ export const CompletionForm = ({
             <Heading as="h3" size="sm">Missing required measurements</Heading>
             <Text fontSize="sm">Record recoverable values below. Mark an outcome unavailable only if it cannot be recovered.</Text>
             {missingRequiredMeasurements(session, true).map(item => {
-              const existing = unavailableMeasurements.find(value => value.componentKey === item.componentKey && value.field === item.field);
-              return <Stack key={item.componentKey + ":" + item.field} gap="1">
+              const existing = unavailableMeasurements.find(value => sameMeasurement(value.measurement, item.measurement));
+              return <Stack key={measurementKey(item.measurement)} gap="1">
                 <Text fontSize="sm">{item.component} – {item.label}</Text>
                 <label><input type="checkbox" disabled={pending} checked={!!existing}
                   onChange={event => setUnavailable(previous => event.target.checked
-                    ? [...previous, { componentKey: item.componentKey, field: item.field, reason: "Not recorded; cannot recover" }]
-                    : previous.filter(value => value.componentKey !== item.componentKey || value.field !== item.field))} />{" "}Cannot recover measurement</label>
+                    ? [...previous, { measurement: item.measurement, reason: "Not recorded; cannot recover" }]
+                    : previous.filter(value => !sameMeasurement(value.measurement, item.measurement)))} />{" "}Cannot recover measurement</label>
               </Stack>;
             })}
           </Stack>
