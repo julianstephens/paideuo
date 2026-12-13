@@ -668,7 +668,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       )}
       {unresolved.length > 0 && (
         <Panel py="3">
-          <Disclosure label={`Past workouts to log (${unresolved.length})`}>
+          <Disclosure label={`Past workouts to resolve (${unresolved.length})`}>
             <Stack gap="2">
               {unresolved.map((session) => (
                 <Flex key={session.id} gap="2" justify="space-between" align="center" wrap="wrap">
@@ -685,9 +685,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => selectSession(session.id, true)}
+                    onClick={() => selectSession(session.id)}
                   >
-                    {statusFor(session) === "active" ? "Resume log" : "Log workout"}
+                    Review workout
                   </Button>
                 </Flex>
               ))}

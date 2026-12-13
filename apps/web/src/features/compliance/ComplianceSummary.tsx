@@ -27,7 +27,6 @@ const Stat = ({ label, children, hint }: { label: string; children: ReactNode; h
 
 export const ComplianceSummary = ({ total }: { total: ComplianceTotals }) => {
   if (!total.scheduled) return <Notice>No sessions scheduled for this period.</Notice>;
-  const { required } = total;
   const partial = total.measuredCompletions < total.completed;
   const sessionCounts = [
     { label: "Completed", count: total.completed },
@@ -42,7 +41,7 @@ export const ComplianceSummary = ({ total }: { total: ComplianceTotals }) => {
       <Grid as="dl" gap="2" gridTemplateColumns="repeat(2, minmax(0, 1fr))">
         <Stat
           label="Session adherence"
-          hint={`${required.completed} of ${required.completed + required.skipped} resolved required sessions completed`}
+          hint="Completed of overdue or resolved required sessions"
         >
           {percent(total.adherence)}
         </Stat>

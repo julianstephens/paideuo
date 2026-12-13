@@ -11,8 +11,8 @@ import { addDays, dateKey, formatDate, localToday, monday } from "../calendar/da
 import { calendarKey, schedulingApi } from "../calendar/scheduling";
 import type { CalendarSession } from "../calendar/scheduling";
 import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
-import { reviewKey, reviewsApi } from "../reviews/reviews";
-import { nextRestDay, planningDecisions, selectCurrentBlock, summarizeWeek } from "./overview";
+import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview";
+import { planningDecisions } from "./attention";
 
 const dateLabel = (date: string) =>
   formatDate(new Date(date + "T00:00:00Z"), { weekday: "short", month: "short", day: "numeric" });
@@ -92,12 +92,6 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     enabled: !!activeId,
     retry: false,
   });
-  const reviews = useQuery({
-    queryKey: reviewKey(ownerId, activeId),
-    queryFn: ({ signal }) => reviewsApi.list(activeId, signal),
-    enabled: !!activeId,
-    retry: false,
-  });
 
   const block = selectCurrentBlock(
     programs.data ?? [], annual.data?.programs ?? [], today,
@@ -112,11 +106,12 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     .slice(0, 5);
   const stats = summarizeWeek(weeklySessions, start, end, today);
   const nextRest = nextRestDay(calendar.data?.sessions ?? [], today);
-  const decisions = planningDecisions(
-    calendar.data?.sessions ?? [],
-    reviews.data ?? [], today, activeId || null,
-    program.data?.pendingScheduleChanges ?? false,
-  );
+  const decisions = planningDecisions({
+    sessions: calendar.isSuccess && programs.isSuccess ? calendar.data.sessions : [],
+    programId: activeId || null,
+    pendingRevisions: program.isSuccess && program.data.pendingScheduleChanges,
+    now: new Date(),
+  });
   const weekPosition = block?.weekPosition ?? null;
   const weekHref = block
     ? blockEditorPath(block.programId, block.blockId) +
@@ -171,7 +166,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
           <Metric label="Adherence"
             value={stats.resolvedAdherence === null
               ? "—" : `${Math.round(stats.resolvedAdherence * 100)}%`}
-            detail="Completed of resolved required workouts; upcoming excluded"
+            detail="Completed of overdue or resolved required workouts; upcoming excluded"
             color="blue.300" />
           <Metric label="Training Load"
             value={stats.specifiedDurations ? hours(stats.plannedMinutes) : "—"}
@@ -265,15 +260,12 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
             {program.isError && (
               <Notice role="alert">Program schedule revisions could not be checked.</Notice>
             )}
-            {reviews.isError && (
-              <Notice role="alert">Pending weekly reviews could not be checked.</Notice>
+            {program.isPending && activeId && (
+              <Notice role="status">Checking program changes…</Notice>
             )}
-            {(program.isPending || reviews.isPending) && activeId && (
-              <Notice role="status">Checking program changes and reviews…</Notice>
-            )}
-            {decisions.length === 0 && !missing && !program.isPending && !reviews.isPending && (
+            {decisions.length === 0 && !missing && !busy && (!activeId || program.isSuccess) && (
               <Text color="fg.muted">
-                No overdue required sessions or pending program reviews found in the available data.
+                No planning decisions need attention in the available schedule.
               </Text>
             )}
             {decisions.slice(0, 6).map(decision => (
@@ -282,7 +274,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                   <Box py="2" borderBottomWidth="1px" borderColor="border" w="full">
                     <Text fontWeight="semibold">{decision.title}</Text>
                     <Text color="fg.muted" fontSize="sm">{decision.detail}</Text>
-                    <Text color="fg.muted" fontSize="xs">{dateLabel(decision.date)}</Text>
+                    <Text color="fg.muted" fontSize="xs">{decision.date && dateLabel(decision.date)}</Text>
                   </Box>
                 </RouterLink>
               </Link>

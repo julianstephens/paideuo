@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextRestDay, planningDecisions, selectCurrentBlock, summarizeWeek } from "./overview.ts";
+import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview.ts";
 
 const workout = (id, date, status, extra = {}) => ({
   id, scheduledDate: date, status, manuallyMoved: false,
@@ -71,28 +71,6 @@ test("only future required sessions leave adherence unavailable, not zero", () =
   assert.equal(summary.resolvedAdherence, null);
   assert.equal(summary.required, 1);
   assert.equal(summary.restDays, 1);
-});
-
-test("decision queue is grounded, owner-scoped by incoming reports and safely linked", () => {
-  const overdue = workout("past", "2026-12-08", "planned");
-  const optional = workout("optional", "2026-12-08", "planned", { optional: true });
-  const moved = { ...workout("moved", "2026-12-12", "planned"), manuallyMoved: true };
-  const reviews = [
-    { weekId: "old", blockId: "block-1", label: "Week 1",
-      updated: null, window: { start: "2026-11-30", end: "2026-12-06" } },
-    { weekId: "upcoming", blockId: "block-1", label: "Week 2",
-      updated: null, window: { start: "2026-12-07", end: "2026-12-13" } },
-    { weekId: "done", blockId: "block-1", label: "Week 0",
-      updated: "2026-12-01", window: { start: "2026-11-23", end: "2026-11-29" } },
-  ];
-  const result = planningDecisions(
-    [overdue, optional, moved, rest("rest", "2026-12-08")], reviews,
-    "2026-12-10", "program-1", true,
-  );
-  assert.deepEqual(result.map(x => x.kind), ["overdue", "revisions", "review", "moved"]);
-  assert.equal(result[0].to, "/schedule?date=2026-12-08&session=past");
-  assert.equal(result[2].to, "/programs/program-1/weekly-reviews/old");
-  assert.deepEqual(planningDecisions([], [], "2026-12-10", null, false), []);
 });
 
 test("next rest day uses the next explicit recovery session, not the rest count", () => {

@@ -81,7 +81,7 @@ const descriptions: Record<Exclude<Metric, keyof typeof nutritionDetails>, strin
     "Training duration sums planned session durations and actual durations from completed sessions. Aerobic plans use classified components across scheduled sessions. Recorded aerobic duration and coverage use completed sessions.",
   load: "Sum of actual minutes × session RPE for completed sessions with both measurements.",
   completion:
-    "Adherence is completed ÷ (completed + skipped) for required sessions. Status counts include optional sessions.",
+    "Adherence is completed ÷ (completed + skipped + overdue) for required sessions. Status counts include optional sessions.",
   sleep: "Average recorded sleep duration per day.",
   fatigue: "Average recorded fatigue rating on a 1–5 scale.",
   soreness: "Average recorded soreness rating on a 1–5 scale.",

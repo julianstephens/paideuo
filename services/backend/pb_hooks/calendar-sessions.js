@@ -46,14 +46,13 @@ const calendarTodayIn = (timezone, now = new DateTime()) => {
   return location.string() === timezone ? now.time().in(location).format("2006-01-02") : null;
 };
 
-const statusFor = (row, today) => {
+// Execution state is independent of the clock. Keep the optional caller argument
+// implicit: dates are used for compliance and validation, not execution state.
+const statusFor = (row) => {
   const prescription = JSON.parse(row.getString("prescription_snapshot") || "{}");
   const { isRestPrescription } = require(__hooks + "/training-prescription.cjs");
   if (isRestPrescription(prescription)) return "rest";
-  const status = row.getString("status");
-  return status === "planned" && today && row.getString("scheduled_date") < today
-    ? "skipped"
-    : status;
+  return row.getString("status");
 };
 
 const state = (row, completion, status = row.getString("status"), componentResults = []) => ({

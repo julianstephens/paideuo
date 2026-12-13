@@ -18,7 +18,7 @@ Use a **Library** template to start from an existing prescription. If you link t
 
 ## Log a workout
 
-1. Open the workout and select **Log workout**. Use **Past workouts to log** in Calendar to find an earlier session.
+1. Open the workout and select **Log workout**. Use **Past workouts to resolve** in Calendar to find an earlier session.
 2. Enter the actual duration, session RPE on a 1–10 scale, and any notes. Record component results for the work you did. Available fields depend on the component and can include load, rounds, running or walking minutes, and observations.
 3. For a timed workout, select **Start workout timer** and use **Start section** to track component or routine sections. Use **Resume log** to return to the timer from Calendar. Stop the timer before saving. The recorded time supplies the actual duration.
 4. If a component has a sampling protocol, follow the cues described below.
@@ -53,7 +53,7 @@ Open **Observations** to review, edit, or remove an entry. After cycling work in
 ## Reschedule, skip, or delete
 
 - Select **More actions → Reschedule** to move a planned workout to another date.
-- Select **Mark skipped** if you did not train. You can still log a skipped workout later, or select **Restore to schedule** for a skipped workout that is still upcoming.
+- A past planned workout stays overdue until you log it, reschedule it, or explicitly skip it. Select **Mark skipped** if you did not train. You can still log a skipped workout later, or select **Restore to schedule** for a skipped workout that is still upcoming.
 - Select **More actions → Delete workout** to remove the workout. Confirm the deletion in the dialog.
 
 ## Review heart rate
