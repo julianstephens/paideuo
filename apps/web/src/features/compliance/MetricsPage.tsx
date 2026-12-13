@@ -223,7 +223,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
             <Stack gap={{ base: "4", md: "6" }}>
               {dashboard && <Stack direction={{ base: "column", sm: "row" }} gap="2">
                 <Button size="sm" variant={view === "block" ? "solid" : "outline"} disabled={!scheduled.length} onClick={() => updateParams({ view: "block", program: programFilter || scheduled.find(p => p.status === "active")?.id || scheduled[0]?.id || null, block: null })}>Current block</Button>
-                <Button size="sm" variant="outline" onClick={() => updateParams({ view: "custom", start: dateKey(addDays(currentWeek, -35)), end: dateKey(addDays(currentWeek, 6)) })}>Last 6 weeks</Button>
+                <Button size="sm" variant="outline" onClick={() => updateParams({ view: "custom", start: dateKey(addDays(currentWeek, -35)), end: dateKey(localToday()) })}>Last 6 weeks</Button>
               </Stack>}
               <MetricsFilters
                 onReset={() => resetFilters(rangeFilters)}

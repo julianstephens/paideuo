@@ -61,7 +61,7 @@ export const MeasurementEvidence = ({ evidence }: { evidence?: AnalysisEvidence 
         {group.eligible > 0 && <Flex h="2" bg="bg.muted" borderRadius="full" overflow="hidden" aria-hidden="true">
           <Box bg="teal.solid" w={100 * group.recorded / group.eligible + "%"} />
           <Box bg="orange.solid" w={100 * group.missing / group.eligible + "%"} />
-          <Box bg="gray.solid" w={100 * group.unavailable / group.eligible + "%"} />
+          <Box bg="gray.500" w={100 * group.unavailable / group.eligible + "%"} />
         </Flex>}
         <Text fontSize="xs" color="fg.muted">{group.recorded} recorded / {group.eligible} eligible · {group.missing} missing · {group.unavailable} unavailable · {group.indeterminate} unknown components</Text>
       </Box>)}

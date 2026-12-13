@@ -424,7 +424,8 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
         window = source.window;
         groups = blocks;
       } else {
-        block = source.blocks.get(query.get("block")) ?? blocks[0];
+        block = source.blocks.get(query.get("block")) ??
+          (query.get("analysis") === "true" ? blocks.find(b => b.window && b.window.start <= todayFor(schedule) && b.window.end >= todayFor(schedule)) : undefined) ?? blocks[0];
         window = block?.window ?? null;
         totalSessions = block?.sessions ?? [];
         groups = [...(block?.weeks.values() ?? [])].sort((a, b) => a.position - b.position);

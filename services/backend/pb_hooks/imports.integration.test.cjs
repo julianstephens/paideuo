@@ -7479,3 +7479,35 @@ test("planning attention keeps historical decisions until source resolution and 
     assert.deepEqual((await read()).decisions, []);
   });
 });
+
+
+test("analysis evidence follows metrics owner and date scope and preserves unavailable coverage", async () => {
+  await withPocketBase(async ({ admin, baseUrl }) => {
+    const { client: athlete } = await createAuthedUser(admin, baseUrl, "analysis-owner");
+    const { client: other } = await createAuthedUser(admin, baseUrl, "analysis-other");
+    const date = "2020-01-01";
+    const calendar = "/api/paideuo/calendar";
+    const create = (client, title, scheduledDate = date) => client.send(calendar + "/sessions", {
+      method: "POST", body: { scheduledDate, timezone: "UTC", operationId: crypto.randomUUID(),
+        prescription: { title, sessionType: "strength", requiredMeasurements: ["rpe"], components: [] } },
+    });
+    const workout = await create(athlete, "Own workout");
+    await create(other, "Foreign workout");
+    await create(athlete, "Outside range", "2020-02-01");
+    const [row] = await athlete.send(calendar + "?start=" + date + "&end=" + date);
+    await athlete.send(calendar + "/sessions/" + workout.id + "/execution", {
+      method: "PATCH", body: { revision: row.revision, action: "complete", completion: {
+        completedDate: date, unavailableMeasurements: [{ measurement: { scope: "session", field: "rpe" }, reason: "Not recorded" }],
+      } },
+    });
+    const url = "/api/paideuo/v1/metrics?view=custom&start=" + date + "&end=" + date;
+    const report = await athlete.send(url + "&analysis=true");
+    assert.equal(report.total.compliance.completed, 1);
+    assert.equal(report.total.averageRpe, null);
+    assert.deepEqual(report.analysis.counts, { eligible:1, recorded:0, missing:0, unavailable:1, indeterminate:0 });
+    assert.deepEqual(report.analysis.rows.map(r => r.id), [workout.id]);
+    assert.equal(report.analysis.rows[0].completeness.outcomes[0].reason, "Not recorded");
+    assert.equal((await athlete.send(url)).analysis, undefined);
+    assert.deepEqual((await other.send(url + "&analysis=true")).analysis.rows, []);
+  });
+});
