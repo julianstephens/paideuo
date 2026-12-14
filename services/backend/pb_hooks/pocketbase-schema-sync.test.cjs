@@ -83,13 +83,20 @@ test("merges own schema through import with deleteMissing=false and leaves other
   const calls = [];
   const fetchImpl = async (url, options) => {
     const u = new URL(url);
+    assert.equal(u.origin, "https://example.test");
+    assert.equal(options.headers["CF-Access-Client-Id"], "access-client-id");
+    assert.equal(options.headers["CF-Access-Client-Secret"], "access-client-secret");
+    assert.equal(options.redirect, "manual");
     calls.push({ path: u.pathname, options });
     const respond = (body, status = 200) => ({
       ok: true,
       status,
       json: async () => body,
     });
-    if (u.pathname.endsWith("/auth-with-password")) return respond({ token: "secret" });
+    if (u.pathname.endsWith("/auth-with-password")) {
+      assert.equal(options.headers.Authorization, undefined);
+      return respond({ token: "secret" });
+    }
     if (u.pathname.endsWith("/api/collections/import")) {
       const payload = JSON.parse(options.body);
       assert.equal(payload.deleteMissing, false);
@@ -114,6 +121,8 @@ test("merges own schema through import with deleteMissing=false and leaves other
     baseUrl: "https://example.test",
     email: "admin@example.test",
     password: "example",
+    cfAccessClientId: "access-client-id",
+    cfAccessClientSecret: "access-client-secret",
     fetchImpl,
   };
   assert.deepEqual(await synchronizeCollections(config), {
@@ -133,6 +142,26 @@ test("merges own schema through import with deleteMissing=false and leaves other
     { created: [], updated: [], skipped: 2 },
   );
   assert.equal(calls.filter((call) => call.path.endsWith("/import")).length, 1);
+});
+
+test("rejects incomplete Cloudflare Access credentials before requesting PocketBase", async () => {
+  const { synchronizeCollections } = await loaded;
+  for (const credentials of [
+    { cfAccessClientId: "access-client-id", cfAccessClientSecret: " " },
+    { cfAccessClientSecret: "access-client-secret" },
+  ]) {
+    await assert.rejects(
+      synchronizeCollections({
+        exported: [NEW],
+        baseUrl: "https://example.test",
+        email: "admin@example.test",
+        password: "example",
+        ...credentials,
+        fetchImpl: () => assert.fail("Unexpected request with incomplete Access credentials"),
+      }),
+      /Set both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET/,
+    );
+  }
 });
 
 test("rejects failed authorization without importing", async () => {
@@ -165,6 +194,8 @@ test("rejects failed authorization without importing", async () => {
         fetchImpl: async (url, options) => {
           paths.push(new URL(url).pathname);
           assert.equal(options.redirect, "manual");
+          assert.equal(options.headers["CF-Access-Client-Id"], undefined);
+          assert.equal(options.headers["CF-Access-Client-Secret"], undefined);
           return response;
         },
       }),

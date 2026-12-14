@@ -153,15 +153,29 @@ export async function synchronizeCollections({
   baseUrl,
   email,
   password,
+  cfAccessClientId,
+  cfAccessClientSecret,
   fetchImpl = fetch,
 }) {
   if (!baseUrl?.startsWith("https://") || !email || !password) {
     throw new Error("PocketBase HTTPS URL and superuser credentials are required");
   }
+  const clientId = cfAccessClientId?.trim();
+  const clientSecret = cfAccessClientSecret?.trim();
+  if (Boolean(clientId) !== Boolean(clientSecret)) {
+    throw new Error(
+      "Set both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET for Cloudflare Access",
+    );
+  }
+  const accessHeaders =
+    clientId && clientSecret
+      ? { "CF-Access-Client-Id": clientId, "CF-Access-Client-Secret": clientSecret }
+      : {};
   const base = baseUrl.replace(/\/$/, "");
   async function jsonRequest(route, options = {}) {
     const response = await fetchImpl(base + route, {
       ...options,
+      headers: { ...accessHeaders, ...options.headers },
       redirect: "manual",
       signal: AbortSignal.timeout(20_000),
     });
@@ -234,6 +248,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     baseUrl: process.env.PB_SCHEMA_URL,
     email: process.env.PB_SUPERUSER_EMAIL,
     password: process.env.PB_SUPERUSER_PASSWORD,
+    cfAccessClientId: process.env.CF_ACCESS_CLIENT_ID,
+    cfAccessClientSecret: process.env.CF_ACCESS_CLIENT_SECRET,
   });
   console.log(
     `Paideuo schema: ${result.created.length} created; ${result.updated.length} updated; ${result.skipped} unchanged.`,

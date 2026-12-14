@@ -69,6 +69,23 @@ should use a different HTTPS origin for the same PocketBase instance. If PocketB
 has no matching request, look for the block in the reverse proxy or Cloudflare
 security events. The sync step reports the Cloudflare Ray ID when available.
 
+For a deployment endpoint protected by Cloudflare Access, create a service token
+and add a **Service Auth** policy that includes that token on the Access
+application. Store the token's Client ID and Client Secret in the repository's
+GitHub Actions secrets `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
+Set `PB_SCHEMA_URL` to the Access-protected HTTPS origin if it differs from the
+default. Use a deployment-only hostname if the existing hostname also serves
+public app traffic. Configure the Access application to cover each schema sync request.
+
+- `POST /api/collections/_superusers/auth-with-password`
+- `GET /api/collections`
+- `PUT /api/collections/import`
+
+The workflow sends both Access headers on each request and uses the PocketBase
+superuser credentials to authenticate to PocketBase. If a browser challenge
+persists, use its Ray ID to check the Cloudflare security rule separately from the
+Access policy. [Cloudflare service token setup](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+
 After restoring access, run **Build and Release** from the ref containing the
 desired schema and hooks with **Deploy PocketBase hooks even if no backend changes
 are detected** enabled. This forces the scoped schema merge, hook upload, restart,

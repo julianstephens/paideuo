@@ -293,6 +293,8 @@ jobs:
           PB_SCHEMA_URL: ${{ vars.PB_SCHEMA_URL || 'https://pocketbase.cyborgdev.cloud' }}
           PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
           PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           node scripts/sync-pocketbase-collections.mjs
 
