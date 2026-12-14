@@ -137,19 +137,43 @@ test("merges own schema through import with deleteMissing=false and leaves other
 
 test("rejects failed authorization without importing", async () => {
   const { synchronizeCollections } = await loaded;
-  const paths = [];
-  await assert.rejects(
-    synchronizeCollections({
-      exported: [NEW],
-      baseUrl: "https://example.test",
-      email: "admin@example.test",
-      password: "wrong",
-      fetchImpl: async (url) => {
-        paths.push(new URL(url).pathname);
-        return { ok: false, status: 403 };
+  for (const [response, diagnostic] of [
+    [
+      Response.json({ status: 403, message: "Server-only detail" }, { status: 403 }),
+      /HTTP 403.*superuser IP allowlist/,
+    ],
+    [
+      new Response("Server-only detail", {
+        status: 403,
+        headers: { "cf-mitigated": "challenge", "cf-ray": "abc123-EWR" },
+      }),
+      /HTTP 403.*Cloudflare challenged.*abc123-EWR/,
+    ],
+    [
+      Response.json({ mfaId: "Server-only detail" }, { status: 401 }),
+      /HTTP 401.*second authentication factor/,
+    ],
+    [Response.redirect("https://proxy.example.test/sign-in", 307), /HTTP 307/],
+  ]) {
+    const paths = [];
+    await assert.rejects(
+      synchronizeCollections({
+        exported: [NEW],
+        baseUrl: "https://example.test",
+        email: "admin@example.test",
+        password: "example",
+        fetchImpl: async (url, options) => {
+          paths.push(new URL(url).pathname);
+          assert.equal(options.redirect, "manual");
+          return response;
+        },
+      }),
+      (error) => {
+        assert.match(error.message, diagnostic);
+        assert.doesNotMatch(error.message, /Server-only detail|proxy\.example\.test/);
+        return true;
       },
-    }),
-    /HTTP 403/,
-  );
-  assert.ok(!paths.some((value) => value.endsWith("/import")));
+    );
+    assert.deepEqual(paths, ["/api/collections/_superusers/auth-with-password"]);
+  }
 });

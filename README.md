@@ -54,10 +54,30 @@ before deploying the linked-template hooks. Instances managed through the
 collections export can import the updated schema with deletion of missing
 collections and fields disabled.
 
+### Recover a failed PocketBase release deployment
+
+The release workflow merges the Paideuo schema before copying hooks and restarting
+PocketBase. The Coolify rollout waits for the PocketBase job. A failed schema login
+leaves the deployed hooks at the previous version.
+
+For a `403` from `_superusers/auth-with-password`, check the matching request in
+PocketBase **Logs**. If PocketBase records a superuser IP allowlist denial, compare
+the recorded client IP with the allowed addresses. Run the deploy job from a
+trusted runner with an approved, stable egress IP. Set the `PB_DEPLOY_RUNNER`
+Actions variable to that runner's Linux label. Set `PB_SCHEMA_URL` if that runner
+should use a different HTTPS origin for the same PocketBase instance. If PocketBase
+has no matching request, look for the block in the reverse proxy or Cloudflare
+security events. The sync step reports the Cloudflare Ray ID when available.
+
+After restoring access, run **Build and Release** from the ref containing the
+desired schema and hooks with **Deploy PocketBase hooks even if no backend changes
+are detected** enabled. This forces the scoped schema merge, hook upload, restart,
+and verification even if the previous tag already contained the changes.
+
 ### Aerobic measurement schema
 
-The hook deployment workflow copies hook files and restarts PocketBase. Apply
-the database schema separately. For an existing installation managed through
+For deployments outside the release workflow, apply the database schema before
+copying hooks and restarting PocketBase. For an existing installation managed through
 the collections export, import the current
 [collection schema](services/backend/paideuo-collections.json) with deletion of missing
 collections and fields disabled. For a migration-managed instance, apply the

@@ -2,6 +2,34 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const PREFIX = "paideuo_";
+const SUPERUSER_LOGIN = "/api/collections/_superusers/auth-with-password";
+
+async function superuserLoginFailure(response) {
+  const ray = response.headers?.get("cf-ray");
+  const trace = ray && /^[0-9a-f]+-[a-z0-9]+$/i.test(ray) ? ` Cloudflare Ray ID ${ray}.` : "";
+  if (response.headers?.get("cf-mitigated") === "challenge") {
+    return ` Cloudflare challenged the runner. Check Cloudflare security events.${trace}`;
+  }
+  const body = response.headers?.get("content-type")?.includes("application/json")
+    ? await response.json().catch(() => null)
+    : null;
+  if (response.status === 401 && typeof body?.mfaId === "string") {
+    return ` PocketBase requires a second authentication factor for this account.${trace}`;
+  }
+  if (response.status !== 403) return trace;
+  if (body?.message === "The collection is not configured to allow password authentication.") {
+    return ` Password authentication is disabled for PocketBase superusers.${trace}`;
+  }
+  if (
+    body?.message === "The request doesn't satisfy the collection requirements to authenticate."
+  ) {
+    return ` The PocketBase superuser authentication rule rejected the request.${trace}`;
+  }
+  if (body?.status === 403 && typeof body.message === "string") {
+    return ` Check PocketBase Logs for this login and compare the recorded client IP with the superuser IP allowlist.${trace}`;
+  }
+  return ` Check PocketBase Logs and the reverse proxy or Cloudflare security events for this login.${trace}`;
+}
 
 // PocketBase imports replace the collections included in the payload. Merge
 // fields/indexes with the live collection before importing; never include any
@@ -134,13 +162,17 @@ export async function synchronizeCollections({
   async function jsonRequest(route, options = {}) {
     const response = await fetchImpl(base + route, {
       ...options,
+      redirect: "manual",
       signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok) throw new Error(`PocketBase ${route} returned HTTP ${response.status}`);
+    if (!response.ok) {
+      const detail = route === SUPERUSER_LOGIN ? await superuserLoginFailure(response) : "";
+      throw new Error(`PocketBase ${route} returned HTTP ${response.status}.${detail}`);
+    }
     if (response.status === 204) return null;
     return response.json();
   }
-  const auth = await jsonRequest("/api/collections/_superusers/auth-with-password", {
+  const auth = await jsonRequest(SUPERUSER_LOGIN, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ identity: email, password }),

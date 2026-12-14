@@ -1,3 +1,7 @@
+## v0.15.2
+
+- Add CI gate to ensure hooks and web deploy together
+
 ## v0.15.1
 
 - Remove legacy web training functionality
