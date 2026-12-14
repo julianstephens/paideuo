@@ -209,8 +209,8 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       onClick={(event) => openNutrition(date, event.currentTarget, true)}
     />
   );
-  const canUseMonthView = useBreakpointValue({ base: false, lg: true });
-  const view: View = canUseMonthView && params.get("view") === "month" ? "month" : "week";
+  const canUseMonthView = useBreakpointValue({ base: false, lg: true }, { ssr: false });
+  const view: View = canUseMonthView && params.get("view") !== "week" ? "month" : "week";
   const today = localToday();
   const date = parseDate(params.get("date")) ?? today;
   const { first, last } = calendarRange(date, view);
@@ -468,7 +468,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 overflow="clip"
                 minH={isMonth ? "20" : "0"}
                 h={!isMonth && !listView ? "24rem" : undefined}
-                bg={outside ? "bg.inset" : current ? "teal.subtle" : "bg.panel"}
+                bg={current && !outside ? "teal.subtle" : "bg.panel"}
               >
                 <Flex
                   align="center"

@@ -143,9 +143,9 @@ export const ProgramCompliance = ({
           <ComplianceSummary total={query.data.program} />
           <Link asChild variant="underline" alignSelf="start">
             <RouterLink
-              to={`/metrics?${new URLSearchParams({ view: "program", program: programId })}`}
+              to={`/analysis?${new URLSearchParams({ view: "program", program: programId })}`}
             >
-              Explore program metrics
+              Explore program analysis
             </RouterLink>
           </Link>
           {query.data.unassigned > 0 && (

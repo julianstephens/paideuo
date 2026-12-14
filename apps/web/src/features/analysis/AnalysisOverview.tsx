@@ -1,0 +1,154 @@
+import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
+import { Link as RouterLink } from "react-router";
+import { Disclosure, Notice, Panel } from "../../components/ui";
+import { sessionCalendarUrl } from "../calendar/session-links";
+import { blockEditorPath } from "../programs/programs";
+import type { AnalysisCounts, AnalysisEvidence, MetricsReport } from "../compliance/metrics";
+import type { DurationUnit } from "../recovery/recovery";
+
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const percent = (value: number | null) => value === null ? "Not available" : number.format(value * 100) + "%";
+const duration = (value: number | null, unit: DurationUnit) => value === null ? "Not measured" : number.format(unit === "hours" ? value / 60 : value) + (unit === "hours" ? " h" : " min");
+const coverage = (counts: AnalysisCounts) => counts.eligible ? percent(counts.recorded / counts.eligible) : "No eligible requirements";
+
+export const exportAnalysisReport = (report: MetricsReport) => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "paideuo-analysis.json";
+  anchor.click();
+  URL.revokeObjectURL(url);
+};
+
+const panelTitle = { fontSize: "xs", fontWeight: "bold", textTransform: "uppercase", color: "fg.muted" } as const;
+
+const PlannedActualChart = ({ report, unit }: { report: MetricsReport; unit: DurationUnit }) => {
+  const rows = report.periods.map((period, index) => ({
+    label: period.label || (period.window ? period.window.start.slice(5) : "Period " + (index + 1)),
+    planned: period.compliance.plannedMinutes,
+    actual: period.compliance.actualMinutes,
+  }));
+  const max = Math.max(1, ...rows.flatMap(row => [row.planned ?? 0, row.actual ?? 0]));
+  const bar = (value: number | null, color: string) => value === null
+    ? <Box w="42%" h="1" borderTopWidth="1px" borderStyle="dashed" borderColor="fg.muted" title="Not measured" />
+    : <Box w="42%" maxW="36px" h={Math.max(value === 0 ? 1 : 0, value / max * 164) + "px"} bg={color} borderTopRadius="sm" title={duration(value, unit)} />;
+  return <Panel as="section" p="4" gap="3" minH="19rem" aria-label="Planned versus completed duration">
+    <Heading as="h2" {...panelTitle}>Planned vs completed {unit === "hours" ? "hours" : "minutes"}</Heading>
+    {rows.some(row => row.planned !== null || row.actual !== null) ? <>
+      <Box overflowX="auto" flex="1">
+        <Flex gap="3" align="end" minW={Math.max(220, rows.length * 52) + "px"} aria-hidden="true" pt="3">
+          {rows.map((row, index) => <Stack key={index} flex="1" minW="0" gap="2" align="center">
+            <Flex align="end" justify="center" gap="1.5" h="164px" w="full">{bar(row.planned, "blue.800")}{bar(row.actual, "teal.solid")}</Flex>
+            <Text fontSize="xs" color="fg.muted" truncate maxW="full">{row.label}</Text>
+          </Stack>)}
+        </Flex>
+      </Box>
+      <Flex gap="4" wrap="wrap" fontSize="xs" color="fg.muted">
+        <Flex align="center" gap="1"><Box bg="blue.800" boxSize="2.5" borderRadius="sm" />Planned</Flex>
+        <Flex align="center" gap="1"><Box bg="teal.solid" boxSize="2.5" borderRadius="sm" />Completed</Flex>
+        <Text>Dashed: not measured</Text>
+      </Flex>
+      <Disclosure label="Detailed values">
+        <Stack gap="2">{rows.map((row, index) => <Grid key={index} templateColumns="minmax(0, 1fr) 1fr 1fr" gap="2" fontSize="sm">
+          <Text>{row.label}</Text><Text>Planned: {duration(row.planned, unit)}</Text><Text>Completed: {duration(row.actual, unit)}</Text>
+        </Grid>)}</Stack>
+      </Disclosure>
+    </> : <Notice>No duration measurements in this period.</Notice>}
+  </Panel>;
+};
+
+const CategoryAdherence = ({ evidence }: { evidence?: AnalysisEvidence }) => {
+  const groups = evidence?.adherenceGroups ?? [];
+  const priority = ["strength", "aerobic intervals", "aerobic", "mobility"];
+  const ordered = [...groups].sort((a,b) => (priority.indexOf(a.name) < 0 ? 99 : priority.indexOf(a.name)) - (priority.indexOf(b.name) < 0 ? 99 : priority.indexOf(b.name)) || a.name.localeCompare(b.name));
+  return <Panel as="section" p="4" gap="4" minH="19rem">
+    <Heading as="h2" {...panelTitle}>Adherence by component category</Heading>
+    {ordered.length ? <Stack flex="1" gap="5">
+      {ordered.map(group => <Stack key={group.name} gap="1">
+        <Grid templateColumns="minmax(0, 1fr) minmax(48px, 1fr) auto" alignItems="center" gap="2">
+          <Text fontSize="sm" textTransform="capitalize">{group.name}</Text>
+          <Box h="2" bg="bg.muted" borderRadius="full" overflow="hidden" aria-hidden="true">
+            {group.adherence !== null && <Box bg="teal.solid" h="full" w={group.adherence * 100 + "%"} borderRadius="full" />}
+          </Box>
+          <Text fontSize="xs" minW="3rem" textAlign="end">{group.adherence === null ? "Not due" : percent(group.adherence)}</Text>
+        </Grid>
+        <Text fontSize="xs" color="fg.muted">{group.completed} of {group.due} required workouts due or resolved</Text>
+      </Stack>)}
+      {evidence && evidence.restDays > 0 && <Flex justify="space-between" gap="2"><Text fontSize="sm">Recovery days</Text><Text fontSize="sm">{evidence.restDays} scheduled</Text></Flex>}
+    </Stack> : <Notice>No categorized required workouts in this scope.</Notice>}
+    <Text fontSize="xs" color="fg.muted">Workout adherence grouped by prescribed components; mixed workouts can appear in multiple categories. Rest is not scored.</Text>
+  </Panel>;
+};
+
+export const AnalysisOverview = ({ report, unit, programId }: { report: MetricsReport; unit: DurationUnit; programId?: string }) => {
+  const { total, analysis } = report;
+  const cards = [
+    { label: "Compliance", value: percent(total.compliance.adherence), detail: "Required workouts due or resolved", color: "teal.fg" },
+    { label: "Total volume", value: analysis?.strengthVolumeKg == null ? "Not measured" : number.format(analysis.strengthVolumeKg) + " kg", detail: analysis ? analysis.measuredSets + " measured sets · load × reps" : "Evidence unavailable", color: "fg" },
+    { label: "Session RPE", value: total.averageRpe == null ? "Not measured" : number.format(total.averageRpe), detail: total.measuredRpe + " measured sessions", color: "blue.fg" },
+    { label: "Aerobic time", value: duration(total.compliance.aerobicMinutes, unit), detail: "Recorded in selected period", color: "orange.fg" },
+  ];
+  return <Stack gap="4">
+    {report.analysisFocus && <Text fontSize="xs" color="fg.muted">Showing whole workouts containing required {report.analysisFocus} components; mixed-session duration and RPE are not split.</Text>}
+    <Grid templateColumns={{ base:"repeat(2, minmax(0, 1fr))", lg:"repeat(4, minmax(0, 1fr))" }} gap="3">
+      {cards.map(card => <Panel key={card.label} p="4" gap="1.5" minH="7rem"><Text {...panelTitle}>{card.label}</Text><Heading as="h2" size="2xl" color={card.color} fontWeight="bold">{card.value}</Heading><Text fontSize="xs" color="fg.muted">{card.detail}</Text></Panel>)}
+    </Grid>
+    <Grid templateColumns={{ base:"minmax(0, 1fr)", lg:"minmax(0, 1.75fr) minmax(0, 1fr)" }} gap="4" alignItems="stretch">
+      <PlannedActualChart report={report} unit={unit} />
+      <CategoryAdherence evidence={analysis} />
+    </Grid>
+    <Panel as="section" p="4" gap="3">
+      <Heading as="h2" size="xs" textTransform="uppercase" color="teal.fg">Insights for next week</Heading>
+      {analysis?.adherenceGroups?.filter(g => g.due > 0).map(group => <Grid key={group.name} templateColumns={{ base:"1fr", md:"minmax(0, 1fr) minmax(0, 1.4fr)" }} borderBottomWidth="1px" pb="2" gap="2">
+        <Text fontSize="sm" fontWeight="medium" textTransform="capitalize">{group.name}</Text>
+        <Text fontSize="sm" color={group.completed < group.due ? "orange.fg" : "teal.fg"}>{group.completed} of {group.due} required workouts completed{group.completed < group.due ? " · review unresolved or skipped work before adjusting" : " · review recorded outcomes before progressing"}</Text>
+      </Grid>)}
+      {total.compliance.unresolved > 0 && <Text fontSize="sm">{total.compliance.unresolved} past workouts remain unresolved.</Text>}
+      {analysis && analysis.counts.missing > 0 && <Text fontSize="sm">{analysis.counts.missing} known required measurements are missing; review source records.</Text>}
+      {analysis && analysis.counts.indeterminate > 0 && <Text fontSize="sm">{analysis.counts.indeterminate} components have unknown cue eligibility.</Text>}
+      <Text fontSize="xs" color="fg.muted">Use evidence and review notes to decide adjustments; completion alone does not establish readiness to progress.</Text>
+      <Flex gap="2" wrap="wrap">
+        {programId && report.blockId && <Button asChild size="sm" colorPalette="teal"><RouterLink to={blockEditorPath(programId, report.blockId)}>Adjust block</RouterLink></Button>}
+        <Button asChild size="sm" variant="outline"><RouterLink to={"/schedule" + (report.window ? "?" + new URLSearchParams({date:report.window.start,view:"week"}) : "")}>Review schedule</RouterLink></Button>
+        {programId && <Button asChild size="sm" variant="outline"><RouterLink to={"/analysis?" + new URLSearchParams({view:"reviews",program:programId})}>Weekly reviews</RouterLink></Button>}
+      </Flex>
+    </Panel>
+  </Stack>;
+};
+
+export const MeasurementEvidence = ({ evidence }: { evidence?: AnalysisEvidence }) => {
+  if (!evidence) return <Notice>Required measurement evidence is unavailable for this report.</Notice>;
+  const { counts, groups, rows } = evidence;
+  return <Panel as="section" gap="3">
+    <Heading as="h2" size="md">Required measurement coverage</Heading>
+    <Text fontSize="xl" fontWeight="semibold">{coverage(counts)}</Text>
+    <Text>{counts.recorded} recorded · {counts.missing} missing · {counts.unavailable} acknowledged unavailable · {counts.indeterminate} components with unknown eligibility</Text>
+    <Text fontSize="sm" color="fg.muted">Coverage counts recorded outcomes over known eligible requirements; unavailable outcomes stay in the denominator. Unknown and unreached opportunities are excluded. This is not workout adherence.</Text>
+    <Text fontSize="sm">{evidence.restDays} scheduled rest dates · {evidence.completed} completed workouts. Missing HR is not inferred from missing timing or required measurement coverage; unsynced device-only records are not included.</Text>
+    {groups.length > 0 && <Stack gap="2">
+      <Heading as="h3" size="sm">Coverage by component classification</Heading>
+      {groups.map(group => <Box key={group.name}>
+        <Flex justify="space-between" gap="2"><Text textTransform="capitalize">{group.name}</Text><Text>{coverage(group)}</Text></Flex>
+        {group.eligible > 0 && <Flex h="2" bg="bg.muted" borderRadius="full" overflow="hidden" aria-hidden="true">
+          <Box bg="teal.solid" w={100 * group.recorded / group.eligible + "%"} />
+          <Box bg="orange.solid" w={100 * group.missing / group.eligible + "%"} />
+          <Box bg="gray.500" w={100 * group.unavailable / group.eligible + "%"} />
+        </Flex>}
+        <Text fontSize="xs" color="fg.muted">{group.recorded} recorded / {group.eligible} eligible · {group.missing} missing · {group.unavailable} unavailable · {group.indeterminate} unknown components</Text>
+      </Box>)}
+      <Text fontSize="xs" color="fg.muted">Teal: recorded · orange: missing · gray: unavailable</Text>
+    </Stack>}
+    {!rows.length && <Notice>No completed workout records in this scope.</Notice>}
+    {rows.length > 0 && <Disclosure label={"Workout evidence (" + rows.length + ")"}>
+      <Stack gap="3">{rows.map(row => <Box key={row.id} borderTopWidth="1px" pt="3">
+        <Flex justify="space-between" align="center" wrap="wrap"><Link asChild variant="underline"><RouterLink to={sessionCalendarUrl(row.date,row.id)}>{row.title} · {row.date}</RouterLink></Link>
+          <Badge variant="surface">{row.completeness.state}</Badge></Flex>
+        <Text fontSize="xs" color="fg.muted">{row.hasTiming ? "Timing recorded" : "No workout timer recorded"} · Open source workout for heart-rate recording and component results.</Text>
+        {row.completeness.outcomes.map(outcome => <Text key={JSON.stringify(outcome.measurement)} fontSize="sm">{outcome.component} · {outcome.measurement.scope} {outcome.measurement.field}{outcome.measurement.scope === "cue" ? " · " + outcome.measurement.cueKey : ""}: {outcome.state}{outcome.reason ? " — " + outcome.reason : ""}</Text>)}
+        {row.notReached.map(outcome => <Text key={JSON.stringify(outcome.measurement)} fontSize="sm">{outcome.component} · {outcome.measurement.scope === "cue" ? outcome.measurement.cueKey : ""} · {outcome.measurement.field}: not reached</Text>)}
+        {row.completeness.indeterminate.map(item => <Text key={item.componentKey} fontSize="sm">{item.component}: unknown eligibility — {item.reason}</Text>)}
+        {row.completeness.counts.missing > 0 && <Link asChild variant="underline" fontSize="sm"><RouterLink to={sessionCalendarUrl(row.date,row.id,true)}>Review incomplete record</RouterLink></Link>}
+      </Box>)}</Stack>
+    </Disclosure>}
+  </Panel>;
+};

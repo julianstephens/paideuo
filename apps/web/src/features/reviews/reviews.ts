@@ -1,7 +1,7 @@
 import type { AerobicReview } from "../calendar/aerobicMeasurements";
 import type { ComponentObservation } from "../calendar/scheduling";
 import { apiRequest } from "../../lib/api/request";
-import type { MetricsPeriod, MetricsTotal } from "../compliance/metrics";
+import type { AnalysisEvidence, MetricsPeriod, MetricsTotal } from "../compliance/metrics";
 
 export type ReviewNotes = {
   worked: string;
@@ -21,6 +21,7 @@ export type ReviewSummary = {
 
 export type WeeklyReview = ReviewSummary & {
   programName: string;
+  analysis?: AnalysisEvidence;
   editorAvailable: boolean;
   trainingAvailable: boolean;
   movementObservations: MovementObservation[];
@@ -88,7 +89,7 @@ const detail = (programId: string, weekId: string) =>
   `${endpoint(programId)}/${encodeURIComponent(weekId)}`;
 
 export const weeklyReviewUrl = (programId: string, weekId: string) =>
-  `/programs/${encodeURIComponent(programId)}/weekly-reviews/${encodeURIComponent(weekId)}`;
+  `/analysis/weekly-reviews/${encodeURIComponent(programId)}/${encodeURIComponent(weekId)}`;
 
 export const reviewsApi = {
   list: (programId: string, signal: AbortSignal) =>

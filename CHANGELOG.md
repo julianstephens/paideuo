@@ -1,3 +1,7 @@
+## v0.15.0
+
+- Refactor metrics module UX 
+
 ## v0.14.2
 
 - Fix missing bottom navigation on empty measurements
