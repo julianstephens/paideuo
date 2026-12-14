@@ -1,10 +1,10 @@
 # Workout reference
 
-Open a workout in **Train → Calendar** to see what is prescribed, log what you did, or review a completed session. For workouts that repeat across a training block, start with the [Program reference](program-reference.md). To perform and record workouts on a phone, use the [Android app guide](android-app.md#record-a-workout-at-the-gym).
+Open a workout in web **Schedule** to inspect its prescription, enter results after training, or review a completed session. For workouts that repeat across a training block, start with the [Program reference](program-reference.md). For live timing, timed cues, and set logging, use the [Android app](android-app.md#record-a-workout-at-the-gym).
 
 ## Create or edit a workout
 
-Use the add-workout control on a Calendar date to create a one-off workout. To edit a planned workout, open **More actions → Edit workout**. For changes to future weeks in a program, edit the prescriptions in the block and review the resulting calendar changes from the program page.
+Use the add-workout control on a Schedule date to create a one-off workout. To edit a planned workout, open **More actions → Edit workout**. For changes to future weeks in a program, edit the prescriptions in the block and review the resulting schedule changes from the program page.
 
 | Prescription field        | What to enter                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -16,15 +16,15 @@ Use the add-workout control on a Calendar date to create a one-off workout. To e
 
 Use a **Library** template to start from an existing prescription. If you link the workout to the template, it follows future Library edits. Linking replaces the workout details and keeps its saved notes.
 
-## Log a workout
+## Enter or correct results on the web
 
-1. Open the workout and select **Log workout**. Use **Past workouts to resolve** in Calendar to find an earlier session.
+1. Open the workout and select **Record completed workout**. Use **Daily check-ins and workout records → Past workouts to resolve** to find an overdue session.
 2. Enter the actual duration, session RPE on a 1–10 scale, and any notes. Record component results for the work you did. Available fields depend on the component and can include load, rounds, running or walking minutes, and observations.
-3. For a timed workout, select **Start workout timer** and use **Start section** to track component or routine sections. Use **Resume log** to return to the timer from Calendar. Stop the timer before saving. The recorded time supplies the actual duration.
-4. If a component has a sampling protocol, follow the cues described below.
-5. Select **Save completion**. Open the completed workout to review actual duration, effort, session load, component results, and saved timing where available.
+3. Add any aerobic observations you recorded. Select **Save completion**. Open the completed workout to review actual duration, effort, session load, component results, and saved timing where available.
 
-Use **Edit completion details** to correct a completed workout and **Save completion details** to apply the edit.
+Use **Edit completion details** to correct a completed workout and **Save completion details** to apply the edit. Android sessions appear in Schedule after synchronization, including individual set results, timing, and measurements. Saved timing supplies the duration for a timed result.
+
+Older workout logging links open the result form. If this browser still has a timing draft from an earlier workout, choose **Review draft results** to recover it. You can end an open draft before saving, or discard its timing and enter a duration manually.
 
 ### Recording sets in the Android app
 
@@ -44,9 +44,7 @@ In the workout prescription, add or edit an **Aerobic** component. Choose an **A
 | **Uphill walking intervals**    | A talk test at the end of each uphill work and recovery segment.                                                                                                           |
 | **Run-walk**                    | Log running and walking minutes in the component results. This protocol has no timed cues.                                                                                 |
 
-Start the workout timer and select the aerobic component as the active section. **Workout details** shows the prescription while the timer runs. The selected protocol appears above the observation controls. **Change protocol** keeps your earlier draft if you switch back. Only the selected protocol is saved with the completed workout.
-
-Cue times are relative to the component’s work time, after any leading warm-up. Select **Log sample** at a cue or **Add observation** for a manual entry. Enter any measurements you have and select **Save observation**. For a talk test, record whether speaking felt comfortable, uncertain or noticeably uncomfortable, or uncomfortable. Use **Skip cue** to dismiss a prompt.
+Follow timed cues in the Android app. Cue times are relative to the component’s work time after any leading warm-up. In the web result form, select **Add observation** to enter a measurement you recorded. For a talk test, record whether speaking felt comfortable, uncertain or noticeably uncomfortable, or uncomfortable. Select **Save observation** to keep the entry in the result form. **Change protocol** retains the other protocol's draft while editing. The selected protocol is the one saved with the workout.
 
 Open **Observations** to review, edit, or remove an entry. After cycling work intervals or uphill walking intervals, **Missed cues** lets you backfill individual observations. You can save the workout with any observations you collected, even if you skipped intervals. For cycling, enter **Console average watts** if available. Saved measurements appear in the completed workout and in **Weekly review**.
 
@@ -61,6 +59,5 @@ Open **Observations** to review, edit, or remove an entry. After cycling work in
 Connect your account in **Settings → Google Health** if the integration is available on your instance. After saving a workout, open its **Heart rate** section. Review or link the matching Google Health exercise where offered, then select **Sync heart rate** when the workout is eligible. If automatic sync is enabled, the section can show the next scheduled attempt.
 
 A saved recording shows the heart-rate trace for the workout. Use component ranges to inspect the relevant intervals and adjust the ranges when needed. **Remove recording** clears the saved recording from the workout.
-
 
 For importing an existing recording from Health Connect on an Android phone, see [Review workout heart rate in the Android app](android-app.md#review-workout-heart-rate).

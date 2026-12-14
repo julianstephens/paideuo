@@ -3,24 +3,54 @@ import test from "node:test";
 import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview.ts";
 
 const workout = (id, date, status, extra = {}) => ({
-  id, scheduledDate: date, status, manuallyMoved: false,
-  prescription: { title: id, sessionType: "strength", optional: false,
-    plannedDurationMin: 60, ...extra },
+  id,
+  scheduledDate: date,
+  status,
+  manuallyMoved: false,
+  prescription: {
+    title: id,
+    sessionType: "strength",
+    optional: false,
+    plannedDurationMin: 60,
+    ...extra,
+  },
 });
-const rest = (id, date) => workout(id, date, "rest", {
-  sessionType: "rest", plannedDurationMin: null,
-});
+const rest = (id, date) =>
+  workout(id, date, "rest", {
+    sessionType: "rest",
+    plannedDurationMin: null,
+  });
 const program = (id, status = "active", scheduled = true) => ({
-  id, name: id, objective: "Build capacity", status, scheduled,
+  id,
+  name: id,
+  objective: "Build capacity",
+  status,
+  scheduled,
 });
 const block = {
-  id: "block-1", name: "Foundation", objective: "Build general endurance",
-  start: "2026-12-07", end: "2027-01-03", durationWeeks: 4,
+  id: "block-1",
+  name: "Foundation",
+  objective: "Build general endurance",
+  start: "2026-12-07",
+  end: "2027-01-03",
+  durationWeeks: 4,
   weeks: [
-    { id: "week-1", position: 1, label: "Adaptation", start: "2026-12-07",
-      end: "2026-12-13", recovery: false },
-    { id: "week-2", position: 2, label: "", start: "2026-12-14",
-      end: "2026-12-20", recovery: false },
+    {
+      id: "week-1",
+      position: 1,
+      label: "Adaptation",
+      start: "2026-12-07",
+      end: "2026-12-13",
+      recovery: false,
+    },
+    {
+      id: "week-2",
+      position: 2,
+      label: "",
+      start: "2026-12-14",
+      end: "2026-12-20",
+      recovery: false,
+    },
   ],
 };
 
@@ -30,7 +60,9 @@ test("current block resolves to active scheduled program and correct editable we
     { id: "current", name: "Current", blocks: [block] },
   ];
   const selected = selectCurrentBlock(
-    [program("not-active", "draft"), program("current")], annual, "2026-12-10",
+    [program("not-active", "draft"), program("current")],
+    annual,
+    "2026-12-10",
   );
   assert.equal(selected.programId, "current");
   assert.equal(selected.blockId, "block-1");
@@ -38,8 +70,10 @@ test("current block resolves to active scheduled program and correct editable we
   assert.equal(selected.weekPosition, 1);
   assert.equal(selected.totalWeeks, 4);
   assert.equal(selectCurrentBlock([program("current")], annual, "2026-11-01"), null);
-  assert.equal(selectCurrentBlock([program("current", "active", false)], annual,
-    "2026-12-10"), null);
+  assert.equal(
+    selectCurrentBlock([program("current", "active", false)], annual, "2026-12-10"),
+    null,
+  );
 });
 
 test("weekly progress excludes rest days and optional workouts from required adherence", () => {
@@ -65,9 +99,12 @@ test("weekly progress excludes rest days and optional workouts from required adh
 });
 
 test("only future required sessions leave adherence unavailable, not zero", () => {
-  const summary = summarizeWeek([
-    workout("later", "2026-12-11", "planned"), rest("rest", "2026-12-13"),
-  ], "2026-12-07", "2026-12-13", "2026-12-10");
+  const summary = summarizeWeek(
+    [workout("later", "2026-12-11", "planned"), rest("rest", "2026-12-13")],
+    "2026-12-07",
+    "2026-12-13",
+    "2026-12-10",
+  );
   assert.equal(summary.resolvedAdherence, null);
   assert.equal(summary.required, 1);
   assert.equal(summary.restDays, 1);

@@ -197,7 +197,11 @@
 }
 
 button.annual-macrocycle-cell[data-recovery] {
-  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--chakra-colors-bg-panel) 6px 9px);
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    var(--chakra-colors-bg-panel) 6px 9px
+  );
 }
 
 button.annual-macrocycle-cell:hover {

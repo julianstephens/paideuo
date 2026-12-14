@@ -1,6 +1,10 @@
+## v0.15.1
+
+- Remove legacy web training functionality
+
 ## v0.15.0
 
-- Refactor metrics module UX 
+- Refactor metrics module UX
 
 ## v0.14.2
 

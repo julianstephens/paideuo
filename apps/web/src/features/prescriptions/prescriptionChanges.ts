@@ -26,7 +26,8 @@ const componentFields = (component: PrescriptionComponent) => {
     "Sampling protocol": component.samplingProtocol
       ? samplingProtocolLabel(component.samplingProtocol)
       : null,
-    "Required cue measurements": component.samplingProtocol?.requiredCueMeasurements?.slice().sort().join(", ") || null,
+    "Required cue measurements":
+      component.samplingProtocol?.requiredCueMeasurements?.slice().sort().join(", ") || null,
     Routine: component.routine
       ? `${component.routine.name} · Round ${component.routine.round}`
       : null,
@@ -141,7 +142,11 @@ export const prescriptionChanges = (first: SessionSnapshot, second: SessionSnaps
       after: formatPlannedRpe(second.plannedRpeMin, second.plannedRpeMax),
     },
     { label: "Intensity", before: first.plannedIntensity, after: second.plannedIntensity },
-    { label: "Required session measurements", before: first.requiredMeasurements?.slice().sort().join(", ") || null, after: second.requiredMeasurements?.slice().sort().join(", ") || null },
+    {
+      label: "Required session measurements",
+      before: first.requiredMeasurements?.slice().sort().join(", ") || null,
+      after: second.requiredMeasurements?.slice().sort().join(", ") || null,
+    },
     {
       label: "Description",
       before: first.description || null,

@@ -72,7 +72,27 @@ const completionFields = {
   actualDurationMin: duration,
   timing: ref("WorkoutTiming"),
   aerobicMeasurements: array(ref("AerobicLog")),
-  unavailableMeasurements: array(object({ measurement: { oneOf: [object({ scope: choice("session"), field: choice("duration", "rpe") }), object({ scope: choice("component"), componentKey: text, field: choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk") }), object({ scope: choice("cue"), componentKey: text, cueKey: text, field: choice("watts", "talk") })] }, reason: text })),
+  unavailableMeasurements: array(
+    object({
+      measurement: {
+        oneOf: [
+          object({ scope: choice("session"), field: choice("duration", "rpe") }),
+          object({
+            scope: choice("component"),
+            componentKey: text,
+            field: choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"),
+          }),
+          object({
+            scope: choice("cue"),
+            componentKey: text,
+            cueKey: text,
+            field: choice("watts", "talk"),
+          }),
+        ],
+      },
+      reason: text,
+    }),
+  ),
   sessionRpe: rpe,
   notes: { ...text, maxLength: 10000 },
 };
@@ -139,7 +159,9 @@ export const schemas = {
       angle_degrees: number,
       work_seconds: number,
       rest_seconds: number,
-      requiredMeasurements: array(choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk")),
+      requiredMeasurements: array(
+        choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"),
+      ),
     },
     [],
   ),
@@ -188,19 +210,25 @@ export const schemas = {
     },
     ["componentKey", "protocol", "samples"],
   ),
-  WorkoutTiming: object({
-    startedAt: timestamp,
-    stoppedAt: timestamp,
-    sections: array(ref("TimedSection")),
-    activeDurationMs: { ...integer, minimum: 0 },
-  }, ["startedAt", "stoppedAt", "sections"]),
-  TimedSection: object({
-    target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
-    label: text,
-    startedAt: timestamp,
-    stoppedAt: timestamp,
-    activeDurationMs: { ...integer, minimum: 0 },
-  }, ["target", "label", "startedAt", "stoppedAt"]),
+  WorkoutTiming: object(
+    {
+      startedAt: timestamp,
+      stoppedAt: timestamp,
+      sections: array(ref("TimedSection")),
+      activeDurationMs: { ...integer, minimum: 0 },
+    },
+    ["startedAt", "stoppedAt", "sections"],
+  ),
+  TimedSection: object(
+    {
+      target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
+      label: text,
+      startedAt: timestamp,
+      stoppedAt: timestamp,
+      activeDurationMs: { ...integer, minimum: 0 },
+    },
+    ["target", "label", "startedAt", "stoppedAt"],
+  ),
   TimedComponent: object({ kind: choice("component"), key: text }),
   TimedRoutine: object({ kind: choice("routine"), id: text, round: integer }),
   ComponentResult: object(
@@ -212,14 +240,17 @@ export const schemas = {
     value: { ...number, minimum: 0 },
     unit: { ...text, minLength: 1, maxLength: 32 },
   }),
-  StrengthSetResult: object({
-    setNumber: { ...integer, minimum: 1, maximum: 2_147_483_648 },
-    load: nullable(ref("StrengthSetLoad")),
-    reps: nullable({ ...text, maxLength: 200 }),
-    rpe,
-    recordedAt: nullable({ ...timestamp, minimum: 0 }),
-    notes: { ...text, maxLength: 10000 },
-  }, ["setNumber", "load", "reps", "rpe", "recordedAt"]),
+  StrengthSetResult: object(
+    {
+      setNumber: { ...integer, minimum: 1, maximum: 2_147_483_648 },
+      load: nullable(ref("StrengthSetLoad")),
+      reps: nullable({ ...text, maxLength: 200 }),
+      rpe,
+      recordedAt: nullable({ ...timestamp, minimum: 0 }),
+      notes: { ...text, maxLength: 10000 },
+    },
+    ["setNumber", "load", "reps", "rpe", "recordedAt"],
+  ),
   ComponentResultInput: object(resultFields, ["componentKey"]),
   ComponentObservation: object({
     category: text,
@@ -236,12 +267,15 @@ export const schemas = {
   SessionCompletionInput: object({ ...completionFields, timing: ref("WorkoutTimingInput") }, [
     "completedDate",
   ]),
-  WorkoutTimingInput: object({
-    startedAt: timestamp,
-    stoppedAt: timestamp,
-    sections: array(ref("TimedSectionInput")),
-    activeDurationMs: { ...integer, minimum: 0 },
-  }, ["startedAt", "stoppedAt", "sections"]),
+  WorkoutTimingInput: object(
+    {
+      startedAt: timestamp,
+      stoppedAt: timestamp,
+      sections: array(ref("TimedSectionInput")),
+      activeDurationMs: { ...integer, minimum: 0 },
+    },
+    ["startedAt", "stoppedAt", "sections"],
+  ),
   TimedSectionInput: object(
     {
       target: { oneOf: [ref("TimedComponent"), ref("TimedRoutine")] },
@@ -263,22 +297,78 @@ export const schemas = {
     ["revision", "action", "completion"],
   ),
   ChangeSkippedSession: object({ revision: text, action: choice("skip", "restore") }),
-  MeasurementReference: { oneOf: [object({ scope: choice("session"), field: choice("duration", "rpe") }), object({ scope: choice("component"), componentKey: text, field: choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk") }), object({ scope: choice("cue"), componentKey: text, cueKey: text, field: choice("watts", "talk") })] },
-  MeasurementOutcome: object({ measurement: ref("MeasurementReference"), component: text, state: choice("recorded", "missing", "unavailable"), reason: text }, ["measurement", "component", "state"]),
+  MeasurementReference: {
+    oneOf: [
+      object({ scope: choice("session"), field: choice("duration", "rpe") }),
+      object({
+        scope: choice("component"),
+        componentKey: text,
+        field: choice("duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"),
+      }),
+      object({
+        scope: choice("cue"),
+        componentKey: text,
+        cueKey: text,
+        field: choice("watts", "talk"),
+      }),
+    ],
+  },
+  MeasurementOutcome: object(
+    {
+      measurement: ref("MeasurementReference"),
+      component: text,
+      state: choice("recorded", "missing", "unavailable"),
+      reason: text,
+    },
+    ["measurement", "component", "state"],
+  ),
   IndeterminateMeasurement: object({ componentKey: text, component: text, reason: text }),
-  MeasurementCompleteness: object({ state: choice("complete", "incomplete", "resolved-unavailable", "indeterminate", "not-applicable"), outcomes: array(ref("MeasurementOutcome")), indeterminate: array(ref("IndeterminateMeasurement")), counts: object({ eligible: integer, recorded: integer, missing: integer, unavailable: integer, indeterminate: integer }) }),
-  SessionExecutionState: object(executionFields, Object.keys(executionFields).filter(key => key !== "measurementCompleteness")),
-  CalendarSession: object({
-    ...executionFields,
-    id: text,
-    programId: nullable(text),
-    programName: nullable(text),
-    timezone: text,
-    scheduledDate: date,
-    originalDate: date,
-    manuallyMoved: boolean,
-    prescription: ref("PrescriptionSnapshot"),
-  }, [...Object.keys(executionFields).filter(key => key !== "measurementCompleteness"), "id", "programId", "programName", "timezone", "scheduledDate", "originalDate", "manuallyMoved", "prescription"]),
+  MeasurementCompleteness: object({
+    state: choice(
+      "complete",
+      "incomplete",
+      "resolved-unavailable",
+      "indeterminate",
+      "not-applicable",
+    ),
+    outcomes: array(ref("MeasurementOutcome")),
+    indeterminate: array(ref("IndeterminateMeasurement")),
+    counts: object({
+      eligible: integer,
+      recorded: integer,
+      missing: integer,
+      unavailable: integer,
+      indeterminate: integer,
+    }),
+  }),
+  SessionExecutionState: object(
+    executionFields,
+    Object.keys(executionFields).filter((key) => key !== "measurementCompleteness"),
+  ),
+  CalendarSession: object(
+    {
+      ...executionFields,
+      id: text,
+      programId: nullable(text),
+      programName: nullable(text),
+      timezone: text,
+      scheduledDate: date,
+      originalDate: date,
+      manuallyMoved: boolean,
+      prescription: ref("PrescriptionSnapshot"),
+    },
+    [
+      ...Object.keys(executionFields).filter((key) => key !== "measurementCompleteness"),
+      "id",
+      "programId",
+      "programName",
+      "timezone",
+      "scheduledDate",
+      "originalDate",
+      "manuallyMoved",
+      "prescription",
+    ],
+  ),
   CalendarTrainingWeek: object({
     programId: text,
     programName: text,
@@ -349,9 +439,15 @@ export const paths = {
     ),
   },
   [calendar + "/attention"]: {
-    get: operation("listAttentionCandidates", tag, "Read planning attention candidates across program history", array(ref("CalendarSession")), {
-      parameters: [parameter("program", text, "query", false)],
-    }),
+    get: operation(
+      "listAttentionCandidates",
+      tag,
+      "Read planning attention candidates across program history",
+      array(ref("CalendarSession")),
+      {
+        parameters: [parameter("program", text, "query", false)],
+      },
+    ),
   },
   [calendar + "/sessions"]: {
     post: operation("createSession", tag, "Create a one-off workout", ref("SessionId"), {

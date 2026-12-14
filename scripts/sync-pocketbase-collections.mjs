@@ -6,14 +6,18 @@ const PREFIX = "paideuo_";
 // PocketBase imports replace the collections included in the payload. Merge
 // fields/indexes with the live collection before importing; never include any
 // collection belonging to another application or delete missing definitions.
-const stable = (value) => JSON.stringify(value, (_key, entry) =>
-  entry && !Array.isArray(entry) && typeof entry === "object"
-    ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
-    : entry,
-);
+const stable = (value) =>
+  JSON.stringify(value, (_key, entry) =>
+    entry && !Array.isArray(entry) && typeof entry === "object"
+      ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
+      : entry,
+  );
 
 const indexName = (statement) => {
-  const match = /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?([a-zA-Z_][a-zA-Z0-9_]*)["`]?\s+ON\s+/i.exec(statement);
+  const match =
+    /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?([a-zA-Z_][a-zA-Z0-9_]*)["`]?\s+ON\s+/i.exec(
+      statement,
+    );
   if (!match) throw new Error("Unsupported index statement in schema export");
   return match[1];
 };
@@ -25,12 +29,12 @@ export function mergeCollection(desired, live) {
   if (!Array.isArray(desired.fields) || !Array.isArray(live.fields)) {
     throw new Error(`Missing fields for ${desired.name}`);
   }
-  const desiredFields = new Map(desired.fields.map(field => [field.name, field]));
+  const desiredFields = new Map(desired.fields.map((field) => [field.name, field]));
   if (desiredFields.size !== desired.fields.length) {
     throw new Error(`Duplicate field in export: ${desired.name}`);
   }
-  const existingFields = new Map(live.fields.map(field => [field.name, field]));
-  const fields = live.fields.map(field => {
+  const existingFields = new Map(live.fields.map((field) => [field.name, field]));
+  const fields = live.fields.map((field) => {
     const proposed = desiredFields.get(field.name);
     if (!proposed) return field; // never delete live fields absent in this repo snapshot
     if (proposed.type !== field.type || (proposed.id && proposed.id !== field.id)) {
@@ -40,7 +44,7 @@ export function mergeCollection(desired, live) {
   });
   for (const field of desired.fields) {
     if (!existingFields.has(field.name)) {
-      if ([...existingFields.values()].some(other => other.id === field.id)) {
+      if ([...existingFields.values()].some((other) => other.id === field.id)) {
         throw new Error(`Field ID collision: ${desired.name}.${field.name}`);
       }
       fields.push(field);
@@ -59,7 +63,11 @@ export function mergeCollection(desired, live) {
   // Live-only fields and indexes survive. The repo controls matching definitions
   // and collection-level rules. Server-managed timestamps remain untouched.
   return {
-    ...live, ...desired, id: live.id, fields, indexes,
+    ...live,
+    ...desired,
+    id: live.id,
+    fields,
+    indexes,
     ...(live.created ? { created: live.created } : {}),
     ...(live.updated ? { updated: live.updated } : {}),
   };
@@ -69,16 +77,21 @@ export function planCollectionImport(exported, live) {
   if (!Array.isArray(exported) || !Array.isArray(live)) {
     throw new Error("Expected arrays of PocketBase collections");
   }
-  const liveByName = new Map(live.map(item => [item.name, item]));
-  const liveById = new Map(live.map(item => [item.id, item]));
+  const liveByName = new Map(live.map((item) => [item.name, item]));
+  const liveById = new Map(live.map((item) => [item.id, item]));
   const seenNames = new Set();
   const seenIds = new Set();
   const changes = [];
   const created = [];
   const updated = [];
   for (const collection of exported) {
-    if (!collection || !collection.name?.startsWith(PREFIX) ||
-        !collection.id || !collection.type || !Array.isArray(collection.fields)) {
+    if (
+      !collection ||
+      !collection.name?.startsWith(PREFIX) ||
+      !collection.id ||
+      !collection.type ||
+      !Array.isArray(collection.fields)
+    ) {
       throw new Error("Export contains a collection outside Paideuo or an incomplete definition");
     }
     if (seenNames.has(collection.name) || seenIds.has(collection.id)) {
@@ -108,7 +121,11 @@ export function planCollectionImport(exported, live) {
 }
 
 export async function synchronizeCollections({
-  exported, baseUrl, email, password, fetchImpl = fetch,
+  exported,
+  baseUrl,
+  email,
+  password,
+  fetchImpl = fetch,
 }) {
   if (!baseUrl?.startsWith("https://") || !email || !password) {
     throw new Error("PocketBase HTTPS URL and superuser credentials are required");
@@ -134,8 +151,11 @@ export async function synchronizeCollections({
     const all = [];
     for (let page = 1; page <= 100; page++) {
       const response = await jsonRequest(`/api/collections?page=${page}&perPage=200`, { headers });
-      if (!Array.isArray(response?.items) ||
-          !Number.isInteger(response.totalPages) || response.totalPages < 1) {
+      if (
+        !Array.isArray(response?.items) ||
+        !Number.isInteger(response.totalPages) ||
+        response.totalPages < 1
+      ) {
         throw new Error("Invalid paginated PocketBase schema response");
       }
       all.push(...response.items);
@@ -157,18 +177,18 @@ export async function synchronizeCollections({
   });
   const after = await loadCollections();
   for (const item of planned.changes) {
-    const actual = after.find(other => other.name === item.name && other.id === item.id);
+    const actual = after.find((other) => other.name === item.name && other.id === item.id);
     if (!actual) throw new Error(`PocketBase did not synchronize ${item.name}`);
     const expectedFields = item.fields || [];
     for (const field of expectedFields) {
-      if (!actual.fields?.some(other => other.name === field.name)) {
+      if (!actual.fields?.some((other) => other.name === field.name)) {
         throw new Error(`Missing field after import: ${item.name}.${field.name}`);
       }
     }
   }
   // Non-Paideuo collections must remain structurally unchanged.
-  const foreignBefore = initial.filter(item => !item.name.startsWith(PREFIX));
-  const foreignAfter = after.filter(item => !item.name.startsWith(PREFIX));
+  const foreignBefore = initial.filter((item) => !item.name.startsWith(PREFIX));
+  const foreignAfter = after.filter((item) => !item.name.startsWith(PREFIX));
   if (stable(foreignBefore) !== stable(foreignAfter)) {
     throw new Error("Schema outside Paideuo changed during synchronization");
   }
@@ -176,14 +196,14 @@ export async function synchronizeCollections({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const exported = JSON.parse(readFileSync(
-    "services/backend/paideuo-collections.json", "utf8",
-  ));
+  const exported = JSON.parse(readFileSync("services/backend/paideuo-collections.json", "utf8"));
   const result = await synchronizeCollections({
     exported,
     baseUrl: process.env.PB_SCHEMA_URL,
     email: process.env.PB_SUPERUSER_EMAIL,
     password: process.env.PB_SUPERUSER_PASSWORD,
   });
-  console.log(`Paideuo schema: ${result.created.length} created; ${result.updated.length} updated; ${result.skipped} unchanged.`);
+  console.log(
+    `Paideuo schema: ${result.created.length} created; ${result.updated.length} updated; ${result.skipped} unchanged.`,
+  );
 }

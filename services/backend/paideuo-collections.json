@@ -541,9 +541,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "bpm"
-        ]
+        "values": ["bpm"]
       },
       {
         "help": "",
@@ -1681,10 +1679,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "active",
-          "completed"
-        ]
+        "values": ["active", "completed"]
       }
     ],
     "indexes": [
@@ -1784,10 +1779,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "normal",
-          "recovery"
-        ]
+        "values": ["normal", "recovery"]
       },
       {
         "autogeneratePattern": "",
@@ -1905,12 +1897,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "draft",
-          "active",
-          "completed",
-          "archived"
-        ]
+        "values": ["draft", "active", "completed", "archived"]
       },
       {
         "hidden": false,
@@ -2160,11 +2147,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "planned",
-          "completed",
-          "skipped"
-        ]
+        "values": ["planned", "completed", "skipped"]
       },
       {
         "hidden": false,
@@ -2570,14 +2553,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "climbing",
-          "strength",
-          "conditioning",
-          "mobility",
-          "other",
-          "rest"
-        ]
+        "values": ["climbing", "strength", "conditioning", "mobility", "other", "rest"]
       },
       {
         "help": "",
@@ -2599,12 +2575,7 @@
         "required": false,
         "system": false,
         "type": "select",
-        "values": [
-          "easy",
-          "moderate",
-          "hard",
-          "maximal"
-        ]
+        "values": ["easy", "moderate", "hard", "maximal"]
       },
       {
         "autogeneratePattern": "",
@@ -2872,14 +2843,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "climbing",
-          "strength",
-          "conditioning",
-          "mobility",
-          "other",
-          "rest"
-        ]
+        "values": ["climbing", "strength", "conditioning", "mobility", "other", "rest"]
       },
       {
         "help": "",
@@ -2933,12 +2897,7 @@
         "required": false,
         "system": false,
         "type": "select",
-        "values": [
-          "easy",
-          "moderate",
-          "hard",
-          "maximal"
-        ]
+        "values": ["easy", "moderate", "hard", "maximal"]
       },
       {
         "help": "",
@@ -3313,9 +3272,7 @@
     },
     "passwordAuth": {
       "enabled": true,
-      "identityFields": [
-        "email"
-      ]
+      "identityFields": ["email"]
     },
     "mfa": {
       "enabled": false,
@@ -3833,9 +3790,7 @@
       }
     ],
     "id": "pbc_4238651652",
-    "indexes": [
-      "CREATE UNIQUE INDEX idx_openai_settings_owner ON paideuo_openai_settings (owner)"
-    ],
+    "indexes": ["CREATE UNIQUE INDEX idx_openai_settings_owner ON paideuo_openai_settings (owner)"],
     "listRule": null,
     "name": "paideuo_openai_settings",
     "system": false,
@@ -4170,9 +4125,7 @@
         "type": "json"
       }
     ],
-    "indexes": [
-      "CREATE INDEX idx_routines_owner_name ON paideuo_routines (owner, name)"
-    ],
+    "indexes": ["CREATE INDEX idx_routines_owner_name ON paideuo_routines (owner, name)"],
     "system": false
   },
   {
@@ -4596,12 +4549,7 @@
         "required": true,
         "system": false,
         "type": "select",
-        "values": [
-          "automatic",
-          "confirmed",
-          "rejected",
-          "unlinked"
-        ]
+        "values": ["automatic", "confirmed", "rejected", "unlinked"]
       },
       {
         "autogeneratePattern": "",
@@ -5266,12 +5214,7 @@
         "required": false,
         "system": false,
         "type": "select",
-        "values": [
-          "barbell",
-          "dumbbell",
-          "kettlebell",
-          "exercise band"
-        ]
+        "values": ["barbell", "dumbbell", "kettlebell", "exercise band"]
       },
       {
         "autogeneratePattern": "",
@@ -5289,9 +5232,7 @@
         "type": "text"
       }
     ],
-    "indexes": [
-      "CREATE INDEX idx_exercises_owner_name ON paideuo_exercises (owner, name)"
-    ],
+    "indexes": ["CREATE INDEX idx_exercises_owner_name ON paideuo_exercises (owner, name)"],
     "system": false
   }
 ]

@@ -17,11 +17,16 @@ export const ProgramScheduling = ({ program, ownerId }: { program: Program; owne
   const [open, setOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const reviewOpen = params.get("reviewSchedule") === "true";
-  const setReviewOpen = (value: boolean) => setParams(previous => {
-    const next = new URLSearchParams(previous);
-    if (value) next.set("reviewSchedule", "true"); else next.delete("reviewSchedule");
-    return next;
-  }, { replace: true });
+  const setReviewOpen = (value: boolean) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set("reviewSchedule", "true");
+        else next.delete("reviewSchedule");
+        return next;
+      },
+      { replace: true },
+    );
 
   const editable = isProgramEditable(program.status);
   if (program.schedule) {
@@ -31,7 +36,9 @@ export const ProgramScheduling = ({ program, ownerId }: { program: Program; owne
           Starts {fullDate(program.schedule.startDate)} · {program.schedule.timezone}
         </Text>
         <Link asChild variant="underline">
-          <RouterLink to={`/schedule?date=${program.schedule.startDate}`}>View in Calendar</RouterLink>
+          <RouterLink to={`/schedule?date=${program.schedule.startDate}`}>
+            View in Calendar
+          </RouterLink>
         </Link>
         {program.pendingScheduleChanges && (
           <Notice>

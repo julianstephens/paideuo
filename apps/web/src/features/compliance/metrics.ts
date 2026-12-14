@@ -71,11 +71,23 @@ export type MetricsTotal = {
 export type MetricsPeriod = MetricsTotal & { id: string; label: string; window: Window | null };
 export type AnalysisCounts = components["schemas"]["MeasurementCompleteness"]["counts"];
 export type AnalysisEvidence = {
-  adherenceGroups?: { name: string; completed: number; due: number; scheduled: number; adherence: number | null }[];
+  adherenceGroups?: {
+    name: string;
+    completed: number;
+    due: number;
+    scheduled: number;
+    adherence: number | null;
+  }[];
   counts: AnalysisCounts;
   groups: (AnalysisCounts & { name: string })[];
-  rows: { id: string; date: string; title: string; completeness: components["schemas"]["MeasurementCompleteness"];
-    notReached: { measurement: components["schemas"]["MeasurementReference"]; component: string }[]; hasTiming: boolean }[];
+  rows: {
+    id: string;
+    date: string;
+    title: string;
+    completeness: components["schemas"]["MeasurementCompleteness"];
+    notReached: { measurement: components["schemas"]["MeasurementReference"]; component: string }[];
+    hasTiming: boolean;
+  }[];
   restDays: number;
   completed: number;
   strengthVolumeKg: number | null;

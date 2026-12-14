@@ -2,7 +2,14 @@ import { McpConsentPage } from "../features/auth/McpConsentPage";
 import { RequireSession, SignInPage } from "../features/auth/AuthRoutes";
 import { BlockPage } from "../features/blocks/BlockPage";
 import { Link, Stack } from "@chakra-ui/react";
-import { Link as RouterLink, Navigate, Outlet, createBrowserRouter, useLocation, useParams } from "react-router";
+import {
+  Link as RouterLink,
+  Navigate,
+  Outlet,
+  createBrowserRouter,
+  useLocation,
+  useParams,
+} from "react-router";
 import { RouteErrorBoundary } from "./AppErrorBoundary";
 import { AnnualPlanPage } from "../features/annual-plan/AnnualPlanPage";
 import { CalendarPage } from "../features/calendar/CalendarPage";
@@ -32,13 +39,25 @@ const LegacyMetrics = () => {
 const LegacyWeeklyReview = () => {
   const { programId, weekId } = useParams();
   const { search, hash } = useLocation();
-  return <Navigate to={{ pathname: `/analysis/weekly-reviews/${encodeURIComponent(programId ?? "")}/${encodeURIComponent(weekId ?? "")}`, search, hash }} replace />;
+  return (
+    <Navigate
+      to={{
+        pathname: `/analysis/weekly-reviews/${encodeURIComponent(programId ?? "")}/${encodeURIComponent(weekId ?? "")}`,
+        search,
+        hash,
+      }}
+      replace
+    />
+  );
 };
 const Home = () => {
   const { search } = useLocation();
   const params = new URLSearchParams(search);
-  return ["date", "view", "session", "log", "program"].some(key => params.has(key))
-    ? <LegacyCalendar /> : <OverviewPage />;
+  return ["date", "view", "session", "log", "program"].some((key) => params.has(key)) ? (
+    <LegacyCalendar />
+  ) : (
+    <OverviewPage />
+  );
 };
 
 export const router = createBrowserRouter([
@@ -94,4 +113,3 @@ export const router = createBrowserRouter([
     ],
   },
 ]);
-

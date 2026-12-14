@@ -24,7 +24,11 @@ const context = (db, owner, id) => {
   const window = workoutWindow(db, id, owner, false);
   // Range basis must describe the same recording selected by the workout recording GET.
   // Never silently attribute local samples to the cloud provider's timing.
-  const selected = select(local.read(db, owner, id), recordings.read(db, owner, id, window?.exerciseId), window);
+  const selected = select(
+    local.read(db, owner, id),
+    recordings.read(db, owner, id, window?.exerciseId),
+    window,
+  );
   if (!selected) throw new NotFoundError("No heart-rate recording is saved for this workout.");
   const recording = selected.recording;
   const basis = {
@@ -139,12 +143,21 @@ const currentRanges = (db, owner, id, window) => {
   const stored = find(db, owner, id);
   if (!stored) return [];
   const basis = JSON.parse(stored.getString("basis") || "null");
-  const selected = select(local.read(db, owner, id), recordings.read(db, owner, id, window?.exerciseId), window);
-  if (!selected || selected.stale || !sameBasis(basis, {
-    startedAt: selected.recording.startedAt,
-    stoppedAt: selected.recording.stoppedAt,
-    exerciseId: selected.recording.exerciseId ?? null,
-  })) return [];
+  const selected = select(
+    local.read(db, owner, id),
+    recordings.read(db, owner, id, window?.exerciseId),
+    window,
+  );
+  if (
+    !selected ||
+    selected.stale ||
+    !sameBasis(basis, {
+      startedAt: selected.recording.startedAt,
+      stoppedAt: selected.recording.stoppedAt,
+      exerciseId: selected.recording.exerciseId ?? null,
+    })
+  )
+    return [];
   return JSON.parse(stored.getString("ranges") || "[]");
 };
 

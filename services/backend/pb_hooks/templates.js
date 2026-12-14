@@ -102,7 +102,9 @@ const handleTemplates = (event) => {
       description: text(body.description ?? "", "description", 10000),
       session_type: body.sessionType,
       optional: body.optional === true,
-      required_measurements: require(__hooks + "/session-measurements.cjs").parseSessionMeasurements(body.requiredMeasurements),
+      required_measurements: require(
+        __hooks + "/session-measurements.cjs",
+      ).parseSessionMeasurements(body.requiredMeasurements),
       planned_duration_min: duration(body.plannedDurationMin),
       planned_duration_max: durationMax,
       planned_rpe_min: rpeMin,
@@ -114,8 +116,7 @@ const handleTemplates = (event) => {
 
   const checkedParse = (db, body, previous) => {
     const result = parse(body, previous);
-    require(__hooks + "/exercise-library.js")
-      .assertOwnedReferences(db, owner, result.components);
+    require(__hooks + "/exercise-library.js").assertOwnedReferences(db, owner, result.components);
     return result;
   };
 

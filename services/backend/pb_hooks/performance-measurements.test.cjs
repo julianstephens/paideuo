@@ -39,7 +39,17 @@ const { validateFieldDef, validateDefinitionBody, validateRecordValues, listDefi
 test("validateFieldDef: accepts a valid number field", () => {
   const seen = new Set();
   const result = validateFieldDef(
-    { key: "added_load", label: "Added load", type: "number", required: true, unit: "kg", min: -200, max: 200, step: 0.5, help: "Weight" },
+    {
+      key: "added_load",
+      label: "Added load",
+      type: "number",
+      required: true,
+      unit: "kg",
+      min: -200,
+      max: 200,
+      step: 0.5,
+      help: "Weight",
+    },
     0,
     seen,
   );
@@ -54,7 +64,14 @@ test("validateFieldDef: accepts a valid number field", () => {
 test("validateFieldDef: accepts a valid duration field", () => {
   const seen = new Set();
   const result = validateFieldDef(
-    { key: "hang_duration", label: "Hang duration", type: "duration", required: true, min: 1, max: 300 },
+    {
+      key: "hang_duration",
+      label: "Hang duration",
+      type: "duration",
+      required: true,
+      min: 1,
+      max: 300,
+    },
     0,
     seen,
   );
@@ -66,7 +83,13 @@ test("validateFieldDef: accepts a valid duration field", () => {
 test("validateFieldDef: accepts a valid enum field", () => {
   const seen = new Set();
   const result = validateFieldDef(
-    { key: "grip", label: "Grip type", type: "enum", required: false, choices: ["open", "half_crimp", "full_crimp"] },
+    {
+      key: "grip",
+      label: "Grip type",
+      type: "enum",
+      required: false,
+      choices: ["open", "half_crimp", "full_crimp"],
+    },
     0,
     seen,
   );
@@ -86,7 +109,8 @@ test("validateFieldDef: accepts a valid text field", () => {
 test("validateFieldDef: rejects duplicate keys", () => {
   const seen = new Set(["added_load"]);
   assert.throws(
-    () => validateFieldDef({ key: "added_load", label: "L", type: "number", required: false }, 0, seen),
+    () =>
+      validateFieldDef({ key: "added_load", label: "L", type: "number", required: false }, 0, seen),
     /used more than once/,
   );
 });
@@ -112,7 +136,12 @@ test("validateFieldDef: rejects unknown type", () => {
 test("validateFieldDef: rejects unit on duration field", () => {
   const seen = new Set();
   assert.throws(
-    () => validateFieldDef({ key: "d", label: "D", type: "duration", required: false, unit: "kg" }, 0, seen),
+    () =>
+      validateFieldDef(
+        { key: "d", label: "D", type: "duration", required: false, unit: "kg" },
+        0,
+        seen,
+      ),
     /unit is only valid for number/,
   );
 });
@@ -120,7 +149,8 @@ test("validateFieldDef: rejects unit on duration field", () => {
 test("validateFieldDef: rejects duration with min < 1", () => {
   const seen = new Set();
   assert.throws(
-    () => validateFieldDef({ key: "d", label: "D", type: "duration", required: true, min: 0 }, 0, seen),
+    () =>
+      validateFieldDef({ key: "d", label: "D", type: "duration", required: true, min: 0 }, 0, seen),
     /duration min must be at least 1/,
   );
 });
@@ -128,7 +158,12 @@ test("validateFieldDef: rejects duration with min < 1", () => {
 test("validateFieldDef: rejects enum with choices on number field", () => {
   const seen = new Set();
   assert.throws(
-    () => validateFieldDef({ key: "x", label: "X", type: "number", required: false, choices: ["a"] }, 0, seen),
+    () =>
+      validateFieldDef(
+        { key: "x", label: "X", type: "number", required: false, choices: ["a"] },
+        0,
+        seen,
+      ),
     /choices are not valid/,
   );
 });
@@ -136,7 +171,12 @@ test("validateFieldDef: rejects enum with choices on number field", () => {
 test("validateFieldDef: rejects enum with no choices", () => {
   const seen = new Set();
   assert.throws(
-    () => validateFieldDef({ key: "x", label: "X", type: "enum", required: false, choices: [] }, 0, seen),
+    () =>
+      validateFieldDef(
+        { key: "x", label: "X", type: "enum", required: false, choices: [] },
+        0,
+        seen,
+      ),
     /enum requires/,
   );
 });
@@ -144,14 +184,23 @@ test("validateFieldDef: rejects enum with no choices", () => {
 test("validateFieldDef: rejects invalid unit", () => {
   const seen = new Set();
   assert.throws(
-    () => validateFieldDef({ key: "x", label: "X", type: "number", required: false, unit: "stones" }, 0, seen),
+    () =>
+      validateFieldDef(
+        { key: "x", label: "X", type: "number", required: false, unit: "stones" },
+        0,
+        seen,
+      ),
     /unit must be one of/,
   );
 });
 
 test("validateFieldDef: strips undefined optional sub-fields", () => {
   const seen = new Set();
-  const result = validateFieldDef({ key: "x", label: "X", type: "number", required: true }, 0, seen);
+  const result = validateFieldDef(
+    { key: "x", label: "X", type: "number", required: true },
+    0,
+    seen,
+  );
   assert.ok(!Object.hasOwn(result, "unit"));
   assert.ok(!Object.hasOwn(result, "min"));
   assert.ok(!Object.hasOwn(result, "max"));
@@ -194,10 +243,7 @@ test("validateDefinitionBody: rejects too many fields", () => {
     type: "number",
     required: false,
   }));
-  assert.throws(
-    () => validateDefinitionBody({ ...minimalDef(), fields }),
-    /fields must be/,
-  );
+  assert.throws(() => validateDefinitionBody({ ...minimalDef(), fields }), /fields must be/);
 });
 
 test("validateDefinitionBody: rejects comparison referencing unknown field", () => {
@@ -223,7 +269,14 @@ test("validateDefinitionBody: accepts valid comparison", () => {
 
 const maxHangFields = [
   { key: "addedLoad", label: "Added load", type: "number", required: true, min: -200, max: 200 },
-  { key: "hangDuration", label: "Hang duration", type: "duration", required: true, min: 1, max: 300 },
+  {
+    key: "hangDuration",
+    label: "Hang duration",
+    type: "duration",
+    required: true,
+    min: 1,
+    max: 300,
+  },
   { key: "rpe", label: "RPE", type: "number", required: false, min: 1, max: 10 },
   { key: "notes", label: "Notes", type: "text", required: false },
 ];
@@ -240,10 +293,7 @@ test("validateRecordValues: accepts a full valid submission (+15 kg, 10 sec, RPE
 });
 
 test("validateRecordValues: accepts omitted optional fields (missing != zero)", () => {
-  const result = validateRecordValues(
-    { addedLoad: 15, hangDuration: 10 },
-    maxHangFields,
-  );
+  const result = validateRecordValues({ addedLoad: 15, hangDuration: 10 }, maxHangFields);
   assert.equal(result.addedLoad, 15);
   assert.equal(result.hangDuration, 10);
   assert.ok(!Object.hasOwn(result, "rpe"), "optional omitted value should not be present");
@@ -311,23 +361,21 @@ test("validateRecordValues: accepts partial update (missing required still ok)",
 });
 
 test("validateRecordValues: accepts assisted hang (negative addedLoad)", () => {
-  const result = validateRecordValues(
-    { addedLoad: -20, hangDuration: 15 },
-    maxHangFields,
-  );
+  const result = validateRecordValues({ addedLoad: -20, hangDuration: 15 }, maxHangFields);
   assert.equal(result.addedLoad, -20);
 });
 
 test("validateRecordValues: rejects enum value not in choices", () => {
-  const fields = [{ key: "grip", label: "Grip", type: "enum", required: true, choices: ["open", "half_crimp"] }];
-  assert.throws(
-    () => validateRecordValues({ grip: "pinch" }, fields),
-    /choose one of/i,
-  );
+  const fields = [
+    { key: "grip", label: "Grip", type: "enum", required: true, choices: ["open", "half_crimp"] },
+  ];
+  assert.throws(() => validateRecordValues({ grip: "pinch" }, fields), /choose one of/i);
 });
 
 test("validateRecordValues: accepts valid enum value", () => {
-  const fields = [{ key: "grip", label: "Grip", type: "enum", required: true, choices: ["open", "half_crimp"] }];
+  const fields = [
+    { key: "grip", label: "Grip", type: "enum", required: true, choices: ["open", "half_crimp"] },
+  ];
   const result = validateRecordValues({ grip: "half_crimp" }, fields);
   assert.equal(result.grip, "half_crimp");
 });

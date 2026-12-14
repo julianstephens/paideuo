@@ -51,8 +51,8 @@ export const McpConsentPage = () => {
         )}
         {scopes.includes("programs:write") && (
           <Text>
-            ChatGPT can create or update exercise definitions and link existing training
-            components to exercises.
+            ChatGPT can create or update exercise definitions and link existing training components
+            to exercises.
           </Text>
         )}
         {scopes.includes("heart-rate:read") && (

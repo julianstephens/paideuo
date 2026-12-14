@@ -40,11 +40,13 @@ const workOffset = (component) => {
 const benchmarkResult = (db, owner, attempt) => {
   const { sessionId, completion, log } = attempt;
   const window = workoutWindow(db, sessionId, owner, false);
-  const chosen = window && select(
-    local.read(db, owner, sessionId),
-    recordings.read(db, owner, sessionId, window.exerciseId),
-    window,
-  );
+  const chosen =
+    window &&
+    select(
+      local.read(db, owner, sessionId),
+      recordings.read(db, owner, sessionId, window.exerciseId),
+      window,
+    );
   const recording = chosen && !chosen.stale ? chosen.recording : null;
   let heartRate = null;
   if (recording) {

@@ -84,8 +84,13 @@ export const schedulingApi = {
       revision,
     }),
   attentionCandidates: (programId: string | null, signal: AbortSignal) =>
-    apiRequest<CalendarSession[]>("/api/paideuo/calendar/attention" +
-      (programId ? "?" + new URLSearchParams({ program: programId }) : ""), "GET", undefined, signal),
+    apiRequest<CalendarSession[]>(
+      "/api/paideuo/calendar/attention" +
+        (programId ? "?" + new URLSearchParams({ program: programId }) : ""),
+      "GET",
+      undefined,
+      signal,
+    ),
   calendar: (start: string, end: string, signal: AbortSignal) =>
     apiRequest<CalendarReport>(
       "/api/paideuo/calendar?" + new URLSearchParams({ start, end, summary: "true" }),

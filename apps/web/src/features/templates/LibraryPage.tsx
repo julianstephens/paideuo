@@ -80,126 +80,222 @@ const Library = ({ ownerId }: { ownerId: string }) => {
     setEditor({ template });
   };
 
-  const resourceFilters = (<Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Library resource type">
-        {([["exercises", "Exercises"], ["routines", "Routines"], ["templates", "Workout templates"]] as const).map(([value, label]) => (
-          <Button key={value} size="sm" borderRadius="full" variant={tab === value ? "solid" : "subtle"} aria-pressed={tab === value}
-            disabled={locked} onClick={() => { setTab(value); setSearch(""); }}>{label}</Button>
-        ))}
-      </Flex>);
+  const resourceFilters = (
+    <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Library resource type">
+      {(
+        [
+          ["exercises", "Exercises"],
+          ["routines", "Routines"],
+          ["templates", "Workout templates"],
+        ] as const
+      ).map(([value, label]) => (
+        <Button
+          key={value}
+          size="sm"
+          borderRadius="full"
+          variant={tab === value ? "solid" : "subtle"}
+          aria-pressed={tab === value}
+          disabled={locked}
+          onClick={() => {
+            setTab(value);
+            setSearch("");
+          }}
+        >
+          {label}
+        </Button>
+      ))}
+    </Flex>
+  );
   return (
     <Stack gap="5">
       <PageHeader title="Library" />
-      <Text color="fg.muted">Reusable building blocks for consistent programming and stable exercise history</Text>
-      {tab === "exercises" && <ExerciseLibrary ownerId={ownerId} search={search} onSearch={setSearch} resourceFilters={resourceFilters} />}
-      {tab === "routines" && <RoutineLibrary ownerId={ownerId} search={search} onSearch={setSearch} resourceFilters={resourceFilters} />}
-      {tab === "templates" && <Flex gap="2" wrap="wrap" align="center">
-        {resourceFilters}
-        <Button onClick={() => open()} disabled={locked}>New template</Button>
-        <Button variant="outline" asChild><RouterLink to="/imports?kind=session-templates">Import templates</RouterLink></Button>
-      </Flex>}
-      {tab === "templates" && editor && (
-        <TemplateForm key={editor.template?.id ?? "new"} template={editor.template} pending={change.isPending} error={failure}
-          onSave={(fields) => change.mutate({ action: "save", fields, template: editor.template })}
-          onCancel={() => { change.reset(); setEditor(undefined); }} />
+      <Text color="fg.muted">
+        Reusable building blocks for consistent programming and stable exercise history
+      </Text>
+      {tab === "exercises" && (
+        <ExerciseLibrary
+          ownerId={ownerId}
+          search={search}
+          onSearch={setSearch}
+          resourceFilters={resourceFilters}
+        />
       )}
-      {tab === "templates" && <Stack gap="3">
-      {templates.isPending && <Notice role="status">Loading templates…</Notice>}
-      {templates.isError && (
-        <Stack align="start">
-          <Notice role="alert">{errorMessage(templates.error, "Unable to load templates.")}</Notice>
-          <Button onClick={() => void templates.refetch()}>Retry</Button>
+      {tab === "routines" && (
+        <RoutineLibrary
+          ownerId={ownerId}
+          search={search}
+          onSearch={setSearch}
+          resourceFilters={resourceFilters}
+        />
+      )}
+      {tab === "templates" && (
+        <Flex gap="2" wrap="wrap" align="center">
+          {resourceFilters}
+          <Button onClick={() => open()} disabled={locked}>
+            New template
+          </Button>
+          <Button variant="outline" asChild>
+            <RouterLink to="/imports?kind=session-templates">Import templates</RouterLink>
+          </Button>
+        </Flex>
+      )}
+      {tab === "templates" && editor && (
+        <TemplateForm
+          key={editor.template?.id ?? "new"}
+          template={editor.template}
+          pending={change.isPending}
+          error={failure}
+          onSave={(fields) => change.mutate({ action: "save", fields, template: editor.template })}
+          onCancel={() => {
+            change.reset();
+            setEditor(undefined);
+          }}
+        />
+      )}
+      {tab === "templates" && (
+        <Stack gap="3">
+          {templates.isPending && <Notice role="status">Loading templates…</Notice>}
+          {templates.isError && (
+            <Stack align="start">
+              <Notice role="alert">
+                {errorMessage(templates.error, "Unable to load templates.")}
+              </Notice>
+              <Button onClick={() => void templates.refetch()}>Retry</Button>
+            </Stack>
+          )}
+          {removing && (
+            <Panel role="group" aria-label="Confirm template deletion" bg="orange.subtle">
+              <Text>
+                Delete {removing.name}? Assigned baselines and prescriptions will keep their saved
+                content.
+              </Text>
+              <Flex gap="2" wrap="wrap">
+                <Button
+                  colorPalette="red"
+                  loading={change.isPending}
+                  onClick={() => change.mutate({ action: "remove", id: removing.id })}
+                >
+                  Confirm deletion
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={change.isPending}
+                  onClick={() => {
+                    change.reset();
+                    setRemoving(undefined);
+                  }}
+                >
+                  Cancel deletion
+                </Button>
+              </Flex>
+            </Panel>
+          )}
+          {!editor && failure && <Notice role="alert">{failure}</Notice>}
+          {templates.isSuccess && (
+            <LibraryWorkspace
+              items={visible ?? []}
+              selected={selected}
+              onSelect={setSelectedId}
+              search={search}
+              onSearch={setSearch}
+              resource="templates"
+              onCreate={() => open()}
+              metadata={(template) =>
+                `${template.sessionType} · ${template.components.length} components`
+              }
+              detail={
+                selected &&
+                (() => {
+                  const template = selected;
+                  return (
+                    <>
+                      <Heading as="h2" size="md">
+                        {template.name}
+                      </Heading>
+                      <Flex wrap="wrap" gap="3">
+                        <Text textTransform="capitalize">{template.sessionType}</Text>
+                        {template.plannedIntensity && (
+                          <Text textTransform="capitalize">{template.plannedIntensity}</Text>
+                        )}
+                        {template.plannedDurationMin !== null && (
+                          <Text>{template.plannedDurationMin} min</Text>
+                        )}
+                        <Text>
+                          {template.components.length}{" "}
+                          {template.components.length === 1 ? "component" : "components"}
+                        </Text>
+                      </Flex>
+                      {template.externalId && (
+                        <Text fontSize="sm" color="fg.muted">
+                          Import ID <code>{template.externalId}</code>
+                        </Text>
+                      )}
+                      {template.description && (
+                        <Text whiteSpace="pre-wrap">{template.description}</Text>
+                      )}
+                      <Heading size="sm">Components</Heading>
+                      <Stack as="ol" gap="1">
+                        {template.components.map((component, index) => (
+                          <Text as="li" key={component.key ?? index}>
+                            {component.name}
+                          </Text>
+                        ))}
+                      </Stack>
+                      <Flex gap="2" wrap="wrap">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={locked}
+                          aria-label={`Edit ${template.name}`}
+                          onClick={() => open(template)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={locked}
+                          aria-label={`Duplicate ${template.name}`}
+                          onClick={() => change.mutate({ action: "duplicate", id: template.id })}
+                        >
+                          Duplicate
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={locked}
+                          aria-label={`Delete ${template.name}`}
+                          onClick={() => {
+                            change.reset();
+                            setRemoving(template);
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      </Flex>
+                    </>
+                  );
+                })()
+              }
+            />
+          )}
         </Stack>
       )}
-      {removing && (
-        <Panel role="group" aria-label="Confirm template deletion" bg="orange.subtle">
-          <Text>
-            Delete {removing.name}? Assigned baselines and prescriptions will keep their saved
-            content.
-          </Text>
-          <Flex gap="2" wrap="wrap">
-            <Button
-              colorPalette="red"
-              loading={change.isPending}
-              onClick={() => change.mutate({ action: "remove", id: removing.id })}
-            >
-              Confirm deletion
-            </Button>
-            <Button
-              variant="outline"
-              disabled={change.isPending}
-              onClick={() => {
-                change.reset();
-                setRemoving(undefined);
-              }}
-            >
-              Cancel deletion
-            </Button>
-          </Flex>
-        </Panel>
-      )}
-      {!editor && failure && <Notice role="alert">{failure}</Notice>}
-      {templates.isSuccess && <LibraryWorkspace items={visible ?? []} selected={selected} onSelect={setSelectedId} search={search} onSearch={setSearch} resource="templates" onCreate={() => open()} metadata={(template) => `${template.sessionType} · ${template.components.length} components`} detail={selected && (() => { const template = selected; return <>
-          <Heading as="h2" size="md">
-            {template.name}
-          </Heading>
-          <Flex wrap="wrap" gap="3">
-            <Text textTransform="capitalize">{template.sessionType}</Text>
-            {template.plannedIntensity && (
-              <Text textTransform="capitalize">{template.plannedIntensity}</Text>
-            )}
-            {template.plannedDurationMin !== null && <Text>{template.plannedDurationMin} min</Text>}
-            <Text>
-              {template.components.length}{" "}
-              {template.components.length === 1 ? "component" : "components"}
-            </Text>
-          </Flex>
-          {template.externalId && (
-            <Text fontSize="sm" color="fg.muted">
-              Import ID <code>{template.externalId}</code>
-            </Text>
-          )}
-          {template.description && <Text whiteSpace="pre-wrap">{template.description}</Text>}
-          <Heading size="sm">Components</Heading>
-          <Stack as="ol" gap="1">{template.components.map((component, index) => <Text as="li" key={component.key ?? index}>{component.name}</Text>)}</Stack>
-          <Flex gap="2" wrap="wrap">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={locked}
-              aria-label={`Edit ${template.name}`}
-              onClick={() => open(template)}
-            >
-              Edit
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={locked}
-              aria-label={`Duplicate ${template.name}`}
-              onClick={() => change.mutate({ action: "duplicate", id: template.id })}
-            >
-              Duplicate
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={locked}
-              aria-label={`Delete ${template.name}`}
-              onClick={() => {
-                change.reset();
-                setRemoving(template);
-              }}
-            >
-              Delete
-            </Button>
-          </Flex>
-        </>; })()} />}
-      </Stack>}
     </Stack>
   );
 };
 
-const RoutineLibrary = ({ ownerId, search, onSearch, resourceFilters }: { ownerId: string; search: string; onSearch: (value: string) => void; resourceFilters: ReactNode }) => {
+const RoutineLibrary = ({
+  ownerId,
+  search,
+  onSearch,
+  resourceFilters,
+}: {
+  ownerId: string;
+  search: string;
+  onSearch: (value: string) => void;
+  resourceFilters: ReactNode;
+}) => {
   const [selectedId, setSelectedId] = useState("");
   const [removing, setRemoving] = useState<string>();
   const [editor, setEditor] = useState<{ routine?: Routine }>();
@@ -224,8 +320,18 @@ const RoutineLibrary = ({ ownerId, search, onSearch, resourceFilters }: { ownerI
   const selected = visible?.find((item) => item.id === selectedId) ?? visible?.[0];
   return (
     <Stack gap="3">
-      <Flex gap="2" wrap="wrap" align="center">{resourceFilters}<Button onClick={() => setEditor({})}>New routine</Button></Flex>
-      {editor && <RoutineEditor key={editor.routine?.id ?? "new"} routine={editor.routine} ownerId={ownerId} close={() => setEditor(undefined)} />}
+      <Flex gap="2" wrap="wrap" align="center">
+        {resourceFilters}
+        <Button onClick={() => setEditor({})}>New routine</Button>
+      </Flex>
+      {editor && (
+        <RoutineEditor
+          key={editor.routine?.id ?? "new"}
+          routine={editor.routine}
+          ownerId={ownerId}
+          close={() => setEditor(undefined)}
+        />
+      )}
       {routines.isPending && <Notice role="status">Loading routines…</Notice>}
       {routines.isError && (
         <Stack align="start">
@@ -233,80 +339,148 @@ const RoutineLibrary = ({ ownerId, search, onSearch, resourceFilters }: { ownerI
           <Button onClick={() => void routines.refetch()}>Retry</Button>
         </Stack>
       )}
-      {routines.isSuccess && <LibraryWorkspace items={visible ?? []} selected={selected} onSelect={setSelectedId} search={search} onSearch={onSearch} resource="routines" onCreate={() => setEditor({})} metadata={(routine) => `${routine.components.length} components`} detail={selected && (() => { const routine = selected; return <>
-          <Heading as="h3" size="sm">
-            {routine.name}
-          </Heading>
-          <Button size="sm" variant="outline" alignSelf="start" onClick={() => setEditor({ routine })}>Edit {routine.name}</Button>
-          <Heading size="sm">Components</Heading>
-            <Stack as="ol" ps="5" gap="2">
-              {routine.components.map((component) => (
-                <Text as="li" key={component.key}>
-                  {component.name}
-                </Text>
-              ))}
-            </Stack>
-          {removing === routine.id ? (
-            <Stack align="start">
-              <Text>Delete {routine.name} from the Library?</Text>
-              {remove.isError && (
-                <Notice role="alert">
-                  {errorMessage(remove.error, "Unable to delete the routine.")}
-                </Notice>
-              )}
-              <Flex gap="2" wrap="wrap">
-                <Button
-                  size="sm"
-                  colorPalette="red"
-                  loading={remove.isPending}
-                  onClick={() => remove.mutate(routine.id)}
-                >
-                  Confirm deletion
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={remove.isPending}
-                  onClick={() => setRemoving(undefined)}
-                >
-                  Cancel
-                </Button>
-              </Flex>
-            </Stack>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              alignSelf="start"
-              disabled={remove.isPending}
-              aria-label={`Delete routine ${routine.name}`}
-              onClick={() => {
-                remove.reset();
-                setRemoving(routine.id);
-              }}
-            >
-              Delete
-            </Button>
-          )}
-        </>; })()} />}
+      {routines.isSuccess && (
+        <LibraryWorkspace
+          items={visible ?? []}
+          selected={selected}
+          onSelect={setSelectedId}
+          search={search}
+          onSearch={onSearch}
+          resource="routines"
+          onCreate={() => setEditor({})}
+          metadata={(routine) => `${routine.components.length} components`}
+          detail={
+            selected &&
+            (() => {
+              const routine = selected;
+              return (
+                <>
+                  <Heading as="h3" size="sm">
+                    {routine.name}
+                  </Heading>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    alignSelf="start"
+                    onClick={() => setEditor({ routine })}
+                  >
+                    Edit {routine.name}
+                  </Button>
+                  <Heading size="sm">Components</Heading>
+                  <Stack as="ol" ps="5" gap="2">
+                    {routine.components.map((component) => (
+                      <Text as="li" key={component.key}>
+                        {component.name}
+                      </Text>
+                    ))}
+                  </Stack>
+                  {removing === routine.id ? (
+                    <Stack align="start">
+                      <Text>Delete {routine.name} from the Library?</Text>
+                      {remove.isError && (
+                        <Notice role="alert">
+                          {errorMessage(remove.error, "Unable to delete the routine.")}
+                        </Notice>
+                      )}
+                      <Flex gap="2" wrap="wrap">
+                        <Button
+                          size="sm"
+                          colorPalette="red"
+                          loading={remove.isPending}
+                          onClick={() => remove.mutate(routine.id)}
+                        >
+                          Confirm deletion
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={remove.isPending}
+                          onClick={() => setRemoving(undefined)}
+                        >
+                          Cancel
+                        </Button>
+                      </Flex>
+                    </Stack>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      alignSelf="start"
+                      disabled={remove.isPending}
+                      aria-label={`Delete routine ${routine.name}`}
+                      onClick={() => {
+                        remove.reset();
+                        setRemoving(routine.id);
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
+                </>
+              );
+            })()
+          }
+        />
+      )}
     </Stack>
   );
 };
 
-function RoutineEditor({ routine, ownerId, close }: { routine?: Routine; ownerId: string; close: () => void }) {
+function RoutineEditor({
+  routine,
+  ownerId,
+  close,
+}: {
+  routine?: Routine;
+  ownerId: string;
+  close: () => void;
+}) {
   const [name, setName] = useState(routine?.name ?? "");
-  const [components, setComponents] = useState<ComponentDraft[]>(() => routine?.components.map((entry, index) => componentDraft(index, entry)) ?? []);
+  const [components, setComponents] = useState<ComponentDraft[]>(
+    () => routine?.components.map((entry, index) => componentDraft(index, entry)) ?? [],
+  );
   const next = useRef(components.length);
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: () => routine ? routinesApi.update(routine.id, name, components.map(componentPayload)) : routinesApi.create(name, components.map(componentPayload)),
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: routineKey(ownerId) }); close(); },
+    mutationFn: () =>
+      routine
+        ? routinesApi.update(routine.id, name, components.map(componentPayload))
+        : routinesApi.create(name, components.map(componentPayload)),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: routineKey(ownerId) });
+      close();
+    },
   });
-  return <Panel>
-    <Heading size="md">{routine ? "Edit routine" : "New routine"}</Heading>
-    <FormField>Routine name<Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></FormField>
-    <PrescriptionComponents components={components} change={setComponents} nextKey={() => next.current++} disabled={save.isPending} />
-    {save.isError && <Notice role="alert">{errorMessage(save.error, "Unable to save routine.")}</Notice>}
-    <Flex gap="2"><Button loading={save.isPending} disabled={!name.trim() || !components.length || components.some((entry) => !entry.name.trim())} onClick={() => save.mutate()}>Save routine</Button><Button variant="outline" disabled={save.isPending} onClick={close}>Cancel</Button></Flex>
-  </Panel>;
+  return (
+    <Panel>
+      <Heading size="md">{routine ? "Edit routine" : "New routine"}</Heading>
+      <FormField>
+        Routine name
+        <Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
+      </FormField>
+      <PrescriptionComponents
+        components={components}
+        change={setComponents}
+        nextKey={() => next.current++}
+        disabled={save.isPending}
+      />
+      {save.isError && (
+        <Notice role="alert">{errorMessage(save.error, "Unable to save routine.")}</Notice>
+      )}
+      <Flex gap="2">
+        <Button
+          loading={save.isPending}
+          disabled={
+            !name.trim() || !components.length || components.some((entry) => !entry.name.trim())
+          }
+          onClick={() => save.mutate()}
+        >
+          Save routine
+        </Button>
+        <Button variant="outline" disabled={save.isPending} onClick={close}>
+          Cancel
+        </Button>
+      </Flex>
+    </Panel>
+  );
 }

@@ -188,8 +188,13 @@ const targets = (value, label) => {
   const normalized = {};
   if (has(fields, "requiredMeasurements")) {
     const values = fields.requiredMeasurements;
-    if (!Array.isArray(values) || new Set(values).size !== values.length ||
-        !values.every((field) => ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"].includes(field))) {
+    if (
+      !Array.isArray(values) ||
+      new Set(values).size !== values.length ||
+      !values.every((field) =>
+        ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"].includes(field),
+      )
+    ) {
       fail(`${label} requiredMeasurements must contain unique supported measurement names.`);
     }
     normalized.requiredMeasurements = values;
@@ -425,11 +430,20 @@ const prescription = (value, index) => {
     sessionType: choice(fields.sessionType, sessionTypes, "session type"),
     description: text(fields.description ?? "", `${label} description`, 10000),
     notes: text(fields.notes ?? "", `${label} notes`, 10000),
-    ...(fields.requiredMeasurements !== undefined ? { requiredMeasurements: (() => {
-      const values = fields.requiredMeasurements;
-      if (!Array.isArray(values) || new Set(values).size !== values.length || !values.every(value => ["duration", "rpe"].includes(value))) fail(`${label} has invalid session measurement requirements.`);
-      return [...values].sort();
-    })() } : {}),
+    ...(fields.requiredMeasurements !== undefined
+      ? {
+          requiredMeasurements: (() => {
+            const values = fields.requiredMeasurements;
+            if (
+              !Array.isArray(values) ||
+              new Set(values).size !== values.length ||
+              !values.every((value) => ["duration", "rpe"].includes(value))
+            )
+              fail(`${label} has invalid session measurement requirements.`);
+            return [...values].sort();
+          })(),
+        }
+      : {}),
     plannedDurationMin,
     ...(plannedDurationMax != null ? { plannedDurationMax } : {}),
     ...(plannedRpeMin != null ? { plannedRpeMin } : {}),
@@ -466,7 +480,7 @@ const normalizeTemplates = (value, context) => {
         "sessionType",
         "description",
         "plannedDurationMin",
-      "requiredMeasurements",
+        "requiredMeasurements",
         "plannedDurationMax",
         "plannedRpeMin",
         "plannedRpeMax",

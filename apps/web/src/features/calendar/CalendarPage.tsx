@@ -82,25 +82,20 @@ const dayOptions = { month: "short", day: "numeric" } as const;
 const sessionStatuses = {
   upcoming: { label: "Upcoming", palette: "gray" },
   overdue: { label: "Overdue", palette: "red" },
-  active: { label: "In progress", palette: "teal" },
+  draft: { label: "Draft results", palette: "teal" },
   completed: { label: "Completed", palette: "green" },
   skipped: { label: "Skipped", palette: "orange" },
   rest: { label: "Rest", palette: "blue" },
 };
 type DisplayStatus = keyof typeof sessionStatuses;
 
-const displayStatus = (
-  session: CalendarSession,
-  ownerId: string,
-  loggingId?: string,
-): DisplayStatus => {
+const displayStatus = (session: CalendarSession, ownerId: string): DisplayStatus => {
   if (session.status !== "planned") return session.status;
   if (
-    session.id === loggingId ||
     hasTimerDraft(timerDraftKey(ownerId, session.id)) ||
     hasCompletionDraft(completionDraftKey(ownerId, session.id, session.revision), session)
   ) {
-    return "active";
+    return "draft";
   }
   return session.scheduledDate < todayInTimezone(session.timezone) ? "overdue" : "upcoming";
 };
@@ -141,7 +136,7 @@ const StatusBadge = ({ status, onCard = false }: { status: DisplayStatus; onCard
   return (
     <Badge
       colorPalette={palette}
-      variant={onCard ? "plain" : status === "active" ? "solid" : "subtle"}
+      variant={onCard ? "plain" : "subtle"}
       color={onCard ? "fg" : undefined}
       px={onCard ? "0" : undefined}
       my={onCard ? undefined : "auto"}
@@ -164,11 +159,11 @@ export const CalendarPage = () => {
 
 const Calendar = ({ ownerId }: { ownerId: string }) => {
   const [params, setParams] = useSearchParams();
-  const selectSession = (id?: string, log = false) => {
+  const selectSession = (id?: string, editResults = false) => {
     const next = new URLSearchParams(params);
     if (id) next.set("session", id);
     else next.delete("session");
-    if (id && log) next.set("log", "true");
+    if (id && editResults) next.set("log", "true");
     else next.delete("log");
     setParams(next, { replace: true });
   };
@@ -297,30 +292,42 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     tolerance: preferences.data?.calendarMacroTolerance ?? defaultCalendarMacroTolerance,
   };
   const selected = selectedCalendarSession(query.data?.sessions, params);
-  const loggingId = params.get("log") === "true" ? selected?.id : undefined;
-  const statusFor = (session: CalendarSession) => displayStatus(session, ownerId, loggingId);
+  const statusFor = (session: CalendarSession) => displayStatus(session, ownerId);
   const todaySessions = byDay.get(todayKey) ?? [];
   const leadSession =
-    todaySessions.find((session) => statusFor(session) === "active") ??
+    todaySessions.find((session) => statusFor(session) === "draft") ??
     todaySessions.find(({ status }) => status === "planned") ??
     todaySessions[0];
   const unresolved = (query.data?.sessions ?? []).filter(
     ({ status, scheduledDate, timezone }) =>
       status === "planned" && scheduledDate < todayInTimezone(timezone),
   );
-  const { sessions: periodSessions, plannedCount, restCount, moved } = scheduleSummary(query.data?.sessions ?? [], view === "month" ? dateKey(date).slice(0, 7) : undefined);
-  const periodProgramIds = Array.from(new Set([
-    ...periodSessions.flatMap(s => s.programId ? [s.programId] : []),
-    ...(query.data?.trainingWeeks ?? []).map(w => w.programId),
-  ]));
-  const programDetails = useQueries({ queries: periodProgramIds.map(id => ({
-    queryKey: programKeys.detail(ownerId, id),
-    queryFn: ({ signal }: { signal: AbortSignal }) => programsApi.get(id, signal),
-    retry: false,
-  })) });
-  const pendingPrograms = programDetails.flatMap(result =>
-    result.data?.pendingScheduleChanges ? [result.data] : []);
-  const selectedRevision = programDetails.find(p => p.data?.id === revisionProgramId)?.data;
+  const {
+    sessions: periodSessions,
+    plannedCount,
+    restCount,
+    moved,
+  } = scheduleSummary(
+    query.data?.sessions ?? [],
+    view === "month" ? dateKey(date).slice(0, 7) : undefined,
+  );
+  const periodProgramIds = Array.from(
+    new Set([
+      ...periodSessions.flatMap((s) => (s.programId ? [s.programId] : [])),
+      ...(query.data?.trainingWeeks ?? []).map((w) => w.programId),
+    ]),
+  );
+  const programDetails = useQueries({
+    queries: periodProgramIds.map((id) => ({
+      queryKey: programKeys.detail(ownerId, id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => programsApi.get(id, signal),
+      retry: false,
+    })),
+  });
+  const pendingPrograms = programDetails.flatMap((result) =>
+    result.data?.pendingScheduleChanges ? [result.data] : [],
+  );
+  const selectedRevision = programDetails.find((p) => p.data?.id === revisionProgramId)?.data;
   const navigate = (nextDate: Date, nextView: View) => {
     setCheckInDate(undefined);
     setWorkoutDate(undefined);
@@ -341,7 +348,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   return (
     <Stack gap={{ base: "4", md: "5" }}>
       <PageHeader title="Schedule" />
-      <Text color="fg.muted" mt="-3" aria-live="polite">{period} · Assign sessions, review changes, and protect recovery days</Text>
+      <Text color="fg.muted" mt="-3" aria-live="polite">
+        {period} · Assign sessions, review changes, and protect recovery days
+      </Text>
       {(targetProgramId ||
         targetsHidden ||
         nutrition.data?.days.some((day) => day.targetProgramId)) && (
@@ -401,8 +410,26 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               </Button>
             </Flex>
           )}
-          <Button size="sm" colorPalette="teal" onClick={event => { workoutTrigger.current = event.currentTarget; setWorkoutDate(dateKey(date)); }}>+ Add session</Button>
-          {view === "week" && <Button size="sm" variant="outline" aria-pressed={listView} onClick={() => setListView(v => !v)}>{listView ? "Week columns" : "List view"}</Button>}
+          <Button
+            size="sm"
+            colorPalette="teal"
+            onClick={(event) => {
+              workoutTrigger.current = event.currentTarget;
+              setWorkoutDate(dateKey(date));
+            }}
+          >
+            + Add session
+          </Button>
+          {view === "week" && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={listView}
+              onClick={() => setListView((v) => !v)}
+            >
+              {listView ? "Week columns" : "List view"}
+            </Button>
+          )}
         </Flex>
       </Box>
       {query.isPending && <Notice role="status">Loading scheduled sessions…</Notice>}
@@ -429,7 +456,17 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       )}
       <Panel as="section" gap="3" minW="0" aria-label="Scheduled sessions">
         <Grid
-          templateColumns={isMonth ? "repeat(7, minmax(0, 1fr))" : listView ? "minmax(0, 1fr)" : { base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))", xl: "repeat(7, minmax(0, 1fr))" }}
+          templateColumns={
+            isMonth
+              ? "repeat(7, minmax(0, 1fr))"
+              : listView
+                ? "minmax(0, 1fr)"
+                : {
+                    base: "minmax(0, 1fr)",
+                    md: "repeat(2, minmax(0, 1fr))",
+                    xl: "repeat(7, minmax(0, 1fr))",
+                  }
+          }
           gap={isMonth ? "1px" : "2"}
           bg={isMonth ? "border" : undefined}
           borderWidth={isMonth ? "1px" : undefined}
@@ -486,9 +523,18 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     fontWeight="bold"
                     aria-current={current ? "date" : undefined}
                   >
-                    {isMonth
-                      ? day.getUTCDate()
-                      : <Stack as="span" gap="0"><Text as="span" fontSize="xs" color="fg.muted" textTransform="uppercase">{formatDate(day, { weekday: "short" })}</Text><Text as="span" fontSize="xl">{day.getUTCDate()}</Text></Stack>}
+                    {isMonth ? (
+                      day.getUTCDate()
+                    ) : (
+                      <Stack as="span" gap="0">
+                        <Text as="span" fontSize="xs" color="fg.muted" textTransform="uppercase">
+                          {formatDate(day, { weekday: "short" })}
+                        </Text>
+                        <Text as="span" fontSize="xl">
+                          {day.getUTCDate()}
+                        </Text>
+                      </Stack>
+                    )}
                   </chakra.time>
                   {current && isMonth && (
                     <Badge colorPalette="teal" variant="solid" ms="auto">
@@ -505,8 +551,18 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   overflowY={!isMonth && !listView ? "auto" : undefined}
                   tabIndex={!isMonth && !listView ? 0 : undefined}
                   role={!isMonth && !listView ? "region" : undefined}
-                  aria-label={!isMonth && !listView ? `Sessions and details for ${fullDate(key)}` : undefined}
-                  css={!isMonth && !listView ? { "& > *": { flexShrink: 0 }, scrollbarWidth: "thin", overscrollBehaviorY: "contain" } : undefined}
+                  aria-label={
+                    !isMonth && !listView ? `Sessions and details for ${fullDate(key)}` : undefined
+                  }
+                  css={
+                    !isMonth && !listView
+                      ? {
+                          "& > *": { flexShrink: 0 },
+                          scrollbarWidth: "thin",
+                          overscrollBehaviorY: "contain",
+                        }
+                      : undefined
+                  }
                 >
                   {isMonth && <CalendarDayTotals sessions={sessions} compact />}
                   {!isMonth && query.isSuccess && sessions.length === 0 && (
@@ -537,16 +593,16 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   <Stack gap={isMonth ? "1" : "2"} mt="auto">
                     <Disclosure label="Daily details">
                       <Stack gap="3">
-                    <CalendarNutrition
-                      id={`calendar-nutrition-${key}`}
-                      day={nutritionByDate.get(key)}
-                      onOpen={openNutrition}
-                      compact={isMonth}
-                    />
-                    <Flex gap={isMonth ? "1" : "2"} wrap="wrap">
-                      {checkInButton(key, isMonth)}
-                      {logFoodButton(key, isMonth)}
-                    </Flex>
+                        <CalendarNutrition
+                          id={`calendar-nutrition-${key}`}
+                          day={nutritionByDate.get(key)}
+                          onOpen={openNutrition}
+                          compact={isMonth}
+                        />
+                        <Flex gap={isMonth ? "1" : "2"} wrap="wrap">
+                          {checkInButton(key, isMonth)}
+                          {logFoodButton(key, isMonth)}
+                        </Flex>
                       </Stack>
                     </Disclosure>
                     {addWorkoutButton(key, isMonth)}
@@ -556,146 +612,206 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             );
           })}
         </Grid>
-        <Text fontSize="xs" color="fg.muted">Select a session to inspect or reschedule it. Rest days remain explicit calendar items.</Text>
+        <Text fontSize="xs" color="fg.muted">
+          Select a session to inspect or reschedule it. Rest days remain explicit calendar items.
+        </Text>
       </Panel>
-      <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1.5fr) minmax(0, 1fr)" }} gap="4" alignItems="start">
+      <Grid
+        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1.5fr) minmax(0, 1fr)" }}
+        gap="4"
+        alignItems="start"
+      >
         <Panel as="section" gap="3">
-          <Text fontSize="xs" color="fg.muted" fontWeight="semibold" textTransform="uppercase">Schedule revisions</Text>
-          {programDetails.some(p => p.isPending) && <Notice role="status">Checking program changes…</Notice>}
-          {programDetails.some(p => p.isError) && <Notice role="alert">Some program changes could not be checked.</Notice>}
-          {pendingPrograms.length > 0 && <Heading as="h2" size="lg">{pendingPrograms.length} {pendingPrograms.length === 1 ? "program" : "programs"} with changes to review</Heading>}
-          {pendingPrograms.map(program => <Flex key={program.id} gap="3" justify="space-between" align="center" wrap="wrap">
-            <Text fontWeight="semibold">{program.name}</Text>
-            <Button size="sm" variant="outline" onClick={() => setRevisionProgramId(program.id)}>Review changes</Button>
-          </Flex>)}
-          {query.isSuccess && !pendingPrograms.length && !programDetails.some(p => p.isPending || p.isError) && <Text color="fg.muted">No pending program revisions in this period.</Text>}
-          {moved.map(session => <Flex key={session.id} borderTopWidth="1px" pt="3" align="center" justify="space-between" gap="2" wrap="wrap">
-            <Button size="sm" variant="plain" px="0" onClick={() => selectSession(session.id)}>{session.prescription.title}</Button>
-            <Text fontSize="sm" color="orange.fg">Moved · {fullDate(session.scheduledDate)} (already scheduled)</Text>
-          </Flex>)}
-        </Panel>
-        <Panel as="section" gap="3">
-          <Text fontSize="xs" color="fg.muted" fontWeight="semibold" textTransform="uppercase">{view === "week" ? "Week summary" : "Month summary"}</Text>
-          {query.isSuccess && <Heading as="h2" size="md">{plannedCount} planned {plannedCount === 1 ? "session" : "sessions"} · {restCount} rest {restCount === 1 ? "day" : "days"}</Heading>}
-          {query.data?.trainingWeeks?.map(w => <Text key={w.programId + "/" + w.startDate} color="fg.muted" fontSize="sm"><Link asChild><RouterLink to={`/programs/${w.programId}`}>{w.programName}</RouterLink></Link> · {w.blockName} · Week {w.week}</Text>)}
-          {pendingPrograms.length > 0 && <Button colorPalette="teal" alignSelf="start" onClick={() => setRevisionProgramId(pendingPrograms[0].id)}>Review schedule changes</Button>}
-          {view === "week" && query.data && <Disclosure label="Week compliance"><CalendarCompliance total={query.data.summary} week={start} /></Disclosure>}
-        </Panel>
-      </Grid>
-      {selectedRevision && <ScheduleRevisionReview key={selectedRevision.id} ownerId={ownerId} programId={selectedRevision.id} close={() => setRevisionProgramId(undefined)} />}
-      <Disclosure label="Workout logging and daily check-ins">
-      {query.isSuccess && start <= todayKey && todayKey <= end && (
-        <Panel as="section" gap="3">
-          <Flex justify="space-between" align="baseline" gap="2" wrap="wrap">
-            <Heading as="h2" size="md">
-              Today
+          <Text fontSize="xs" color="fg.muted" fontWeight="semibold" textTransform="uppercase">
+            Schedule revisions
+          </Text>
+          {programDetails.some((p) => p.isPending) && (
+            <Notice role="status">Checking program changes…</Notice>
+          )}
+          {programDetails.some((p) => p.isError) && (
+            <Notice role="alert">Some program changes could not be checked.</Notice>
+          )}
+          {pendingPrograms.length > 0 && (
+            <Heading as="h2" size="lg">
+              {pendingPrograms.length} {pendingPrograms.length === 1 ? "program" : "programs"} with
+              changes to review
             </Heading>
-            <Text fontSize="sm" color="fg.muted">
-              {fullDate(todayKey)}
-            </Text>
-          </Flex>
-          <PlannedRestLabel sessions={todaySessions} />
-          <CalendarDayTotals sessions={todaySessions} />
-          {leadSession ? (
+          )}
+          {pendingPrograms.map((program) => (
+            <Flex key={program.id} gap="3" justify="space-between" align="center" wrap="wrap">
+              <Text fontWeight="semibold">{program.name}</Text>
+              <Button size="sm" variant="outline" onClick={() => setRevisionProgramId(program.id)}>
+                Review changes
+              </Button>
+            </Flex>
+          ))}
+          {query.isSuccess &&
+            !pendingPrograms.length &&
+            !programDetails.some((p) => p.isPending || p.isError) && (
+              <Text color="fg.muted">No pending program revisions in this period.</Text>
+            )}
+          {moved.map((session) => (
             <Flex
+              key={session.id}
+              borderTopWidth="1px"
+              pt="3"
+              align="center"
               justify="space-between"
-              gap="3"
-              align={{ base: "start", sm: "center" }}
+              gap="2"
               wrap="wrap"
             >
-              <Stack gap="1">
-                <Flex align="center" gap="2" wrap="wrap">
-                  <Heading as="h3" size="lg">
-                    {leadSession.prescription.title}
-                  </Heading>
-                  <StatusBadge status={statusFor(leadSession)} />
-                  <OptionalLabel session={leadSession} />
-                </Flex>
-                <Text fontSize="sm" color="fg.muted">
-                  {[
-                    workoutTypes[leadSession.prescription.sessionType].label,
-                    ...(leadSession.status === "completed"
-                      ? actualSummary(leadSession)
-                      : [
-                          formatPlannedDuration(
-                            leadSession.prescription.plannedDurationMin,
-                            leadSession.prescription.plannedDurationMax,
-                          ),
-                          formatPlannedRpe(
-                            leadSession.prescription.plannedRpeMin,
-                            leadSession.prescription.plannedRpeMax,
-                          ) ?? leadSession.prescription.plannedIntensity,
-                        ]),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-              </Stack>
-              <Flex gap="2" wrap="wrap">
-                {leadSession.status === "planned" && (
-                  <Button size="sm" onClick={() => selectSession(leadSession.id, true)}>
-                    {statusFor(leadSession) === "active" ? "Resume log" : "Log workout"}
-                  </Button>
-                )}
+              <Button size="sm" variant="plain" px="0" onClick={() => selectSession(session.id)}>
+                {session.prescription.title}
+              </Button>
+              <Text fontSize="sm" color="orange.fg">
+                Moved · {fullDate(session.scheduledDate)} (already scheduled)
+              </Text>
+            </Flex>
+          ))}
+        </Panel>
+        <Panel as="section" gap="3">
+          <Text fontSize="xs" color="fg.muted" fontWeight="semibold" textTransform="uppercase">
+            {view === "week" ? "Week summary" : "Month summary"}
+          </Text>
+          {query.isSuccess && (
+            <Heading as="h2" size="md">
+              {plannedCount} planned {plannedCount === 1 ? "session" : "sessions"} · {restCount}{" "}
+              rest {restCount === 1 ? "day" : "days"}
+            </Heading>
+          )}
+          {query.data?.trainingWeeks?.map((w) => (
+            <Text key={w.programId + "/" + w.startDate} color="fg.muted" fontSize="sm">
+              <Link asChild>
+                <RouterLink to={`/programs/${w.programId}`}>{w.programName}</RouterLink>
+              </Link>{" "}
+              · {w.blockName} · Week {w.week}
+            </Text>
+          ))}
+          {pendingPrograms.length > 0 && (
+            <Button
+              colorPalette="teal"
+              alignSelf="start"
+              onClick={() => setRevisionProgramId(pendingPrograms[0].id)}
+            >
+              Review schedule changes
+            </Button>
+          )}
+          {view === "week" && query.data && (
+            <Disclosure label="Week compliance">
+              <CalendarCompliance total={query.data.summary} week={start} />
+            </Disclosure>
+          )}
+        </Panel>
+      </Grid>
+      {selectedRevision && (
+        <ScheduleRevisionReview
+          key={selectedRevision.id}
+          ownerId={ownerId}
+          programId={selectedRevision.id}
+          close={() => setRevisionProgramId(undefined)}
+        />
+      )}
+      <Disclosure label="Daily check-ins and workout records">
+        {query.isSuccess && start <= todayKey && todayKey <= end && (
+          <Panel as="section" gap="3">
+            <Flex justify="space-between" align="baseline" gap="2" wrap="wrap">
+              <Heading as="h2" size="md">
+                Today
+              </Heading>
+              <Text fontSize="sm" color="fg.muted">
+                {fullDate(todayKey)}
+              </Text>
+            </Flex>
+            <PlannedRestLabel sessions={todaySessions} />
+            <CalendarDayTotals sessions={todaySessions} />
+            {leadSession ? (
+              <Flex
+                justify="space-between"
+                gap="3"
+                align={{ base: "start", sm: "center" }}
+                wrap="wrap"
+              >
+                <Stack gap="1">
+                  <Flex align="center" gap="2" wrap="wrap">
+                    <Heading as="h3" size="lg">
+                      {leadSession.prescription.title}
+                    </Heading>
+                    <StatusBadge status={statusFor(leadSession)} />
+                    <OptionalLabel session={leadSession} />
+                  </Flex>
+                  <Text fontSize="sm" color="fg.muted">
+                    {[
+                      workoutTypes[leadSession.prescription.sessionType].label,
+                      ...(leadSession.status === "completed"
+                        ? actualSummary(leadSession)
+                        : [
+                            formatPlannedDuration(
+                              leadSession.prescription.plannedDurationMin,
+                              leadSession.prescription.plannedDurationMax,
+                            ),
+                            formatPlannedRpe(
+                              leadSession.prescription.plannedRpeMin,
+                              leadSession.prescription.plannedRpeMax,
+                            ) ?? leadSession.prescription.plannedIntensity,
+                          ]),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                </Stack>
                 <Button size="sm" variant="outline" onClick={() => selectSession(leadSession.id)}>
                   View workout
                 </Button>
               </Flex>
+            ) : (
+              <Text color="fg.muted">No workouts scheduled today.</Text>
+            )}
+            {todaySessions.length > 1 && (
+              <Disclosure label={`Other workouts today (${todaySessions.length - 1})`}>
+                <SessionButtons
+                  sessions={todaySessions.filter(({ id }) => id !== leadSession?.id)}
+                  select={selectSession}
+                  statusFor={statusFor}
+                />
+              </Disclosure>
+            )}
+            <CalendarNutrition
+              id="calendar-nutrition-today"
+              day={nutritionByDate.get(todayKey)}
+              onOpen={openNutrition}
+            />
+            <Flex gap="2" wrap="wrap">
+              {checkInButton(todayKey)}
+              {logFoodButton(todayKey, undefined, true)}
+              {!leadSession && addWorkoutButton(todayKey)}
             </Flex>
-          ) : (
-            <Text color="fg.muted">No workouts scheduled today.</Text>
-          )}
-          {todaySessions.length > 1 && (
-            <Disclosure label={`Other workouts today (${todaySessions.length - 1})`}>
-              <SessionButtons
-                sessions={todaySessions.filter(({ id }) => id !== leadSession?.id)}
-                select={selectSession}
-                statusFor={statusFor}
-              />
+          </Panel>
+        )}
+        {unresolved.length > 0 && (
+          <Panel py="3">
+            <Disclosure label={`Past workouts to resolve (${unresolved.length})`}>
+              <Stack gap="2">
+                {unresolved.map((session) => (
+                  <Flex key={session.id} gap="2" justify="space-between" align="center" wrap="wrap">
+                    <Stack gap="0">
+                      <Flex align="baseline" gap="2" wrap="wrap">
+                        <Text fontWeight="semibold">{session.prescription.title}</Text>
+                        <StatusBadge status={statusFor(session)} />
+                        <OptionalLabel session={session} />
+                      </Flex>
+                      <Text fontSize="sm" color="fg.muted">
+                        {fullDate(session.scheduledDate)}
+                      </Text>
+                    </Stack>
+                    <Button size="sm" variant="outline" onClick={() => selectSession(session.id)}>
+                      Review workout
+                    </Button>
+                  </Flex>
+                ))}
+              </Stack>
             </Disclosure>
-          )}
-          <CalendarNutrition
-            id="calendar-nutrition-today"
-            day={nutritionByDate.get(todayKey)}
-            onOpen={openNutrition}
-          />
-          <Flex gap="2" wrap="wrap">
-            {checkInButton(todayKey)}
-            {logFoodButton(todayKey, undefined, true)}
-            {!leadSession && addWorkoutButton(todayKey)}
-          </Flex>
-        </Panel>
-      )}
-      {unresolved.length > 0 && (
-        <Panel py="3">
-          <Disclosure label={`Past workouts to resolve (${unresolved.length})`}>
-            <Stack gap="2">
-              {unresolved.map((session) => (
-                <Flex key={session.id} gap="2" justify="space-between" align="center" wrap="wrap">
-                  <Stack gap="0">
-                    <Flex align="baseline" gap="2" wrap="wrap">
-                      <Text fontWeight="semibold">{session.prescription.title}</Text>
-                      <StatusBadge status={statusFor(session)} />
-                      <OptionalLabel session={session} />
-                    </Flex>
-                    <Text fontSize="sm" color="fg.muted">
-                      {fullDate(session.scheduledDate)}
-                    </Text>
-                  </Stack>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => selectSession(session.id)}
-                  >
-                    Review workout
-                  </Button>
-                </Flex>
-              ))}
-            </Stack>
-          </Disclosure>
-        </Panel>
-      )}
-
+          </Panel>
+        )}
       </Disclosure>
       {nutritionDetails && (nutritionDetails.quickLog || nutritionDetailDay) && (
         <CalendarNutritionDialog
@@ -747,9 +863,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
         <SessionDetail
           key={selected.id}
           session={selected}
-          startLogging={loggingId === selected.id}
+          editResults={params.get("log") === "true"}
           status={statusFor(selected)}
-          onLoggingChange={(logging) => selectSession(selected.id, logging)}
+          onEditResultsChange={(editing) => selectSession(selected.id, editing)}
           ownerId={ownerId}
           close={() => selectSession(undefined)}
           onMoved={(date) => navigate(new Date(date + "T00:00:00Z"), view)}
@@ -795,29 +911,90 @@ const SessionButtons = ({
     const status = statusFor(session);
     const rest = status === "rest" || sessionType === "rest";
     return (
-      <Button key={session.id} variant="plain" color="fg" bg="bg.inset" borderRadius="lg"
-        borderWidth="1px" borderColor="transparent" _hover={{ borderColor: "teal.muted" }}
-        display="flex" flexDir="column" alignItems="stretch" textAlign="start" h="auto"
-        minH={compact ? "0" : "6.5rem"} minW="0" w="full" gap="1" px={compact ? "1.5" : "2.5"} py={compact ? "1" : "3"}
-        onClick={() => select(session.id)} aria-label={`${title} · ${type.label} · ${sessionStatuses[status].label}`}>
-        <Text as="span" color={rest ? "orange.fg" : `${type.palette}.fg`} fontSize="xs" fontWeight="bold" textTransform="uppercase" whiteSpace="normal">{rest ? "Recovery" : type.label}</Text>
-        <Text as="span" fontSize={compact ? "xs" : "sm"} fontWeight="semibold" whiteSpace="normal" overflowWrap="anywhere">{rest ? title || "Rest day" : title}</Text>
-        {rest ? <Text as="span" fontSize="xs" color="fg.muted">Rest day</Text> : <>
-          {planned && <Text as="span" fontSize="xs" fontWeight="normal" color="fg.muted" whiteSpace="normal">{planned}{status === "completed" ? " planned" : ""}</Text>}
-          {status === "completed" && <Text as="span" fontSize="xs" fontWeight="normal" color="fg.muted" whiteSpace="normal">Actual: {actualSummary(session, compact).join(" · ")}</Text>}
-          {status !== "upcoming" && <StatusBadge status={status} onCard />}
-          <OptionalLabel session={session} />
-        </>}
+      <Button
+        key={session.id}
+        variant="plain"
+        color="fg"
+        bg="bg.inset"
+        borderRadius="lg"
+        borderWidth="1px"
+        borderColor="transparent"
+        _hover={{ borderColor: "teal.muted" }}
+        display="flex"
+        flexDir="column"
+        alignItems="stretch"
+        textAlign="start"
+        h="auto"
+        minH={compact ? "0" : "6.5rem"}
+        minW="0"
+        w="full"
+        gap="1"
+        px={compact ? "1.5" : "2.5"}
+        py={compact ? "1" : "3"}
+        onClick={() => select(session.id)}
+        aria-label={`${title} · ${type.label} · ${sessionStatuses[status].label}`}
+      >
+        <Text
+          as="span"
+          color={rest ? "orange.fg" : `${type.palette}.fg`}
+          fontSize="xs"
+          fontWeight="bold"
+          textTransform="uppercase"
+          whiteSpace="normal"
+        >
+          {rest ? "Recovery" : type.label}
+        </Text>
+        <Text
+          as="span"
+          fontSize={compact ? "xs" : "sm"}
+          fontWeight="semibold"
+          whiteSpace="normal"
+          overflowWrap="anywhere"
+        >
+          {rest ? title || "Rest day" : title}
+        </Text>
+        {rest ? (
+          <Text as="span" fontSize="xs" color="fg.muted">
+            Rest day
+          </Text>
+        ) : (
+          <>
+            {planned && (
+              <Text
+                as="span"
+                fontSize="xs"
+                fontWeight="normal"
+                color="fg.muted"
+                whiteSpace="normal"
+              >
+                {planned}
+                {status === "completed" ? " planned" : ""}
+              </Text>
+            )}
+            {status === "completed" && (
+              <Text
+                as="span"
+                fontSize="xs"
+                fontWeight="normal"
+                color="fg.muted"
+                whiteSpace="normal"
+              >
+                Actual: {actualSummary(session, compact).join(" · ")}
+              </Text>
+            )}
+            {status !== "upcoming" && <StatusBadge status={status} onCard />}
+            <OptionalLabel session={session} />
+          </>
+        )}
       </Button>
     );
   });
 
-
 const SessionDetail = ({
   session,
-  startLogging,
+  editResults,
   status,
-  onLoggingChange,
+  onEditResultsChange,
   ownerId,
   close,
   onMoved,
@@ -825,9 +1002,9 @@ const SessionDetail = ({
   reload,
 }: {
   session: CalendarSession;
-  startLogging: boolean;
+  editResults: boolean;
   status: DisplayStatus;
-  onLoggingChange: (logging: boolean) => void;
+  onEditResultsChange: (editing: boolean) => void;
   ownerId: string;
   close: () => void;
   onMoved: (date: string) => void;
@@ -842,7 +1019,7 @@ const SessionDetail = ({
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const past = session.scheduledDate < todayInTimezone(session.timezone);
   const [completionRevision, setCompletionRevision] = useState<string | undefined>(() =>
-    startLogging && session.status !== "rest" ? session.revision : undefined,
+    editResults && session.status !== "rest" ? session.revision : undefined,
   );
   const queryClient = useQueryClient();
   const sync = () =>
@@ -859,7 +1036,7 @@ const SessionDetail = ({
     mutationFn: ({ revision, execution }: { revision: string; execution: SessionExecution }) =>
       schedulingApi.execute(session.id, revision, execution),
     onSuccess: async (state, { revision, execution }) => {
-      if (execution.action === "complete" || execution.action === "edit-completion") {
+      if (execution.action === "complete") {
         clearTimerDraft(timerKey);
       }
       clearCompletionDraft(completionDraftKey(ownerId, session.id, completionRevision ?? revision));
@@ -887,7 +1064,7 @@ const SessionDetail = ({
     execute.reset();
     reloadSession.reset();
     setCompletionRevision(session.revision);
-    onLoggingChange(true);
+    onEditResultsChange(true);
   };
   const move = useMutation({
     mutationFn: (date: string) => schedulingApi.reschedule(session, date),
@@ -985,7 +1162,7 @@ const SessionDetail = ({
                     : screen === "completion"
                       ? session.status === "completed"
                         ? "Edit completion details"
-                        : "Log workout"
+                        : "Record completed workout"
                       : prescription.title}
                 </Dialog.Title>
                 {screen !== "overview" && (
@@ -1095,7 +1272,7 @@ const SessionDetail = ({
                       key={completionRevision}
                       session={session}
                       draftKey={completionDraftKey(ownerId, session.id, completionRevision)}
-                      timerKey={timerKey}
+                      legacyTimerKey={session.status === "completed" ? undefined : timerKey}
                       pending={busy}
                       canSave={!executionConflict}
                       save={({ componentResults, ...completion }) => {
@@ -1109,12 +1286,11 @@ const SessionDetail = ({
                           },
                         });
                       }}
-                      skip={session.status === "planned" ? () => toggleStatus("skip") : undefined}
                       cancel={() => {
                         execute.reset();
                         reloadSession.reset();
                         setCompletionRevision(undefined);
-                        onLoggingChange(false);
+                        onEditResultsChange(false);
                       }}
                     />
                   </>
@@ -1150,7 +1326,10 @@ const SessionDetail = ({
                       </>
                     )}
                     <Stack gap="2">
-                      <Text fontSize="xs" color="fg.muted">Changes here affect this scheduled occurrence, not its source program or template.</Text>
+                      <Text fontSize="xs" color="fg.muted">
+                        Changes here affect this scheduled occurrence, not its source program or
+                        template.
+                      </Text>
                       <Heading as="h3" size="sm">
                         Workout prescription
                       </Heading>
@@ -1171,6 +1350,11 @@ const SessionDetail = ({
                       </Text>
                       <PrescriptionSnapshot prescription={prescription} compact />
                     </Stack>
+                    {session.status === "planned" && (
+                      <Text fontSize="sm" color="fg.muted">
+                        Use the Paideuo Android app for live timing and workout logging.
+                      </Text>
+                    )}
                   </>
                 )}
               </Stack>
@@ -1187,10 +1371,15 @@ const SessionDetail = ({
               >
                 {session.status !== "rest" &&
                   (session.status === "planned" || session.status === "skipped") && (
-                    <Button variant="ghost" size="sm" disabled={busy || executionConflict} onClick={openCompletion}>
-                      {status === "active" || hasTimerDraft(timerKey)
-                        ? "Resume log"
-                        : "Log workout (manual)"}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy || executionConflict}
+                      onClick={openCompletion}
+                    >
+                      {status === "draft" || hasTimerDraft(timerKey)
+                        ? "Review draft results"
+                        : "Record completed workout"}
                     </Button>
                   )}
                 {session.status === "skipped" && !past && (
@@ -1210,10 +1399,27 @@ const SessionDetail = ({
                     Edit completion details
                   </Button>
                 )}
-                {session.status === "planned" && <>
-                  <Button colorPalette="teal" disabled={busy || executionConflict} onClick={() => { move.reset(); setMoveDate(session.scheduledDate); }}>Reschedule</Button>
-                  <Button variant="outline" disabled={busy || executionConflict} onClick={() => setEditing(session)}>Edit session</Button>
-                </>}
+                {session.status === "planned" && (
+                  <>
+                    <Button
+                      colorPalette="teal"
+                      disabled={busy || executionConflict}
+                      onClick={() => {
+                        move.reset();
+                        setMoveDate(session.scheduledDate);
+                      }}
+                    >
+                      Reschedule
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={busy || executionConflict}
+                      onClick={() => setEditing(session)}
+                    >
+                      Edit session
+                    </Button>
+                  </>
+                )}
                 <Menu.Root positioning={{ placement: "top-end", strategy: "fixed" }}>
                   <Menu.Trigger asChild>
                     <Button ref={actionsTrigger} variant="ghost" disabled={busy}>

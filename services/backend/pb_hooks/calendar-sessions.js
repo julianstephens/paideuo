@@ -25,7 +25,8 @@ const ownSession = (db, id, owner) => {
 const completionData = (record) => {
   if (!record) return null;
   const aerobicMeasurements = JSON.parse(record.getString("aerobic_measurements") || "[]") ?? [];
-  const unavailableMeasurements = JSON.parse(record.getString("unavailable_measurements") || "[]") ?? [];
+  const unavailableMeasurements =
+    JSON.parse(record.getString("unavailable_measurements") || "[]") ?? [];
   const timing = JSON.parse(record.getString("timing") || "null");
   const { timingData } = require(__hooks + "/workout-timing.js");
   return {
@@ -66,7 +67,10 @@ const state = (row, completion, status = row.getString("status"), componentResul
   completion,
   componentResults,
   measurementCompleteness: require(__hooks + "/measurement-completeness.cjs").evaluateCompleteness({
-    prescription: JSON.parse(row.getString("prescription_snapshot") || "{}"), status, completion, componentResults,
+    prescription: JSON.parse(row.getString("prescription_snapshot") || "{}"),
+    status,
+    completion,
+    componentResults,
   }),
   revision: $security.sha256(
     JSON.stringify([
@@ -78,8 +82,20 @@ const state = (row, completion, status = row.getString("status"), componentResul
       completion?.aerobicMeasurements || completion?.unavailableMeasurements
         ? {
             ...completion,
-            ...(completion.aerobicMeasurements ? { aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(completion.aerobicMeasurements) } : {}),
-            ...(completion.unavailableMeasurements ? { unavailableMeasurements: require(__hooks + "/schedule-revisions.js").serialize(completion.unavailableMeasurements) } : {}),
+            ...(completion.aerobicMeasurements
+              ? {
+                  aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
+                    completion.aerobicMeasurements,
+                  ),
+                }
+              : {}),
+            ...(completion.unavailableMeasurements
+              ? {
+                  unavailableMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
+                    completion.unavailableMeasurements,
+                  ),
+                }
+              : {}),
           }
         : completion,
       componentResults.some(({ strengthSets }) => strengthSets?.length)

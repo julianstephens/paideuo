@@ -1,7 +1,6 @@
 const paths = {
   brand: "M3 17 9 7h4l-6 10zm9 0 6-10h3l-6 10z",
-  overview:
-    "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
+  overview: "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
   calendar:
     "M8 3v4m8-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2 9h2m4 0h2m-8 3h2",
   plan: "M4 7h16M4 12h16M4 17h16M7 7h6m-2 5h6m-9 5h5",

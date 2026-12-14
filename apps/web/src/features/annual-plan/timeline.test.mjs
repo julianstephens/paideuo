@@ -18,8 +18,14 @@ test("structure counts overlapping programs separately and excludes outside-year
   const week = (id, start, end, recovery = false) => ({ id, start, end, recovery });
   const block = (id, weeks) => ({ id, start: "2025-12-29", end: "2026-01-11", weeks });
   const program = (id, blocks) => ({ id, start: "2025-12-29", end: "2026-01-11", blocks });
-  const a = program("a", [block("a1", [week("w1", "2025-12-29", "2026-01-04", true), week("w2", "2026-01-05", "2026-01-11"), week("old", "2025-12-22", "2025-12-28")])]);
+  const a = program("a", [
+    block("a1", [
+      week("w1", "2025-12-29", "2026-01-04", true),
+      week("w2", "2026-01-05", "2026-01-11"),
+      week("old", "2025-12-22", "2025-12-28"),
+    ]),
+  ]);
   const b = program("b", [block("b1", [week("w3", "2025-12-29", "2026-01-04")])]);
-  assert.deepEqual(plannedStructure([a,b], 2026), { blocks: 2, weeks: 3, recoveryWeeks: 1 });
+  assert.deepEqual(plannedStructure([a, b], 2026), { blocks: 2, weeks: 3, recoveryWeeks: 1 });
   assert.deepEqual(plannedStructure([], 2026), { blocks: 0, weeks: 0, recoveryWeeks: 0 });
 });

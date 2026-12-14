@@ -1,7 +1,5 @@
 import { useState } from "react";
-import {
-  Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text,
-} from "@chakra-ui/react";
+import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router";
 import { Notice, PageHeader, Panel } from "../../components/ui";
@@ -25,12 +23,28 @@ const restDayLabel = (date: string) =>
 const hours = (minutes: number) =>
   new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(minutes / 60) + " h";
 
-const Status = ({ children, color = "gray" }: {
-  children: string; color?: "gray" | "teal" | "orange" | "green" | "blue";
-}) => <Badge colorPalette={color} variant="subtle">{children}</Badge>;
+const Status = ({
+  children,
+  color = "gray",
+}: {
+  children: string;
+  color?: "gray" | "teal" | "orange" | "green" | "blue";
+}) => (
+  <Badge colorPalette={color} variant="subtle">
+    {children}
+  </Badge>
+);
 
-const Metric = ({ label, value, detail, color = "teal.fg" }: {
-  label: string; value: string; detail: string; color?: string;
+const Metric = ({
+  label,
+  value,
+  detail,
+  color = "teal.fg",
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  color?: string;
 }) => (
   <Panel as="section" gap="1" minH="8rem">
     <Text fontSize="xs" fontWeight="bold" letterSpacing="wide" color="fg.muted">
@@ -39,15 +53,27 @@ const Metric = ({ label, value, detail, color = "teal.fg" }: {
     <Heading as="h2" size="2xl" fontWeight="bold" color={color}>
       {value}
     </Heading>
-    <Text color="fg.muted" fontSize="sm">{detail}</Text>
+    <Text color="fg.muted" fontSize="sm">
+      {detail}
+    </Text>
   </Panel>
 );
 
-const Action = ({ href, children, primary = false }: {
-  href: string; children: string; primary?: boolean;
+const Action = ({
+  href,
+  children,
+  primary = false,
+}: {
+  href: string;
+  children: string;
+  primary?: boolean;
 }) => (
-  <Button asChild size="sm" colorPalette={primary ? "teal" : "gray"}
-    variant={primary ? "solid" : "outline"}>
+  <Button
+    asChild
+    size="sm"
+    colorPalette={primary ? "teal" : "gray"}
+    variant={primary ? "solid" : "outline"}
+  >
     <RouterLink to={href}>{children}</RouterLink>
   </Button>
 );
@@ -74,8 +100,9 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     queryFn: ({ signal }) => programsApi.list(signal),
     retry: false,
   });
-  const active = programs.data?.find(p => p.status === "active" && p.scheduled) ??
-    programs.data?.find(p => p.status === "active");
+  const active =
+    programs.data?.find((p) => p.status === "active" && p.scheduled) ??
+    programs.data?.find((p) => p.status === "active");
   const activeId = active?.id ?? "";
 
   const annual = useQuery({
@@ -102,27 +129,32 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     retry: false,
   });
 
-  const block = selectCurrentBlock(
-    programs.data ?? [], annual.data?.programs ?? [], today,
-  );
+  const block = selectCurrentBlock(programs.data ?? [], annual.data?.programs ?? [], today);
   const weeklySessions = (calendar.data?.sessions ?? []).filter(
-    session => start <= session.scheduledDate && session.scheduledDate <= end,
+    (session) => start <= session.scheduledDate && session.scheduledDate <= end,
   );
   const nextSessions = (calendar.data?.sessions ?? [])
-    .filter(s => s.scheduledDate >= today && (s.status === "planned" || s.status === "rest"))
-    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) ||
-      a.prescription.title.localeCompare(b.prescription.title))
+    .filter((s) => s.scheduledDate >= today && (s.status === "planned" || s.status === "rest"))
+    .sort(
+      (a, b) =>
+        a.scheduledDate.localeCompare(b.scheduledDate) ||
+        a.prescription.title.localeCompare(b.prescription.title),
+    )
     .slice(0, 5);
   const stats = summarizeWeek(weeklySessions, start, end, today);
   const nextRest = nextRestDay(calendar.data?.sessions ?? [], today);
   const feed = attentionFeed({
-    scope: programs.isSuccess ? { status: "ready", programId: activeId || null } :
-      { status: programs.isError ? "error" : "loading" },
-    calendar: attentionCalendar.isSuccess ? { status: "ready", sessions: attentionCalendar.data } :
-      { status: attentionCalendar.isError ? "error" : "loading" },
-    revisions: !activeId ? { status: "ready", pending: false } :
-      program.isSuccess ? { status: "ready", pending: program.data.pendingScheduleChanges } :
-      { status: program.isError ? "error" : "loading" },
+    scope: programs.isSuccess
+      ? { status: "ready", programId: activeId || null }
+      : { status: programs.isError ? "error" : "loading" },
+    calendar: attentionCalendar.isSuccess
+      ? { status: "ready", sessions: attentionCalendar.data }
+      : { status: attentionCalendar.isError ? "error" : "loading" },
+    revisions: !activeId
+      ? { status: "ready", pending: false }
+      : program.isSuccess
+        ? { status: "ready", pending: program.data.pendingScheduleChanges }
+        : { status: program.isError ? "error" : "loading" },
     now: new Date(),
   });
   const weekPosition = block?.weekPosition ?? null;
@@ -136,9 +168,14 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap={{ base: "4", md: "6" }}>
-      <PageHeader title="Planning overview" action={
-        <Action href="/programs" primary>Manage programs</Action>
-      } />
+      <PageHeader
+        title="Planning overview"
+        action={
+          <Action href="/programs" primary>
+            Manage programs
+          </Action>
+        }
+      />
       <Text color="fg.muted" mt="-3">
         {dateLabel(today)} · Week of {dateLabel(start)} – {dateLabel(end)}
       </Text>
@@ -146,57 +183,97 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
       {programs.isError && (
         <Panel align="start" gap="3">
           <Notice role="alert">{errorMessage(programs.error, "Unable to load programs.")}</Notice>
-          <Button size="sm" onClick={() => void programs.refetch()}>Retry programs</Button>
+          <Button size="sm" onClick={() => void programs.refetch()}>
+            Retry programs
+          </Button>
         </Panel>
       )}
       {calendar.isError && (
         <Panel align="start" gap="3">
-          <Notice role="alert">{errorMessage(calendar.error, "Unable to load scheduled workouts.")}</Notice>
-          <Button size="sm" onClick={() => void calendar.refetch()}>Retry schedule</Button>
+          <Notice role="alert">
+            {errorMessage(calendar.error, "Unable to load scheduled workouts.")}
+          </Notice>
+          <Button size="sm" onClick={() => void calendar.refetch()}>
+            Retry schedule
+          </Button>
         </Panel>
       )}
       {!missing && !busy && !active && (
         <Panel gap="3" align="start">
-          <Heading as="h2" size="lg">No active training program</Heading>
+          <Heading as="h2" size="lg">
+            No active training program
+          </Heading>
           <Text color="fg.muted">
             Create or activate a program to connect your training blocks with upcoming sessions.
             Your calendar remains accessible even without an active program.
           </Text>
           <Flex gap="2" wrap="wrap">
-            <Action href="/programs" primary>Open programs</Action>
+            <Action href="/programs" primary>
+              Open programs
+            </Action>
             <Action href="/annual-plan">View annual plan</Action>
           </Flex>
         </Panel>
       )}
 
       {calendar.data && (
-        <Grid templateColumns={{ base: "1fr", sm: "repeat(2, minmax(0, 1fr))",
-          xl: "repeat(4, minmax(0, 1fr))" }} gap="3">
-          <Metric label="Current Week" value={`${stats.completed} / ${stats.required}`}
-            detail={block
-              ? `Sessions completed · week ${block.weekPosition ?? "—"} of ${block.totalWeeks}`
-              : `${stats.completed} required sessions completed this week`} />
-          <Metric label="Adherence"
-            value={stats.resolvedAdherence === null
-              ? "—" : `${Math.round(stats.resolvedAdherence * 100)}%`}
+        <Grid
+          templateColumns={{
+            base: "1fr",
+            sm: "repeat(2, minmax(0, 1fr))",
+            xl: "repeat(4, minmax(0, 1fr))",
+          }}
+          gap="3"
+        >
+          <Metric
+            label="Current Week"
+            value={`${stats.completed} / ${stats.required}`}
+            detail={
+              block
+                ? `Sessions completed · week ${block.weekPosition ?? "—"} of ${block.totalWeeks}`
+                : `${stats.completed} required sessions completed this week`
+            }
+          />
+          <Metric
+            label="Adherence"
+            value={
+              stats.resolvedAdherence === null
+                ? "—"
+                : `${Math.round(stats.resolvedAdherence * 100)}%`
+            }
             detail="Completed of overdue or resolved required workouts; upcoming excluded"
-            color="blue.300" />
-          <Metric label="Training Load"
+            color="blue.300"
+          />
+          <Metric
+            label="Training Load"
             value={stats.specifiedDurations ? hours(stats.plannedMinutes) : "—"}
-            detail={stats.plannedWorkouts === 0 ? "No workouts scheduled"
-              : stats.specifiedDurations === stats.plannedWorkouts
-                ? "Planned this week"
-                : `Planned this week · ${stats.specifiedDurations}/${stats.plannedWorkouts} durations known`}
-            color="fg" />
-          <Metric label="Next Rest Day" value={nextRest ? restDayLabel(nextRest) : "—"}
-            detail={nextRest ? `Dedicated recovery · ${dateLabel(nextRest)}`
-              : "No rest day scheduled in the next two weeks"}
-            color="orange.300" />
+            detail={
+              stats.plannedWorkouts === 0
+                ? "No workouts scheduled"
+                : stats.specifiedDurations === stats.plannedWorkouts
+                  ? "Planned this week"
+                  : `Planned this week · ${stats.specifiedDurations}/${stats.plannedWorkouts} durations known`
+            }
+            color="fg"
+          />
+          <Metric
+            label="Next Rest Day"
+            value={nextRest ? restDayLabel(nextRest) : "—"}
+            detail={
+              nextRest
+                ? `Dedicated recovery · ${dateLabel(nextRest)}`
+                : "No rest day scheduled in the next two weeks"
+            }
+            color="orange.300"
+          />
         </Grid>
       )}
 
-      <Grid templateColumns={{ base: "1fr", lg: "minmax(0, 1.7fr) minmax(0, 1fr)" }}
-        gap="4" alignItems="start">
+      <Grid
+        templateColumns={{ base: "1fr", lg: "minmax(0, 1.7fr) minmax(0, 1fr)" }}
+        gap="4"
+        alignItems="start"
+      >
         <Stack gap="4">
           <Panel as="section" gap="4">
             <Flex justify="space-between" align="center" wrap="wrap" gap="2">
@@ -207,11 +284,15 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
             </Flex>
             {annual.isPending && activeId && <Notice role="status">Finding current block…</Notice>}
             {annual.isError && (
-              <Notice role="alert">{errorMessage(annual.error, "Unable to load the annual plan.")}</Notice>
+              <Notice role="alert">
+                {errorMessage(annual.error, "Unable to load the annual plan.")}
+              </Notice>
             )}
             {block ? (
               <Stack gap="3">
-                <Heading as="h3" size="2xl">{block.blockName}</Heading>
+                <Heading as="h3" size="2xl">
+                  {block.blockName}
+                </Heading>
                 <Text color="fg.muted">{block.objective || "No block objective specified."}</Text>
                 <Text fontSize="sm" color="fg.muted">
                   {dateLabel(block.start)} – {dateLabel(block.end)}
@@ -223,60 +304,90 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                       {block.weekLabel ? ` · ${block.weekLabel}` : ""}
                       {` · ${dateLabel(start)} – ${dateLabel(end)}`}
                     </Text>
-                    <Flex gap="1.5" role="img"
-                      aria-label={`Week ${weekPosition} of ${block.totalWeeks} in the current block`}>
+                    <Flex
+                      gap="1.5"
+                      role="img"
+                      aria-label={`Week ${weekPosition} of ${block.totalWeeks} in the current block`}
+                    >
                       {Array.from({ length: block.totalWeeks }, (_, index) => (
-                        <Box key={index} flex="1" minW="0" h="2" borderRadius="sm"
-                          bg={index < weekPosition ? "teal.solid" : "bg.inset"} />
+                        <Box
+                          key={index}
+                          flex="1"
+                          minW="0"
+                          h="2"
+                          borderRadius="sm"
+                          bg={index < weekPosition ? "teal.solid" : "bg.inset"}
+                        />
                       ))}
                     </Flex>
                   </Stack>
                 )}
                 <Flex gap="2" wrap="wrap">
-                  <Action href={weekHref} primary>{block.weekId ? "Open current week" : "Open block editor"}</Action>
+                  <Action href={weekHref} primary>
+                    {block.weekId ? "Open current week" : "Open block editor"}
+                  </Action>
                   <Action href={programUrl}>Open program</Action>
                 </Flex>
               </Stack>
-            ) : !annual.isPending && !annual.isError && (
-              <Stack gap="2">
-                <Text color="fg.muted">
-                  {active
-                    ? "No currently dated block was found for this active program."
-                    : "Activate and schedule a program to show its current block here."}
-                </Text>
-                <Flex gap="2" wrap="wrap">
-                  <Action href={programUrl}>Open program</Action>
-                  <Action href="/annual-plan">Annual plan</Action>
-                </Flex>
-              </Stack>
+            ) : (
+              !annual.isPending &&
+              !annual.isError && (
+                <Stack gap="2">
+                  <Text color="fg.muted">
+                    {active
+                      ? "No currently dated block was found for this active program."
+                      : "Activate and schedule a program to show its current block here."}
+                  </Text>
+                  <Flex gap="2" wrap="wrap">
+                    <Action href={programUrl}>Open program</Action>
+                    <Action href="/annual-plan">Annual plan</Action>
+                  </Flex>
+                </Stack>
+              )
             )}
           </Panel>
 
           <Panel as="section" gap="3">
             <Flex justify="space-between" align="center" gap="3" wrap="wrap">
-              <Heading as="h2" size="lg">Upcoming sessions</Heading>
+              <Heading as="h2" size="lg">
+                Upcoming sessions
+              </Heading>
               <Action href={`/schedule?view=week&date=${start}`}>Open schedule</Action>
             </Flex>
             {calendar.data && nextSessions.length === 0 && (
               <Text color="fg.muted">No upcoming sessions scheduled in the next two weeks.</Text>
             )}
-            {nextSessions.map(s => <SessionRow key={s.id} session={s} />)}
+            {nextSessions.map((s) => (
+              <SessionRow key={s.id} session={s} />
+            ))}
           </Panel>
         </Stack>
 
         <Stack gap="4">
-          <AttentionPanel key={activeId} feed={feed}
-            showAll={showAllDecisions} onToggle={() => setShowAllDecisions(value => !value)}
-            scopeLabel={programs.isSuccess ? active?.name ?? "Standalone workouts" : "Program scope unavailable"}
+          <AttentionPanel
+            key={activeId}
+            feed={feed}
+            showAll={showAllDecisions}
+            onToggle={() => setShowAllDecisions((value) => !value)}
+            scopeLabel={
+              programs.isSuccess
+                ? (active?.name ?? "Standalone workouts")
+                : "Program scope unavailable"
+            }
             retry={() => {
               if (programs.isError) void programs.refetch();
               if (attentionCalendar.isError) void attentionCalendar.refetch();
               if (program.isError && activeId) void program.refetch();
-            }} />
+            }}
+          />
           <Panel as="section" gap="3">
-            <Heading as="h2" size="lg">Quick actions</Heading>
+            <Heading as="h2" size="lg">
+              Quick actions
+            </Heading>
             <Flex gap="2" wrap="wrap">
-              <Action href="/schedule" primary>Adjust schedule</Action>
+              <Action href="/schedule" primary>
+                Adjust schedule
+              </Action>
               <Action href="/analysis">Review metrics</Action>
             </Flex>
           </Panel>
@@ -289,21 +400,37 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 const SessionRow = ({ session }: { session: CalendarSession }) => {
   const rest = session.status === "rest" || session.prescription.sessionType === "rest";
   return (
-    <Flex as="article" justify="space-between" align="center" gap="3" py="2"
-      borderBottomWidth="1px" borderColor="border" wrap="wrap">
+    <Flex
+      as="article"
+      justify="space-between"
+      align="center"
+      gap="3"
+      py="2"
+      borderBottomWidth="1px"
+      borderColor="border"
+      wrap="wrap"
+    >
       <Stack gap="1" minW="0">
-        <Text fontWeight="semibold">{session.prescription.title || (rest ? "Rest day" : "Workout")}</Text>
+        <Text fontWeight="semibold">
+          {session.prescription.title || (rest ? "Rest day" : "Workout")}
+        </Text>
         <Text fontSize="sm" color="fg.muted">
           {dateLabel(session.scheduledDate)}
           {session.prescription.plannedDurationMin != null
-            ? ` · ${session.prescription.plannedDurationMin} min` : ""}
+            ? ` · ${session.prescription.plannedDurationMin} min`
+            : ""}
         </Text>
       </Stack>
       <Flex gap="2" align="center" wrap="wrap">
         <Link asChild variant="underline" fontSize="sm" colorPalette="teal">
-          <RouterLink to={`/schedule?${new URLSearchParams({
-            date: session.scheduledDate, session: session.id,
-          })}`}>View</RouterLink>
+          <RouterLink
+            to={`/schedule?${new URLSearchParams({
+              date: session.scheduledDate,
+              session: session.id,
+            })}`}
+          >
+            View
+          </RouterLink>
         </Link>
       </Flex>
     </Flex>

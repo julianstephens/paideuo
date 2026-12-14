@@ -465,25 +465,41 @@ const ComponentFields = ({
       <FormField>
         Library exercise
         <NativeSelect.Root disabled={disabled || exercises.isPending}>
-          <NativeSelect.Field value={component.exerciseId ?? ""} onChange={(event) => {
-            const selected = exercises.data?.find((exercise) => exercise.id === event.target.value);
-            change(selected ? {
-              ...component, exerciseId: selected.id, name: selected.name,
-              instructions: selected.instructions,
-              classification: component.classification ?? (selected.isLoaded ? "strength" : undefined),
-            } : { ...component, exerciseId: null });
-          }}>
+          <NativeSelect.Field
+            value={component.exerciseId ?? ""}
+            onChange={(event) => {
+              const selected = exercises.data?.find(
+                (exercise) => exercise.id === event.target.value,
+              );
+              change(
+                selected
+                  ? {
+                      ...component,
+                      exerciseId: selected.id,
+                      name: selected.name,
+                      instructions: selected.instructions,
+                      classification:
+                        component.classification ?? (selected.isLoaded ? "strength" : undefined),
+                    }
+                  : { ...component, exerciseId: null },
+              );
+            }}
+          >
             <option value="">Unlinked component (legacy)</option>
-            {exercises.data?.map((exercise) =>
+            {exercises.data?.map((exercise) => (
               <option key={exercise.id} value={exercise.id}>
-                {exercise.name}{exercise.isLoaded ? " · loaded" : ""}
-              </option>)}
+                {exercise.name}
+                {exercise.isLoaded ? " · loaded" : ""}
+              </option>
+            ))}
           </NativeSelect.Field>
           <NativeSelect.Indicator />
         </NativeSelect.Root>
-        {component.exerciseId && <Text fontSize="sm" color="fg.muted">
-          Linked exercise identity is retained even if this workout's display name changes.
-        </Text>}
+        {component.exerciseId && (
+          <Text fontSize="sm" color="fg.muted">
+            Linked exercise identity is retained even if this workout's display name changes.
+          </Text>
+        )}
       </FormField>
       <FormField>
         Component name
@@ -540,18 +556,37 @@ const ComponentFields = ({
         <Stack gap="2">
           <Text fontSize="sm" color="fg.muted">
             Select only outcomes that must be recorded. Missing selected values on completed
-            required workouts appear in Planning overview. Training targets alone do not require logging.
+            required workouts appear in Planning overview. Training targets alone do not require
+            logging.
           </Text>
-          {(Object.entries(measurementLabels) as [RequiredMeasurement, string][]).filter(([field]) => component.requiredMeasurements?.includes(field) || (field === "aerobicWatts" ? component.samplingProtocol?.kind.startsWith("cycling_") : field === "aerobicTalk" ? !!component.samplingProtocol : true)).map(([field, label]) => (
-            <label key={field}>
-              <input type="checkbox" disabled={disabled}
-                checked={component.requiredMeasurements?.includes(field) ?? false}
-                onChange={(event) => change({ ...component, requiredMeasurements: event.target.checked
-                  ? [...(component.requiredMeasurements ?? []), field]
-                  : (component.requiredMeasurements ?? []).filter(value => value !== field) })} />{" "}
-              {label}
-            </label>
-          ))}
+          {(Object.entries(measurementLabels) as [RequiredMeasurement, string][])
+            .filter(
+              ([field]) =>
+                component.requiredMeasurements?.includes(field) ||
+                (field === "aerobicWatts"
+                  ? component.samplingProtocol?.kind.startsWith("cycling_")
+                  : field === "aerobicTalk"
+                    ? !!component.samplingProtocol
+                    : true),
+            )
+            .map(([field, label]) => (
+              <label key={field}>
+                <input
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={component.requiredMeasurements?.includes(field) ?? false}
+                  onChange={(event) =>
+                    change({
+                      ...component,
+                      requiredMeasurements: event.target.checked
+                        ? [...(component.requiredMeasurements ?? []), field]
+                        : (component.requiredMeasurements ?? []).filter((value) => value !== field),
+                    })
+                  }
+                />{" "}
+                {label}
+              </label>
+            ))}
         </Stack>
       </Disclosure>
       <Stack gap="1.5">

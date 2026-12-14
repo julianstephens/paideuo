@@ -7,19 +7,19 @@ no active program exists. No persisted decision records.
 
 ## Trigger/action matrix
 
-| Signal | Source and trigger | Resolution/action | PR A |
-| --- | --- | --- | --- |
-| Missed required work | CalendarSession status planned before session-local today; exclude optional/rest | Open affected session; log completion, explicitly skip or move to today/a future date | Yes |
-| Pending revision | Program.pendingScheduleChanges | Open program scheduling and resolve source changes | Yes |
-| Manually moved | CalendarSession.manuallyMoved only records a successful move | No outstanding decision implied | Remove |
-| Weekly review | ReviewSummary.updated/window; weekly-reviews.js list returns saved records only | No explicit due/cadence state | Remove until supported |
-| Incomplete record | SessionCompletion, ComponentResult, prescription snapshot | Completed required workout with explicit component target requiredMeasurements not satisfied | PR B |
-| Schedule conflict | CalendarSession has date and planned duration, not assigned start/end or athlete time budget | Need explicit conflict semantics | Deferred |
-| Progression/block transition | Program blocks and annual plan, pendingScheduleChanges | Need explicit transition intent or meaningful unplanned state | Deferred |
-| Material deviation | Calendar/metrics results | Need thresholds and agreed review action | Deferred |
-| Aerobic check-in | SamplingProtocol, AerobicLog | Need explicit outcome requirements and protocol matching | Deferred |
-| Recovery/readiness | Check-in records | Need explicit actionable exception rule | Deferred |
-| HR/import gap | Recording/import records | Need explicit recording expectation | Deferred |
+| Signal                       | Source and trigger                                                                           | Resolution/action                                                                            | PR A                   |
+| ---------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------- |
+| Missed required work         | CalendarSession status planned before session-local today; exclude optional/rest             | Open affected session; log completion, explicitly skip or move to today/a future date        | Yes                    |
+| Pending revision             | Program.pendingScheduleChanges                                                               | Open program scheduling and resolve source changes                                           | Yes                    |
+| Manually moved               | CalendarSession.manuallyMoved only records a successful move                                 | No outstanding decision implied                                                              | Remove                 |
+| Weekly review                | ReviewSummary.updated/window; weekly-reviews.js list returns saved records only              | No explicit due/cadence state                                                                | Remove until supported |
+| Incomplete record            | SessionCompletion, ComponentResult, prescription snapshot                                    | Completed required workout with explicit component target requiredMeasurements not satisfied | PR B                   |
+| Schedule conflict            | CalendarSession has date and planned duration, not assigned start/end or athlete time budget | Need explicit conflict semantics                                                             | Deferred               |
+| Progression/block transition | Program blocks and annual plan, pendingScheduleChanges                                       | Need explicit transition intent or meaningful unplanned state                                | Deferred               |
+| Material deviation           | Calendar/metrics results                                                                     | Need thresholds and agreed review action                                                     | Deferred               |
+| Aerobic check-in             | SamplingProtocol, AerobicLog                                                                 | Need explicit outcome requirements and protocol matching                                     | Deferred               |
+| Recovery/readiness           | Check-in records                                                                             | Need explicit actionable exception rule                                                      | Deferred               |
+| HR/import gap                | Recording/import records                                                                     | Need explicit recording expectation                                                          | Deferred               |
 
 ## PR B completeness semantics
 

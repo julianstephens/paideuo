@@ -52,11 +52,7 @@ const validateFieldDef = (field, index, seen) => {
   }
   const { key, label, type, required, unit, min, max, step, choices, help } = field;
 
-  if (
-    typeof key !== "string" ||
-    !fieldKeyPattern.test(key) ||
-    key.length > MAX_FIELD_KEY_LEN
-  ) {
+  if (typeof key !== "string" || !fieldKeyPattern.test(key) || key.length > MAX_FIELD_KEY_LEN) {
     throw new BadRequestError(
       `Field ${index + 1}: key must be an identifier of up to ${MAX_FIELD_KEY_LEN} letters, digits, or underscores, starting with a lowercase letter.`,
     );
@@ -65,11 +61,15 @@ const validateFieldDef = (field, index, seen) => {
   seen.add(key);
 
   if (typeof label !== "string" || !label.trim() || label.length > MAX_LABEL_LEN) {
-    throw new BadRequestError(`Field "${key}": label must be a non-empty string up to ${MAX_LABEL_LEN} chars.`);
+    throw new BadRequestError(
+      `Field "${key}": label must be a non-empty string up to ${MAX_LABEL_LEN} chars.`,
+    );
   }
 
   if (!VALID_FIELD_TYPES.includes(type)) {
-    throw new BadRequestError(`Field "${key}": type must be one of ${VALID_FIELD_TYPES.join(", ")}.`);
+    throw new BadRequestError(
+      `Field "${key}": type must be one of ${VALID_FIELD_TYPES.join(", ")}.`,
+    );
   }
 
   if (typeof required !== "boolean") {
@@ -78,7 +78,9 @@ const validateFieldDef = (field, index, seen) => {
 
   if (unit !== undefined && unit !== null) {
     if (typeof unit !== "string" || unit.length > MAX_UNIT_LEN) {
-      throw new BadRequestError(`Field "${key}": unit must be a string up to ${MAX_UNIT_LEN} chars.`);
+      throw new BadRequestError(
+        `Field "${key}": unit must be a string up to ${MAX_UNIT_LEN} chars.`,
+      );
     }
     if (!VALID_UNITS.includes(unit)) {
       throw new BadRequestError(`Field "${key}": unit must be one of ${VALID_UNITS.join(", ")}.`);
@@ -95,17 +97,14 @@ const validateFieldDef = (field, index, seen) => {
     if (max !== undefined && max !== null && !Number.isFinite(max)) {
       throw new BadRequestError(`Field "${key}": max must be a finite number.`);
     }
-    if (
-      min !== undefined && min !== null &&
-      max !== undefined && max !== null &&
-      min >= max
-    ) {
+    if (min !== undefined && min !== null && max !== undefined && max !== null && min >= max) {
       throw new BadRequestError(`Field "${key}": min must be less than max.`);
     }
     if (type === "duration") {
       const mn = min !== undefined && min !== null ? min : 1;
       const mx = max !== undefined && max !== null ? max : Infinity;
-      if (mn < 1) throw new BadRequestError(`Field "${key}": duration min must be at least 1 second.`);
+      if (mn < 1)
+        throw new BadRequestError(`Field "${key}": duration min must be at least 1 second.`);
       if (mx < mn) throw new BadRequestError(`Field "${key}": duration max must exceed min.`);
     }
     if (step !== undefined && step !== null) {
@@ -128,7 +127,9 @@ const validateFieldDef = (field, index, seen) => {
     const choiceSeen = new Set();
     for (const choice of choices) {
       if (typeof choice !== "string" || !choice.trim() || choice.length > MAX_CHOICE_LEN) {
-        throw new BadRequestError(`Field "${key}": each choice must be a non-empty string up to ${MAX_CHOICE_LEN} chars.`);
+        throw new BadRequestError(
+          `Field "${key}": each choice must be a non-empty string up to ${MAX_CHOICE_LEN} chars.`,
+        );
       }
       if (choiceSeen.has(choice)) {
         throw new BadRequestError(`Field "${key}": duplicate choice "${choice}".`);
@@ -136,19 +137,31 @@ const validateFieldDef = (field, index, seen) => {
       choiceSeen.add(choice);
     }
     if (min !== undefined || max !== undefined || step !== undefined || unit !== undefined) {
-      throw new BadRequestError(`Field "${key}": min, max, step and unit are not valid for enum fields.`);
+      throw new BadRequestError(
+        `Field "${key}": min, max, step and unit are not valid for enum fields.`,
+      );
     }
   }
 
   if (type === "text") {
-    if (min !== undefined || max !== undefined || step !== undefined || choices !== undefined || unit !== undefined) {
-      throw new BadRequestError(`Field "${key}": min, max, step, choices and unit are not valid for text fields.`);
+    if (
+      min !== undefined ||
+      max !== undefined ||
+      step !== undefined ||
+      choices !== undefined ||
+      unit !== undefined
+    ) {
+      throw new BadRequestError(
+        `Field "${key}": min, max, step, choices and unit are not valid for text fields.`,
+      );
     }
   }
 
   if (help !== undefined && help !== null) {
     if (typeof help !== "string" || help.length > MAX_HELP_LEN) {
-      throw new BadRequestError(`Field "${key}": help must be a string up to ${MAX_HELP_LEN} chars.`);
+      throw new BadRequestError(
+        `Field "${key}": help must be a string up to ${MAX_HELP_LEN} chars.`,
+      );
     }
   }
 
@@ -176,7 +189,9 @@ const validateComparison = (comparison, fieldKeys) => {
     throw new BadRequestError(`comparison.metric must reference a defined field key.`);
   }
   if (!VALID_DIRECTIONS.includes(direction)) {
-    throw new BadRequestError(`comparison.direction must be one of ${VALID_DIRECTIONS.join(", ")}.`);
+    throw new BadRequestError(
+      `comparison.direction must be one of ${VALID_DIRECTIONS.join(", ")}.`,
+    );
   }
   if (unit !== undefined && unit !== null) {
     if (typeof unit !== "string" || !VALID_UNITS.includes(unit)) {
@@ -211,7 +226,9 @@ const validateDefinitionBody = (body) => {
   }
   if (instructions !== undefined && instructions !== null) {
     if (typeof instructions !== "string" || instructions.length > MAX_INSTRUCTIONS_LEN) {
-      throw new BadRequestError(`instructions must be a string up to ${MAX_INSTRUCTIONS_LEN} chars.`);
+      throw new BadRequestError(
+        `instructions must be a string up to ${MAX_INSTRUCTIONS_LEN} chars.`,
+      );
     }
   }
   if (!VALID_CATEGORIES.includes(category)) {
@@ -300,7 +317,9 @@ const validateRecordValues = (rawValues, fields, partial = false) => {
       const mn = min ?? 1;
       const mx = max ?? Number.MAX_SAFE_INTEGER;
       if (raw < mn || raw > mx) {
-        throw new BadRequestError(`Field "${key}": duration must be between ${mn} and ${mx} seconds.`);
+        throw new BadRequestError(
+          `Field "${key}": duration must be between ${mn} and ${mx} seconds.`,
+        );
       }
       result[key] = raw;
     } else if (type === "enum") {
@@ -310,7 +329,9 @@ const validateRecordValues = (rawValues, fields, partial = false) => {
       result[key] = raw;
     } else if (type === "text") {
       if (typeof raw !== "string" || raw.length > MAX_TEXT_VALUE_LEN) {
-        throw new BadRequestError(`Field "${key}": enter a text value up to ${MAX_TEXT_VALUE_LEN} chars.`);
+        throw new BadRequestError(
+          `Field "${key}": enter a text value up to ${MAX_TEXT_VALUE_LEN} chars.`,
+        );
       }
       result[key] = raw;
     }
@@ -340,15 +361,17 @@ const readJson = (record, key) => {
 
 const queryValue = (event, key) => {
   const requestInfo = typeof event.requestInfo === "function" ? event.requestInfo() : null;
-  const infoQuery = requestInfo && requestInfo.query && typeof requestInfo.query === "object"
-    ? requestInfo.query[key]
-    : undefined;
+  const infoQuery =
+    requestInfo && requestInfo.query && typeof requestInfo.query === "object"
+      ? requestInfo.query[key]
+      : undefined;
   if (typeof infoQuery === "string") return infoQuery;
   if (Array.isArray(infoQuery) && typeof infoQuery[0] === "string") return infoQuery[0];
 
-  const urlQuery = event.request && event.request.url && typeof event.request.url.query === "function"
-    ? event.request.url.query()
-    : null;
+  const urlQuery =
+    event.request && event.request.url && typeof event.request.url.query === "function"
+      ? event.request.url.query()
+      : null;
   if (urlQuery && typeof urlQuery.get === "function") return urlQuery.get(key);
   if (urlQuery && typeof urlQuery === "object") {
     const raw = urlQuery[key];
@@ -400,7 +423,8 @@ const parseDate = (value) => {
 };
 
 const validateRecordedAt = (value) => {
-  if (typeof value !== "string") throw new BadRequestError("recordedAt must be an ISO timestamp string.");
+  if (typeof value !== "string")
+    throw new BadRequestError("recordedAt must be an ISO timestamp string.");
   const d = new Date(value);
   if (isNaN(d.getTime())) throw new BadRequestError("recordedAt must be a valid ISO timestamp.");
   return d.toISOString();
@@ -473,17 +497,14 @@ const listDefinitionVersions = (event) => {
   }
   const slug = base.getString("slug");
 
-  const filter = source === "system"
-    ? "slug = {:slug} && source = 'system'"
-    : "slug = {:slug} && owner = {:owner} && source = 'user'";
-  const records = event.app.findRecordsByFilter(
-    DEF_COLLECTION,
-    filter,
-    "version",
-    100,
-    0,
-    { slug, owner },
-  );
+  const filter =
+    source === "system"
+      ? "slug = {:slug} && source = 'system'"
+      : "slug = {:slug} && owner = {:owner} && source = 'user'";
+  const records = event.app.findRecordsByFilter(DEF_COLLECTION, filter, "version", 100, 0, {
+    slug,
+    owner,
+  });
   return event.json(200, { versions: records.map(defData) });
 };
 
@@ -493,7 +514,9 @@ const createDefinition = (event) => {
 
   const { slug: rawSlug, ...rest } = body;
   if (typeof rawSlug !== "string" || !slugPattern.test(rawSlug) || rawSlug.length > 100) {
-    throw new BadRequestError("slug must be a lowercase alphanumeric identifier (a–z, 0–9, _) up to 100 chars, starting with a letter.");
+    throw new BadRequestError(
+      "slug must be a lowercase alphanumeric identifier (a–z, 0–9, _) up to 100 chars, starting with a letter.",
+    );
   }
   const slug = rawSlug;
 
@@ -511,7 +534,10 @@ const createDefinition = (event) => {
       { slug, owner },
     );
     if (existing.length > 0) {
-      throw new ApiError(409, `A definition with slug "${slug}" already exists. Use a unique slug.`);
+      throw new ApiError(
+        409,
+        `A definition with slug "${slug}" already exists. Use a unique slug.`,
+      );
     }
 
     record = new Record(tx.findCollectionByNameOrId(DEF_COLLECTION), {
@@ -548,13 +574,19 @@ const patchDefinition = (event) => {
     }
 
     if (record.getString("source") === "system") {
-      throw new ApiError(403, "System definitions are read-only. Clone to create your own version.");
+      throw new ApiError(
+        403,
+        "System definitions are read-only. Clone to create your own version.",
+      );
     }
     if (record.getString("owner") !== owner) {
       throw new ApiError(404, "Definition not found.");
     }
     if (record.getString("status") !== "draft") {
-      throw new ApiError(409, "Only draft definitions can be edited. Publish a new version instead.");
+      throw new ApiError(
+        409,
+        "Only draft definitions can be edited. Publish a new version instead.",
+      );
     }
 
     const current = {
@@ -659,7 +691,10 @@ const newVersionDefinition = (event) => {
       throw new ApiError(404, "Definition not found.");
     }
     if (base.getString("source") === "system") {
-      throw new ApiError(403, "Use the clone action to create a user-owned copy of a system definition.");
+      throw new ApiError(
+        403,
+        "Use the clone action to create a user-owned copy of a system definition.",
+      );
     }
     if (base.getString("owner") !== owner) {
       throw new ApiError(404, "Definition not found.");
@@ -737,7 +772,9 @@ const cloneDefinition = (event) => {
     let newSlug;
     if (rawSlug !== undefined) {
       if (typeof rawSlug !== "string" || !slugPattern.test(rawSlug) || rawSlug.length > 100) {
-        throw new BadRequestError("slug must be a lowercase alphanumeric identifier up to 100 chars.");
+        throw new BadRequestError(
+          "slug must be a lowercase alphanumeric identifier up to 100 chars.",
+        );
       }
       newSlug = rawSlug;
     } else {
@@ -754,7 +791,10 @@ const cloneDefinition = (event) => {
       { slug: newSlug, owner },
     );
     if (existing.length > 0) {
-      throw new ApiError(409, `A definition with slug "${newSlug}" already exists. Provide a different slug.`);
+      throw new ApiError(
+        409,
+        `A definition with slug "${newSlug}" already exists. Provide a different slug.`,
+      );
     }
 
     const baseFields = readJson(base, "fields") ?? [];
@@ -873,7 +913,14 @@ const createRecord = (event) => {
   const owner = event.auth.id;
   const body = event.requestInfo().body;
 
-  const { definitionId, recordedAt: rawRecordedAt, localDate, notes, values: rawValues, operationId } = body;
+  const {
+    definitionId,
+    recordedAt: rawRecordedAt,
+    localDate,
+    notes,
+    values: rawValues,
+    operationId,
+  } = body;
 
   if (typeof definitionId !== "string" || !definitionId) {
     throw new BadRequestError("definitionId is required.");
@@ -896,7 +943,10 @@ const createRecord = (event) => {
     throw new ApiError(409, "This definition is archived and cannot receive new records.");
   }
   if (defRecord.getString("status") === "draft") {
-    throw new ApiError(409, "This definition is a draft and cannot receive records until published.");
+    throw new ApiError(
+      409,
+      "This definition is a draft and cannot receive records until published.",
+    );
   }
 
   const recordedAt = validateRecordedAt(rawRecordedAt);
@@ -938,7 +988,10 @@ const createRecord = (event) => {
       );
       if (existing.length > 0) {
         if (existing[0].getString("request_hash") !== requestHash) {
-          throw new ApiError(409, "An observation with this operation ID already exists with different data.");
+          throw new ApiError(
+            409,
+            "An observation with this operation ID already exists with different data.",
+          );
         }
         record = existing[0];
         return;

@@ -16,9 +16,12 @@ routerAdd(
     const before = query.get("before");
     const excludeSession = query.get("excludeSession");
     const { parse } = require(__hooks + "/calendar-dates.js");
-    if ((!exerciseId && (typeof name !== "string" || !name.trim() || name.length > 160)) ||
-        (exerciseId && !/^[a-z0-9]{15}$/.test(exerciseId)) ||
-        !parse(before) || (excludeSession && !/^[a-z0-9]{15}$/.test(excludeSession))) {
+    if (
+      (!exerciseId && (typeof name !== "string" || !name.trim() || name.length > 160)) ||
+      (exerciseId && !/^[a-z0-9]{15}$/.test(exerciseId)) ||
+      !parse(before) ||
+      (excludeSession && !/^[a-z0-9]{15}$/.test(excludeSession))
+    ) {
       throw new BadRequestError("Choose a valid exercise and scheduled date.");
     }
     const { ownerFilter, componentResultCollection } = require(__hooks + "/calendar-sessions.js");
@@ -26,31 +29,39 @@ routerAdd(
     const { latestLoggedLoad } = require(__hooks + "/strength-load-history.js");
     let match = null;
     event.app.runInTransaction((tx) => {
-      if (exerciseId && !require(__hooks + "/exercise-library.js")
-        .ownedExercise(tx, event.auth.id, exerciseId).getBool("is_loaded")) return;
+      if (
+        exerciseId &&
+        !require(__hooks + "/exercise-library.js")
+          .ownedExercise(tx, event.auth.id, exerciseId)
+          .getBool("is_loaded")
+      )
+        return;
       const records = tx.findRecordsByFilter(
         componentResultCollection,
         "session.deleted = false && session.status = 'completed' && " +
-          "session.scheduled_date <= {:before} && " + ownerFilter("session."),
+          "session.scheduled_date <= {:before} && " +
+          ownerFilter("session."),
         "-session.scheduled_date,-session.id",
         0,
         0,
         { owner: event.auth.id, before },
       );
       tx.expandRecords(records, ["session"], null);
-      const history = records.map((row) => {
-        const session = row.expandedOne("session");
-        if (!session) return null;
-        return {
-          componentKey: row.getString("component_key"),
-          strengthSets: resultData(row).strengthSets,
-          session: {
-            id: session.id,
-            date: session.getString("scheduled_date"),
-            prescription: JSON.parse(session.getString("prescription_snapshot") || "{}"),
-          },
-        };
-      }).filter(Boolean);
+      const history = records
+        .map((row) => {
+          const session = row.expandedOne("session");
+          if (!session) return null;
+          return {
+            componentKey: row.getString("component_key"),
+            strengthSets: resultData(row).strengthSets,
+            session: {
+              id: session.id,
+              date: session.getString("scheduled_date"),
+              prescription: JSON.parse(session.getString("prescription_snapshot") || "{}"),
+            },
+          };
+        })
+        .filter(Boolean);
       match = latestLoggedLoad(history, name, excludeSession, exerciseId);
     });
     return event.json(200, { latest: match });
@@ -76,45 +87,92 @@ routerAdd(
   "GET",
   "/api/paideuo/calendar/attention",
   (event) => {
-    const { ownerFilter, completionCollection, componentResultCollection, completionData,
-      state, statusFor, calendarTodayIn } = require(__hooks + "/calendar-sessions.js");
+    const {
+      ownerFilter,
+      completionCollection,
+      componentResultCollection,
+      completionData,
+      state,
+      statusFor,
+      calendarTodayIn,
+    } = require(__hooks + "/calendar-sessions.js");
     const { resultData } = require(__hooks + "/component-results.js");
     const program = event.request.url.query().get("program");
     let result;
-    event.app.runInTransaction(tx => {
+    event.app.runInTransaction((tx) => {
       const scope = program ? "schedule.program = {:program}" : "schedule = ''";
       const params = { owner: event.auth.id, ...(program ? { program } : {}) };
-      const rows = tx.findRecordsByFilter("paideuo_scheduled_sessions",
-        ownerFilter() + " && " + scope + " && deleted = false && (status = 'planned' || status = 'completed')",
-        "scheduled_date,id", 0, 0, params);
+      const rows = tx.findRecordsByFilter(
+        "paideuo_scheduled_sessions",
+        ownerFilter() +
+          " && " +
+          scope +
+          " && deleted = false && (status = 'planned' || status = 'completed')",
+        "scheduled_date,id",
+        0,
+        0,
+        params,
+      );
       tx.expandRecords(rows, ["schedule.program"], null);
       const now = new DateTime();
       const todayByTimezone = new Map();
-      const candidates = rows.flatMap(row => {
+      const candidates = rows.flatMap((row) => {
         const prescription = JSON.parse(row.getString("prescription_snapshot") || "{}");
         const status = statusFor(row);
         if (status === "rest" || prescription.optional) return [];
         const schedule = row.expandedOne("schedule");
         const sourceProgram = schedule?.expandedOne("program");
         const timezone = (schedule ?? row).getString("timezone");
-        if (!todayByTimezone.has(timezone)) todayByTimezone.set(timezone, calendarTodayIn(timezone, now));
+        if (!todayByTimezone.has(timezone))
+          todayByTimezone.set(timezone, calendarTodayIn(timezone, now));
         if (status === "planned") {
           const today = todayByTimezone.get(timezone);
           if (!today || row.getString("scheduled_date") >= today) return [];
-        } else if (!prescription.requiredMeasurements?.length && !(prescription.components ?? []).some(c =>
-          !c.optional && (c.targets?.requiredMeasurements?.length || c.samplingProtocol?.requiredCueMeasurements?.length))) return [];
+        } else if (
+          !prescription.requiredMeasurements?.length &&
+          !(prescription.components ?? []).some(
+            (c) =>
+              !c.optional &&
+              (c.targets?.requiredMeasurements?.length ||
+                c.samplingProtocol?.requiredCueMeasurements?.length),
+          )
+        )
+          return [];
         return [{ row, prescription, status, timezone, sourceProgram }];
       });
-      const completedIds = new Set(candidates.filter(c => c.status === "completed").map(c => c.row.id));
+      const completedIds = new Set(
+        candidates.filter((c) => c.status === "completed").map((c) => c.row.id),
+      );
       const completions = new Map();
       const results = new Map();
       if (completedIds.size) {
-        const relatedScope = program ? "session.schedule.program = {:program}" : "session.schedule = ''";
-        const filter = ownerFilter("session.") + " && " + relatedScope + " && session.deleted = false && session.status = 'completed'";
-        for (const record of tx.findRecordsByFilter(completionCollection, filter, "", 0, 0, params)) {
-          if (completedIds.has(record.getString("session"))) completions.set(record.getString("session"), record);
+        const relatedScope = program
+          ? "session.schedule.program = {:program}"
+          : "session.schedule = ''";
+        const filter =
+          ownerFilter("session.") +
+          " && " +
+          relatedScope +
+          " && session.deleted = false && session.status = 'completed'";
+        for (const record of tx.findRecordsByFilter(
+          completionCollection,
+          filter,
+          "",
+          0,
+          0,
+          params,
+        )) {
+          if (completedIds.has(record.getString("session")))
+            completions.set(record.getString("session"), record);
         }
-        for (const record of tx.findRecordsByFilter(componentResultCollection, filter, "session,planned_position,id", 0, 0, params)) {
+        for (const record of tx.findRecordsByFilter(
+          componentResultCollection,
+          filter,
+          "session,planned_position,id",
+          0,
+          0,
+          params,
+        )) {
           const id = record.getString("session");
           if (!completedIds.has(id)) continue;
           if (!results.has(id)) results.set(id, []);
@@ -460,7 +518,7 @@ routerAdd(
                 timingData(parseTiming(completion.timing, snapshot.components ?? [])),
               );
         const actualDurationMin = timing
-          ? Math.round((timing.activeDurationMs ?? (timing.stoppedAt - timing.startedAt)) / 60000)
+          ? Math.round((timing.activeDurationMs ?? timing.stoppedAt - timing.startedAt) / 60000)
           : manualDuration;
         if (
           actualDurationMin !== null &&
@@ -495,7 +553,11 @@ routerAdd(
               ({ target }) => target.kind === "component" && target.key === log.componentKey,
             );
             const seconds = section
-              ? Math.floor(((section.activeDurationMs ?? (section.stoppedAt - section.startedAt)) - workOffset(component)) / 1000)
+              ? Math.floor(
+                  ((section.activeDurationMs ?? section.stoppedAt - section.startedAt) -
+                    workOffset(component)) /
+                    1000,
+                )
               : 0;
             if (log.benchmarkSeconds == null && seconds > 0) log.benchmarkSeconds = seconds;
             if (
@@ -533,15 +595,33 @@ routerAdd(
           parseResults(componentResults, snapshot, currentResults),
         );
         if (parsed !== undefined) savedResults = parsed;
-        const unavailableMeasurements = validateAgainstRevision(() => parseUnavailable(
-          completion?.unavailableMeasurements ?? (current.completion?.unavailableMeasurements ?? []).filter(value => {
-            if (value.measurement.scope !== "cue") return true;
-            const component = snapshot.components?.find(c => c.key === value.measurement.componentKey);
-            if (!component) return false;
-            return require(__hooks + "/required-cues.cjs").reachedCueRequirements(component, details, savedResults.find(r => r.componentKey === component.key)).some(c => c.cueKey === value.measurement.cueKey && c.field === value.measurement.field);
-          }), snapshot, details, savedResults,
-        ));
-        if (unavailableMeasurements.length) details.unavailableMeasurements = unavailableMeasurements;
+        const unavailableMeasurements = validateAgainstRevision(() =>
+          parseUnavailable(
+            completion?.unavailableMeasurements ??
+              (current.completion?.unavailableMeasurements ?? []).filter((value) => {
+                if (value.measurement.scope !== "cue") return true;
+                const component = snapshot.components?.find(
+                  (c) => c.key === value.measurement.componentKey,
+                );
+                if (!component) return false;
+                return require(__hooks + "/required-cues.cjs")
+                  .reachedCueRequirements(
+                    component,
+                    details,
+                    savedResults.find((r) => r.componentKey === component.key),
+                  )
+                  .some(
+                    (c) =>
+                      c.cueKey === value.measurement.cueKey && c.field === value.measurement.field,
+                  );
+              }),
+            snapshot,
+            details,
+            savedResults,
+          ),
+        );
+        if (unavailableMeasurements.length)
+          details.unavailableMeasurements = unavailableMeasurements;
       }
       const { serialize } = require(__hooks + "/schedule-revisions.js");
       if (

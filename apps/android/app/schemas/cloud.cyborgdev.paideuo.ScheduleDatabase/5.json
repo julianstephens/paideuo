@@ -90,12 +90,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "date",
-            "sessionId"
-          ]
+          "columnNames": ["origin", "ownerId", "date", "sessionId"]
         }
       },
       {
@@ -189,19 +184,13 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
+          "columnNames": ["id"]
         },
         "indices": [
           {
             "name": "index_WorkoutExecution_origin_ownerId_sessionId",
             "unique": false,
-            "columnNames": [
-              "origin",
-              "ownerId",
-              "sessionId"
-            ],
+            "columnNames": ["origin", "ownerId", "sessionId"],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_WorkoutExecution_origin_ownerId_sessionId` ON `${TABLE_NAME}` (`origin`, `ownerId`, `sessionId`)"
           }
@@ -264,22 +253,15 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "executionId",
-            "id"
-          ]
+          "columnNames": ["executionId", "id"]
         },
         "foreignKeys": [
           {
             "table": "WorkoutExecution",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "executionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["executionId"],
+            "referencedColumns": ["id"]
           }
         ]
       },
@@ -326,22 +308,15 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "executionId",
-            "id"
-          ]
+          "columnNames": ["executionId", "id"]
         },
         "foreignKeys": [
           {
             "table": "WorkoutExecution",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "executionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["executionId"],
+            "referencedColumns": ["id"]
           }
         ]
       }

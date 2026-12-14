@@ -236,15 +236,21 @@ test("GPP progression exposes generic planned and recorded outcomes", () => {
   ]);
 });
 
-
 test("overdue required work counts against adherence without becoming skipped", () => {
   const today = "2026-12-10";
   const workout = (status, scheduledDate, optional = false) => ({
-    status, scheduledDate, planned: 30, actual: status === "completed" ? 30 : null,
+    status,
+    scheduledDate,
+    planned: 30,
+    actual: status === "completed" ? 30 : null,
     prescription: { optional },
   });
-  const sessions = [workout("completed", "2026-12-08"), workout("planned", "2026-12-09"),
-    workout("planned", "2026-12-09", true), workout("planned", today)];
+  const sessions = [
+    workout("completed", "2026-12-08"),
+    workout("planned", "2026-12-09"),
+    workout("planned", "2026-12-09", true),
+    workout("planned", today),
+  ];
   const unresolved = calculate(sessions, today);
   assert.equal(unresolved.unresolved, 2);
   assert.equal(unresolved.required.skipped, 0);

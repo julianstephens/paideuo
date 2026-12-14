@@ -1,4 +1,15 @@
-import { Box, Flex, Link, Button, Input, NativeSelect, Stack, Tabs, Text, chakra } from "@chakra-ui/react";
+import {
+  Box,
+  Flex,
+  Link,
+  Button,
+  Input,
+  NativeSelect,
+  Stack,
+  Tabs,
+  Text,
+  chakra,
+} from "@chakra-ui/react";
 import { useState } from "react";
 import { ExerciseLoadHistory } from "../templates/ExerciseLibrary";
 import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
@@ -13,7 +24,11 @@ import { RecoveryResults } from "../recovery/RecoveryResults";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
 import { SavedReviews } from "../reviews/SavedReviews";
 import { analysisPeriodParams } from "../analysis/periodFilters";
-import { AnalysisOverview, MeasurementEvidence, exportAnalysisReport } from "../analysis/AnalysisOverview";
+import {
+  AnalysisOverview,
+  MeasurementEvidence,
+  exportAnalysisReport,
+} from "../analysis/AnalysisOverview";
 import { weeklyReviewUrl } from "../reviews/reviews";
 import { sessionTypes } from "../templates/templates";
 import { BlockComparison } from "./BlockComparison";
@@ -71,7 +86,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const requestedProgram = params.get("program");
   const tab = params.get("tab") ?? "";
   const requested = params.get("view") ?? tab;
-  const defaultBlock = !requested && scheduled.some(p => p.status === "active");
+  const defaultBlock = !requested && scheduled.some((p) => p.status === "active");
   const requestedView =
     requested === "compliance"
       ? "program"
@@ -79,7 +94,9 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         ? "recovery"
         : Object.hasOwn(views, requested)
           ? (requested as keyof typeof views)
-          : defaultBlock ? "block" : "weekly";
+          : defaultBlock
+            ? "block"
+            : "weekly";
   const savedPeriod = periods.find((period) => period === params.get("period"));
   const dashboard = periods.some((period) => period === requestedView);
   const recovery = requestedView === "recovery";
@@ -88,8 +105,10 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const requiresProgram = view === "block" || view === "program";
   const dated = view === "weekly" || view === "custom";
   const selectedProgram = scheduled.find(({ id }) => id === requestedProgram);
-  const program = selectedProgram ?? (dated ? undefined : scheduled.find(p => p.status === "active") ?? scheduled[0]);
-  const programFilter = dated ? selectedProgram?.id ?? null : program?.id;
+  const program =
+    selectedProgram ??
+    (dated ? undefined : (scheduled.find((p) => p.status === "active") ?? scheduled[0]));
+  const programFilter = dated ? (selectedProgram?.id ?? null) : program?.id;
   const needsPrograms = view !== "settings";
   const currentWeek = monday(localToday());
   const requestedWeek = parseDate(params.get("week") ?? params.get("date"));
@@ -103,7 +122,10 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
     view === "custom" &&
     (!first || !last || +last - +first < 0 || +last - +first >= 366 * 86_400_000);
   const loadFilter = sessionTypes.find((type) => type === params.get("sessionType")) ?? "all";
-  const focus = dashboard && ["strength", "aerobic"].includes(params.get("focus") ?? "") ? params.get("focus") : null;
+  const focus =
+    dashboard && ["strength", "aerobic"].includes(params.get("focus") ?? "")
+      ? params.get("focus")
+      : null;
   const rangeFilters = [
     "focus",
     "program",
@@ -185,9 +207,13 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="4">
-      <Text color="teal.fg" fontWeight="bold" fontSize="xs">PLANNING / ANALYSIS</Text>
+      <Text color="teal.fg" fontWeight="bold" fontSize="xs">
+        PLANNING / ANALYSIS
+      </Text>
       <PageHeader title="Analysis" />
-      <Text color="fg.muted">Compare prescribed training with actual work, then use the evidence to revise your plan.</Text>
+      <Text color="fg.muted">
+        Compare prescribed training with actual work, then use the evidence to revise your plan.
+      </Text>
       <Tabs.Root
         value={dashboard ? "overview" : requestedView}
         onValueChange={({ value }) => {
@@ -213,13 +239,30 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
           <Stack gap="3">
             {programs.isPending && <Notice role="status">Loading programs…</Notice>}
             {programs.isSuccess && !scheduled.length && <Notice>No scheduled programs.</Notice>}
-            {scheduled.length > 0 && <>{programPicker}{program && <>
-              <Link asChild variant="underline" alignSelf="start"><RouterLink to={"/analysis?" + new URLSearchParams({ view: "block", program: program.id })}>Open block analysis to review a week</RouterLink></Link>
-              <SavedReviews ownerId={ownerId} programId={program.id} />
-            </>}</>}
+            {scheduled.length > 0 && (
+              <>
+                {programPicker}
+                {program && (
+                  <>
+                    <Link asChild variant="underline" alignSelf="start">
+                      <RouterLink
+                        to={
+                          "/analysis?" + new URLSearchParams({ view: "block", program: program.id })
+                        }
+                      >
+                        Open block analysis to review a week
+                      </RouterLink>
+                    </Link>
+                    <SavedReviews ownerId={ownerId} programId={program.id} />
+                  </>
+                )}
+              </>
+            )}
           </Stack>
         </Tabs.Content>
-        <Tabs.Content value="exercises"><ExerciseAnalysis ownerId={ownerId} /></Tabs.Content>
+        <Tabs.Content value="exercises">
+          <ExerciseAnalysis ownerId={ownerId} />
+        </Tabs.Content>
         {needsPrograms && programs.isError && (
           <Stack align="start" mt="4">
             <Notice role="alert">{errorMessage(programs.error, "Unable to load programs.")}</Notice>
@@ -231,123 +274,201 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         {rangeView && (
           <Tabs.Content value={dashboard ? "overview" : "recovery"}>
             <Stack gap={{ base: "4", md: "6" }}>
-              {dashboard && <Flex gap="2" align="center" wrap="wrap" role="group" aria-label="Analysis shortcuts">
-                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "block" && !block ? "subtle" : "outline"} aria-pressed={view === "block" && !block} disabled={!scheduled.length} onClick={() => updateParams(analysisPeriodParams("current", scheduled, requestedProgram, localToday()))}>Current block</Button>
-                <Button size="sm" borderRadius="full" colorPalette="teal" variant={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday()) ? "subtle" : "outline"} aria-pressed={view === "custom" && start === dateKey(addDays(currentWeek, -35)) && end === dateKey(localToday())} onClick={() => updateParams(analysisPeriodParams("recent", scheduled, requestedProgram, localToday()))}>Last 6 weeks</Button>
-                {(["strength", "aerobic"] as const).map(value => <Button key={value} size="sm" borderRadius="full" colorPalette="teal" variant={focus === value ? "subtle" : "outline"} aria-pressed={focus === value} onClick={() => updateParams({focus: focus === value ? null : value, view})}>{value === "strength" ? "Strength" : "Aerobic"}</Button>)}
-                <Button size="sm" variant="outline" disabled={!report.data || report.isPlaceholderData || report.isFetching || report.isError || dateError} onClick={() => report.data && exportAnalysisReport(report.data)}>Export report</Button>
-              </Flex>}
-              <FilterDetails key={dashboard ? "overview" : "recovery"} open={dashboard ? undefined : true}>
-                <Box as="summary" cursor="pointer" color="fg.muted" fontSize="sm" py="1">Period & program filters{report.data?.window && !report.isPlaceholderData ? " · " + report.data.window.start + " – " + report.data.window.end : ""}</Box>
-              <MetricsFilters
-                onReset={() => resetFilters(rangeFilters)}
-                resetDisabled={!hasFilters(rangeFilters)}
-              >
-                <FilterFields>
-                  <FilterSelect
-                    label="Period"
-                    value={view}
-                    onChange={(value) =>
-                      updateParams(dashboard ? { view: value, tab: null } : { period: value })
+              {dashboard && (
+                <Flex
+                  gap="2"
+                  align="center"
+                  wrap="wrap"
+                  role="group"
+                  aria-label="Analysis shortcuts"
+                >
+                  <Button
+                    size="sm"
+                    borderRadius="full"
+                    colorPalette="teal"
+                    variant={view === "block" && !block ? "subtle" : "outline"}
+                    aria-pressed={view === "block" && !block}
+                    disabled={!scheduled.length}
+                    onClick={() =>
+                      updateParams(
+                        analysisPeriodParams("current", scheduled, requestedProgram, localToday()),
+                      )
                     }
                   >
-                    {periods.map((period) => (
-                      <option key={period} value={period}>
-                        {views[period]}
-                      </option>
-                    ))}
-                  </FilterSelect>
-                  {programPicker}
-                  {view === "weekly" && (
-                    <FormField as="div" flex="1 1 12rem" minW="0" maxW="sm">
-                      <label htmlFor="metrics-week">Date within week</label>
-                      <Input
-                        id="metrics-week"
-                        type="date"
-                        min="0001-01-01"
-                        max="9999-12-31"
-                        value={dateKey(requestedWeek ?? currentWeek)}
-                        onChange={({ target }) =>
-                          updateParams({ week: target.value || null, date: null })
-                        }
-                      />
-                    </FormField>
-                  )}
-                  {view === "block" && (
-                    <FilterSelect
-                      label="Block"
-                      disabled={!report.data?.blocks.length}
-                      value={
-                        (report.isPlaceholderData && block ? block : report.data?.blockId) ?? ""
-                      }
-                      onChange={(value) => updateParams({ block: value })}
+                    Current block
+                  </Button>
+                  <Button
+                    size="sm"
+                    borderRadius="full"
+                    colorPalette="teal"
+                    variant={
+                      view === "custom" &&
+                      start === dateKey(addDays(currentWeek, -35)) &&
+                      end === dateKey(localToday())
+                        ? "subtle"
+                        : "outline"
+                    }
+                    aria-pressed={
+                      view === "custom" &&
+                      start === dateKey(addDays(currentWeek, -35)) &&
+                      end === dateKey(localToday())
+                    }
+                    onClick={() =>
+                      updateParams(
+                        analysisPeriodParams("recent", scheduled, requestedProgram, localToday()),
+                      )
+                    }
+                  >
+                    Last 6 weeks
+                  </Button>
+                  {(["strength", "aerobic"] as const).map((value) => (
+                    <Button
+                      key={value}
+                      size="sm"
+                      borderRadius="full"
+                      colorPalette="teal"
+                      variant={focus === value ? "subtle" : "outline"}
+                      aria-pressed={focus === value}
+                      onClick={() => updateParams({ focus: focus === value ? null : value, view })}
                     >
-                      {!report.data?.blocks.length && (
-                        <option value="">
-                          {report.isLoading ? "Loading blocks…" : "No blocks available"}
-                        </option>
-                      )}
-                      {report.data?.blocks.map(({ id, label }) => (
-                        <option key={id} value={id}>
-                          {label}
+                      {value === "strength" ? "Strength" : "Aerobic"}
+                    </Button>
+                  ))}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      !report.data ||
+                      report.isPlaceholderData ||
+                      report.isFetching ||
+                      report.isError ||
+                      dateError
+                    }
+                    onClick={() => report.data && exportAnalysisReport(report.data)}
+                  >
+                    Export report
+                  </Button>
+                </Flex>
+              )}
+              <FilterDetails
+                key={dashboard ? "overview" : "recovery"}
+                open={dashboard ? undefined : true}
+              >
+                <Box as="summary" cursor="pointer" color="fg.muted" fontSize="sm" py="1">
+                  Period & program filters
+                  {report.data?.window && !report.isPlaceholderData
+                    ? " · " + report.data.window.start + " – " + report.data.window.end
+                    : ""}
+                </Box>
+                <MetricsFilters
+                  onReset={() => resetFilters(rangeFilters)}
+                  resetDisabled={!hasFilters(rangeFilters)}
+                >
+                  <FilterFields>
+                    <FilterSelect
+                      label="Period"
+                      value={view}
+                      onChange={(value) =>
+                        updateParams(dashboard ? { view: value, tab: null } : { period: value })
+                      }
+                    >
+                      {periods.map((period) => (
+                        <option key={period} value={period}>
+                          {views[period]}
                         </option>
                       ))}
                     </FilterSelect>
-                  )}
-                  {view === "custom" &&
-                    (
-                      [
-                        ["start", start],
-                        ["end", end],
-                      ] as const
-                    ).map(([key, value]) => (
-                      <FormField as="div" key={key} flex="1 1 12rem" minW="0" maxW="sm">
-                        <label htmlFor={`metrics-${key}`}>
-                          {key === "start" ? "Start date" : "End date"}
-                        </label>
+                    {programPicker}
+                    {view === "weekly" && (
+                      <FormField as="div" flex="1 1 12rem" minW="0" maxW="sm">
+                        <label htmlFor="metrics-week">Date within week</label>
                         <Input
-                          id={`metrics-${key}`}
+                          id="metrics-week"
                           type="date"
                           min="0001-01-01"
                           max="9999-12-31"
-                          value={value}
-                          onChange={({ target }) => updateParams({ [key]: target.value })}
+                          value={dateKey(requestedWeek ?? currentWeek)}
+                          onChange={({ target }) =>
+                            updateParams({ week: target.value || null, date: null })
+                          }
                         />
                       </FormField>
-                    ))}
-                  {dashboard && (
-                    <FilterSelect
-                      label="Metric"
-                      value={selected ?? ""}
-                      disabled={!preferences.data}
-                      onChange={(value) => updateParams({ metric: value || null })}
-                    >
-                      <option value="">All visible metrics</option>
-                      {metricKeys
-                        .filter((key) => !preferences.data?.hiddenCharts.includes(key))
-                        .map((key) => (
-                          <option key={key} value={key}>
-                            {metricLabels[key]}
+                    )}
+                    {view === "block" && (
+                      <FilterSelect
+                        label="Block"
+                        disabled={!report.data?.blocks.length}
+                        value={
+                          (report.isPlaceholderData && block ? block : report.data?.blockId) ?? ""
+                        }
+                        onChange={(value) => updateParams({ block: value })}
+                      >
+                        {!report.data?.blocks.length && (
+                          <option value="">
+                            {report.isLoading ? "Loading blocks…" : "No blocks available"}
+                          </option>
+                        )}
+                        {report.data?.blocks.map(({ id, label }) => (
+                          <option key={id} value={id}>
+                            {label}
                           </option>
                         ))}
-                    </FilterSelect>
+                      </FilterSelect>
+                    )}
+                    {view === "custom" &&
+                      (
+                        [
+                          ["start", start],
+                          ["end", end],
+                        ] as const
+                      ).map(([key, value]) => (
+                        <FormField as="div" key={key} flex="1 1 12rem" minW="0" maxW="sm">
+                          <label htmlFor={`metrics-${key}`}>
+                            {key === "start" ? "Start date" : "End date"}
+                          </label>
+                          <Input
+                            id={`metrics-${key}`}
+                            type="date"
+                            min="0001-01-01"
+                            max="9999-12-31"
+                            value={value}
+                            onChange={({ target }) => updateParams({ [key]: target.value })}
+                          />
+                        </FormField>
+                      ))}
+                    {dashboard && (
+                      <FilterSelect
+                        label="Metric"
+                        value={selected ?? ""}
+                        disabled={!preferences.data}
+                        onChange={(value) => updateParams({ metric: value || null })}
+                      >
+                        <option value="">All visible metrics</option>
+                        {metricKeys
+                          .filter((key) => !preferences.data?.hiddenCharts.includes(key))
+                          .map((key) => (
+                            <option key={key} value={key}>
+                              {metricLabels[key]}
+                            </option>
+                          ))}
+                      </FilterSelect>
+                    )}
+                  </FilterFields>
+                  {view === "weekly" && (
+                    <Text color="fg.muted" fontSize="sm">
+                      Week of {formatDate(reportWeek, { dateStyle: "medium" })}
+                    </Text>
                   )}
-                </FilterFields>
-                {view === "weekly" && (
-                  <Text color="fg.muted" fontSize="sm">
-                    Week of {formatDate(reportWeek, { dateStyle: "medium" })}
-                  </Text>
-                )}
-                {recovery && programFilter && (
-                  <Text color="fg.muted" fontSize="sm">
-                    Check-ins are personal records for the selected dates. The program filters
-                    training totals and sets which nutrition targets to use.
-                  </Text>
-                )}
-                {dateError && (
-                  <Notice role="alert">Choose valid dates spanning at most 366 days.</Notice>
-                )}
-              </MetricsFilters>
+                  {recovery && programFilter && (
+                    <Text color="fg.muted" fontSize="sm">
+                      Check-ins are personal records for the selected dates. The program filters
+                      training totals and sets which nutrition targets to use.
+                    </Text>
+                  )}
+                  {dateError && (
+                    <Notice role="alert">Choose valid dates spanning at most 366 days.</Notice>
+                  )}
+                </MetricsFilters>
               </FilterDetails>
               {((requiresProgram && programs.isPending) ||
                 report.isLoading ||
@@ -382,21 +503,25 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                 preferences.data &&
                 !dateError && (
                   <>
-                  <AnalysisOverview report={report.data} unit={preferences.data.durationUnit} programId={program?.id} />
-                  <Disclosure label="Detailed metrics and trends">
-                  <MetricsCharts
-                    report={report.data}
-                    preferences={preferences.data}
-                    reviewUrl={
-                      view === "block" && program
-                        ? (weekId) => weeklyReviewUrl(program.id, weekId)
-                        : undefined
-                    }
-                    weekly={view === "weekly"}
-                    selected={selected}
-                  />
-                  </Disclosure>
-                  <MeasurementEvidence evidence={report.data.analysis} />
+                    <AnalysisOverview
+                      report={report.data}
+                      unit={preferences.data.durationUnit}
+                      programId={program?.id}
+                    />
+                    <Disclosure label="Detailed metrics and trends">
+                      <MetricsCharts
+                        report={report.data}
+                        preferences={preferences.data}
+                        reviewUrl={
+                          view === "block" && program
+                            ? (weekId) => weeklyReviewUrl(program.id, weekId)
+                            : undefined
+                        }
+                        weekly={view === "weekly"}
+                        selected={selected}
+                      />
+                    </Disclosure>
+                    <MeasurementEvidence evidence={report.data.analysis} />
                   </>
                 )}
               {recovery && report.data && !report.isPlaceholderData && !dateError && (
@@ -467,14 +592,31 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
 
 function ExerciseAnalysis({ ownerId }: { ownerId: string }) {
   const [id, setId] = useState("");
-  const exercises = useQuery({ queryKey: exercisesKey(ownerId), queryFn: ({ signal }) => exercisesApi.list(signal) });
-  return <Stack gap="3">
-    <FormField>Exercise<NativeSelect.Root><NativeSelect.Field value={id} onChange={(event) => setId(event.target.value)}>
-      <option value="">Choose an exercise</option>
-      {exercises.data?.map((exercise) => <option key={exercise.id} value={exercise.id}>{exercise.name} · {exercise.id}</option>)}
-    </NativeSelect.Field><NativeSelect.Indicator /></NativeSelect.Root></FormField>
-    {exercises.isPending && <Notice>Loading exercises…</Notice>}
-    {exercises.isError && <Notice role="alert">{errorMessage(exercises.error, "Unable to load exercises.")}</Notice>}
-    {id && <ExerciseLoadHistory key={id} ownerId={ownerId} exerciseId={id} />}
-  </Stack>;
+  const exercises = useQuery({
+    queryKey: exercisesKey(ownerId),
+    queryFn: ({ signal }) => exercisesApi.list(signal),
+  });
+  return (
+    <Stack gap="3">
+      <FormField>
+        Exercise
+        <NativeSelect.Root>
+          <NativeSelect.Field value={id} onChange={(event) => setId(event.target.value)}>
+            <option value="">Choose an exercise</option>
+            {exercises.data?.map((exercise) => (
+              <option key={exercise.id} value={exercise.id}>
+                {exercise.name} · {exercise.id}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+      </FormField>
+      {exercises.isPending && <Notice>Loading exercises…</Notice>}
+      {exercises.isError && (
+        <Notice role="alert">{errorMessage(exercises.error, "Unable to load exercises.")}</Notice>
+      )}
+      {id && <ExerciseLoadHistory key={id} ownerId={ownerId} exerciseId={id} />}
+    </Stack>
+  );
 }

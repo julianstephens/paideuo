@@ -47,11 +47,11 @@ export const yearTimeline = (year: number, quarter = 0, month = 0) => {
 /** Count distinct scheduled records intersecting the civil year, not visible zoom. */
 export const plannedStructure = (programs: AnnualProgram[], year: number) => {
   const { visible } = yearTimeline(year);
-  const blocks = programs.filter(visible).flatMap(p => p.blocks.filter(visible));
-  const weeks = blocks.flatMap(b => b.weeks.filter(visible));
+  const blocks = programs.filter(visible).flatMap((p) => p.blocks.filter(visible));
+  const weeks = blocks.flatMap((b) => b.weeks.filter(visible));
   return {
-    blocks: new Set(blocks.map(b => b.id)).size,
-    weeks: new Set(weeks.map(w => w.id)).size,
-    recoveryWeeks: new Set(weeks.filter(w => w.recovery).map(w => w.id)).size,
+    blocks: new Set(blocks.map((b) => b.id)).size,
+    weeks: new Set(weeks.map((w) => w.id)).size,
+    recoveryWeeks: new Set(weeks.filter((w) => w.recovery).map((w) => w.id)).size,
   };
 };

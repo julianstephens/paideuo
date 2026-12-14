@@ -25,12 +25,12 @@ For Android Studio builds and emulator testing, see the [Android development REA
 
 The main navigation contains four destinations:
 
-| Screen | What you can do |
-| --- | --- |
-| **Today** | Browse dates, see scheduled workouts and rest days, open or resume a session, and use the quick actions. |
-| **Meals** | View and record food or meals for a selected date. |
-| **Check-in** | Record daily recovery and wellness observations. |
-| **Measure** | Enter standalone performance measurements separately from a workout. |
+| Screen       | What you can do                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| **Today**    | Browse dates, see scheduled workouts and rest days, open or resume a session, and use the quick actions. |
+| **Meals**    | View and record food or meals for a selected date.                                                       |
+| **Check-in** | Record daily recovery and wellness observations.                                                         |
+| **Measure**  | Enter standalone performance measurements separately from a workout.                                     |
 
 On Today, the two quick actions are **Check-in** and **Log a meal**. **Measure** has its own navigation destination; it is not the Check-in action.
 
@@ -103,14 +103,14 @@ See [Workout reference](workout-reference.md#review-heart-rate) for the web-side
 
 ## Troubleshooting
 
-| Problem | What to check |
-| --- | --- |
-| No scheduled workouts | Confirm you signed into the same account and date used to schedule the program on the web. Refresh when connected. |
-| Workout says **Not synced** | Reconnect and retry synchronization; verify the completed workout in the web Calendar before treating it as uploaded. |
-| Duplicate or missing sets | Review the current recorded set count and individual set history. Edit/delete an incorrect result and verify final review before saving. |
-| No previous load | The exercise may have no synchronized completed load, or its name/identity may not match historical records. |
-| No check-in notification | Confirm the reminder is enabled, system notifications are allowed, the selected time is correct, and battery restrictions may delay delivery. |
+| Problem                             | What to check                                                                                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No scheduled workouts               | Confirm you signed into the same account and date used to schedule the program on the web. Refresh when connected.                                       |
+| Workout says **Not synced**         | Reconnect and retry synchronization. Verify the completed workout in web **Schedule**.                                                                   |
+| Duplicate or missing sets           | Review the current recorded set count and individual set history. Edit/delete an incorrect result and verify final review before saving.                 |
+| No previous load                    | The exercise may have no synchronized completed load, or its name/identity may not match historical records.                                             |
+| No check-in notification            | Confirm the reminder is enabled, system notifications are allowed, the selected time is correct, and battery restrictions may delay delivery.            |
 | Health Connect import finds nothing | Confirm compatible records exist on the same phone, grant read permissions, and check that the recording overlaps the completed workout's timing window. |
-| APK won't install | Check Android version and use a signed release APK. Updating an installed version requires a matching signing certificate. |
+| APK won't install                   | Check Android version and use a signed release APK. Updating an installed version requires a matching signing certificate.                               |
 
 For questions about programming a workout rather than recording it, use the [Program reference](program-reference.md) and [Workout reference](workout-reference.md).

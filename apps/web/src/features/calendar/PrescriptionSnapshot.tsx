@@ -74,7 +74,12 @@ export const PrescriptionSnapshot = ({
             <Badge>{samplingProtocolLabel(component.samplingProtocol)}</Badge>
           )}
           {showDetails && !!component.targets?.requiredMeasurements?.length && (
-            <Badge whiteSpace="normal">Required records: {component.targets.requiredMeasurements.map(field => measurementLabels[field]).join(", ")}</Badge>
+            <Badge whiteSpace="normal">
+              Required records:{" "}
+              {component.targets.requiredMeasurements
+                .map((field) => measurementLabels[field])
+                .join(", ")}
+            </Badge>
           )}
           {targetDefinitions.map(
             ({ key, label }) =>
@@ -110,7 +115,14 @@ export const PrescriptionSnapshot = ({
             "Intensity unspecified"}
         </Text>
       )}
-      {!!prescription.requiredMeasurements?.length && <Text fontSize="sm">Required session records: {prescription.requiredMeasurements.map(field => field === "duration" ? "Actual duration" : "Session RPE").join(", ")}</Text>}
+      {!!prescription.requiredMeasurements?.length && (
+        <Text fontSize="sm">
+          Required session records:{" "}
+          {prescription.requiredMeasurements
+            .map((field) => (field === "duration" ? "Actual duration" : "Session RPE"))
+            .join(", ")}
+        </Text>
+      )}
       {prescription.description && <Text whiteSpace="pre-wrap">{prescription.description}</Text>}
       {!compact && prescription.notes && (
         <Stack gap="1">

@@ -12,17 +12,17 @@ Shared fixture corpus: `packages/contracts/fixtures/measurement-completeness-v1.
 
 ## Audit findings (source inspection, not executed parity results)
 
-| Area | Discrepancy / risk | Resolution stage |
-| --- | --- | --- |
-| Full completeness | Backend validates only references; web derives missing/unknown; Android only lists missing and does not expose indeterminate state | B/C |
-| Zero repetitions | Web interval timeline uses logical OR default, backend/Kotlin use nullish default | B/C |
-| Zero-length segments | Android skips them; web/backend can increment bout identity for zero work | B/C |
-| Paused time | Android review uses elapsedAt; completion payload sends wall-clock timestamps, backend/web calculate their difference | B/C: establish one persisted time basis, fixture paused sections |
-| Protocol identity | Web matches stored log protocol kind/interval; local Android observation grouping only uses component key | C |
-| Actual value validation | Android local evaluator tests non-null values; web requires finite nonnegative and RPE range; strength count zero / aggregate behavior differs | C |
-| Recovered disposition | Actual values override acknowledgements in web; review/sync need consistent stale-disposition handling | B/C |
-| Duration | Android always sends session timing; web looks at actualDurationMin; ensure normalized persisted projection and local preview agree | B/C |
-| Repeated sections | Current longest-position policy, distinct attempts not modeled | B/C: preserve explicitly |
+| Area                    | Discrepancy / risk                                                                                                                             | Resolution stage                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Full completeness       | Backend validates only references; web derives missing/unknown; Android only lists missing and does not expose indeterminate state             | B/C                                                              |
+| Zero repetitions        | Web interval timeline uses logical OR default, backend/Kotlin use nullish default                                                              | B/C                                                              |
+| Zero-length segments    | Android skips them; web/backend can increment bout identity for zero work                                                                      | B/C                                                              |
+| Paused time             | Android review uses elapsedAt; completion payload sends wall-clock timestamps, backend/web calculate their difference                          | B/C: establish one persisted time basis, fixture paused sections |
+| Protocol identity       | Web matches stored log protocol kind/interval; local Android observation grouping only uses component key                                      | C                                                                |
+| Actual value validation | Android local evaluator tests non-null values; web requires finite nonnegative and RPE range; strength count zero / aggregate behavior differs | C                                                                |
+| Recovered disposition   | Actual values override acknowledgements in web; review/sync need consistent stale-disposition handling                                         | B/C                                                              |
+| Duration                | Android always sends session timing; web looks at actualDurationMin; ensure normalized persisted projection and local preview agree            | B/C                                                              |
+| Repeated sections       | Current longest-position policy, distinct attempts not modeled                                                                                 | B/C: preserve explicitly                                         |
 
 ## Next work
 

@@ -1,4 +1,9 @@
-import { measurementKey, sameMeasurement, missingRequiredMeasurements, evaluateMeasurementCompleteness } from "../overview/measurementCompleteness";
+import {
+  measurementKey,
+  sameMeasurement,
+  missingRequiredMeasurements,
+  evaluateMeasurementCompleteness,
+} from "../overview/measurementCompleteness";
 import { AerobicMeasurementEditor } from "./AerobicMeasurementEditor";
 import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
 import { hasMeasurement, type AerobicLog, type ObservationEntry } from "./aerobicMeasurements";
@@ -17,7 +22,7 @@ import {
 } from "./movement-observations";
 import type { CalendarSession, ComponentResult, SessionCompletion } from "./scheduling";
 import type { ComponentObservation } from "./scheduling";
-import { SavedWorkoutTiming, WorkoutTimer, useWorkoutTimer } from "./WorkoutTimer";
+import { LegacyWorkoutTiming, SavedWorkoutTiming, useLegacyWorkoutTiming } from "./WorkoutTimer";
 
 type ComponentResultDraft = {
   componentKey: string;
@@ -133,25 +138,26 @@ export const hasCompletionDraft = (key: string, session: CalendarSession) => {
 export const CompletionForm = ({
   session,
   draftKey,
-  timerKey,
+  legacyTimerKey,
   pending,
   canSave,
   save,
-  skip,
   cancel,
 }: {
   session: CalendarSession;
   draftKey: string;
-  timerKey: string;
+  legacyTimerKey?: string;
   pending: boolean;
   canSave: boolean;
   save: (values: SessionCompletion & { componentResults: ComponentResult[] }) => void;
-  skip?: () => void;
   cancel: () => void;
 }) => {
-  const timer = useWorkoutTimer(timerKey);
-  const running = timer.draft?.stoppedAt === null;
+  const timer = useLegacyWorkoutTiming(legacyTimerKey);
+  const openLegacyDraft = timer.draft?.stoppedAt === null;
   const timing = timer.timing ?? session.completion?.timing;
+  const timedMinutes = timing
+    ? Math.round((timing.activeDurationMs ?? timing.stoppedAt - timing.startedAt) / 60000)
+    : null;
   const today = todayInTimezone(session.timezone);
   const [defaults] = useState(() => completionDefaults(session));
   const [draft] = useState(() => readDraft(draftKey) ?? defaults);
@@ -216,19 +222,43 @@ export const CompletionForm = ({
           componentKey === entry.componentKey && protocol.kind === entry.kind,
       ),
   );
-  const draftResults = componentResults.flatMap(result => result.active ? [{
-    ...session.componentResults.find(saved => saved.componentKey === result.componentKey),
-    componentKey: result.componentKey,
-    load: result.load === "" || result.unit === "" ? null : { value: Number(result.load), unit: result.unit },
-    sets: nullableNumber(result.sets), reps: result.reps || null, rpe: nullableNumber(result.rpe),
-    durationMin: nullableNumber(result.durationMin), rounds: nullableNumber(result.rounds),
-    runningMin: nullableNumber(result.runningMin), walkingMin: nullableNumber(result.walkingMin),
-    continuousBoutMin: nullableNumber(result.continuousBoutMin), aerobicModality: result.aerobicModality.trim() || null,
-    notes: result.notes, observation: result.observation,
-  }] : []);
-  const draftSession: CalendarSession = { ...session, status: "completed", componentResults: draftResults,
-    completion: { completedDate, actualDurationMin: timing ? Math.round((timing.activeDurationMs ?? (timing.stoppedAt - timing.startedAt)) / 60000) : nullableNumber(duration),
-      sessionRpe: nullableNumber(rpe), notes, ...(timing ? { timing } : {}), aerobicMeasurements: omitEmptySamples(aerobicMeasurements) },
+  const draftResults = componentResults.flatMap((result) =>
+    result.active
+      ? [
+          {
+            ...session.componentResults.find((saved) => saved.componentKey === result.componentKey),
+            componentKey: result.componentKey,
+            load:
+              result.load === "" || result.unit === ""
+                ? null
+                : { value: Number(result.load), unit: result.unit },
+            sets: nullableNumber(result.sets),
+            reps: result.reps || null,
+            rpe: nullableNumber(result.rpe),
+            durationMin: nullableNumber(result.durationMin),
+            rounds: nullableNumber(result.rounds),
+            runningMin: nullableNumber(result.runningMin),
+            walkingMin: nullableNumber(result.walkingMin),
+            continuousBoutMin: nullableNumber(result.continuousBoutMin),
+            aerobicModality: result.aerobicModality.trim() || null,
+            notes: result.notes,
+            observation: result.observation,
+          },
+        ]
+      : [],
+  );
+  const draftSession: CalendarSession = {
+    ...session,
+    status: "completed",
+    componentResults: draftResults,
+    completion: {
+      completedDate,
+      actualDurationMin: timedMinutes ?? nullableNumber(duration),
+      sessionRpe: nullableNumber(rpe),
+      notes,
+      ...(timing ? { timing } : {}),
+      aerobicMeasurements: omitEmptySamples(aerobicMeasurements),
+    },
   };
   const missingDraft = missingRequiredMeasurements(draftSession, true);
   const indeterminateDraft = evaluateMeasurementCompleteness(draftSession).indeterminate;
@@ -240,14 +270,16 @@ export const CompletionForm = ({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || !canSave || invalidLoads || running || unfinished) return;
+        if (pending || !canSave || invalidLoads || openLegacyDraft || unfinished) return;
         save({
           completedDate,
           actualDurationMin: timing ? null : duration === "" ? null : Number(duration),
           ...(timer.timing ? { timing: timer.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
-          unavailableMeasurements: unavailableMeasurements.filter(value => missingDraft.some(item => sameMeasurement(value.measurement, item.measurement))),
+          unavailableMeasurements: unavailableMeasurements.filter((value) =>
+            missingDraft.some((item) => sameMeasurement(value.measurement, item.measurement)),
+          ),
           aerobicMeasurements: omitEmptySamples(aerobicMeasurements),
           componentResults: componentResults.flatMap((result) =>
             result.active
@@ -277,31 +309,58 @@ export const CompletionForm = ({
       }}
     >
       <Stack gap="3">
-        {(timer.draft || session.status !== "completed") && (
-          <WorkoutTimer
-            timer={timer}
-            components={prescription.components}
-            disabled={pending}
-            onDiscard={() => {
-              if (!hasChanges) cancel();
-            }}
-          />
+        <LegacyWorkoutTiming timer={timer} disabled={pending} />
+        {session.completion?.timing && <SavedWorkoutTiming timing={session.completion.timing} />}
+        {indeterminateDraft.length > 0 && (
+          <Notice role="status">
+            Required cue coverage is unknown for{" "}
+            {indeterminateDraft.map((item) => item.component).join(", ")}. Record actual component
+            duration if known; no missing cues are inferred.
+          </Notice>
         )}
-        {!timer.draft && timing && <SavedWorkoutTiming timing={timing} />}
-        {indeterminateDraft.length > 0 && <Notice role="status">Required cue coverage is unknown for {indeterminateDraft.map(item => item.component).join(", ")}. Record actual component duration if known; no missing cues are inferred.</Notice>}
         {missingDraft.length > 0 && (
           <Stack gap="2">
-            <Heading as="h3" size="sm">Missing required measurements</Heading>
-            <Text fontSize="sm">Record recoverable values below. Mark an outcome unavailable only if it cannot be recovered.</Text>
-            {missingDraft.map(item => {
-              const existing = unavailableMeasurements.find(value => sameMeasurement(value.measurement, item.measurement));
-              return <Stack key={measurementKey(item.measurement)} gap="1">
-                <Text fontSize="sm">{item.component} – {item.label}</Text>
-                <label><input type="checkbox" disabled={pending} checked={!!existing}
-                  onChange={event => setUnavailable(previous => event.target.checked
-                    ? [...previous, { measurement: item.measurement, reason: "Not recorded; cannot recover" }]
-                    : previous.filter(value => !sameMeasurement(value.measurement, item.measurement)))} />{" "}Cannot recover measurement</label>
-              </Stack>;
+            <Heading as="h3" size="sm">
+              Missing required measurements
+            </Heading>
+            <Text fontSize="sm">
+              Record recoverable values below. Mark an outcome unavailable only if it cannot be
+              recovered.
+            </Text>
+            {missingDraft.map((item) => {
+              const existing = unavailableMeasurements.find((value) =>
+                sameMeasurement(value.measurement, item.measurement),
+              );
+              return (
+                <Stack key={measurementKey(item.measurement)} gap="1">
+                  <Text fontSize="sm">
+                    {item.component} – {item.label}
+                  </Text>
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={pending}
+                      checked={!!existing}
+                      onChange={(event) =>
+                        setUnavailable((previous) =>
+                          event.target.checked
+                            ? [
+                                ...previous,
+                                {
+                                  measurement: item.measurement,
+                                  reason: "Not recorded; cannot recover",
+                                },
+                              ]
+                            : previous.filter(
+                                (value) => !sameMeasurement(value.measurement, item.measurement),
+                              ),
+                        )
+                      }
+                    />{" "}
+                    Cannot recover measurement
+                  </label>
+                </Stack>
+              );
             })}
           </Stack>
         )}
@@ -316,7 +375,7 @@ export const CompletionForm = ({
           changeInactive={setInactiveAerobicLogs}
           entries={observationEntries}
           changeEntries={setObservationEntries}
-          timer={timer.draft}
+          timing={timing}
         />
         <Grid
           templateColumns="repeat(auto-fit, minmax(min(100%, 10rem), 1fr))"
@@ -340,14 +399,8 @@ export const CompletionForm = ({
               type="number"
               min={0}
               step={1}
-              value={
-                timing
-                  ? Math.round((timing.stoppedAt - timing.startedAt) / 60000)
-                  : running
-                    ? ""
-                    : duration
-              }
-              readOnly={Boolean(timing) || running}
+              value={timedMinutes ?? (openLegacyDraft ? "" : duration)}
+              readOnly={Boolean(timing) || openLegacyDraft}
               disabled={pending}
               onChange={(event) => setDuration(event.target.value)}
             />
@@ -723,23 +776,13 @@ export const CompletionForm = ({
           <Button
             type="submit"
             loading={pending}
-            disabled={!canSave || invalidLoads || running || Boolean(unfinished)}
+            disabled={!canSave || invalidLoads || openLegacyDraft || Boolean(unfinished)}
           >
             {session.status === "completed" ? "Save completion details" : "Save completion"}
           </Button>
           <Button type="button" variant="outline" disabled={pending} onClick={cancel}>
             Workout details
           </Button>
-          {skip && (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={pending || !canSave || Boolean(timer.draft)}
-              onClick={skip}
-            >
-              Mark skipped
-            </Button>
-          )}
         </Flex>
       </Stack>
     </form>

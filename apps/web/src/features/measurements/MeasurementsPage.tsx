@@ -127,9 +127,7 @@ const Measurements = ({ ownerId }: { ownerId: string }) => {
     <Stack gap="6">
       <PageHeader
         title="Measurements"
-        action={
-          <Button onClick={() => setView({ kind: "create" })}>New definition</Button>
-        }
+        action={<Button onClick={() => setView({ kind: "create" })}>New definition</Button>}
       />
       <Panel as="section" gap="3">
         <Text fontSize="sm" color="fg.muted">
@@ -138,19 +136,10 @@ const Measurements = ({ ownerId }: { ownerId: string }) => {
           clone a system definition to customise it.
         </Text>
         <Flex align="center" gap="3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIncludeArchived((value) => !value)}
-          >
+          <Button variant="outline" size="sm" onClick={() => setIncludeArchived((value) => !value)}>
             {includeArchived ? "Hide archived" : "Show archived"}
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void defs.refetch()}
-            disabled={busy}
-          >
+          <Button variant="outline" size="sm" onClick={() => void defs.refetch()} disabled={busy}>
             Refresh
           </Button>
         </Flex>
@@ -319,14 +308,7 @@ const DefinitionDetail = ({
   const isOwner = def.source === "user" && def.ownerId === ownerId;
 
   if (editable && isOwner && def.status === "draft") {
-    return (
-      <DefinitionForm
-        ownerId={ownerId}
-        existing={def}
-        onSaved={onSaved}
-        onCancel={onBack}
-      />
-    );
+    return <DefinitionForm ownerId={ownerId} existing={def} onSaved={onSaved} onCancel={onBack} />;
   }
 
   return (
@@ -358,12 +340,7 @@ const DefinitionDetail = ({
                 <Button variant="outline" onClick={onNewVersion} disabled={busy}>
                   New version
                 </Button>
-                <Button
-                  variant="outline"
-                  colorPalette="red"
-                  onClick={onArchive}
-                  disabled={busy}
-                >
+                <Button variant="outline" colorPalette="red" onClick={onArchive} disabled={busy}>
                   Archive
                 </Button>
               </>
@@ -498,8 +475,7 @@ const FieldFormPreview = ({ fields }: { fields: FieldDefinition[] }) => (
         )}
         {(field.min !== undefined || field.max !== undefined) && (
           <Text fontSize="xs" color="fg.muted">
-            Range:{" "}
-            {field.min !== undefined ? field.min : "−∞"} –{" "}
+            Range: {field.min !== undefined ? field.min : "−∞"} –{" "}
             {field.max !== undefined ? field.max : "∞"}
             {field.step ? `, step ${field.step}` : ""}
           </Text>

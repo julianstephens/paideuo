@@ -7,9 +7,7 @@
  * explicitly return stale=true to the caller.
  */
 const stale = (recording, window) =>
-  !window ||
-  recording.startedAt !== window.startedAt ||
-  recording.stoppedAt !== window.stoppedAt;
+  !window || recording.startedAt !== window.startedAt || recording.stoppedAt !== window.stoppedAt;
 
 const select = (local, cloud, window) => {
   const candidates = [local, cloud].filter(Boolean);

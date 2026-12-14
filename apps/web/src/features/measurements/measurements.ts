@@ -136,7 +136,12 @@ export const measurementsApi = {
     ),
 
   getDefinition: (id: string, signal?: AbortSignal) =>
-    apiRequest<PerformanceDefinition>(`${base}/definitions/${encodeURIComponent(id)}`, "GET", undefined, signal),
+    apiRequest<PerformanceDefinition>(
+      `${base}/definitions/${encodeURIComponent(id)}`,
+      "GET",
+      undefined,
+      signal,
+    ),
 
   listVersions: (id: string, signal?: AbortSignal) =>
     apiRequest<{ versions: PerformanceDefinition[] }>(
@@ -200,7 +205,12 @@ export const measurementsApi = {
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.cursor) qs.set("cursor", params.cursor);
     const q = qs.toString();
-    return apiRequest<RecordListResponse>(`${base}/records${q ? "?" + q : ""}`, "GET", undefined, signal);
+    return apiRequest<RecordListResponse>(
+      `${base}/records${q ? "?" + q : ""}`,
+      "GET",
+      undefined,
+      signal,
+    );
   },
 
   getLatestRecord: (definitionId: string, signal?: AbortSignal) =>

@@ -328,7 +328,11 @@ export const WorkoutDialog = ({
                       <NativeSelect.Indicator />
                     </NativeSelect.Root>
                   </FormField>
-                  <SessionMeasurementFields value={fields.requiredMeasurements} change={value => field("requiredMeasurements", value)} disabled={pending || showTemplates} />
+                  <SessionMeasurementFields
+                    value={fields.requiredMeasurements}
+                    change={(value) => field("requiredMeasurements", value)}
+                    disabled={pending || showTemplates}
+                  />
                   <PrescriptionComponents
                     components={components}
                     change={setComponents}

@@ -353,12 +353,12 @@ const CellForm = ({
   });
   const dirty =
     components !== originalComponents ||
-    Object.entries(fields).some(
-      ([key, value]) => key === "requiredMeasurements"
+    Object.entries(fields).some(([key, value]) =>
+      key === "requiredMeasurements"
         ? JSON.stringify(value) !== JSON.stringify(cell.prescription?.requiredMeasurements ?? [])
         : (key === "optional"
-          ? cell.prescription?.optional === true
-          : cell.prescription?.[key as keyof PrescriptionFields]) !== value,
+            ? cell.prescription?.optional === true
+            : cell.prescription?.[key as keyof PrescriptionFields]) !== value,
     );
   const creatingRoutine = useIsMutating({ mutationKey: createRoutineKey }) > 0;
   const pending =
@@ -538,7 +538,11 @@ const CellForm = ({
               <NativeSelect.Indicator />
             </NativeSelect.Root>
           </FormField>
-          <SessionMeasurementFields value={fields.requiredMeasurements} change={value => field("requiredMeasurements", value)} disabled={pending || action !== undefined} />
+          <SessionMeasurementFields
+            value={fields.requiredMeasurements}
+            change={(value) => field("requiredMeasurements", value)}
+            disabled={pending || action !== undefined}
+          />
           <PrescriptionComponents
             components={components}
             change={setComponents}

@@ -51,9 +51,7 @@ async function crawlAndCapture() {
       }
 
       // 2. Extract all internal links to keep walking the site
-      const links = await page.$$eval("a[href]", (anchors) =>
-        anchors.map((a) => a.href),
-      );
+      const links = await page.$$eval("a[href]", (anchors) => anchors.map((a) => a.href));
 
       for (const rawLink of links) {
         const cleanUrl = normalizeUrl(rawLink);
@@ -75,9 +73,7 @@ async function crawlAndCapture() {
 async function capturePage(page, url) {
   await page.keyboard.press("Escape");
 
-  const slug = new URL(url).pathname
-    .replace(/[^a-z0-9]/gi, "_")
-    .replace(/^_|_$/g, "");
+  const slug = new URL(url).pathname.replace(/[^a-z0-9]/gi, "_").replace(/^_|_$/g, "");
   const filePath = path.join(OUTPUT_DIR, `${slug || "index"}.png`);
 
   // Screenshot the full page so scrollable dashboards and tables aren't cut off
@@ -88,10 +84,7 @@ async function capturePage(page, url) {
 function normalizeUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    if (
-      parsed.hostname !== DOMAIN ||
-      !["http:", "https:"].includes(parsed.protocol)
-    ) {
+    if (parsed.hostname !== DOMAIN || !["http:", "https:"].includes(parsed.protocol)) {
       return null;
     }
     if (/logout|signout|log-out|sign-out/i.test(parsed.pathname)) {

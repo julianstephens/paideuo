@@ -1,12 +1,10 @@
-import { Button, Flex, NativeSelect, Stack, Text } from "@chakra-ui/react";
-import { useCallback, useEffect, useState } from "react";
-import { Disclosure, FormField, Notice } from "../../components/ui";
+import { Button, Flex, Stack, Text } from "@chakra-ui/react";
+import { useEffect, useState } from "react";
+import { Disclosure, Notice } from "../../components/ui";
 import type { components } from "../../../../../packages/contracts/generated/api";
-import type { PrescriptionComponent } from "../prescriptions/components";
 
 export type WorkoutTiming = components["schemas"]["WorkoutTiming"];
 type TimedSection = components["schemas"]["TimedSection"];
-type SectionTarget = TimedSection["target"];
 
 type TimerDraft = Omit<WorkoutTiming, "stoppedAt"> & {
   stoppedAt: number | null;
@@ -17,30 +15,12 @@ type TimerDraft = Omit<WorkoutTiming, "stoppedAt"> & {
 const maxWorkoutHours = 6;
 const maxWorkoutMs = maxWorkoutHours * 60 * 60 * 1000;
 
-const stopExpiredTimer = (draft: TimerDraft, now: number): TimerDraft => {
-  const stoppedAt = draft.startedAt + maxWorkoutMs;
-  if (draft.stoppedAt !== null || now < stoppedAt) return draft;
-
-  const sections = draft.activeSection
-    ? [...draft.sections, { ...draft.activeSection, stoppedAt }]
-    : draft.sections;
-  return {
-    startedAt: draft.startedAt,
-    stoppedAt,
-    sections: sections
-      .filter((section) => section.startedAt <= stoppedAt)
-      .map((section) => ({ ...section, stoppedAt: Math.min(section.stoppedAt, stoppedAt) })),
-    autoStopped: true,
-  };
-};
-
-const maxSections = 1000;
 export const timerDraftKey = (ownerId: string, sessionId: string) =>
   `paideuo-workout-timer:${ownerId}:${sessionId}`;
 
-const readTimerDraft = (key: string): TimerDraft | null => {
+const readTimerDraft = (key: string | undefined): TimerDraft | null => {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null") as TimerDraft | null;
+    return key ? (JSON.parse(localStorage.getItem(key) ?? "null") as TimerDraft | null) : null;
   } catch {
     return null;
   }
@@ -56,11 +36,13 @@ export const clearTimerDraft = (key: string) => {
   }
 };
 
-export const useWorkoutTimer = (key: string) => {
-  const [draft, setDraft] = useState(() => readTimerDraft(key));
+export const useLegacyWorkoutTiming = (key?: string) => {
+  const [storedDraft, setDraft] = useState(() => readTimerDraft(key));
   const [storageError, setStorageError] = useState(false);
+  const draft = key ? storedDraft : null;
 
   useEffect(() => {
+    if (!key) return;
     const sync = (event: StorageEvent) => {
       if (event.key === key || event.key === null) setDraft(readTimerDraft(key));
     };
@@ -68,42 +50,42 @@ export const useWorkoutTimer = (key: string) => {
     return () => window.removeEventListener("storage", sync);
   }, [key]);
 
-  const update = useCallback(
-    (next: TimerDraft | null) => {
-      setDraft(next);
-      try {
-        if (next) localStorage.setItem(key, JSON.stringify(next));
-        else localStorage.removeItem(key);
-        setStorageError(false);
-      } catch {
-        setStorageError(true);
-      }
-    },
-    [key],
-  );
+  const update = (next: TimerDraft | null) => {
+    if (!key) return;
+    setDraft(next);
+    try {
+      if (next) localStorage.setItem(key, JSON.stringify(next));
+      else localStorage.removeItem(key);
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  };
 
-  useEffect(() => {
-    if (!draft || draft.stoppedAt !== null) return;
-    const stopIfExpired = () => {
-      const now = Date.now();
-      const stopped = stopExpiredTimer(draft, now);
-      if (stopped !== draft) {
-        update(stopped);
-        return;
-      }
-      timeout = window.setTimeout(stopIfExpired, draft.startedAt + maxWorkoutMs - now);
-    };
-    let timeout: number | undefined;
-    stopIfExpired();
-    return () => window.clearTimeout(timeout);
-  }, [draft, update]);
+  const stop = () => {
+    if (draft?.stoppedAt !== null) return;
+    const { startedAt, activeSection } = draft;
+    const now = Date.now();
+    const limit = startedAt + maxWorkoutMs;
+    const stoppedAt = Math.min(
+      limit,
+      Math.max(now, activeSection?.startedAt ?? draft.sections.at(-1)?.stoppedAt ?? startedAt),
+    );
+    const sections = draft.sections
+      .filter((section) => section.startedAt <= stoppedAt)
+      .map((section) => ({ ...section, stoppedAt: Math.min(section.stoppedAt, stoppedAt) }));
+    if (activeSection && activeSection.startedAt <= stoppedAt) {
+      sections.push({ ...activeSection, stoppedAt });
+    }
+    update({ startedAt, stoppedAt, sections, autoStopped: now >= limit });
+  };
 
   const timing: WorkoutTiming | undefined =
     draft && draft.stoppedAt !== null
       ? { startedAt: draft.startedAt, stoppedAt: draft.stoppedAt, sections: draft.sections }
       : undefined;
 
-  return { draft, timing, storageError, update };
+  return { draft, timing, storageError, stop, discard: () => update(null) };
 };
 
 const elapsed = (startedAt: number, stoppedAt: number) => {
@@ -111,25 +93,6 @@ const elapsed = (startedAt: number, stoppedAt: number) => {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((unit) => String(unit).padStart(2, "0"))
     .join(":");
-};
-
-const sectionOptions = (components: PrescriptionComponent[]) => {
-  const options = new Map<string, Pick<TimedSection, "target" | "label">>();
-  for (const { key, name, routine } of components) {
-    if (routine) {
-      const target: SectionTarget = { kind: "routine", id: routine.id, round: routine.round };
-      options.set(JSON.stringify(target), {
-        target,
-        label: `${routine.name} · Round ${routine.round}`,
-      });
-    }
-    if (key) {
-      const target: SectionTarget = { kind: "component", key };
-      const label = routine ? `${name} · ${routine.name}, round ${routine.round}` : name;
-      options.set(JSON.stringify(target), { target, label });
-    }
-  }
-  return options;
 };
 
 const SectionList = ({ sections }: { sections: TimedSection[] }) => (
@@ -143,7 +106,7 @@ const SectionList = ({ sections }: { sections: TimedSection[] }) => (
 );
 
 export const SavedWorkoutTiming = ({ timing }: { timing: WorkoutTiming }) => (
-  <Disclosure label={`Workout timer · ${elapsed(timing.startedAt, timing.stoppedAt)}`}>
+  <Disclosure label={`Saved workout timing · ${elapsed(timing.startedAt, timing.stoppedAt)}`}>
     <Stack gap="2">
       <Text>Started {new Date(timing.startedAt).toLocaleString()}</Text>
       <Text>Stopped {new Date(timing.stoppedAt).toLocaleString()}</Text>
@@ -152,145 +115,43 @@ export const SavedWorkoutTiming = ({ timing }: { timing: WorkoutTiming }) => (
   </Disclosure>
 );
 
-export const WorkoutTimer = ({
+export const LegacyWorkoutTiming = ({
   timer,
-  components,
   disabled,
-  onDiscard,
 }: {
-  timer: ReturnType<typeof useWorkoutTimer>;
-  components: PrescriptionComponent[];
+  timer: ReturnType<typeof useLegacyWorkoutTiming>;
   disabled: boolean;
-  onDiscard: () => void;
 }) => {
-  const { draft, storageError, update } = timer;
-  const [selected, setSelected] = useState("");
+  const { draft, timing, storageError, stop, discard } = timer;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [now, setNow] = useState(Date.now);
-  const running = draft?.stoppedAt === null;
-
-  useEffect(() => {
-    if (!running) return;
-    const interval = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(interval);
-  }, [running]);
 
   if (!draft) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        alignSelf="start"
-        disabled={disabled}
-        onClick={() => {
-          const startedAt = Date.now();
-          setNow(startedAt);
-          update({ startedAt, stoppedAt: null, sections: [] });
-        }}
-      >
-        Start workout timer
-      </Button>
-    );
+    return storageError ? (
+      <Notice role="alert">Unable to update the browser timing draft.</Notice>
+    ) : null;
   }
-
-  const changeSection = (action: "start" | "end" | "stop") => {
-    if (!running) return;
-    const now = Date.now();
-    const expired = stopExpiredTimer(draft, now);
-    if (expired !== draft) {
-      update(expired);
-      return;
-    }
-    const option = sectionOptions(components).get(selected);
-    if (
-      action === "start" &&
-      (!option || draft.sections.length + Number(Boolean(draft.activeSection)) >= maxSections)
-    )
-      return;
-    const timestamp = Math.max(
-      now,
-      draft.activeSection?.startedAt ?? draft.sections.at(-1)?.stoppedAt ?? draft.startedAt,
-    );
-    const sections = draft.activeSection
-      ? [...draft.sections, { ...draft.activeSection, stoppedAt: timestamp }]
-      : draft.sections;
-    setNow(timestamp);
-    update({
-      startedAt: draft.startedAt,
-      stoppedAt: action === "stop" ? timestamp : null,
-      sections,
-      ...(action === "start" && option
-        ? { activeSection: { ...option, startedAt: timestamp } }
-        : {}),
-    });
-  };
-
-  const options = running ? sectionOptions(components) : undefined;
-  const sectionLimit = draft.sections.length + Number(Boolean(draft.activeSection)) >= maxSections;
 
   return (
     <Stack gap="2" borderWidth="1px" borderRadius="md" p="3">
-      <Text fontWeight="semibold">
-        {running ? "Workout timer" : "Workout time"} ·{" "}
-        {elapsed(draft.startedAt, draft.stoppedAt ?? now)}
-      </Text>
-      {draft.autoStopped && <Text>Timer stopped automatically after {maxWorkoutHours} hours.</Text>}
-      {storageError && (
-        <Notice role="alert">
-          Browser storage is unavailable. Keep this workout open to retain the timer.
-        </Notice>
-      )}
-      {draft.activeSection && (
-        <Text>
-          {draft.activeSection.label} · {elapsed(draft.activeSection.startedAt, now)}
+      <Text fontWeight="semibold">Existing browser timing draft</Text>
+      {timing ? (
+        <SavedWorkoutTiming timing={timing} />
+      ) : (
+        <Text fontSize="sm">
+          This draft is still open. End it to use the recorded timing, or discard timing and enter
+          the duration manually.
         </Text>
       )}
-      {options && options.size > 0 && (
-        <FormField>
-          Timed section
-          <NativeSelect.Root disabled={disabled || sectionLimit}>
-            <NativeSelect.Field
-              value={selected}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              <option value="">Choose a component or routine round</option>
-              {[...options].map(([id, { label }]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        </FormField>
+      {draft.autoStopped && <Text>Workout timing was capped at {maxWorkoutHours} hours.</Text>}
+      {storageError && (
+        <Notice role="alert">
+          Unable to update the browser timing draft. Keep this form open.
+        </Notice>
       )}
-      {draft.sections.length > 0 && <SectionList sections={draft.sections} />}
       <Flex gap="2" wrap="wrap">
-        {options && options.size > 0 && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled || sectionLimit || !options.has(selected)}
-            onClick={() => changeSection("start")}
-          >
-            Start section
-          </Button>
-        )}
-        {running && draft.activeSection && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => changeSection("end")}
-          >
-            End section
-          </Button>
-        )}
-        {running && (
-          <Button type="button" size="sm" disabled={disabled} onClick={() => changeSection("stop")}>
-            Stop workout timer
+        {!timing && (
+          <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={stop}>
+            End old timer
           </Button>
         )}
         {confirmDiscard ? (
@@ -301,12 +162,11 @@ export const WorkoutTimer = ({
               colorPalette="red"
               disabled={disabled}
               onClick={() => {
-                update(null);
+                discard();
                 setConfirmDiscard(false);
-                onDiscard();
               }}
             >
-              Confirm discard
+              Confirm discard timing
             </Button>
             <Button
               type="button"
@@ -315,7 +175,7 @@ export const WorkoutTimer = ({
               disabled={disabled}
               onClick={() => setConfirmDiscard(false)}
             >
-              Keep timer
+              Keep timing
             </Button>
           </>
         ) : (
@@ -326,7 +186,7 @@ export const WorkoutTimer = ({
             disabled={disabled}
             onClick={() => setConfirmDiscard(true)}
           >
-            Discard timer
+            Discard timing
           </Button>
         )}
       </Flex>

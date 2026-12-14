@@ -4,13 +4,21 @@ const equipment = new Set(["barbell", "dumbbell", "kettlebell", "exercise band"]
 const idPattern = /^[a-z0-9]{15}$/;
 
 const exerciseFields = (data) => {
-  if (!data || typeof data !== "object" || Array.isArray(data) ||
-      typeof data.name !== "string" || !data.name.trim() || data.name.trim().length > 200 ||
-      typeof data.isLoaded !== "boolean" ||
-      (data.equipment != null && data.equipment !== "" && !equipment.has(data.equipment)) ||
-      (data.instructions != null && (typeof data.instructions !== "string" ||
-        data.instructions.length > 10000))) {
-    throw new BadRequestError("Provide a name, isLoaded and optional valid equipment/instructions.");
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    typeof data.name !== "string" ||
+    !data.name.trim() ||
+    data.name.trim().length > 200 ||
+    typeof data.isLoaded !== "boolean" ||
+    (data.equipment != null && data.equipment !== "" && !equipment.has(data.equipment)) ||
+    (data.instructions != null &&
+      (typeof data.instructions !== "string" || data.instructions.length > 10000))
+  ) {
+    throw new BadRequestError(
+      "Provide a name, isLoaded and optional valid equipment/instructions.",
+    );
   }
   return {
     name: data.name.trim(),
@@ -30,16 +38,18 @@ const present = (record) => ({
 
 const ownedExercise = (app, owner, id) => {
   if (!idPattern.test(id ?? "")) throw new BadRequestError("Invalid exercise ID.");
-  const [record] = app.findRecordsByFilter(
-    collection, "id = {:id} && owner = {:owner}", "", 1, 0, { id, owner },
-  );
+  const [record] = app.findRecordsByFilter(collection, "id = {:id} && owner = {:owner}", "", 1, 0, {
+    id,
+    owner,
+  });
   if (!record) throw new NotFoundError("Exercise not found.");
   return record;
 };
 
 const assertOwnedReferences = (app, owner, components = []) => {
-  const unique = new Set(components.map((component) => component.exerciseId ?? component.exercise_id)
-    .filter(Boolean));
+  const unique = new Set(
+    components.map((component) => component.exerciseId ?? component.exercise_id).filter(Boolean),
+  );
   for (const id of unique) ownedExercise(app, owner, id);
 };
 
@@ -60,38 +70,61 @@ const readComponents = (record) =>
   JSON.parse(record.getString("prescription_snapshot") || "{}").components ?? [];
 
 const preview = (app, owner) => {
-  const sessions = app.findRecordsByFilter("paideuo_scheduled_sessions",
-    "owner = {:owner} && deleted = false", "-scheduled_date,id", 0, 0, { owner });
+  const sessions = app.findRecordsByFilter(
+    "paideuo_scheduled_sessions",
+    "owner = {:owner} && deleted = false",
+    "-scheduled_date,id",
+    0,
+    0,
+    { owner },
+  );
   const scheduled = sessions.flatMap((session) =>
-    readComponents(session).filter((component) => component?.name && !component.exerciseId)
+    readComponents(session)
+      .filter((component) => component?.name && !component.exerciseId)
       .map((component) => ({
-        kind: "scheduled", resourceId: session.id,
+        kind: "scheduled",
+        resourceId: session.id,
         scheduledDate: session.getString("scheduled_date"),
         status: session.getString("status"),
-        componentKey: component.key, name: component.name,
+        componentKey: component.key,
+        name: component.name,
         classification: component.classification || null,
-      })));
+      })),
+  );
   const jsonItems = (table, field, kind) =>
-    app.findRecordsByFilter(table, "owner = {:owner}", "name,id", 0, 0, { owner })
-      .flatMap((record) => (JSON.parse(record.getString(field) || "[]"))
-        .filter((component) => component?.name && !component.exerciseId)
-        .map((component) => ({
-          kind, resourceId: record.id, componentKey: component.key, name: component.name,
-          classification: component.classification || null,
-          status: "library",
-        })));
+    app
+      .findRecordsByFilter(table, "owner = {:owner}", "name,id", 0, 0, { owner })
+      .flatMap((record) =>
+        JSON.parse(record.getString(field) || "[]")
+          .filter((component) => component?.name && !component.exerciseId)
+          .map((component) => ({
+            kind,
+            resourceId: record.id,
+            componentKey: component.key,
+            name: component.name,
+            classification: component.classification || null,
+            status: "library",
+          })),
+      );
   const templates = jsonItems("paideuo_session_templates", "components", "template");
   const routines = jsonItems("paideuo_routines", "components", "routine");
-  const program = app.findRecordsByFilter(
-    "paideuo_training_components",
-    "prescription.program_week.block.program.owner = {:owner} && exercise_id = ''",
-    "position,id", 0, 0, { owner },
-  ).map((record) => ({
-    kind: "program", resourceId: record.id,
-    componentKey: record.getString("external_key") || record.id,
-    name: record.getString("name"),
-    classification: record.getString("classification") || null, status: "program",
-  }));
+  const program = app
+    .findRecordsByFilter(
+      "paideuo_training_components",
+      "prescription.program_week.block.program.owner = {:owner} && exercise_id = ''",
+      "position,id",
+      0,
+      0,
+      { owner },
+    )
+    .map((record) => ({
+      kind: "program",
+      resourceId: record.id,
+      componentKey: record.getString("external_key") || record.id,
+      name: record.getString("name"),
+      classification: record.getString("classification") || null,
+      status: "program",
+    }));
   return [...scheduled, ...templates, ...routines, ...program];
 };
 
@@ -102,12 +135,21 @@ const preview = (app, owner) => {
  */
 const convert = (app, owner, { exerciseId, selections }) => {
   const supported = new Set(["scheduled", "template", "routine", "program"]);
-  if (!Array.isArray(selections) || !selections.length || selections.length > 100 ||
-      !selections.every((selection) => selection &&
+  if (
+    !Array.isArray(selections) ||
+    !selections.length ||
+    selections.length > 100 ||
+    !selections.every(
+      (selection) =>
+        selection &&
         supported.has(selection.kind || "scheduled") &&
         idPattern.test(selection.resourceId ?? selection.sessionId ?? "") &&
-        typeof selection.componentKey === "string" && !!selection.componentKey &&
-        typeof selection.name === "string" && !!selection.name)) {
+        typeof selection.componentKey === "string" &&
+        !!selection.componentKey &&
+        typeof selection.name === "string" &&
+        !!selection.name,
+    )
+  ) {
     throw new BadRequestError("Select 1–100 existing components from the preview.");
   }
   let count = 0;
@@ -124,20 +166,36 @@ const convert = (app, owner, { exerciseId, selections }) => {
         const [row] = tx.findRecordsByFilter(
           "paideuo_training_components",
           "id = {:id} && prescription.program_week.block.program.owner = {:owner}",
-          "", 1, 0, { id: resourceId, owner },
+          "",
+          1,
+          0,
+          { id: resourceId, owner },
         );
-        if (!row || (row.getString("external_key") || row.id) !== selection.componentKey ||
-            row.getString("name") !== selection.name || row.getString("exercise_id")) {
+        if (
+          !row ||
+          (row.getString("external_key") || row.id) !== selection.componentKey ||
+          row.getString("name") !== selection.name ||
+          row.getString("exercise_id")
+        ) {
           throw new BadRequestError("Program component changed; refresh the preview.");
         }
         row.set("exercise_id", exerciseId);
         tx.save(row);
       } else {
-        const table = kind === "scheduled" ? "paideuo_scheduled_sessions" :
-          kind === "template" ? "paideuo_session_templates" : "paideuo_routines";
-        const [row] = tx.findRecordsByFilter(table,
+        const table =
+          kind === "scheduled"
+            ? "paideuo_scheduled_sessions"
+            : kind === "template"
+              ? "paideuo_session_templates"
+              : "paideuo_routines";
+        const [row] = tx.findRecordsByFilter(
+          table,
           "id = {:id} && owner = {:owner}" + (kind === "scheduled" ? " && deleted = false" : ""),
-          "", 1, 0, { id: resourceId, owner });
+          "",
+          1,
+          0,
+          { id: resourceId, owner },
+        );
         if (!row) throw new NotFoundError("Component source no longer available.");
         const field = kind === "scheduled" ? "prescription_snapshot" : "components";
         const document = JSON.parse(row.getString(field) || (kind === "scheduled" ? "{}" : "[]"));
@@ -156,17 +214,28 @@ const convert = (app, owner, { exerciseId, selections }) => {
   return { updated: count, exerciseId };
 };
 
-const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = null, filters = {}) => {
+const exerciseHistory = (
+  app,
+  owner,
+  exerciseId,
+  before = "9999-12-31",
+  limit = null,
+  filters = {},
+) => {
   const exercise = present(ownedExercise(app, owner, exerciseId));
-  if (filters.start && (!/^\d{4}-\d{2}-\d{2}$/.test(filters.start) || filters.start > before)) throw new BadRequestError("Choose a valid start date before the end date.");
+  if (filters.start && (!/^\d{4}-\d{2}-\d{2}$/.test(filters.start) || filters.start > before))
+    throw new BadRequestError("Choose a valid start date before the end date.");
   const { ownerFilter, componentResultCollection } = require(__hooks + "/calendar-sessions.js");
   const { resultData } = require(__hooks + "/component-results.js");
   const records = app.findRecordsByFilter(
     componentResultCollection,
     "session.deleted = false && session.status = 'completed' && " +
-      "session.scheduled_date <= {:before} && " + ownerFilter("session."),
+      "session.scheduled_date <= {:before} && " +
+      ownerFilter("session."),
     "-session.scheduled_date,-session.id",
-    0, 0, { owner, before },
+    0,
+    0,
+    { owner, before },
   );
   app.expandRecords(records, ["session"], null);
   const history = [];
@@ -175,7 +244,9 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
     const session = record.expandedOne("session");
     if (!session) continue;
     const snapshot = JSON.parse(session.getString("prescription_snapshot") || "{}");
-    const component = snapshot.components?.find((item) => item.key === record.getString("component_key"));
+    const component = snapshot.components?.find(
+      (item) => item.key === record.getString("component_key"),
+    );
     if (component?.exerciseId !== exerciseId) continue;
     const date = session.getString("scheduled_date");
     if (filters.start && date < filters.start) continue;
@@ -184,12 +255,24 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
       if (!schedule) continue;
       const plan = app.findRecordById("paideuo_program_schedules", schedule);
       if (filters.program && plan.getString("program") !== filters.program) continue;
-      if (filters.block && JSON.parse(session.getString("source_attribution") || "null")?.blockId !== filters.block) continue;
+      if (
+        filters.block &&
+        JSON.parse(session.getString("source_attribution") || "null")?.blockId !== filters.block
+      )
+        continue;
     }
     const result = resultData(record);
-    occurrences.push({ date, sessionId: session.id, componentKey: component.key,
-      durationMin: result.durationMin, reps: result.reps, rpe: result.rpe, sets: result.sets,
-      strengthSets: result.strengthSets ?? [], load: result.load });
+    occurrences.push({
+      date,
+      sessionId: session.id,
+      componentKey: component.key,
+      durationMin: result.durationMin,
+      reps: result.reps,
+      rpe: result.rpe,
+      sets: result.sets,
+      strengthSets: result.strengthSets ?? [],
+      load: result.load,
+    });
     for (const set of result.strengthSets ?? []) {
       if (!Number.isFinite(set?.load?.value) || !set.load.unit) continue;
       history.push({
@@ -203,19 +286,48 @@ const exerciseHistory = (app, owner, exerciseId, before = "9999-12-31", limit = 
       });
     }
   }
-  history.sort((a, b) => b.date.localeCompare(a.date) ||
-    (b.recordedAt ?? 0) - (a.recordedAt ?? 0) || b.setNumber - a.setNumber);
-  const numericReps = (value) => typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : null;
-  const reps = occurrences.flatMap((item) => item.strengthSets.length
-    ? item.strengthSets.map((set) => numericReps(set.reps))
-    : [numericReps(item.reps)]).filter((value) => value !== null);
-  const efforts = occurrences.flatMap((item) => item.rpe != null ? [item.rpe]
-    : item.strengthSets.flatMap((set) => set.rpe == null ? [] : [set.rpe]));
-  return { exercise, sets: limit == null ? history : history.slice(0, limit),
-    occurrences, statistics: { occurrences: occurrences.length,
+  history.sort(
+    (a, b) =>
+      b.date.localeCompare(a.date) ||
+      (b.recordedAt ?? 0) - (a.recordedAt ?? 0) ||
+      b.setNumber - a.setNumber,
+  );
+  const numericReps = (value) =>
+    typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : null;
+  const reps = occurrences
+    .flatMap((item) =>
+      item.strengthSets.length
+        ? item.strengthSets.map((set) => numericReps(set.reps))
+        : [numericReps(item.reps)],
+    )
+    .filter((value) => value !== null);
+  const efforts = occurrences.flatMap((item) =>
+    item.rpe != null
+      ? [item.rpe]
+      : item.strengthSets.flatMap((set) => (set.rpe == null ? [] : [set.rpe])),
+  );
+  return {
+    exercise,
+    sets: limit == null ? history : history.slice(0, limit),
+    occurrences,
+    statistics: {
+      occurrences: occurrences.length,
       reps: reps.length ? reps.reduce((sum, value) => sum + value, 0) : null,
-      meanRpe: efforts.length ? efforts.reduce((sum, value) => sum + value, 0) / efforts.length : null } };
+      meanRpe: efforts.length
+        ? efforts.reduce((sum, value) => sum + value, 0) / efforts.length
+        : null,
+    },
+  };
 };
 
-module.exports = { exerciseFields, present, ownedExercise, assertOwnedReferences,
-  list, save, preview, convert, exerciseHistory };
+module.exports = {
+  exerciseFields,
+  present,
+  ownedExercise,
+  assertOwnedReferences,
+  list,
+  save,
+  preview,
+  convert,
+  exerciseHistory,
+};

@@ -3,7 +3,9 @@ const sessionFields = (workout) => ({
   description: workout.description,
   session_type: workout.sessionType,
   optional: workout.optional === true,
-  required_measurements: require(__hooks + "/session-measurements.cjs").parseSessionMeasurements(workout.requiredMeasurements),
+  required_measurements: require(__hooks + "/session-measurements.cjs").parseSessionMeasurements(
+    workout.requiredMeasurements,
+  ),
   notes: workout.notes ?? "",
   planned_duration_min: workout.plannedDurationMin ?? 0,
   duration_specified: workout.plannedDurationMin != null,

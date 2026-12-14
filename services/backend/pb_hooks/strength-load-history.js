@@ -16,15 +16,28 @@ const latestLoggedLoad = (results, exerciseName, excludeSessionId = null, exerci
     const components = session.prescription?.components;
     if (!Array.isArray(components)) continue;
     const component = components.find((item) => item.key === row.componentKey);
-    if (!component ||
-        (exerciseId ? component.exerciseId !== exerciseId : component.exerciseId || canonicalExercise(component.name) !== target)) continue;
+    if (
+      !component ||
+      (exerciseId
+        ? component.exerciseId !== exerciseId
+        : component.exerciseId || canonicalExercise(component.name) !== target)
+    )
+      continue;
     // Prefer the last captured set, then its ordinal for legacy entries without timestamps.
     const sets = Array.isArray(row.strengthSets) ? row.strengthSets : [];
-    const performed = sets.filter((set) =>
-      set && Number.isFinite(set.load?.value) && set.load.value >= 0 &&
-      typeof set.load.unit === "string" && set.load.unit.trim(),
-    ).sort((a, b) => (b.recordedAt ?? 0) - (a.recordedAt ?? 0) ||
-      (b.setNumber ?? 0) - (a.setNumber ?? 0));
+    const performed = sets
+      .filter(
+        (set) =>
+          set &&
+          Number.isFinite(set.load?.value) &&
+          set.load.value >= 0 &&
+          typeof set.load.unit === "string" &&
+          set.load.unit.trim(),
+      )
+      .sort(
+        (a, b) =>
+          (b.recordedAt ?? 0) - (a.recordedAt ?? 0) || (b.setNumber ?? 0) - (a.setNumber ?? 0),
+      );
     if (!performed.length) continue;
     const last = performed[0];
     return {

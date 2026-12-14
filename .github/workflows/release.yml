@@ -135,7 +135,6 @@ jobs:
       - name: Check out release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -151,18 +150,18 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.PAIDEUO_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          
+
           if [[ -z "${KEYSTORE_BASE64}" ]]; then
             echo "PAIDEUO_KEYSTORE_BASE64 is not configured."
             exit 1
           fi
-          
+
           KEYSTORE_PATH="${RUNNER_TEMP}/paideuo-release.jks"
-          
+
           printf '%s' "${KEYSTORE_BASE64}" \
             | base64 --decode \
             > "${KEYSTORE_PATH}"
-          
+
           echo "PAIDEUO_KEYSTORE_PATH=${KEYSTORE_PATH}" \
             >> "${GITHUB_ENV}"
 

@@ -1,7 +1,7 @@
 import { useSession } from "../auth/session";
 import { Button, Flex, Input, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Disclosure, FormField } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import type { PrescriptionComponent } from "../prescriptions/components";
@@ -12,7 +12,6 @@ import {
   hasMeasurement,
   intervalTimeline,
   isCycling,
-  sampleTime,
   samplingCues,
   saveObservationSamples,
   workOffsetSeconds,
@@ -21,7 +20,7 @@ import {
   type BenchmarkSetup,
   type ObservationEntry,
 } from "./aerobicMeasurements";
-import type { useWorkoutTimer } from "./WorkoutTimer";
+import type { WorkoutTiming } from "./WorkoutTimer";
 
 const optionalNumber = (value: string) => (value === "" ? null : Number(value));
 
@@ -55,19 +54,10 @@ const Measure = ({
   </FormField>
 );
 
-type TimerDraft = ReturnType<typeof useWorkoutTimer>["draft"];
-
-const sameCue = (
-  sample: AerobicSample,
-  cue: ReturnType<typeof samplingCues>[number],
-  sectionStartedAt?: number,
-) => {
+const sameCue = (sample: AerobicSample, cue: ReturnType<typeof samplingCues>[number]) => {
   if (cue.minute !== undefined) return sample.bout === cue.bout && sample.minute === cue.minute;
   if (cue.phase !== undefined) return sample.bout === cue.bout && sample.phase === cue.phase;
-  return (
-    (sample.cueSeconds ?? sample.elapsedSeconds) === cue.seconds &&
-    (sample.sectionStartedAt == null || sample.sectionStartedAt === sectionStartedAt)
-  );
+  return (sample.cueSeconds ?? sample.elapsedSeconds) === cue.seconds;
 };
 
 const ComponentLog = ({
@@ -78,8 +68,7 @@ const ComponentLog = ({
   hasOtherDrafts,
   entry,
   changeEntry,
-  now,
-  timer,
+  timing,
 }: {
   component: PrescriptionComponent;
   log: AerobicLog;
@@ -88,10 +77,8 @@ const ComponentLog = ({
   hasOtherDrafts: boolean;
   entry?: ObservationEntry;
   changeEntry: (entry?: ObservationEntry) => void;
-  now: number;
-  timer: TimerDraft;
+  timing?: WorkoutTiming;
 }) => {
-  const [dismissed, setDismissed] = useState("");
   const [feedback, setFeedback] = useState("");
   const captureButton = useRef<HTMLButtonElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -100,28 +87,6 @@ const ComponentLog = ({
   const cycling = isCycling(log.protocol.kind);
   const cyclingIntervals = log.protocol.kind === "cycling_4x4";
   const walkingIntervals = log.protocol.kind === "walking_intervals";
-  const active = timer?.activeSection;
-  const componentActive =
-    active?.target.kind === "component" && active.target.key === component.key;
-  const offset = workOffsetSeconds(component);
-  const sectionStartedAt = componentActive ? active.startedAt : undefined;
-  const workSeconds =
-    timer?.stoppedAt === null && componentActive
-      ? Math.floor((now - active.startedAt) / 1000) - offset
-      : null;
-  const cues = samplingCues(log.protocol, component, workSeconds ?? 0);
-  const latest =
-    workSeconds == null ? undefined : cues.filter(({ seconds }) => seconds <= workSeconds).at(-1);
-  const next = workSeconds == null ? undefined : cues.find(({ seconds }) => seconds > workSeconds);
-  const cueId = latest && `${sectionStartedAt}:${log.protocol.kind}:${latest.seconds}`;
-  const cueIndex = latest
-    ? log.samples.findIndex((sample) => sameCue(sample, latest, sectionStartedAt))
-    : -1;
-  const showCue =
-    latest &&
-    cueId !== dismissed &&
-    workSeconds != null &&
-    workSeconds - latest.seconds < (latest.bout ? 15 : 60);
   const phases =
     cyclingIntervals || walkingIntervals ? intervalTimeline(component, cyclingIntervals) : [];
   const intervalMinutes = cyclingIntervals
@@ -131,8 +96,10 @@ const ComponentLog = ({
     : [];
   const walkingBouts = Math.min(360, Math.max(1, phases.at(-1)?.bout ?? 360));
   const missing =
-    (cyclingIntervals || walkingIntervals) && workSeconds == null
-      ? cues.filter((cue) => !log.samples.some((sample) => sameCue(sample, cue)))
+    cyclingIntervals || walkingIntervals
+      ? samplingCues(log.protocol, component, 0).filter(
+          (cue) => !log.samples.some((sample) => sameCue(sample, cue)),
+        )
       : [];
 
   const open = (sample: AerobicSample, index?: number) => {
@@ -148,35 +115,13 @@ const ComponentLog = ({
     window.requestAnimationFrame(() => captureButton.current?.focus());
   };
 
-  const openCue = (cue: NonNullable<typeof latest>, live = false) => {
-    const index = log.samples.findIndex((sample) => sameCue(sample, cue, sectionStartedAt));
-    if (index >= 0) {
-      open(log.samples[index], index);
-      return;
-    }
+  const openCue = (cue: (typeof missing)[number]) => {
     open({
-      elapsedSeconds: live && !cue.bout ? (workSeconds ?? cue.seconds) : cue.seconds,
-      sectionStartedAt: live ? sectionStartedAt : undefined,
+      elapsedSeconds: cue.seconds,
       cueSeconds: cue.seconds,
       bout: cue.bout,
       minute: cue.minute,
       phase: cue.phase,
-    });
-  };
-
-  const openManual = () => {
-    const current =
-      workSeconds == null
-        ? undefined
-        : phases.find(
-            ({ start, end, phase }) =>
-              workSeconds >= start && workSeconds < end && (!cyclingIntervals || phase === "work"),
-          );
-    open({
-      elapsedSeconds: Math.max(0, workSeconds ?? 0),
-      sectionStartedAt,
-      bout: current?.bout,
-      ...(walkingIntervals ? { phase: current?.phase } : {}),
     });
   };
 
@@ -197,11 +142,15 @@ const ComponentLog = ({
     resistance: null,
     targetRpm: null,
   };
-  const finished = timer?.sections.find(
+  const finished = timing?.sections.find(
     ({ target }) => target.kind === "component" && target.key === component.key,
   );
   const duration = finished
-    ? Math.floor((finished.stoppedAt - finished.startedAt) / 1000) - offset
+    ? Math.floor(
+        ((finished.activeDurationMs ?? finished.stoppedAt - finished.startedAt) -
+          workOffsetSeconds(component)) /
+          1000,
+      )
     : null;
 
   return (
@@ -225,43 +174,12 @@ const ComponentLog = ({
               type="button"
               minH="44px"
               ref={captureButton}
-              onClick={openManual}
+              onClick={() => open({ elapsedSeconds: 0 })}
               disabled={log.samples.length >= 360}
             >
               Add observation
             </Button>
-            {showCue && (
-              <>
-                <Button
-                  type="button"
-                  minH="44px"
-                  variant="outline"
-                  disabled={log.samples.length >= 360 && cueIndex < 0}
-                  onClick={() => openCue(latest, true)}
-                >
-                  {cueIndex < 0 ? "Log sample" : "Edit cue observation"}
-                </Button>
-                {cueIndex < 0 && (
-                  <Button
-                    type="button"
-                    minH="44px"
-                    variant="ghost"
-                    onClick={() => setDismissed(cueId ?? "")}
-                  >
-                    Skip cue
-                  </Button>
-                )}
-              </>
-            )}
           </Flex>
-        )}
-        {showCue && !entry && cueIndex < 0 && (
-          <Text role="status" fontSize="sm">
-            {observationLabel({ elapsedSeconds: latest.seconds, ...latest })} ·{" "}
-            {latest.power && "Record workload"}
-            {latest.power && latest.talk && " and "}
-            {latest.talk && "Do the talk test"}
-          </Text>
         )}
         {entry && (
           <AerobicObservationForm
@@ -291,13 +209,8 @@ const ComponentLog = ({
           />
         )}
         <Text role="status" fontSize="sm" color="fg.muted">
-          {feedback || (next && `Next cue at ${sampleTime(next.seconds)}`)}
+          {feedback}
         </Text>
-        {feedback && next && (
-          <Text fontSize="sm" color="fg.muted">
-            Next cue at {sampleTime(next.seconds)}
-          </Text>
-        )}
       </Stack>
       <Button
         type="button"
@@ -366,16 +279,6 @@ const ComponentLog = ({
             </Stack>
           )}
         </>
-      )}
-      {!cyclingIntervals && (
-        <Disclosure label="Talk-test passage">
-          <Text fontSize="sm">Speak at a natural pace and breathe normally.</Text>
-          <Text fontSize="sm">
-            The LORD is my shepherd; I shall not want. He maketh me to lie down in green pastures:
-            he leadeth me beside the still waters. He restoreth my soul: he leadeth me in the paths
-            of righteousness for his name’s sake.
-          </Text>
-        </Disclosure>
       )}
       {cycling && (
         <Disclosure label="Console average watts">
@@ -463,7 +366,7 @@ export const AerobicMeasurementEditor = ({
   changeInactive,
   entries,
   changeEntries,
-  timer,
+  timing,
 }: {
   components: PrescriptionComponent[];
   logs: AerobicLog[];
@@ -472,25 +375,13 @@ export const AerobicMeasurementEditor = ({
   changeInactive: (logs: AerobicLog[]) => void;
   entries: ObservationEntry[];
   changeEntries: (entries: ObservationEntry[]) => void;
-  timer: TimerDraft;
+  timing?: WorkoutTiming;
 }) => {
-  const [now, setNow] = useState(Date.now);
-  const running = timer?.stoppedAt === null;
-  useEffect(() => {
-    if (!running) return;
-    const tick = () => setNow(Date.now());
-    tick();
-    const interval = window.setInterval(tick, 1000);
-    return () => window.clearInterval(interval);
-  }, [running]);
   const aerobic = components.filter(
     ({ key, classification }) => key && classification === "aerobic",
   );
-  const target = timer?.activeSection?.target;
   const primary =
-    aerobic.find(({ key }) => target?.kind === "component" && target.key === key) ??
-    aerobic.find(({ key }) => logs.some(({ componentKey }) => componentKey === key)) ??
-    aerobic[0];
+    aerobic.find(({ key }) => logs.some(({ componentKey }) => componentKey === key)) ?? aerobic[0];
   if (!primary) return null;
 
   return (
@@ -546,8 +437,7 @@ export const AerobicMeasurementEditor = ({
                 ...(entry ? [entry] : []),
               ])
             }
-            now={now}
-            timer={timer}
+            timing={timing}
           />
         ) : (
           <>

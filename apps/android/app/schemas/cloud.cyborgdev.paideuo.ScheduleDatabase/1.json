@@ -75,12 +75,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "date",
-            "sessionId"
-          ]
+          "columnNames": ["origin", "ownerId", "date", "sessionId"]
         }
       }
     ],

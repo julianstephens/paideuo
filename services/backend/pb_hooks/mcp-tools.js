@@ -28,9 +28,10 @@ const tools = [
         id: { type: "string" },
         name: { type: "string", minLength: 1, maxLength: 200 },
         isLoaded: { type: "boolean" },
-        equipment: { type: ["string", "null"], enum: [
-          "barbell", "dumbbell", "kettlebell", "exercise band", null,
-        ] },
+        equipment: {
+          type: ["string", "null"],
+          enum: ["barbell", "dumbbell", "kettlebell", "exercise band", null],
+        },
         instructions: { type: "string", maxLength: 10000 },
       },
       required: ["name", "isLoaded"],
@@ -41,33 +42,54 @@ const tools = [
     name: "get_exercise_history",
     description: "Get recent completed load records by stable exercise id.",
     annotations: { readOnlyHint: true, openWorldHint: false },
-    inputSchema: { type: "object", properties: {
-      id: { type: "string" }, before: { type: "string", format: "date" }, start: { type: "string", format: "date" }, program: { type: "string" }, block: { type: "string" },
-    }, required: ["id"], additionalProperties: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        before: { type: "string", format: "date" },
+        start: { type: "string", format: "date" },
+        program: { type: "string" },
+        block: { type: "string" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
   },
   {
     name: "preview_exercise_conversion",
-    description: "Preview unlinked scheduled, completed, template, routine and program components. Read-only.",
+    description:
+      "Preview unlinked scheduled, completed, template, routine and program components. Read-only.",
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "apply_exercise_conversion",
-    description: "Explicitly associate 1–100 previewed components with a stable exercise ID; does not rewrite recorded results.",
+    description:
+      "Explicitly associate 1–100 previewed components with a stable exercise ID; does not rewrite recorded results.",
     annotations: { destructiveHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
         exerciseId: { type: "string" },
-        selections: { type: "array", minItems: 1, maxItems: 100, items: {
-          type: "object", properties: {
-            kind: { type: "string", enum: ["scheduled", "template", "routine", "program"] },
-            resourceId: { type: "string" }, componentKey: { type: "string" },
-            name: { type: "string" },
-          }, required: ["kind", "resourceId", "componentKey", "name"], additionalProperties: false,
-        } },
+        selections: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: {
+            type: "object",
+            properties: {
+              kind: { type: "string", enum: ["scheduled", "template", "routine", "program"] },
+              resourceId: { type: "string" },
+              componentKey: { type: "string" },
+              name: { type: "string" },
+            },
+            required: ["kind", "resourceId", "componentKey", "name"],
+            additionalProperties: false,
+          },
+        },
       },
-      required: ["exerciseId", "selections"], additionalProperties: false,
+      required: ["exerciseId", "selections"],
+      additionalProperties: false,
     },
   },
   {
@@ -430,7 +452,8 @@ const getProgram = (event, principal, args) => {
                 description: prescription.getString("description"),
                 sessionType: prescription.getString("session_type"),
                 optional: prescription.getBool("optional"),
-                requiredMeasurements: JSON.parse(prescription.getString("required_measurements") || "null") ?? [],
+                requiredMeasurements:
+                  JSON.parse(prescription.getString("required_measurements") || "null") ?? [],
                 notes: prescription.getString("notes"),
                 plannedDurationMin: duration(prescription, "planned_duration_min"),
                 plannedIntensity: prescription.getString("planned_intensity") || null,
@@ -678,11 +701,17 @@ const deleteOneOffWorkout = (event, principal, args) => {
 };
 
 const callTool = (event, principal, name, args = {}) => {
-  if (name === "list_exercises" || name === "save_exercise" ||
-      name === "get_exercise_history" || name === "preview_exercise_conversion" ||
-      name === "apply_exercise_conversion") {
+  if (
+    name === "list_exercises" ||
+    name === "save_exercise" ||
+    name === "get_exercise_history" ||
+    name === "preview_exercise_conversion" ||
+    name === "apply_exercise_conversion"
+  ) {
     const lib = require(__hooks + "/exercise-library.js");
-    const read = name === "list_exercises" || name === "get_exercise_history" ||
+    const read =
+      name === "list_exercises" ||
+      name === "get_exercise_history" ||
       name === "preview_exercise_conversion";
     const requiredScope = read ? "programs:read" : "programs:write";
     if (principal.oauthScopes && !principal.oauthScopes.has(requiredScope)) {
@@ -693,7 +722,11 @@ const callTool = (event, principal, name, args = {}) => {
     if (name === "list_exercises") return lib.list(event.app, owner);
     if (name === "save_exercise") return lib.save(event.app, owner, args, args.id ?? null);
     if (name === "get_exercise_history") {
-      return lib.exerciseHistory(event.app, owner, args.id, args.before, null, { start: args.start, program: args.program, block: args.block });
+      return lib.exerciseHistory(event.app, owner, args.id, args.before, null, {
+        start: args.start,
+        program: args.program,
+        block: args.block,
+      });
     }
     if (name === "preview_exercise_conversion") return lib.preview(event.app, owner);
     return lib.convert(event.app, owner, args);
@@ -802,12 +835,20 @@ const callTool = (event, principal, name, args = {}) => {
 };
 
 const oauthScopesForTool = (oauthScope, name) => {
-  const exerciseTools = ["list_exercises", "save_exercise", "get_exercise_history",
-    "preview_exercise_conversion", "apply_exercise_conversion"];
+  const exerciseTools = [
+    "list_exercises",
+    "save_exercise",
+    "get_exercise_history",
+    "preview_exercise_conversion",
+    "apply_exercise_conversion",
+  ];
   const exerciseScope = exerciseTools.includes(name)
-    ? (["list_exercises", "get_exercise_history", "preview_exercise_conversion"].includes(name)
-      ? "programs:read" : "programs:write") : null;
-  const toolScope = exerciseScope ?? (name === heartRateTool ? heartRateScope : publishedToolScopes.get(name));
+    ? ["list_exercises", "get_exercise_history", "preview_exercise_conversion"].includes(name)
+      ? "programs:read"
+      : "programs:write"
+    : null;
+  const toolScope =
+    exerciseScope ?? (name === heartRateTool ? heartRateScope : publishedToolScopes.get(name));
   return toolScope ? [oauthScope, toolScope] : [oauthScope];
 };
 

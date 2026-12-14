@@ -112,15 +112,14 @@ export const schemas = {
     ["definitions", "schemaVersion"],
   ),
   PerfDefinitionVersionList: object({ versions: array(ref("PerfDefinition")) }, ["versions"]),
-  CreatePerfDefinition: object(
-    { slug: { ...text, maxLength: 100 }, ...defWriteCore },
-    ["slug", "name", "category", "fields"],
-  ),
+  CreatePerfDefinition: object({ slug: { ...text, maxLength: 100 }, ...defWriteCore }, [
+    "slug",
+    "name",
+    "category",
+    "fields",
+  ]),
   PatchPerfDefinition: object(defWriteCore, []),
-  ClonePerfDefinition: object(
-    { slug: { ...text, maxLength: 100 }, ...defWriteCore },
-    [],
-  ),
+  ClonePerfDefinition: object({ slug: { ...text, maxLength: 100 }, ...defWriteCore }, []),
   PerfRecord: object(recordCore),
   PerfRecordList: object(
     {
@@ -161,9 +160,7 @@ const base = "/api/paideuo/v1/performance-measurements";
 const defIdParam = parameter("id", text);
 const recIdParam = parameter("id", text);
 
-const defQueryParams = [
-  parameter("includeArchived", boolean, "query", false),
-];
+const defQueryParams = [parameter("includeArchived", boolean, "query", false)];
 const recQueryParams = [
   parameter("definitionId", text, "query", false),
   parameter("start", { ...text, format: "date" }, "query", false),
@@ -234,7 +231,8 @@ export const paths = {
       {
         parameters: [defIdParam],
         errors: [403, 404, 409],
-        description: "Published definitions are immutable. Create a new version to evolve a definition.",
+        description:
+          "Published definitions are immutable. Create a new version to evolve a definition.",
       },
     ),
   },
@@ -294,18 +292,12 @@ export const paths = {
           "Returns up to limit (max 100) records in reverse chronological order. Use nextCursor for the next page.",
       },
     ),
-    post: operation(
-      "createPerfRecord",
-      tag,
-      "Save a performance observation",
-      ref("PerfRecord"),
-      {
-        body: ref("CreatePerfRecord"),
-        errors: [400, 404, 409],
-        description:
-          "Validates values against the definition's field types. Provide operationId for idempotent replay.",
-      },
-    ),
+    post: operation("createPerfRecord", tag, "Save a performance observation", ref("PerfRecord"), {
+      body: ref("CreatePerfRecord"),
+      errors: [400, 404, 409],
+      description:
+        "Validates values against the definition's field types. Provide operationId for idempotent replay.",
+    }),
   },
   [base + "/records/latest"]: {
     get: operation(
@@ -333,12 +325,9 @@ export const paths = {
           "Partial patch: only supplied values fields are merged. Null explicitly clears an optional field. Use expectedRevision to guard against concurrent edits.",
       },
     ),
-    delete: operation(
-      "deletePerfRecord",
-      tag,
-      "Delete a performance observation",
-      null,
-      { parameters: [recIdParam], errors: [404] },
-    ),
+    delete: operation("deletePerfRecord", tag, "Delete a performance observation", null, {
+      parameters: [recIdParam],
+      errors: [404],
+    }),
   },
 };

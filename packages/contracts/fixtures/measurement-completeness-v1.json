@@ -25,10 +25,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -88,10 +85,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -177,10 +171,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_endurance",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -290,10 +281,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_benchmark",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -451,9 +439,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_4x4",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {
                 "repetitions": 2,
@@ -543,9 +529,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_4x4",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {
                 "repetitions": 2,
@@ -647,9 +631,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "walking",
-                "requiredCueMeasurements": [
-                  "talk"
-                ],
+                "requiredCueMeasurements": ["talk"],
                 "intervalMinutes": 5
               },
               "targets": {
@@ -751,9 +733,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "walking",
-                "requiredCueMeasurements": [
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["talk"]
               },
               "targets": {}
             }
@@ -827,9 +807,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "walking_intervals",
-                "requiredCueMeasurements": [
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["talk"]
               },
               "targets": {
                 "repetitions": 2,
@@ -991,9 +969,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_endurance",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {}
             }
@@ -1010,9 +986,7 @@
       "expected": {
         "opportunities": [],
         "missing": [],
-        "indeterminate": [
-          "bike"
-        ],
+        "indeterminate": ["bike"],
         "state": "indeterminate"
       }
     },
@@ -1040,9 +1014,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_endurance",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {}
             }
@@ -1092,10 +1064,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -1190,10 +1159,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -1291,9 +1257,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {}
             }
@@ -1381,9 +1345,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_endurance",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {}
             }
@@ -1463,9 +1425,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {}
             }
@@ -1525,9 +1485,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {},
               "optional": true
@@ -1631,10 +1589,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_continuous",
-                "requiredCueMeasurements": [
-                  "watts",
-                  "talk"
-                ]
+                "requiredCueMeasurements": ["watts", "talk"]
               },
               "targets": {}
             }
@@ -1696,9 +1651,7 @@
               "classification": "aerobic",
               "samplingProtocol": {
                 "kind": "cycling_4x4",
-                "requiredCueMeasurements": [
-                  "watts"
-                ]
+                "requiredCueMeasurements": ["watts"]
               },
               "targets": {
                 "repetitions": 0,
@@ -1761,19 +1714,11 @@
               "durationMin": null,
               "classification": "strength",
               "targets": {
-                "requiredMeasurements": [
-                  "sets",
-                  "reps",
-                  "load",
-                  "rpe"
-                ]
+                "requiredMeasurements": ["sets", "reps", "load", "rpe"]
               }
             }
           ],
-          "requiredMeasurements": [
-            "duration",
-            "rpe"
-          ]
+          "requiredMeasurements": ["duration", "rpe"]
         },
         "completion": {
           "actualDurationMin": 0,
@@ -1827,19 +1772,11 @@
               "durationMin": null,
               "classification": "strength",
               "targets": {
-                "requiredMeasurements": [
-                  "sets",
-                  "reps",
-                  "load",
-                  "rpe"
-                ]
+                "requiredMeasurements": ["sets", "reps", "load", "rpe"]
               }
             }
           ],
-          "requiredMeasurements": [
-            "duration",
-            "rpe"
-          ]
+          "requiredMeasurements": ["duration", "rpe"]
         },
         "completion": {
           "actualDurationMin": 30,
@@ -1908,19 +1845,11 @@
               "durationMin": null,
               "classification": "strength",
               "targets": {
-                "requiredMeasurements": [
-                  "sets",
-                  "reps",
-                  "load",
-                  "rpe"
-                ]
+                "requiredMeasurements": ["sets", "reps", "load", "rpe"]
               }
             }
           ],
-          "requiredMeasurements": [
-            "duration",
-            "rpe"
-          ]
+          "requiredMeasurements": ["duration", "rpe"]
         },
         "completion": {
           "actualDurationMin": 0,
@@ -1963,19 +1892,11 @@
               "durationMin": null,
               "classification": "strength",
               "targets": {
-                "requiredMeasurements": [
-                  "sets",
-                  "reps",
-                  "load",
-                  "rpe"
-                ]
+                "requiredMeasurements": ["sets", "reps", "load", "rpe"]
               }
             }
           ],
-          "requiredMeasurements": [
-            "duration",
-            "rpe"
-          ]
+          "requiredMeasurements": ["duration", "rpe"]
         },
         "completion": {
           "actualDurationMin": 0,

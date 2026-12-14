@@ -77,7 +77,13 @@ const Review = ({
     <Stack gap="4">
       <PageHeader title="Weekly review" />
       <Flex gap="3" wrap="wrap">
-        <Link asChild variant="underline"><RouterLink to={"/analysis?" + new URLSearchParams({ view: "reviews", program: programId })}>Back to Analysis</RouterLink></Link>
+        <Link asChild variant="underline">
+          <RouterLink
+            to={"/analysis?" + new URLSearchParams({ view: "reviews", program: programId })}
+          >
+            Back to Analysis
+          </RouterLink>
+        </Link>
         <Link asChild variant="underline">
           <RouterLink to={`/programs/${programId}`}>
             {data?.programName ?? "Back to program"}
@@ -112,8 +118,9 @@ const Review = ({
           </Stack>
           {data.total.compliance.unresolved > 0 && (
             <Notice>
-              {data.total.compliance.unresolved} past workout(s) remain unresolved, including optional work.
-              Review the source sessions below to log, skip or reschedule. You can still save notes.
+              {data.total.compliance.unresolved} past workout(s) remain unresolved, including
+              optional work. Review the source sessions below to log, skip or reschedule. You can
+              still save notes.
             </Notice>
           )}
           {preferences.data ? (

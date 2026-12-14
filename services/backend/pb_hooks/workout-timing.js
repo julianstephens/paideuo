@@ -70,7 +70,11 @@ const parseTiming = (timing, components) => {
     }
     throw new BadRequestError("A timed section is no longer in this workout prescription.");
   });
-  if (active.activeDurationMs !== undefined && validatedSections.reduce((sum, s) => sum + (s.activeDurationMs ?? 0), 0) > active.activeDurationMs)
+  if (
+    active.activeDurationMs !== undefined &&
+    validatedSections.reduce((sum, s) => sum + (s.activeDurationMs ?? 0), 0) >
+      active.activeDurationMs
+  )
     throw new BadRequestError("Active section durations exceed the workout active duration.");
   return { startedAt, stoppedAt, ...active, sections: validatedSections };
 };
@@ -80,16 +84,18 @@ const timingData = ({ startedAt, stoppedAt, activeDurationMs, sections }) => ({
   startedAt,
   stoppedAt,
   ...(activeDurationMs !== undefined ? { activeDurationMs } : {}),
-  sections: sections.map(({ target, label, startedAt: start, stoppedAt: end, activeDurationMs }) => ({
-    target:
-      target.kind === "component"
-        ? { kind: "component", key: target.key }
-        : { kind: "routine", id: target.id, round: target.round },
-    label,
-    startedAt: start,
-    stoppedAt: end,
-    ...(activeDurationMs !== undefined ? { activeDurationMs } : {}),
-  })),
+  sections: sections.map(
+    ({ target, label, startedAt: start, stoppedAt: end, activeDurationMs }) => ({
+      target:
+        target.kind === "component"
+          ? { kind: "component", key: target.key }
+          : { kind: "routine", id: target.id, round: target.round },
+      label,
+      startedAt: start,
+      stoppedAt: end,
+      ...(activeDurationMs !== undefined ? { activeDurationMs } : {}),
+    }),
+  ),
 });
 
 module.exports = { parseTiming, timingData };

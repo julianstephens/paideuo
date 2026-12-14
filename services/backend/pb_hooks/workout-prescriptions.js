@@ -73,7 +73,9 @@ const parsePrescription = (prescription, previous = []) => {
   }
   const { presentComponent } = require(__hooks + "/prescription-fields.cjs");
   const componentValues = require(__hooks + "/prescription-components.js");
-  const required = require(__hooks + "/session-measurements.cjs").parseSessionMeasurements(requiredMeasurements);
+  const required = require(__hooks + "/session-measurements.cjs").parseSessionMeasurements(
+    requiredMeasurements,
+  );
   return {
     ...(required.length ? { requiredMeasurements: required } : {}),
     title: text(title, "title", 200, true),

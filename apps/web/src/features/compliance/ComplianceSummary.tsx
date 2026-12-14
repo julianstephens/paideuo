@@ -39,10 +39,7 @@ export const ComplianceSummary = ({ total }: { total: ComplianceTotals }) => {
     <Stack gap="4">
       <DurationComparison total={total} />
       <Grid as="dl" gap="2" gridTemplateColumns="repeat(2, minmax(0, 1fr))">
-        <Stat
-          label="Session adherence"
-          hint="Completed of overdue or resolved required sessions"
-        >
+        <Stat label="Session adherence" hint="Completed of overdue or resolved required sessions">
           {percent(total.adherence)}
         </Stat>
         <Stat

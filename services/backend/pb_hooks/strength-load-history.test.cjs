@@ -16,7 +16,9 @@ const history = (id, date, name, strengthSets, componentKey = "session-key") => 
   componentKey,
   strengthSets,
   session: {
-    id, date, prescription: { components: [{ key: componentKey, name, classification: "strength" }] },
+    id,
+    date,
+    prescription: { components: [{ key: componentKey, name, classification: "strength" }] },
   },
 });
 
@@ -32,8 +34,11 @@ test("returns last performed load, not prescribed weight or maximum weight", () 
     ]),
   ];
   assert.deepEqual(latestLoggedLoad(rows, "weighted  PULL-up", "today"), {
-    date: "2026-12-08", exerciseName: "Weighted pull-up", setNumber: 3,
-    load: { value: 12.5, unit: "kg" }, reps: "4",
+    date: "2026-12-08",
+    exerciseName: "Weighted pull-up",
+    setNumber: 3,
+    load: { value: 12.5, unit: "kg" },
+    reps: "4",
   });
   assert.equal(canonicalExercise(" Weighted   Pull-up "), "weighted pull-up");
 });
@@ -42,7 +47,9 @@ test("skips current session, unrelated exercises and missing loads", () => {
   const rows = [
     history("current", "2026-12-09", "Squat", [{ setNumber: 1, load: { value: 75, unit: "kg" } }]),
     history("noload", "2026-12-08", "Squat", [{ setNumber: 1, load: null }]),
-    history("other", "2026-12-07", "Front squat", [{ setNumber: 1, load: { value: 120, unit: "kg" } }]),
+    history("other", "2026-12-07", "Front squat", [
+      { setNumber: 1, load: { value: 120, unit: "kg" } },
+    ]),
     history("older", "2026-12-01", "Squat", [{ setNumber: 2, load: { value: 100, unit: "lb" } }]),
   ];
   assert.equal(latestLoggedLoad(rows, "Squat", "current").load.unit, "lb");
@@ -50,13 +57,17 @@ test("skips current session, unrelated exercises and missing loads", () => {
 });
 
 test("does not match a different component key in a session", () => {
-  const row = history("old", "2026-12-01", "Squat", [{ setNumber: 1, load: { value: 10, unit: "kg" } }]);
+  const row = history("old", "2026-12-01", "Squat", [
+    { setNumber: 1, load: { value: 10, unit: "kg" } },
+  ]);
   row.componentKey = "other";
   assert.equal(latestLoggedLoad([row], "Squat"), null);
 });
 
 test("legacy name lookup never borrows load from a linked exercise variant", () => {
-  const linked = history("linked", "2026-12-08", "Pull-up", [{ setNumber: 1, load: { value: 20, unit: "kg" } }]);
+  const linked = history("linked", "2026-12-08", "Pull-up", [
+    { setNumber: 1, load: { value: 20, unit: "kg" } },
+  ]);
   linked.session.prescription.components[0].exerciseId = "weighted";
   assert.equal(latestLoggedLoad([linked], "Pull-up"), null);
   assert.equal(latestLoggedLoad([linked], "Pull-up", null, "unweighted"), null);

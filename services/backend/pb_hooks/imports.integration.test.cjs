@@ -3548,7 +3548,10 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       for (const tool of catalog.result.tools) {
         for (const scheme of tool.securitySchemes) {
           for (const scope of scheme.scopes) {
-            assert.ok(issuer.scopes_supported.includes(scope), `${tool.name} advertises unsupported scope ${scope}`);
+            assert.ok(
+              issuer.scopes_supported.includes(scope),
+              `${tool.name} advertises unsupported scope ${scope}`,
+            );
           }
         }
         assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
@@ -3587,17 +3590,23 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         return response.json();
       };
       const exerciseCall = async (name, args, token) =>
-        (await (await rpc("tools/call", { name, arguments: args }, "Bearer " + token)).json()).result;
+        (await (await rpc("tools/call", { name, arguments: args }, "Bearer " + token)).json())
+          .result;
       const exerciseInput = { name: "OAuth exercise", isLoaded: false };
       const unscopedExercise = await exerciseCall("list_exercises", {}, tokens.access_token);
       assert.equal(unscopedExercise.structuredContent.status, 403);
       const exerciseReader = await connectWithScopes("paideuo:mcp programs:read");
-      assert.equal((await exerciseCall("list_exercises", {}, exerciseReader.access_token)).isError, false);
       assert.equal(
-        (await exerciseCall("save_exercise", exerciseInput, exerciseReader.access_token)).structuredContent.status,
+        (await exerciseCall("list_exercises", {}, exerciseReader.access_token)).isError,
+        false,
+      );
+      assert.equal(
+        (await exerciseCall("save_exercise", exerciseInput, exerciseReader.access_token))
+          .structuredContent.status,
         403,
       );
-      const requested = "heart-rate:read nutrition:read nutrition:estimate programs:write nutrition:write programs:read paideuo:mcp";
+      const requested =
+        "heart-rate:read nutrition:read nutrition:estimate programs:write nutrition:write programs:read paideuo:mcp";
       const fullGrant = await connectWithScopes(requested);
       assert.deepEqual(fullGrant.scope.split(" ").sort(), requested.split(" ").sort());
       const refreshedFull = await tokenRequest("/token", {
@@ -3608,7 +3617,11 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       assert.equal(refreshedFull.status, 200);
       const fullTokens = await refreshedFull.json();
       assert.deepEqual(fullTokens.scope.split(" ").sort(), requested.split(" ").sort());
-      const savedExercise = await exerciseCall("save_exercise", exerciseInput, fullTokens.access_token);
+      const savedExercise = await exerciseCall(
+        "save_exercise",
+        exerciseInput,
+        fullTokens.access_token,
+      );
       assert.equal(savedExercise.isError, false, JSON.stringify(savedExercise));
       const narrowedExercise = await tokenRequest("/token", {
         grant_type: "refresh_token",
@@ -3619,7 +3632,8 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       const narrowedExerciseTokens = await narrowedExercise.json();
       assert.equal(narrowedExerciseTokens.scope, "paideuo:mcp programs:read");
       assert.equal(
-        (await exerciseCall("save_exercise", exerciseInput, narrowedExerciseTokens.access_token)).structuredContent.status,
+        (await exerciseCall("save_exercise", exerciseInput, narrowedExerciseTokens.access_token))
+          .structuredContent.status,
         403,
       );
       const exerciseEscalation = await tokenRequest("/token", {
@@ -6099,9 +6113,10 @@ test("workout timer persists sections and drives actual duration and session loa
       reps: "3",
     });
     assert.equal((await request(historyUrl + `&excludeSession=${id}`)).latest, null);
-    assert.equal((await request(
-      `${root}/strength-load-history?exercise=Bench%20Press&before=${date}`,
-    )).latest, null);
+    assert.equal(
+      (await request(`${root}/strength-load-history?exercise=Bench%20Press&before=${date}`)).latest,
+      null,
+    );
     assert.deepEqual(
       saved.completion.timing.sections.map(({ label }) => label),
       [
@@ -6135,6 +6150,10 @@ test("workout timer persists sections and drives actual duration and session loa
     assert.equal(edited.completion.actualDurationMin, 2);
     assert.deepEqual(edited.completion.timing, saved.completion.timing);
     assert.deepEqual(edited.componentResults[0].strengthSets, normalizedStrengthSets);
+    const correctedSession = await calendarSession();
+    assert.deepEqual(correctedSession.completion, edited.completion);
+    assert.deepEqual(correctedSession.componentResults, edited.componentResults);
+    assert.deepEqual((await request(historyUrl)).latest, lastLoad.latest);
     const cleared = await request(path, "PATCH", {
       action: "edit-completion",
       revision: edited.revision,
@@ -7303,7 +7322,10 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
       body: {
         revision: session.revision,
         action: "complete",
-        completion: { completedDate: date, timing: { startedAt: start, stoppedAt: stop, sections: [] } },
+        completion: {
+          completedDate: date,
+          timing: { startedAt: start, stoppedAt: stop, sections: [] },
+        },
       },
     });
     const window = await athlete.send(windowPath);
@@ -7311,17 +7333,31 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
     assertResponse("/api/paideuo/v1/health-connect/workouts/{id}/window", "GET", 200, window);
     const payload = {
       ...window,
-      sources: [{
-        packageName: "com.wahoofitness.fitness",
-        samples: [[start + 1000, 120], [start + 2000, 130], [start + 1000, 120]],
-      }],
+      sources: [
+        {
+          packageName: "com.wahoofitness.fitness",
+          samples: [
+            [start + 1000, 120],
+            [start + 2000, 130],
+            [start + 1000, 120],
+          ],
+        },
+      ],
     };
-    await assert.rejects(athlete.send(uploadPath, {
-      method: "POST", body: { ...payload, stoppedAt: stop + 1000 },
-    }), { status: 400 });
-    await assert.rejects(athlete.send(uploadPath, {
-      method: "POST", body: { ...payload, sources: [{ ...payload.sources[0], samples: [[stop, 120]] }] },
-    }), { status: 400 });
+    await assert.rejects(
+      athlete.send(uploadPath, {
+        method: "POST",
+        body: { ...payload, stoppedAt: stop + 1000 },
+      }),
+      { status: 400 },
+    );
+    await assert.rejects(
+      athlete.send(uploadPath, {
+        method: "POST",
+        body: { ...payload, sources: [{ ...payload.sources[0], samples: [[stop, 120]] }] },
+      }),
+      { status: 400 },
+    );
     const imported = await athlete.send(uploadPath, { method: "POST", body: payload });
     assert.equal(imported.status, "created");
     assert.equal(imported.recording.provider, "health-connect");
@@ -7333,7 +7369,10 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
     const recording = await athlete.send(recordedPath);
     assert.equal(recording.sampleCount, 2);
     assert.equal(recording.provider, "health-connect");
-    assert.deepEqual(recording.series[0].samples, [[start + 1000, 120], [start + 2000, 130]]);
+    assert.deepEqual(recording.series[0].samples, [
+      [start + 1000, 120],
+      [start + 2000, 130],
+    ]);
     assertResponse("/api/paideuo/v1/google-health/workouts/{id}/recording", "GET", 200, recording);
     // A Health Connect-only recording must support range attribution through the same
     // selected recording GET path (previously range context only read Google Health).
@@ -7344,22 +7383,42 @@ test("Health Connect import is owner-scoped, idempotent and preserves richer rec
     const rangesSaved = await athlete.send(rangesPath, {
       method: "PATCH",
       body: {
-        action: "save", basis: emptyRanges.basis, revision: null, ranges: [],
+        action: "save",
+        basis: emptyRanges.basis,
+        revision: null,
+        ranges: [],
       },
     });
     assert.equal(rangesSaved.saved.ranges.length, 0);
     assert.ok(rangesSaved.saved.revision);
-    await assert.rejects(athlete.send(rangesPath, {
-      method: "PATCH",
-      body: { action: "save", basis: emptyRanges.basis, revision: null, ranges: [] },
-    }), { status: 409 });
+    await assert.rejects(
+      athlete.send(rangesPath, {
+        method: "PATCH",
+        body: { action: "save", basis: emptyRanges.basis, revision: null, ranges: [] },
+      }),
+      { status: 409 },
+    );
     await assert.rejects(stranger.send(rangesPath), { status: 404 });
     const richer = {
       ...payload,
-      sources: [{ ...payload.sources[0], samples: [[start + 1000, 120], [start + 2000, 130], [start + 3000, 125]] }],
+      sources: [
+        {
+          ...payload.sources[0],
+          samples: [
+            [start + 1000, 120],
+            [start + 2000, 130],
+            [start + 3000, 125],
+          ],
+        },
+      ],
     };
-    assert.equal((await athlete.send(uploadPath, { method: "POST", body: richer })).status, "updated");
-    await assert.rejects(athlete.send(uploadPath, { method: "POST", body: payload }), { status: 409 });
+    assert.equal(
+      (await athlete.send(uploadPath, { method: "POST", body: richer })).status,
+      "updated",
+    );
+    await assert.rejects(athlete.send(uploadPath, { method: "POST", body: payload }), {
+      status: 409,
+    });
     assert.equal((await athlete.send(recordedPath)).sampleCount, 3);
     await assert.rejects(stranger.send(recordedPath), { status: 404 });
     await athlete.send(recordedPath, { method: "DELETE" });
@@ -7411,40 +7470,67 @@ test("Plan-authored measurement protocols are recordable and queryable through t
     assert.deepEqual(first.values, write.values);
     assert.equal(first.definitionSnapshot.id, published.id);
     const history = await athlete.send(base + "/records?definitionId=" + published.id);
-    assert.deepEqual(history.records.map(({ id }) => id), [first.id]);
-    assert.deepEqual((await athlete.send(base + "/records/latest?definitionId=" + published.id)).record, first);
-    assert.deepEqual((await other.send(base + "/records?definitionId=" + published.id)).records, []);
+    assert.deepEqual(
+      history.records.map(({ id }) => id),
+      [first.id],
+    );
+    assert.deepEqual(
+      (await athlete.send(base + "/records/latest?definitionId=" + published.id)).record,
+      first,
+    );
+    assert.deepEqual(
+      (await other.send(base + "/records?definitionId=" + published.id)).records,
+      [],
+    );
   });
 });
 
-
 test("planning attention keeps historical decisions until source resolution and isolates owners", async () => {
   const { attentionFeed } = await import("../../../apps/web/src/features/overview/attention.ts");
-  const { selectedCalendarSession } = await import("../../../apps/web/src/features/calendar/session-links.ts");
+  const { selectedCalendarSession } =
+    await import("../../../apps/web/src/features/calendar/session-links.ts");
   const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
   await withPocketBase(async ({ admin, baseUrl }) => {
     const { client: athlete } = await createAuthedUser(admin, baseUrl, "attention-owner");
     const { client: stranger } = await createAuthedUser(admin, baseUrl, "attention-other");
     const calendar = "/api/paideuo/calendar";
     const date = "2020-01-01";
-    const create = (client, title, prescription = {}, scheduledDate = date) => client.send(calendar + "/sessions", {
-      method: "POST", body: { scheduledDate, timezone: "UTC", operationId: crypto.randomUUID(),
-        prescription: { title, sessionType: "strength", components: [], ...prescription } },
-    });
+    const create = (client, title, prescription = {}, scheduledDate = date) =>
+      client.send(calendar + "/sessions", {
+        method: "POST",
+        body: {
+          scheduledDate,
+          timezone: "UTC",
+          operationId: crypto.randomUUID(),
+          prescription: { title, sessionType: "strength", components: [], ...prescription },
+        },
+      });
     const overdue = await create(athlete, "Historical overdue");
-    const incomplete = await create(athlete, "Historical incomplete", { requiredMeasurements: ["rpe"] });
-    const uncertain = await create(athlete, "Unknown eligibility", { sessionType: "conditioning", components: [{
-      key: "bike", name: "Bike", instructions: "", durationMin: 30, classification: "aerobic",
-      samplingProtocol: { kind: "cycling_endurance", requiredCueMeasurements: ["watts"] },
-    }] });
+    const incomplete = await create(athlete, "Historical incomplete", {
+      requiredMeasurements: ["rpe"],
+    });
+    const uncertain = await create(athlete, "Unknown eligibility", {
+      sessionType: "conditioning",
+      components: [
+        {
+          key: "bike",
+          name: "Bike",
+          instructions: "",
+          durationMin: 30,
+          classification: "aerobic",
+          samplingProtocol: { kind: "cycling_endurance", requiredCueMeasurements: ["watts"] },
+        },
+      ],
+    });
     await create(athlete, "Optional", { optional: true });
     await create(athlete, "Future", {}, "2099-01-01");
     const other = await create(stranger, "Foreign");
     const readDate = (d) => athlete.send(calendar + "?start=" + d + "&end=" + d);
     const execute = async (id, action, completion) => {
-      const row = (await readDate(date)).find(s => s.id === id);
+      const row = (await readDate(date)).find((s) => s.id === id);
       return athlete.send(calendar + "/sessions/" + id + "/execution", {
-        method: "PATCH", body: { revision: row.revision, action, ...(completion ? { completion } : {}) },
+        method: "PATCH",
+        body: { revision: row.revision, action, ...(completion ? { completion } : {}) },
       });
     };
     await execute(incomplete.id, "complete", { completedDate: date });
@@ -7452,13 +7538,26 @@ test("planning attention keeps historical decisions until source resolution and 
     const read = async () => {
       const sessions = await athlete.send(calendar + "/attention");
       assertResponse("/api/paideuo/calendar/attention", "GET", 200, sessions);
-      return attentionFeed({ scope: { status: "ready", programId: null },
-        calendar: { status: "ready", sessions }, revisions: { status: "ready", pending: false }, now: new Date() });
+      return attentionFeed({
+        scope: { status: "ready", programId: null },
+        calendar: { status: "ready", sessions },
+        revisions: { status: "ready", pending: false },
+        now: new Date(),
+      });
     };
     const feed = await read();
-    assert.deepEqual(feed.decisions.map(d => d.sourceIds[0]), [incomplete.id, overdue.id]);
-    assert.deepEqual(feed.indeterminate.map(d => d.sessionId), [uncertain.id]);
-    assert.deepEqual((await stranger.send(calendar + "/attention")).map(s => s.id), [other.id]);
+    assert.deepEqual(
+      feed.decisions.map((d) => d.sourceIds[0]),
+      [incomplete.id, overdue.id],
+    );
+    assert.deepEqual(
+      feed.indeterminate.map((d) => d.sessionId),
+      [uncertain.id],
+    );
+    assert.deepEqual(
+      (await stranger.send(calendar + "/attention")).map((s) => s.id),
+      [other.id],
+    );
     assert.deepEqual(await athlete.send(calendar + "/attention?program=nonexistent"), []);
     // Follow the actual action URL through calendar selection and logging mode.
     for (const decision of feed.decisions) {
@@ -7466,20 +7565,31 @@ test("planning attention keeps historical decisions until source resolution and 
       assert.equal(url.pathname, "/schedule");
       const sessions = await readDate(url.searchParams.get("date"));
       assert.equal(selectedCalendarSession(sessions, url.searchParams).id, decision.sourceIds[0]);
-      assert.equal(url.searchParams.get("log") === "true", decision.kind === "incomplete-required-record");
+      assert.equal(
+        url.searchParams.get("log") === "true",
+        decision.kind === "incomplete-required-record",
+      );
     }
     await execute(overdue.id, "skip");
-    await execute(incomplete.id, "edit-completion", { completedDate: date, unavailableMeasurements: [
-      { measurement: { scope: "session", field: "rpe" }, reason: "Cannot recover" },
-    ] });
+    await execute(incomplete.id, "edit-completion", {
+      completedDate: date,
+      unavailableMeasurements: [
+        { measurement: { scope: "session", field: "rpe" }, reason: "Cannot recover" },
+      ],
+    });
     assert.deepEqual((await read()).decisions, []);
-    await execute(incomplete.id, "edit-completion", { completedDate: date, unavailableMeasurements: [] });
-    assert.deepEqual((await read()).decisions.map(d => d.sourceIds[0]), [incomplete.id]);
+    await execute(incomplete.id, "edit-completion", {
+      completedDate: date,
+      unavailableMeasurements: [],
+    });
+    assert.deepEqual(
+      (await read()).decisions.map((d) => d.sourceIds[0]),
+      [incomplete.id],
+    );
     await execute(incomplete.id, "edit-completion", { completedDate: date, sessionRpe: 5 });
     assert.deepEqual((await read()).decisions, []);
   });
 });
-
 
 test("analysis evidence follows metrics owner and date scope and preserves unavailable coverage", async () => {
   await withPocketBase(async ({ admin, baseUrl }) => {
@@ -7487,25 +7597,53 @@ test("analysis evidence follows metrics owner and date scope and preserves unava
     const { client: other } = await createAuthedUser(admin, baseUrl, "analysis-other");
     const date = "2020-01-01";
     const calendar = "/api/paideuo/calendar";
-    const create = (client, title, scheduledDate = date) => client.send(calendar + "/sessions", {
-      method: "POST", body: { scheduledDate, timezone: "UTC", operationId: crypto.randomUUID(),
-        prescription: { title, sessionType: "strength", requiredMeasurements: ["rpe"], components: [] } },
-    });
+    const create = (client, title, scheduledDate = date) =>
+      client.send(calendar + "/sessions", {
+        method: "POST",
+        body: {
+          scheduledDate,
+          timezone: "UTC",
+          operationId: crypto.randomUUID(),
+          prescription: {
+            title,
+            sessionType: "strength",
+            requiredMeasurements: ["rpe"],
+            components: [],
+          },
+        },
+      });
     const workout = await create(athlete, "Own workout");
     await create(other, "Foreign workout");
     await create(athlete, "Outside range", "2020-02-01");
     const [row] = await athlete.send(calendar + "?start=" + date + "&end=" + date);
     await athlete.send(calendar + "/sessions/" + workout.id + "/execution", {
-      method: "PATCH", body: { revision: row.revision, action: "complete", completion: {
-        completedDate: date, unavailableMeasurements: [{ measurement: { scope: "session", field: "rpe" }, reason: "Not recorded" }],
-      } },
+      method: "PATCH",
+      body: {
+        revision: row.revision,
+        action: "complete",
+        completion: {
+          completedDate: date,
+          unavailableMeasurements: [
+            { measurement: { scope: "session", field: "rpe" }, reason: "Not recorded" },
+          ],
+        },
+      },
     });
     const url = "/api/paideuo/v1/metrics?view=custom&start=" + date + "&end=" + date;
     const report = await athlete.send(url + "&analysis=true");
     assert.equal(report.total.compliance.completed, 1);
     assert.equal(report.total.averageRpe, null);
-    assert.deepEqual(report.analysis.counts, { eligible:1, recorded:0, missing:0, unavailable:1, indeterminate:0 });
-    assert.deepEqual(report.analysis.rows.map(r => r.id), [workout.id]);
+    assert.deepEqual(report.analysis.counts, {
+      eligible: 1,
+      recorded: 0,
+      missing: 0,
+      unavailable: 1,
+      indeterminate: 0,
+    });
+    assert.deepEqual(
+      report.analysis.rows.map((r) => r.id),
+      [workout.id],
+    );
     assert.equal(report.analysis.rows[0].completeness.outcomes[0].reason, "Not recorded");
     assert.equal((await athlete.send(url)).analysis, undefined);
     const strength = await athlete.send(url + "&analysis=true&focus=strength");
@@ -7514,7 +7652,10 @@ test("analysis evidence follows metrics owner and date scope and preserves unava
     const aerobic = await athlete.send(url + "&analysis=true&focus=aerobic");
     assert.equal(aerobic.total.compliance.completed, 0);
     assert.deepEqual(aerobic.analysis.rows, []);
-    assert.equal(aerobic.periods.every(p => p.compliance.completed === 0), true);
+    assert.equal(
+      aerobic.periods.every((p) => p.compliance.completed === 0),
+      true,
+    );
     assert.deepEqual((await other.send(url + "&analysis=true")).analysis.rows, []);
   });
 });

@@ -9,11 +9,25 @@ export function analysisPeriodParams(
 ): Record<string, string | null> {
   const common = { block: null, week: null, date: null, tab: null };
   if (shortcut === "current") {
-    const program = programs.find(p => p.status === "active") ??
-      programs.find(p => p.id === selectedProgram) ?? programs[0];
-    return { ...common, view: "block", period: "block", program: program?.id ?? null, start: null, end: null };
+    const program =
+      programs.find((p) => p.status === "active") ??
+      programs.find((p) => p.id === selectedProgram) ??
+      programs[0];
+    return {
+      ...common,
+      view: "block",
+      period: "block",
+      program: program?.id ?? null,
+      start: null,
+      end: null,
+    };
   }
-  return { ...common, view: "custom", period: "custom",
-    program: programs.some(p => p.id === selectedProgram) ? selectedProgram : null,
-    start: dateKey(addDays(monday(today), -35)), end: dateKey(today) };
+  return {
+    ...common,
+    view: "custom",
+    period: "custom",
+    program: programs.some((p) => p.id === selectedProgram) ? selectedProgram : null,
+    start: dateKey(addDays(monday(today), -35)),
+    end: dateKey(today),
+  };
 }
