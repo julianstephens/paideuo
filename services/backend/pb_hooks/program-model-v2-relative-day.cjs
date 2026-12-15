@@ -16,7 +16,7 @@ const validateRelativeDayBindings = model => {
       if (p.binding === undefined) continue;
       const binding=p.binding;
       if (!binding || typeof binding !== "object" || Array.isArray(binding) ||
-          Object.keys(binding).sort().join(",") !== "ruleKey,trackKey" ||
+          Object.keys(binding).some(k=>!["ruleKey","trackKey","variants"].includes(k)) ||
           !key(binding.trackKey) || !key(binding.ruleKey)) {
         throw new Error("Relative-day workout requires a typed track/rule binding");
       }
@@ -25,16 +25,45 @@ const validateRelativeDayBindings = model => {
           track.scopeCycleKey !== day.cycleKey) {
         throw new Error("Relative-day binding must reference a cycle-relative track scoped to its cycle");
       }
-      const rule=(track.prescriptionRules ?? []).find(r=>r.key===binding.ruleKey);
-      if (!rule || rule.when?.dayIndex !== day.dayIndex ||
-          !track.recurrence?.dayIndices?.includes(day.dayIndex)) {
-        throw new Error("Relative-day binding must reference a rule selecting that exact cycle day");
+      const trackRules=track.prescriptionRules ?? [];
+      const selectsDay=ruleKey=>{
+        const rule=trackRules.find(r=>r.key===ruleKey);
+        if(!rule || rule.when?.dayIndex!==day.dayIndex ||
+            !track.recurrence?.dayIndices?.includes(day.dayIndex)){
+          throw new Error("Relative-day binding must reference a rule selecting that exact cycle day");
+        }
+        return rule;
+      };
+      selectsDay(binding.ruleKey);
+      const variants=binding.variants ?? [];
+      if(!Array.isArray(variants))throw new Error("Relative-day variants must be an array");
+      const variantOrdinals=new Set();
+      const claimedRules=[binding.ruleKey];
+      for(const variant of variants){
+        if(!variant || typeof variant!=="object" || Array.isArray(variant) ||
+            Object.keys(variant).sort().join(",")!=="ordinals,ruleKey" ||
+            !key(variant.ruleKey) || variant.ruleKey===binding.ruleKey ||
+            !Array.isArray(variant.ordinals) || variant.ordinals.length===0 ||
+            !variant.ordinals.every(n=>Number.isSafeInteger(n)&&n>0)){
+          throw new Error("Invalid relative-day ordinal variant");
+        }
+        const rule=selectsDay(variant.ruleKey);
+        if(!variant.ordinals.every(n=>rule.when?.ordinals?.includes(n))){
+          throw new Error("Variant rule must explicitly select its configured recurrence ordinals");
+        }
+        for(const ordinal of variant.ordinals){
+          if(variantOrdinals.has(ordinal))throw new Error("Overlapping relative-day variant ordinals");
+          variantOrdinals.add(ordinal);
+        }
+        claimedRules.push(variant.ruleKey);
       }
-      const identity=day.cycleKey+":"+day.dayIndex+":"+binding.trackKey+":"+binding.ruleKey;
-      if (duplicate.has(identity)) {
-        throw new Error("Two relative-day prescriptions cannot claim the same track rule on one day");
+      for(const ruleKey of claimedRules){
+        const identity=day.cycleKey+":"+day.dayIndex+":"+binding.trackKey+":"+ruleKey;
+        if(duplicate.has(identity)){
+          throw new Error("Two relative-day prescriptions cannot claim the same track rule on one day");
+        }
+        duplicate.add(identity);
       }
-      duplicate.add(identity);
     }
   }
   return true;
@@ -67,12 +96,14 @@ const reconcileRelativeDays=({model,contributions,range,programStartLocalDate})=
           conflicts.push({code:"unbound_relative_day_prescription",severity:"hard",...common});
           continue;
         }
+        const variant=(p.binding.variants ?? []).find(v=>v.ordinals.includes(instance.ordinal));
+        const selectedRuleKey=variant?.ruleKey ?? p.binding.ruleKey;
         const matches=indices.get([instance.key,day.dayIndex,
-          p.binding.trackKey,p.binding.ruleKey].join("|"))??[];
+          p.binding.trackKey,selectedRuleKey].join("|"))??[];
         if(matches.length!==1){
           conflicts.push({code:matches.length===0?"missing_bound_contribution":
             "ambiguous_bound_contribution",severity:"hard",...common,
-            trackKey:p.binding.trackKey,sourceRuleKey:p.binding.ruleKey,
+            trackKey:p.binding.trackKey,sourceRuleKey:selectedRuleKey,
             matchedContributions:matches.length});
           continue;
         }
@@ -84,7 +115,7 @@ const reconcileRelativeDays=({model,contributions,range,programStartLocalDate})=
           continue;
         }
         bindings.push({...common,trackKey:p.binding.trackKey,
-          sourceRuleKey:p.binding.ruleKey,contributionIdentity:contribution.identity,
+          sourceRuleKey:selectedRuleKey,contributionIdentity:contribution.identity,
           prescriptionVersion:contribution.prescriptionVersion});
       }
     }
