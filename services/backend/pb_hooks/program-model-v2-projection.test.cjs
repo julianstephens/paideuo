@@ -81,6 +81,11 @@ test("a dated exception omits an occurrence without shifting other tracks", () =
   const plan = projectSchedule({ program: programFor("2027-01-18"), model });
   assert.deepEqual(plan.occurrences.filter(x => x.trackKey === "sat-mobility")
     .map(x => x.plannedLocalDate), ["2027-01-02", "2027-01-16"]);
+  const baseline = projectSchedule({ program: programFor("2027-01-18"), model: modelFor(9, 2) });
+  const surviving = plan.occurrences.find(x => x.trackKey === "sat-mobility" && x.plannedLocalDate === "2027-01-16");
+  const original = baseline.occurrences.find(x => x.identity === surviving.identity);
+  assert.equal(surviving.recurrenceOrdinal, original.recurrenceOrdinal,
+    "omitting a calendar event must not renumber later occurrence identity");
 });
 test("explicit out-of-range tracks and missing scoped instances emit conflicts", () => {
   const model = modelFor(9, 1);

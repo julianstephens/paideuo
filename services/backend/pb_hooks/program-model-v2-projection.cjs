@@ -85,7 +85,6 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
       .filter(x => x?.kind === "omit" && typeof x.date === "string")
       .map(x => x.date));
     const seen = new Set();
-    let ordinal = 0;
     const emit = (date, sourceRuleKey, instance, dayIndex) => {
       if (date < first || date > last || date < start || date > end ||
           omitted.has(date)) return;
@@ -93,9 +92,9 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
         ":" + (instance ? instance.ordinal : date);
       if (seen.has(identity)) return;
       seen.add(identity);
-      ordinal += 1;
+      const recurrenceOrdinal = instance?.ordinal ?? (daysBetween(start, date) + 1);
       occurrences.push({
-        identity, trackKey: track.key, sourceRuleKey, recurrenceOrdinal: ordinal,
+        identity, trackKey: track.key, sourceRuleKey, recurrenceOrdinal,
         cycleInstanceKey: instance?.key ?? null, relativeDayIndex: dayIndex ?? null,
         originalLocalDate: date, plannedLocalDate: date, timezone,
         schedulingPolicy: policy, temporalBasis: track.temporalBasis,
