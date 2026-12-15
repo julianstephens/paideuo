@@ -110,3 +110,29 @@ test("structural windows are hard even when a preference is soft", () => {
   assert.ok(report.conflicts.some(x=>x.code==="outside_cycle_instance" &&
     x.severity==="hard"));
 });
+
+test("explicit contribution dependencies detect cycles and recovery-hour uncertainty",()=>{
+  const before=occurrence("early","2027-03-13","climb","sequential");
+  const after=occurrence("late","2027-03-14","climb","sequential");
+  const constraints={
+    late:{dependencies:[{beforeContributionIdentity:"early",minSeparationDays:1,
+      minRecoveryHours:24}]},
+  };
+  const uncertain=evaluateScheduleConstraints({
+    occurrences:[before,after],byOccurrence:constraints,
+  });
+  assert.ok(uncertain.unknown.some(x=>x.code==="recovery_hours_unverified"));
+  before.endInstant="2027-03-13T23:00:00-05:00";
+  after.startInstant="2027-03-14T20:00:00-04:00";
+  const known=evaluateScheduleConstraints({
+    occurrences:[before,after],byOccurrence:constraints,
+  });
+  assert.ok(known.conflicts.some(x=>x.code==="insufficient_recovery_hours"));
+  const cyclic=evaluateScheduleConstraints({occurrences:[before,after],
+    byOccurrence:{
+      early:{dependencies:[{beforeContributionIdentity:"late",minSeparationDays:1}]},
+      late:constraints.late,
+    },
+  });
+  assert.equal(cyclic.conflicts.filter(x=>x.code==="dependency_cycle").length,2);
+});

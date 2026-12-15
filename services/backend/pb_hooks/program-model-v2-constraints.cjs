@@ -74,7 +74,9 @@ const validatePlacementConstraints = (value) => {
           (dep.minSeparationDays ?? 0) < 0 ||
           (dep.maxSeparationDays != null &&
             (!Number.isSafeInteger(dep.maxSeparationDays) ||
-              dep.maxSeparationDays < (dep.minSeparationDays ?? 0)))) {
+              dep.maxSeparationDays < (dep.minSeparationDays ?? 0))) ||
+          (dep.minRecoveryHours != null &&
+            (!Number.isFinite(dep.minRecoveryHours) || dep.minRecoveryHours < 0))) {
         throw new Error("Invalid explicit dependency");
       }
     }
@@ -161,6 +163,22 @@ const evaluateScheduleConstraints = ({
         add("max_separation_exceeded", { before: predecessor.identity,
           maxSeparationDays: dep.maxSeparationDays });
       }
+      if (dep.minRecoveryHours != null) {
+        const earlier = predecessor.endInstant, later = o.startInstant;
+        const valid = v => typeof v === "string" &&
+          /(?:Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v));
+        if (!valid(earlier) || !valid(later)) {
+          add("recovery_hours_unverified",
+            {before: predecessor.identity,minRecoveryHours:dep.minRecoveryHours},"unknown");
+        } else {
+          const hours = (Date.parse(later)-Date.parse(earlier))/3600000;
+          if (hours < dep.minRecoveryHours) {
+            add("insufficient_recovery_hours",
+              {before:predecessor.identity,minRecoveryHours:dep.minRecoveryHours,
+                actualRecoveryHours:hours});
+          }
+        }
+      }
     }
     if (rules.orderedAfterOccurrenceId) {
       const predecessor = byId.get(rules.orderedAfterOccurrenceId);
@@ -204,6 +222,31 @@ const evaluateScheduleConstraints = ({
     if (emit) for (const p of problems) report(p.code, o, p.detail, p.severity);
     return problems;
   };
+  // Explicit predecessor graph must be acyclic; otherwise even a placement
+  // within every individual date window cannot satisfy the programming order.
+  const incoming = new Map();
+  for (const o of occurrences) {
+    const rules = validatePlacementConstraints(byOccurrence[o.identity] ?? byTrack[o.trackKey]);
+    const refs = [...(rules.dependencies ?? []).map(d=>d.beforeContributionIdentity)];
+    if (rules.orderedAfterOccurrenceId) refs.push(rules.orderedAfterOccurrenceId);
+    incoming.set(o.identity, refs.filter(ref=>byId.has(ref)));
+  }
+  const active = new Set(), completed = new Set(), cyclic = new Set();
+  const visit = (id, stack=[]) => {
+    if (active.has(id)) {
+      for (const member of stack.slice(stack.indexOf(id))) cyclic.add(member);
+      return;
+    }
+    if (completed.has(id)) return;
+    active.add(id);
+    for (const predecessor of incoming.get(id) ?? []) visit(predecessor,[...stack,id]);
+    active.delete(id);
+    completed.add(id);
+  };
+  for (const id of byId.keys()) visit(id);
+  for (const identity of cyclic) {
+    report("dependency_cycle",byId.get(identity),{},"hard");
+  }
   for (const o of occurrences) {
     const rules = validatePlacementConstraints(byOccurrence[o.identity] ?? byTrack[o.trackKey]);
     check(o, o.plannedLocalDate, rules);

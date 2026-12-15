@@ -62,9 +62,14 @@ const validatePrescriptionRules = track => {
       for (const dep of rule.dependencies) {
         if (!dep || typeof dep !== "object" || Array.isArray(dep) ||
             !key(dep.beforeContributionIdentity) ||
-            Object.keys(dep).some(k=>!["beforeContributionIdentity","minSeparationDays"].includes(k)) ||
+            Object.keys(dep).some(k=>!["beforeContributionIdentity","minSeparationDays","maxSeparationDays","minRecoveryHours"].includes(k)) ||
             !Number.isSafeInteger(dep.minSeparationDays ?? 0) ||
-            (dep.minSeparationDays ?? 0) < 0) {
+            (dep.minSeparationDays ?? 0) < 0 ||
+            (dep.maxSeparationDays != null &&
+              (!Number.isSafeInteger(dep.maxSeparationDays) ||
+                dep.maxSeparationDays < (dep.minSeparationDays ?? 0))) ||
+            (dep.minRecoveryHours != null &&
+              (!Number.isFinite(dep.minRecoveryHours) || dep.minRecoveryHours < 0))) {
           throw new Error("Invalid explicit prescription dependency");
         }
       }

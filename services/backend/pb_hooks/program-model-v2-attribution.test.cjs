@@ -76,3 +76,13 @@ test("unmatched persisted contribution is visible, never silently dropped",()=>{
   const result=run({tracks:[track()],contributions:[saved]},[]);
   assert.equal(result.unknown[0].code,"unmatched_persisted_contribution");
 });
+
+test("dependency rules reject contradictory maximum spacing and invalid recovery hours",()=>{
+  const t=track();
+  t.prescriptionRules[0].dependencies=[{beforeContributionIdentity:"climb:volume:1",
+    minSeparationDays:3,maxSeparationDays:2}];
+  assert.throws(()=>validatePrescriptionRules(t),/Invalid explicit prescription dependency/);
+  t.prescriptionRules[0].dependencies=[{beforeContributionIdentity:"climb:volume:1",
+    minRecoveryHours:-24}];
+  assert.throws(()=>validatePrescriptionRules(t),/Invalid explicit prescription dependency/);
+});
