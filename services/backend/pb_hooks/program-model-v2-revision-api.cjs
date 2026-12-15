@@ -4,7 +4,6 @@ const {hydrateV2Graph}=require(__hooks+"/program-model-v2-hydrate.cjs");
 const {projectSchedule,addCivilDays}=require(__hooks+"/program-model-v2-projection.cjs");
 const {previewRevision}=require(__hooks+"/program-model-v2-revision-preview.cjs");
 const {active,publicAnchor}=require(__hooks+"/program-model-v2-anchor.cjs");
-const {calendarTodayIn}=require(__hooks+"/calendar-sessions.js");
 
 const rows=(db,table,filter,params)=>
   db.findRecordsByFilter(table,filter,"created,id",0,0,params);
@@ -113,7 +112,7 @@ const readOnlyPreview=(event,todayOverride)=>{
   const model=hydrateV2Graph(source,programId);
   const plan=projectSchedule({program:{key:programId,...anchor},model});
   const historical=evidenceFor(event.app,source);
-  const today=todayOverride??calendarTodayIn(anchor.timezone);
+  const today=todayOverride??require(__hooks+"/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if(!today||!/\d{4}-\d{2}-\d{2}/.test(today))
     throw new ApiError(409,"Schedule timezone cannot be verified.");
   const protectedDates=protectedDatesFor(model,anchor);
