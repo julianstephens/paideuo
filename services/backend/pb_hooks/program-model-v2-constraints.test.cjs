@@ -86,8 +86,9 @@ test("hard protected rest stays hard even if track preference is soft", () => {
   const result = evaluate([occurrence("rest", "2027-01-06")], {
     climb: { hardness: "soft" },
   }, ["2027-01-06"]);
-  assert.equal(result.conflicts[0].code, "protected_rest");
-  assert.equal(result.conflicts[0].severity, "hard");
+  const rest = result.conflicts.find(x => x.code === "protected_rest");
+  assert.ok(rest, "protected rest must be reported");
+  assert.equal(rest.severity, "hard");
 });
 test("hybrid alternatives never cross their cycle or explicit track range", () => {
   const o = occurrence("end", "2027-01-09");
