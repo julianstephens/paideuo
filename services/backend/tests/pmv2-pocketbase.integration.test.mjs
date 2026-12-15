@@ -319,12 +319,55 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const afterRace=await http("GET",de,undefined,ownerToken);
     assert.equal(afterRace.data.contributions[0].planned_local_date,winningDate);
     assert.equal(afterRace.data.revisions.length,3);
+    // Inject a SQLite ledger failure after the draft-row save, but before
+    // transaction commit. Both persisted changes must roll back together.
+    const failureStart=await http("POST",de+"/revisions/preview",{},ownerToken);
+    const failureCommand={...command,toLocalDate:"2027-01-08"};
+    const failurePreview=await http("POST",de+"/revisions/preview",{
+      expectedRevision:failureStart.data.baseRevision,command:failureCommand,
+    },ownerToken);
+    assert.equal(failurePreview.data.ready,true,JSON.stringify(failurePreview.data));
+    const failureRequest={
+      operationId:"fault-injected-receipt",
+      expectedRevision:failureStart.data.baseRevision,
+      previewHash:failurePreview.data.previewHash,
+      command:failureCommand,
+    };
+    const beforeFault=await http("GET",de,undefined,ownerToken);
+    const faultDb=new DatabaseSync(join(dir,"data.db"));
+    try {
+      faultDb.exec("CREATE TRIGGER pmv2_fail_receipt BEFORE INSERT ON paideuo_v2_revisions " +
+        "WHEN NEW.operation_id = 'fault-injected-receipt' " +
+        "BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END");
+    } finally { faultDb.close(); }
+    try {
+      const rejected=await http("POST",de+"/revisions/confirm-draft",
+        failureRequest,ownerToken);
+      assert.notEqual(rejected.status,201,
+        "A failed ledger insert must never report confirmation success");
+      const afterFault=await http("GET",de,undefined,ownerToken);
+      assert.equal(afterFault.data.contributions[0].planned_local_date,
+        beforeFault.data.contributions[0].planned_local_date,
+        "Draft mutation must roll back if receipt insertion fails");
+      assert.deepEqual(afterFault.data.revisions,beforeFault.data.revisions,
+        "Failed operation must not leave behind a revision receipt");
+    } finally {
+      const cleanupDb=new DatabaseSync(join(dir,"data.db"));
+      try { cleanupDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_receipt"); }
+      finally { cleanupDb.close(); }
+    }
+    const retryAfterFault=await http("POST",de+"/revisions/confirm-draft",
+      failureRequest,ownerToken);
+    assert.equal(retryAfterFault.status,201,JSON.stringify(retryAfterFault.data));
+    assert.equal(retryAfterFault.data.replayed,false);
+    assert.equal((await http("POST",de+"/revisions/confirm-draft",
+      failureRequest,ownerToken)).data.replayed,true);
     const persisted=await http("GET",de,undefined,ownerToken);
     assert.equal(persisted.data.contributions[0].original_local_date,"2027-01-04");
-    assert.equal(persisted.data.contributions[0].planned_local_date,winningDate);
+    assert.equal(persisted.data.contributions[0].planned_local_date,"2027-01-08");
     assert.equal(persisted.data.contributions[0].prescription_snapshot.title,
       "Draft limit session");
-    assert.equal(persisted.data.revisions.length,3);
+    assert.equal(persisted.data.revisions.length,4);
 
     const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
     assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
