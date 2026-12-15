@@ -44,7 +44,9 @@ const makeApp = () => {
       getTable(table).filter((record) => {
         if (params.programId && table === "paideuo_programs" && record.id !== params.programId) return false;
         if (params.programId && table !== "paideuo_programs" && record.get("program") !== params.programId) return false;
-        if (params.owner && record.get("owner") !== params.owner) return false;
+        if (params.owner && !["paideuo_workout_component_results",
+          "paideuo_google_health_workout_checks"].includes(table) &&
+          record.get("owner") !== params.owner) return false;
         if (params.compositionId && record.get("composition") !== params.compositionId) return false;
         if (params.id && record.id !== params.id) return false;
         if (params.sessionId && record.get("session") !== params.sessionId) return false;

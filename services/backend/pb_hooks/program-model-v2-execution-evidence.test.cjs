@@ -23,7 +23,7 @@ test("empty verified evidence families produce no barriers",()=>{
 test("component results, health recordings, and measurement data become hard barriers",()=>{
   const a=run({
     paideuo_workout_component_results:[record("component01",{
-      strength_sets:"[{\\"reps\\":3}]",observation:"{\\"cue\\":\\"tired\\"}",
+      strength_sets:JSON.stringify([{reps:3}]),observation:JSON.stringify({cue:"tired"}),
     })],
     paideuo_health_connect_recordings:[record("health01",{
       content_hash:"secret-hash",recording:"private heart rate data",
