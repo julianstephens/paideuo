@@ -4,6 +4,7 @@ const {hydrateV2Graph}=require(__hooks+"/program-model-v2-hydrate.cjs");
 const {projectSchedule,addCivilDays}=require(__hooks+"/program-model-v2-projection.cjs");
 const {previewRevision}=require(__hooks+"/program-model-v2-revision-preview.cjs");
 const {active,publicAnchor}=require(__hooks+"/program-model-v2-anchor.cjs");
+const {inspectSessionEvidence}=require(__hooks+"/program-model-v2-execution-evidence.cjs");
 
 const rows=(db,table,filter,params)=>
   db.findRecordsByFilter(table,filter,"id",0,0,params);
@@ -13,7 +14,7 @@ const ownerProgram=(db,programId,owner)=>{
   if(!p)throw new NotFoundError("Program not found.");
   return p;
 };
-const evidenceFor=(db,source,programId)=>{
+const evidenceFor=(db,source,programId,owner)=>{
   const byTrack=new Map(source.tracks.map(t=>[t.id,t.track_key]));
   const map=new Map();
   for(const item of source.contributions){
@@ -33,7 +34,7 @@ const evidenceFor=(db,source,programId)=>{
     if(!memberships.has(member.contributionId))memberships.set(member.contributionId,[]);
     memberships.get(member.contributionId).push(member);
   }
-  const result=[],hostBindings=[],versionRows=[],unverified=[];
+  const result=[],hostBindings=[],versionRows=[],unverified=[],executionBarriers=[];
   for(const item of map.values()){
     const assigned=memberships.get(item.recordId)??[];
     const evidence={identity:item.identity,state:"unverified"};
@@ -64,9 +65,21 @@ const evidenceFor=(db,source,programId)=>{
           completions.length?"completed":
           ["planned","completed","skipped"].includes(sessionStatus)
             ?sessionStatus:"unverified";
+        const inspection=inspectSessionEvidence({
+          db,sessionId,owner,
+        });
+        if(inspection.barriers.length){
+          executionBarriers.push({contributionIdentity:item.identity,
+            sessionId,barriers:inspection.barriers});
+          if(evidence.state==="planned")evidence.state="unverified";
+        }
         versionRows.push(["session",session.id,session.getString("updated"),
           sessionStatus,deleted,session.getString("scheduled_date"),
-          session.getString("original_date"),completions.map(c=>[c.id,c.getString("updated")])]);
+          session.getString("original_date"),
+          completions.map(c=>[c.id,c.getString("updated"),c.getString("completed_date"),
+            c.getString("aerobic_measurements"),c.getString("unavailable_measurements"),
+            c.getString("timing"),c.getString("notes")]),
+          inspection.fingerprintRows]);
       }
     }
     if(assigned.length){
@@ -85,7 +98,7 @@ const evidenceFor=(db,source,programId)=>{
   for(const m of source.compositionMembers){
     versionRows.push(["membership",m.id,m.compositionId,m.contributionId,m.position]);
   }
-  return {evidence:result,hostBindings,versionRows,unverified};
+  return {evidence:result,hostBindings,versionRows,unverified,executionBarriers};
 };
 const protectedDatesFor=(model,anchor)=>{
   const dates=[];
@@ -119,7 +132,7 @@ const readOnlyPreview=(event,todayOverride)=>{
   if(source.revisions.length===0)throw new ApiError(409,"A versioned V2 draft is required.");
   const model=hydrateV2Graph(source,programId);
   const plan=projectSchedule({program:{key:programId,...anchor},model});
-  const historical=evidenceFor(event.app,source,programId);
+  const historical=evidenceFor(event.app,source,programId,owner);
   const today=todayOverride??require(__hooks+"/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if(!today||!/\d{4}-\d{2}-\d{2}/.test(today))
     throw new ApiError(409,"Schedule timezone cannot be verified.");
@@ -158,6 +171,8 @@ const readOnlyPreview=(event,todayOverride)=>{
     actor:owner,command:body.command,proposal:assessment.receiptInput??null}));
   return event.json(200,{...assessment,previewHash,commitEnabled:false,
     evidenceStatus:historical.unverified.length?"incomplete":"verified",
+    executionEvidenceBarriers:historical.executionBarriers,
+    offlineSyncStatus:"unverified",
     affectedContributionIds:assessment.changes.map(c=>c.identity),
     actorId:owner});
 };
