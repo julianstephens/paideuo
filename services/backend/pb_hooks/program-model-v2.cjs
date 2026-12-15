@@ -237,10 +237,20 @@ const preview = (event) => {
   const owner = event.auth.id;
   ownProgram(event.app, programId, owner);
   const body = event.requestInfo().body ?? {};
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      !body.program || typeof body.program !== "object" ||
-      Array.isArray(body.program)) {
-    throw new BadRequestError("A program date-range context is required.");
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new BadRequestError("Invalid V2 schedule preview payload.");
+  const {active,publicAnchor}=require(__hooks+"/program-model-v2-anchor.cjs");
+  const anchor=active(event.app,programId,owner);
+  const anchored=anchor?publicAnchor(anchor):null;
+  if (!anchored && (!body.program || typeof body.program !== "object" ||
+      Array.isArray(body.program))) {
+    throw new BadRequestError("An unanchored draft requires explicit date context for read-only projection.");
+  }
+  if(anchored && body.program &&
+      (body.program.startLocalDate!==anchored.startLocalDate ||
+       body.program.endLocalDate!==anchored.endLocalDate ||
+       body.program.timezone!==anchored.timezone)) {
+    throw new ApiError(409,"Client-provided schedule context conflicts with the persisted anchor.");
   }
   const source = snapshot(event.app, programId, owner);
   if (!source.cycles.length || !source.tracks.length) {
@@ -251,18 +261,25 @@ const preview = (event) => {
   try {
     const model = hydrateV2Graph(source, programId);
     const plan = projectSchedule({
-      program: { ...body.program, key: programId },
+      program: { ...(anchored ?? body.program), key: programId },
       model, throughLocalDate: body.throughLocalDate,
     });
     return event.json(200, {
-      draft: true, timezone: plan.timezone, range: plan.range,
+      draft: true, authoritativeAnchor: Boolean(anchored),
+      commitEnabled: false, timezone: plan.timezone, range: plan.range,
       occurrences: plan.occurrences,
       prescriptionContributions: plan.prescriptionContributions,
       relativeDayBindings: plan.relativeDayBindings,
       conflicts: plan.conflicts,
       warnings: plan.warnings, unknown: plan.unknown,
       alternatives: plan.alternatives,
-      revisionHash: $security.sha256(plan.revisionInput),
+      revisionHash: $security.sha256(serialize({
+        projection: plan.revisionInput,
+        anchor: anchored,
+        revisionReceipts: source.revisions.map(r=>[
+          r.id,r.operation_id,r.request_hash,
+        ]),
+      })),
     });
   } catch (error) {
     throw new BadRequestError(error.message);

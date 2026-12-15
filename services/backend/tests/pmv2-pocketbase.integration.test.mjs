@@ -155,6 +155,34 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       .policy_overrides.constraints, { allowedWeekdays: [1,2,3,4,5,6,7] });
     assert.deepEqual(read.data.cycles[0].policy_overrides, { schedulingPolicy: "sequential" });
     assert.ok(read.data.relative_days.every((x) => x.program === programId));
+    const anchorInput = {
+      operationId: "v2-anchor-one",
+      startLocalDate: "2027-01-01",
+      endLocalDate: "2027-01-09",
+      timezone: "America/New_York",
+    };
+    const createdAnchor = await http("POST", endpoint + "/anchor", anchorInput, ownerToken);
+    assert.equal(createdAnchor.status, 201, "Anchor creation failed: " + JSON.stringify(createdAnchor.data));
+    assert.equal(createdAnchor.data.revision, 1);
+    assert.equal((await http("GET", endpoint + "/anchor", undefined, ownerToken)).data.timezone,
+      "America/New_York");
+    const replayAnchor = await http("POST", endpoint + "/anchor", anchorInput, ownerToken);
+    assert.equal(replayAnchor.status, 200);
+    assert.equal(replayAnchor.data.replayed, true);
+    assert.equal((await http("POST", endpoint + "/anchor", {
+      ...anchorInput, operationId: "different", startLocalDate: "2027-01-02",
+    }, ownerToken)).status, 409);
+    assert.equal((await http("GET", endpoint + "/anchor", undefined, otherToken)).status, 404);
+    assert.equal((await http("POST", endpoint + "/anchor", anchorInput, otherToken)).status, 404);
+    const anchoredPreview = await http("POST", endpoint + "/preview", {}, ownerToken);
+    assert.equal(anchoredPreview.status, 200,
+      "Server-anchored projection failed: " + JSON.stringify(anchoredPreview.data));
+    assert.equal(anchoredPreview.data.authoritativeAnchor, true);
+    assert.equal(anchoredPreview.data.commitEnabled, false);
+    assert.equal(anchoredPreview.data.range.start, anchorInput.startLocalDate);
+    assert.equal((await http("POST", endpoint + "/preview", {program: {
+      ...anchorInput, startLocalDate: "2027-01-02",
+    }}, ownerToken)).status, 409);
     const preview = await http("POST", endpoint + "/preview", {
       program: {
         startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
@@ -217,7 +245,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
     assert.equal(after.data.scheduled_date, "2026-12-07");
 
-    // Roll back the two additive V2 migrations, on this disposable DB.
+    // Roll back all three additive V2 migrations, on this disposable DB.
     // PocketBase must release SQLite locks before the migration CLI runs.
     await new Promise((resolveExit) => {
       server.once("exit", resolveExit);
@@ -233,11 +261,12 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       }
     };
     const appliedBefore = inspectHistory();
+    assert.ok(appliedBefore.includes("1760000058_v2_authoritative_schedule_anchor.js"));
     assert.ok(appliedBefore.includes("1760000057_v2_cycle_policy_overrides.js"));
     assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
       "V2 migration was not registered: " + JSON.stringify(appliedBefore));
     const rollback = spawnSync("pocketbase", [
-      "migrate", "down", "2", "--dir=" + dir, "--migrationsDir=" + migrations,
+      "migrate", "down", "3", "--dir=" + dir, "--migrationsDir=" + migrations,
     ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));
@@ -255,6 +284,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
           rollbackError: rollback.stderr,
         }));
       assert.equal(exists("paideuo_v2_revisions"), false, "V2 revision collection survived rollback");
+      assert.equal(exists("paideuo_v2_schedule_anchors"), false, "V2 anchor survived rollback");
       const session = db.prepare(
         "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
       ).get(original.data.id);
