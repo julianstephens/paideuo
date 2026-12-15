@@ -54,6 +54,8 @@ jobs:
           unzip -j "$RUNNER_TEMP/pocketbase.zip" pocketbase -d "$pocketbase_dir"
           echo "$pocketbase_dir" >> "$GITHUB_PATH"
       - run: pnpm test
+      - name: PocketBase V2 persistence integration (temporary database)
+        run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: node --test apps/web/tests/schedule-records.test.mjs
