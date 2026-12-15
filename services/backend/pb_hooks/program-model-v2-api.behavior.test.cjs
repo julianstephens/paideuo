@@ -360,6 +360,6 @@ test("schedule anchor enforces model timezone, complete cycle horizon and civil 
   assert.throws(request({...good,timezone:"Europe/London"}),e=>e.status===400);
   assert.throws(request({...good,endLocalDate:"2027-01-07"}),e=>e.status===400);
   assert.throws(request({...good,startLocalDate:"2027-02-30"}),e=>e.status===400);
-  assert.equal(app.tables.has("paideuo_v2_schedule_anchors"),false);
+  assert.equal(app.tables.get("paideuo_v2_schedule_anchors")?.length ?? 0, 0);
   assert.equal(request(good)().status,201);
 });
