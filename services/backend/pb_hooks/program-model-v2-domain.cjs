@@ -20,6 +20,13 @@ const KIND_ORDER = { macro: 0, meso: 1, micro: 2 };
 const POLICY = new Set(["fixed", "sequential", "hybrid"]);
 const BOUNDARY = new Set(["fixed", "elastic", "bounded_elastic"]);
 const BASIS = new Set(["cycle_relative", "calendar_relative", "absolute_date"]);
+const object = (value, name) => {
+  check(value && typeof value === "object" && !Array.isArray(value), name + " must be an object");
+  return value;
+};
+const localTime = (value) => typeof value === "string" &&
+  /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value);
+
 
 const unique = (values, name) => {
   const set = new Set();
@@ -86,8 +93,8 @@ const validateModelGraph = (model) => {
       check(KIND_ORDER[cycle.kind] === KIND_ORDER[parent.kind] + 1, "cycle nesting must be macro > meso > micro");
       check((cycle.startOffsetDays ?? 0) + cycle.durationDays <= parent.durationDays, "child cycle exceeds parent");
     }
-    validJson(cycle.objectives ?? [], "cycle objectives");
-    validJson(cycle.boundaryOptions ?? {}, "cycle boundary options");
+    validJson(array(cycle.objectives ?? [], "cycle objectives"), "cycle objectives");
+    validJson(object(cycle.boundaryOptions ?? {}, "cycle boundary options"), "cycle boundary options");
   }
 
   unique(days.map(d => d.cycleKey + ":" + d.dayIndex), "relative day");
@@ -107,7 +114,17 @@ const validateModelGraph = (model) => {
     }
     if (day.recoveryAssignment != null) {
       check(day.kind !== "training", "recovery assignment requires rest or mixed day");
-      validJson(day.recoveryAssignment, "recovery assignment");
+      const recovery = object(day.recoveryAssignment, "recovery assignment");
+      check(["reusable", "one_off"].includes(recovery.kind), "unsupported recovery assignment kind");
+      if (recovery.preferredWindow != null) {
+        const window = object(recovery.preferredWindow, "recovery preferred window");
+        check(localTime(window.startLocalTime) && localTime(window.endLocalTime),
+          "invalid recovery preferred window times");
+        check(window.startLocalTime < window.endLocalTime, "recovery window end must follow start");
+        check(["soft", "hard"].includes(window.constraintLevel ?? "soft"),
+          "invalid recovery window constraint level");
+      }
+      validJson(recovery, "recovery assignment");
     }
   }
 
@@ -155,9 +172,9 @@ const validateModelGraph = (model) => {
     optionalRange(track);
     check(POLICY.has(track.schedulingPolicy ?? "fixed"), "invalid scheduling policy");
     check(nonnegative(track.priority ?? 0), "invalid track priority");
-    validJson(track.prescriptionRules ?? [], "track rules");
-    validJson(track.compositionRule ?? {}, "composition rule");
-    validJson(track.exceptions ?? [], "track exceptions");
+    validJson(array(track.prescriptionRules ?? [], "track rules"), "track rules");
+    validJson(object(track.compositionRule ?? {}, "composition rule"), "composition rule");
+    validJson(array(track.exceptions ?? [], "track exceptions"), "track exceptions");
   }
 
   unique(contributions.map(c => c.trackKey + ":" + c.ruleKey + ":" + c.ordinal),
@@ -177,7 +194,7 @@ const validateModelGraph = (model) => {
     for (const name of ["originalLocalDate", "plannedLocalDate"]) {
       if (contribution[name] != null) check(date(contribution[name]), "invalid " + name);
     }
-    validJson(contribution.prescriptionSnapshot, "prescription snapshot");
+    validJson(object(contribution.prescriptionSnapshot, "prescription snapshot"), "prescription snapshot");
   }
   return true;
 };

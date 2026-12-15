@@ -88,3 +88,25 @@ test("V2 operation fingerprint canonicalization ignores object insertion order",
   assert.equal(serialize({ b: { z: 2, a: 1 }, a: [{ y: 2, x: 1 }] }),
     serialize({ a: [{ x: 1, y: 2 }], b: { a: 1, z: 2 } }));
 });
+
+test("typed V2 nested JSON shapes reject structurally invalid metadata", () => {
+  bad(x => { x.cycles[0].objectives = {}; }, "cycle objectives must be an array");
+  bad(x => { x.cycles[0].boundaryOptions = []; }, "cycle boundary options must be an object");
+  bad(x => { x.tracks[0].prescriptionRules = {}; }, "track rules must be an array");
+  bad(x => { x.tracks[1].compositionRule = ["ambiguous"]; }, "composition rule must be an object");
+  bad(x => { x.tracks[1].exceptions = {}; }, "track exceptions must be an array");
+  bad(x => { x.contributions[0].prescriptionSnapshot = "invalid"; }, "prescription snapshot must be an object");
+});
+test("recovery preferred windows have valid civil times and enforcement", () => {
+  const model = sample();
+  model.relativeDays[0].recoveryAssignment.preferredWindow = {
+    startLocalTime: "19:00", endLocalTime: "19:30", constraintLevel: "soft",
+  };
+  assert.equal(validateModelGraph(model), true);
+  bad(x => { x.relativeDays[0].recoveryAssignment.preferredWindow = {
+    startLocalTime: "25:00", endLocalTime: "19:30", constraintLevel: "soft",
+  }; }, "invalid recovery preferred window");
+  bad(x => { x.relativeDays[0].recoveryAssignment.preferredWindow = {
+    startLocalTime: "20:00", endLocalTime: "19:30",
+  }; }, "window end must follow start");
+});
