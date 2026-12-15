@@ -79,4 +79,7 @@ test("migration is additive, schema owner-scoped, and leaves historical sessions
   }
   assert.match(source,/createRule: null, updateRule: null, deleteRule: null/);
   assert.doesNotMatch(source,/DELETE FROM paideuo_scheduled_sessions|UPDATE paideuo_scheduled_sessions|DROP TABLE paideuo_/);
+  // All program-scoped V2 collections must allow an owner-checked program query.
+  assert.match(source, /create\("relative_days", \[\s*relation\("program", programs, true\)/);
+  assert.match(source, /create\("composition_members", \[\s*relation\("program", programs, true\)/);
 });

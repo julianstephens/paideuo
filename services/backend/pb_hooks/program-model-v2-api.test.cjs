@@ -1,0 +1,27 @@
+/* oxlint-disable import/no-commonjs */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+// Route and implementation guards prevent the draft endpoint from accidentally
+// becoming a second calendar publishing path before #127 is implemented.
+const hook = fs.readFileSync(path.join(__dirname, "program-model-v2.js"), "utf8");
+const routes = fs.readFileSync(path.join(__dirname, "program-model-v2.pb.js"), "utf8");
+test("V2 API requires authentication and an owned program", () => {
+  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 2);
+  assert.match(hook, /owner = \{:owner\}/);
+  assert.match(hook, /model\.programKey !== programId/);
+  assert.match(hook, /validateModelGraph\(model\)/);
+});
+test("V2 draft creation is an atomic, idempotent first revision", () => {
+  assert.match(hook, /runInTransaction\(\(tx\) =>/);
+  assert.match(hook, /request_hash/);
+  assert.match(hook, /replayed: true/);
+  assert.match(hook, /new ApiError\(409/);
+  assert.match(hook, /state: "draft"/);
+});
+test("V2 endpoints cannot write calendar or historical training evidence", () => {
+  assert.doesNotMatch(hook, /tx\.save\([^)]*scheduled_sessions|createScheduledSession|prescription_snapshot.*completed/);
+  assert.doesNotMatch(hook, /paideuo_schedule_revision_receipts|paideuo_session_completions/);
+});

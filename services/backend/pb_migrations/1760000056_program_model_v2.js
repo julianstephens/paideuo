@@ -83,6 +83,7 @@ migrate(
     app.save(instances);
 
     const days = create("relative_days", [
+      relation("program", programs, true),
       relation("cycle", cycles, true),
       number("day_index", 1),
       select("day_kind", ["training", "rest", "mixed"]),
@@ -144,6 +145,7 @@ migrate(
     ]);
 
     create("composition_members", [
+      relation("program", programs, true),
       relation("composition", compositions, true),
       relation("contribution", contributions, true),
       number("position", 1),

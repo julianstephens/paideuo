@@ -1,0 +1,14 @@
+// V2 draft endpoints do not publish or mutate existing scheduled sessions.
+// A separate revision API (#127) is required for subsequent edits.
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2",
+  (event) => require(__hooks + "/program-model-v2.js").read(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/draft",
+  (event) => require(__hooks + "/program-model-v2.js").draft(event),
+  $apis.requireAuth("paideuo_users"),
+);
