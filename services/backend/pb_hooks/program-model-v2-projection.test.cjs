@@ -97,3 +97,22 @@ test("explicit out-of-range tracks and missing scoped instances emit conflicts",
   assert.ok(projectSchedule({ program: programFor("2027-01-09"), model })
     .conflicts.some(c => c.code === "missing_scope_instance"));
 });
+
+test("projection inherits nested cycle policies while independent Saturday stays fixed", () => {
+  const model = modelFor(9, 1);
+  model.cycles = [
+    { key: "macro", kind: "macro", durationDays: 9, schedulingPolicy: "hybrid" },
+    { key: "meso", kind: "meso", parentKey: "macro", durationDays: 9,
+      schedulingPolicy: "sequential" },
+    { key: "main", kind: "micro", parentKey: "meso", durationDays: 9 },
+  ];
+  const plan = projectSchedule({ program: programFor("2027-01-09"), model });
+  assert.ok(plan.occurrences.filter(x => x.trackKey === "main-climb")
+    .every(x => x.schedulingPolicy === "sequential" && x.policySource === "cycle:meso"));
+  assert.ok(plan.occurrences.filter(x => x.trackKey === "sat-mobility")
+    .every(x => x.schedulingPolicy === "fixed" && x.policySource === "default"));
+  model.tracks[0].schedulingPolicy = "fixed";
+  const overridden = projectSchedule({ program: programFor("2027-01-09"), model });
+  assert.ok(overridden.occurrences.filter(x => x.trackKey === "main-climb")
+    .every(x => x.schedulingPolicy === "fixed" && x.policySource === "track:main-climb"));
+});

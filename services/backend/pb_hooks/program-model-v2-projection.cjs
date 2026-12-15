@@ -1,5 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
+const { resolveEffectivePolicy } = require("./program-model-v2-policy.cjs");
 
 // Civil-day arithmetic deliberately uses UTC dates, not elapsed local hours.
 // The athlete's IANA timezone belongs to the schedule and time-of-day resolver.
@@ -21,15 +22,6 @@ const daysBetween = (start, end) => (civilMs(end) - civilMs(start)) / 86400000;
 const weekday = (date) => ((new Date(civilMs(date)).getUTCDay() + 6) % 7) + 1;
 const minDate = (a, b) => a < b ? a : b;
 const maxDate = (a, b) => a > b ? a : b;
-
-const effectivePolicy = (program, cycle, track) => {
-  const policy = track.schedulingPolicy ?? cycle?.schedulingPolicy ??
-    program.schedulingPolicy ?? "fixed";
-  if (!["fixed", "sequential", "hybrid"].includes(policy)) {
-    throw new Error("Unrecognized scheduling policy: " + policy);
-  }
-  return policy;
-};
 
 const projectSchedule = ({ program, model, throughLocalDate }) => {
   validateModelGraph(model);
@@ -65,7 +57,8 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
   for (const track of (model.tracks ?? []).slice().sort((a, b) =>
     (a.priority ?? 0) - (b.priority ?? 0) || a.key.localeCompare(b.key))) {
     const cycle = track.scopeCycleKey ? cycles.get(track.scopeCycleKey) : null;
-    const policy = effectivePolicy(program, cycle, track);
+    const resolved = resolveEffectivePolicy({ program, cycles: model.cycles ?? [], track });
+    const policy = resolved.policy;
     const windows = windowsFor(track.scopeCycleKey);
     if (track.scopeCycleKey && !windows.length) {
       conflicts.push({ code: "missing_scope_instance", trackKey: track.key });
@@ -97,7 +90,8 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
         identity, trackKey: track.key, sourceRuleKey, recurrenceOrdinal,
         cycleInstanceKey: instance?.key ?? null, relativeDayIndex: dayIndex ?? null,
         originalLocalDate: date, plannedLocalDate: date, timezone,
-        schedulingPolicy: policy, temporalBasis: track.temporalBasis,
+        schedulingPolicy: policy, policySource: resolved.source,
+        temporalBasis: track.temporalBasis,
         status: "proposed",
       });
     };

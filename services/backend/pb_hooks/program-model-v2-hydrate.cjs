@@ -26,6 +26,7 @@ const hydrateV2Graph = (source, programKey) => {
       parentKey: getKey(cycles, c.parent, "Cycle"),
       boundaryPolicy: c.boundary_policy,
       boundaryOptions: c.boundary_options ?? {},
+      schedulingPolicy: c.policy_overrides?.schedulingPolicy ?? undefined,
       objectives: c.objectives ?? [], revision: c.revision,
     })),
     instances: source.cycle_instances.map(i => ({
@@ -50,7 +51,7 @@ const hydrateV2Graph = (source, programKey) => {
         ...(t.end_local_date ? { endLocalDate: t.end_local_date } : {}),
       } : { mode: "inherit" },
       recurrence: t.recurrence, prescriptionRules: t.prescription_rules ?? [],
-      schedulingPolicy: t.policy_overrides?.schedulingPolicy ?? "fixed",
+      schedulingPolicy: t.policy_overrides?.schedulingPolicy ?? undefined,
       compositionRule: t.composition_rule ?? {}, exceptions: t.exceptions ?? [],
       revision: t.revision,
     })),
