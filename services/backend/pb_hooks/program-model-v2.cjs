@@ -258,6 +258,7 @@ const preview = (event) => {
       draft: true, timezone: plan.timezone, range: plan.range,
       occurrences: plan.occurrences,
       prescriptionContributions: plan.prescriptionContributions,
+      relativeDayBindings: plan.relativeDayBindings,
       conflicts: plan.conflicts,
       warnings: plan.warnings, unknown: plan.unknown,
       alternatives: plan.alternatives,

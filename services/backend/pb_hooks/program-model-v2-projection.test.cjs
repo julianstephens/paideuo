@@ -192,3 +192,20 @@ test("calendar rules use week ordinals unaffected by omitted Saturdays", () => {
   assert.equal(first.prescriptionContributions.find(c=>c.identity==="sat-mobility:gym:3")
     .originalLocalDate,"2027-01-16");
 });
+
+test("reconciles co-located relative-day prescriptions without guessing track ownership",()=>{
+  const model=modelFor(9,1);
+  model.relativeDays=[{cycleKey:"main",dayIndex:4,kind:"training",
+    prescriptions:[
+      {key:"strength",type:"workout",binding:{trackKey:"main-climb",ruleKey:"strength"}},
+      {key:"mobility",type:"workout",binding:{trackKey:"main-climb",ruleKey:"mobility"}},
+    ]}];
+  model.tracks[0].prescriptionRules=[
+    {key:"strength",version:2,when:{dayIndex:4},snapshot:{title:"Strength"}},
+    {key:"mobility",version:1,when:{dayIndex:4},snapshot:{title:"Mobility"}},
+  ];
+  const plan=projectSchedule({program:programFor("2027-01-09"),model});
+  assert.deepEqual(plan.relativeDayBindings.map(x=>x.contributionIdentity),
+    ["main-climb:mobility:1","main-climb:strength:1"]);
+  assert.ok(!plan.conflicts.some(x=>x.code.includes("bound_contribution")));
+});

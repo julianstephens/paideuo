@@ -257,3 +257,56 @@ test("read-only draft preview attributes two prescriptions to one cycle day", ()
   assert.equal(app.operations.length,writes);
   assert.equal(app.tables.get("paideuo_scheduled_sessions")[0],original);
 });
+
+test("relative-day bindings persist across mock API round-trip and preview deterministically",()=>{
+  const {app,original}=setup();
+  const model=graph();
+  const day=model.relativeDays.find(d=>d.dayIndex===6);
+  day.prescriptions[0].binding={trackKey:"primary",ruleKey:"climb"};
+  day.prescriptions[1].binding={trackKey:"primary",ruleKey:"strength"};
+  model.tracks[0].prescriptionRules=[
+    {key:"climb",version:1,when:{dayIndex:6},snapshot:{title:"Primary climbing"}},
+    {key:"strength",version:1,when:{dayIndex:6},snapshot:{title:"Strength"}},
+  ];
+  draft(makeEvent(app,undefined,model));
+  const stored=read(makeEvent(app)).data;
+  assert.deepEqual(stored.relative_days.find(d=>d.day_index===6).prescriptions,
+    day.prescriptions);
+  const initial=app.operations.length;
+  const event=makeEvent(app);
+  event.requestInfo=()=>({body:{program:{
+    startLocalDate:"2027-01-01",endLocalDate:"2027-01-09",
+    timezone:"America/New_York",
+  }}});
+  const result=preview(event);
+  assert.equal(result.status,200);
+  assert.deepEqual(result.data.relativeDayBindings.map(b=>b.contributionIdentity),
+    ["primary:climb:1","primary:strength:1"]);
+  assert.ok(!result.data.conflicts.some(c=>c.code.startsWith("unbound_relative_day") ||
+    c.code.startsWith("missing_bound_contribution")));
+  assert.equal(preview(event).data.revisionHash,result.data.revisionHash);
+  assert.equal(app.operations.length,initial);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0],original);
+});
+test("unbound V2 relative-day drafts report hard conflicts rather than guessing ownership",()=>{
+  const {app}=setup();const model=graph();
+  draft(makeEvent(app,undefined,model));
+  const event=makeEvent(app);
+  event.requestInfo=()=>({body:{program:{
+    startLocalDate:"2027-01-01",endLocalDate:"2027-01-09",
+    timezone:"America/New_York",
+  }}});
+  const result=preview(event);
+  assert.equal(result.data.conflicts.filter(c=>
+    c.code==="unbound_relative_day_prescription").length,2);
+  assert.deepEqual(result.data.relativeDayBindings,[]);
+});
+test("cross-track or wrong-day relative prescription bindings fail before writes",()=>{
+  const {app}=setup();const model=graph();
+  model.relativeDays[1].prescriptions[0].binding={
+    trackKey:"sat",ruleKey:"climb",
+  };
+  assert.throws(()=>draft(makeEvent(app,undefined,model)),
+    e=>e.status===400 && /cycle-relative track scoped/.test(e.message));
+  assert.equal(app.tables.has("paideuo_v2_cycles"),false);
+});

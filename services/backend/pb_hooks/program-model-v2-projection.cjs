@@ -3,6 +3,7 @@ const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs
 const { resolveEffectivePolicy } = require("./program-model-v2-policy.cjs");
 const { evaluateScheduleConstraints } = require("./program-model-v2-constraints.cjs");
 const { attributeOccurrences } = require("./program-model-v2-attribution.cjs");
+const { reconcileRelativeDays } = require("./program-model-v2-relative-day.cjs");
 
 // Civil-day arithmetic deliberately uses UTC dates, not elapsed local hours.
 // The athlete's IANA timezone belongs to the schedule and time-of-day resolver.
@@ -164,12 +165,16 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
       activeRange: parent.activeRange, cycleRange: parent.cycleRange,
     };
   });
+  const relativeDayReconciliation = reconcileRelativeDays({
+    model, contributions: projectedContributions,
+    programStartLocalDate: start, range: { start, end },
+  });
   const prescriptionDiagnostics = evaluateScheduleConstraints({
     occurrences: projectedContributions, byOccurrence,
     protectedDates, range: { start, end },
   });
   conflicts.push(...diagnostics.conflicts, ...attribution.conflicts,
-    ...prescriptionDiagnostics.conflicts);
+    ...relativeDayReconciliation.conflicts, ...prescriptionDiagnostics.conflicts);
   conflicts.sort((a,b) => serialize(a).localeCompare(serialize(b)));
   const warnings = [...diagnostics.warnings, ...prescriptionDiagnostics.warnings];
   const unknown = [...diagnostics.unknown, ...attribution.unknown,
@@ -178,13 +183,15 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
     ...prescriptionDiagnostics.alternatives };
   const revisionInput = serialize({
     programKey: program.key, timezone, throughLocalDate: end,
-    occurrences, prescriptionContributions: projectedContributions, conflicts,
+    occurrences, prescriptionContributions: projectedContributions,
+    relativeDayBindings: relativeDayReconciliation.bindings, conflicts,
     warnings, unknown, alternatives,
   });
   // No writes or implicit shifting, even for sequential/hybrid. #127 owns
   // rescheduling proposals; #135 owns contribution host selection.
   return { timezone, range: { start, end }, occurrences,
-    prescriptionContributions: projectedContributions, conflicts,
+    prescriptionContributions: projectedContributions,
+    relativeDayBindings: relativeDayReconciliation.bindings, conflicts,
     warnings, unknown, alternatives, revisionInput };
 };
 module.exports = { projectSchedule, addCivilDays, daysBetween, weekday };
