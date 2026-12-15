@@ -180,11 +180,24 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       server.once("exit", resolveExit);
       server.kill("SIGTERM");
     });
+    const inspectHistory = () => {
+      const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      try {
+        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 8")
+          .all().map(x => x.file);
+      } finally {
+        database.close();
+      }
+    };
+    const appliedBefore = inspectHistory();
+    assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
+      "V2 migration was not registered: " + JSON.stringify(appliedBefore));
     const rollback = spawnSync("pocketbase", [
       "migrate", "down", "1", "--dir=" + dir, "--migrationsDir=" + migrations,
     ], { cwd: root, encoding: "utf8", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));
+    const appliedAfter = inspectHistory();
     const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
     try {
       const exists = (name) =>
@@ -192,7 +205,11 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       assert.equal(exists("paideuo_programs"), true, "Rollback removed V1 program schema");
       assert.equal(exists("paideuo_scheduled_sessions"), true,
         "Rollback removed historical scheduled session schema");
-      assert.equal(exists("paideuo_v2_cycles"), false, "V2 cycle collection survived rollback");
+      assert.equal(exists("paideuo_v2_cycles"), false,
+        "V2 cycle collection survived rollback: " + JSON.stringify({
+          appliedBefore, appliedAfter, rollbackOutput: rollback.stdout,
+          rollbackError: rollback.stderr,
+        }));
       assert.equal(exists("paideuo_v2_revisions"), false, "V2 revision collection survived rollback");
       const session = db.prepare(
         "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
