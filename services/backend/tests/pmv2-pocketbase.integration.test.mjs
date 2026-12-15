@@ -144,6 +144,26 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(read.data.relative_days.find((x) => x.day_index === 3).protected_rest, true);
     assert.equal(read.data.tracks.length, 2);
     assert.ok(read.data.relative_days.every((x) => x.program === programId));
+    const preview = await http("POST", endpoint + "/preview", {
+      program: {
+        startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
+        timezone: "America/New_York",
+      },
+    }, ownerToken);
+    assert.equal(preview.status, 200, "V2 projection failed: " + JSON.stringify(preview.data));
+    assert.equal(preview.data.draft, true);
+    assert.equal(preview.data.occurrences.filter((x) => x.trackKey === "primary").length, 3);
+    assert.deepEqual(preview.data.occurrences.filter((x) => x.trackKey === "sat")
+      .map((x) => x.plannedLocalDate), ["2027-01-02", "2027-01-09"]);
+    assert.equal(preview.data.conflicts.length, 0);
+    const previewOther = await http("POST", endpoint + "/preview", {
+      program: {
+        startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
+        timezone: "America/New_York",
+      },
+    }, otherToken);
+    assert.equal(previewOther.status, 404);
+
 
     const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
     assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));

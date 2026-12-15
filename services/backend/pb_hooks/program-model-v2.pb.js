@@ -12,3 +12,10 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2.cjs").draft(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/preview",
+  (event) => require(__hooks + "/program-model-v2.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);

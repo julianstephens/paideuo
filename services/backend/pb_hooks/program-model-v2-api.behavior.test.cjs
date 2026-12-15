@@ -25,7 +25,7 @@ global.Record = class Record {
   set(key, value) { this.values[key] = value; }
 };
 
-const { read, draft } = require("./program-model-v2.cjs");
+const { read, draft, preview } = require("./program-model-v2.cjs");
 
 const makeApp = () => {
   const tables = new Map();
@@ -163,4 +163,26 @@ test("program key and lifecycle are enforced", () => {
   program.set("status", "archived");
   assert.throws(() => draft(makeEvent(app, undefined, graph())),
     e => e.status === 400);
+});
+
+test("read-only V2 preview hydrates owned records and leaves completed sessions intact", () => {
+  const { app, original } = setup();
+  draft(makeEvent(app, undefined, graph()));
+  const before = app.operations.length;
+  const event = makeEvent(app);
+  event.requestInfo = () => ({ body: { program: {
+    startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
+    timezone: "America/New_York",
+  } } });
+  const result = preview(event);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.draft, true);
+  assert.equal(result.data.occurrences.filter(x => x.trackKey === "primary").length, 5);
+  assert.deepEqual(result.data.occurrences.filter(x => x.trackKey === "sat")
+    .map(x => x.plannedLocalDate), ["2027-01-02", "2027-01-09"]);
+  assert.equal(app.operations.length, before);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0], original);
+  assert.equal(original.get("status"), "completed");
+  assert.throws(() => preview({ ...event, auth: { id: "otherowner12345" } }),
+    e => e.status === 404);
 });
