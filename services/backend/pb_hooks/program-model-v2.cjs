@@ -1,6 +1,5 @@
 /* oxlint-disable import/no-commonjs */
-const { validateModelGraph } = require(__hooks + "/program-model-v2-domain.cjs");
-const { serialize } = require(__hooks + "/schedule-revisions.js");
+const { validateModelGraph, serialize } = require(__hooks + "/program-model-v2-domain.cjs");
 
 const find = (db, table, filter, params, sort = "") =>
   db.findRecordsByFilter(table, filter, sort, 0, 0, params);

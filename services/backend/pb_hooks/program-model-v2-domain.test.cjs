@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { validateModelGraph } = require("./program-model-v2-domain.cjs");
+const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
 const sample = () => ({
   modelVersion: 2, programKey: "winter-gpp",
   cycles: [{key:"micro-9",kind:"micro",durationDays:9,revision:1}],
@@ -82,4 +82,9 @@ test("migration is additive, schema owner-scoped, and leaves historical sessions
   // All program-scoped V2 collections must allow an owner-checked program query.
   assert.match(source, /create\("relative_days", \[\s*relation\("program", programs, true\)/);
   assert.match(source, /create\("composition_members", \[\s*relation\("program", programs, true\)/);
+});
+
+test("V2 operation fingerprint canonicalization ignores object insertion order", () => {
+  assert.equal(serialize({ b: { z: 2, a: 1 }, a: [{ y: 2, x: 1 }] }),
+    serialize({ a: [{ x: 1, y: 2 }], b: { a: 1, z: 2 } }));
 });

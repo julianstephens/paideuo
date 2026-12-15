@@ -181,4 +181,14 @@ const validateModelGraph = (model) => {
   }
   return true;
 };
-module.exports = { validateModelGraph };
+// Stable request fingerprints must be independent of JSON object key insertion order.
+// Keep semantics consistent with the V1 schedule revision canonical serializer.
+const canonical = (value) => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])]));
+  }
+  return value;
+};
+const serialize = (value) => JSON.stringify(canonical(value));
+module.exports = { validateModelGraph, serialize };
