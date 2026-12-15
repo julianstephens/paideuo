@@ -116,3 +116,34 @@ test("projection inherits nested cycle policies while independent Saturday stays
   assert.ok(overridden.occurrences.filter(x => x.trackKey === "main-climb")
     .every(x => x.schedulingPolicy === "fixed" && x.policySource === "track:main-climb"));
 });
+
+test("hybrid constraints propose alternatives without changing projected dates", () => {
+  const model = modelFor(9, 1);
+  model.tracks[0].schedulingPolicy = "hybrid";
+  model.tracks[0].constraints = { hybridWindow: {
+    earliestOffsetDays: -1, latestOffsetDays: 1,
+  } };
+  const plan = projectSchedule({ model, program: programFor("2027-01-09") });
+  const first = plan.occurrences.find(x => x.trackKey === "main-climb" &&
+    x.relativeDayIndex === 4);
+  assert.equal(first.plannedLocalDate, "2027-01-04");
+  assert.deepEqual(plan.alternatives[first.identity],
+    ["2027-01-03","2027-01-04","2027-01-05"]);
+  assert.equal(plan.conflicts.length, 0);
+});
+test("protected rest conflicts with independent calendar track without deleting it", () => {
+  const model = modelFor(9, 1);
+  model.relativeDays = [{ cycleKey: "main", dayIndex: 2, kind: "rest",
+    protectedRest: true }];
+  const plan = projectSchedule({ model, program: programFor("2027-01-09") });
+  assert.ok(plan.conflicts.some(x => x.code === "protected_rest" &&
+    x.trackKey === "sat-mobility" && x.date === "2027-01-02"));
+  assert.ok(plan.occurrences.some(x => x.trackKey === "sat-mobility" &&
+    x.plannedLocalDate === "2027-01-02"));
+});
+test("hybrid without configured window blocks projection instead of guessing", () => {
+  const model = modelFor(9, 1);
+  model.tracks[0].schedulingPolicy = "hybrid";
+  const plan = projectSchedule({ model, program: programFor("2027-01-09") });
+  assert.ok(plan.conflicts.some(x => x.code === "hybrid_window_missing"));
+});

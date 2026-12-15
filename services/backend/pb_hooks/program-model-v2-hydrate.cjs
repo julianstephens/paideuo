@@ -52,6 +52,7 @@ const hydrateV2Graph = (source, programKey) => {
       } : { mode: "inherit" },
       recurrence: t.recurrence, prescriptionRules: t.prescription_rules ?? [],
       schedulingPolicy: t.policy_overrides?.schedulingPolicy ?? undefined,
+      constraints: t.policy_overrides?.constraints ?? undefined,
       compositionRule: t.composition_rule ?? {}, exceptions: t.exceptions ?? [],
       revision: t.revision,
     })),

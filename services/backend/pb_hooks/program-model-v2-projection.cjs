@@ -1,6 +1,7 @@
 /* oxlint-disable import/no-commonjs */
 const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
 const { resolveEffectivePolicy } = require("./program-model-v2-policy.cjs");
+const { evaluateScheduleConstraints } = require("./program-model-v2-constraints.cjs");
 
 // Civil-day arithmetic deliberately uses UTC dates, not elapsed local hours.
 // The athlete's IANA timezone belongs to the schedule and time-of-day resolver.
@@ -125,12 +126,31 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
   }
   occurrences.sort((a, b) => a.plannedLocalDate.localeCompare(b.plannedLocalDate) ||
     a.trackKey.localeCompare(b.trackKey) || a.identity.localeCompare(b.identity));
+  const protectedDates = [];
+  for (const day of model.relativeDays ?? []) {
+    if (!day.protectedRest) continue;
+    for (const instance of instances) {
+      if (instance.cycleKey === day.cycleKey) {
+        const date = addCivilDays(start, instance.startRelativeDay + day.dayIndex - 2);
+        if (date >= start && date <= end) protectedDates.push(date);
+      }
+    }
+  }
+  const diagnostics = evaluateScheduleConstraints({
+    occurrences, protectedDates, range: { start, end },
+    byTrack: Object.fromEntries((model.tracks ?? []).map(t => [t.key, t.constraints])),
+  });
+  conflicts.push(...diagnostics.conflicts);
+  conflicts.sort((a,b) => serialize(a).localeCompare(serialize(b)));
   const revisionInput = serialize({
     programKey: program.key, timezone, throughLocalDate: end,
-    occurrences, conflicts,
+    occurrences, conflicts, warnings: diagnostics.warnings,
+    unknown: diagnostics.unknown, alternatives: diagnostics.alternatives,
   });
   // No writes or implicit shifting, even for sequential/hybrid. #127 owns
   // rescheduling proposals; #135 owns contribution host selection.
-  return { timezone, range: { start, end }, occurrences, conflicts, revisionInput };
+  return { timezone, range: { start, end }, occurrences, conflicts,
+    warnings: diagnostics.warnings, unknown: diagnostics.unknown,
+    alternatives: diagnostics.alternatives, revisionInput };
 };
 module.exports = { projectSchedule, addCivilDays, daysBetween, weekday };
