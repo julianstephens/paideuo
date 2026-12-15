@@ -106,17 +106,17 @@ test("diamond dependency has one final move per occurrence, not intermediate dup
   const occurrences = [
     ...sessions(),
     { identity: "extra", trackKey: "climb", schedulingPolicy: "sequential",
-      originalLocalDate: "2027-01-08", plannedLocalDate: "2027-01-08" },
+      originalLocalDate: "2027-01-12", plannedLocalDate: "2027-01-12" },
   ];
   const result = assessSequentialMove({
-    occurrences, move: { identity: "day1", toLocalDate: "2027-01-05" },
+    occurrences, move: { identity: "day1", toLocalDate: "2027-01-08" },
     dependencies: [
       { before: "day1", after: "day4", minSeparationDays: 1 },
       { before: "day1", after: "day7", minSeparationDays: 1 },
-      { before: "day4", after: "extra", minSeparationDays: 1 },
-      { before: "day7", after: "extra", minSeparationDays: 3 },
+      { before: "day4", after: "extra", minSeparationDays: 4 },
+      { before: "day7", after: "extra", minSeparationDays: 5 },
     ],
   });
   assert.equal(result.proposals.filter(x => x.identity === "extra").length, 1);
-  assert.equal(result.proposals.find(x => x.identity === "extra").toLocalDate, "2027-01-10");
+  assert.equal(result.proposals.find(x => x.identity === "extra").toLocalDate, "2027-01-14");
 });
