@@ -1,7 +1,8 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
 const {assessRevision}=require(__hooks+"/program-model-v2-revision-api.cjs");
-const rows=(db,table,filter,params)=>db.findRecordsByFilter(table,filter,"id",0,0,params);
+const rows=(db,table,filter,params,sort="id")=>
+  db.findRecordsByFilter(table,filter,sort,0,0,params);
 const confirmDraft=(event,todayOverride)=>{
   const owner=event.auth.id,programId=event.request.pathValue("programId");
   const input=event.requestInfo().body;
@@ -24,7 +25,7 @@ const confirmDraft=(event,todayOverride)=>{
       "id = {:programId} && owner = {:owner}",{programId,owner});
     if(!program)throw new NotFoundError("Program not found.");
     const revisions=rows(tx,"paideuo_v2_revisions",
-      "program = {:programId} && owner = {:owner}",{programId,owner});
+      "program = {:programId} && owner = {:owner}",{programId,owner},"created,id");
     const prior=revisions.find(r=>r.getString("operation_id")===input.operationId);
     if(prior){
       if(prior.getString("request_hash")!==hash||prior.getString("kind")!=="reschedule")
