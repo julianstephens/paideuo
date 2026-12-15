@@ -110,3 +110,14 @@ test("recovery preferred windows have valid civil times and enforcement", () => 
     startLocalTime: "20:00", endLocalTime: "19:30",
   }; }, "window end must follow start");
 });
+
+test("bounded elastic cycles require consistent limits that contain current duration", () => {
+  const model = sample();
+  model.cycles[0].boundaryPolicy = "bounded_elastic";
+  model.cycles[0].boundaryOptions = { minDurationDays: 7, maxDurationDays: 11 };
+  assert.equal(validateModelGraph(model), true);
+  model.cycles[0].boundaryOptions = {};
+  assert.throws(() => validateModelGraph(model), /bounded elastic cycle requires/);
+  model.cycles[0].boundaryOptions = { minDurationDays: 10, maxDurationDays: 12 };
+  assert.throws(() => validateModelGraph(model), /duration outside bounded elastic/);
+});

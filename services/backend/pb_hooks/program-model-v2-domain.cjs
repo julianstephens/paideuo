@@ -95,7 +95,17 @@ const validateModelGraph = (model) => {
       check((cycle.startOffsetDays ?? 0) + cycle.durationDays <= parent.durationDays, "child cycle exceeds parent");
     }
     validJson(array(cycle.objectives ?? [], "cycle objectives"), "cycle objectives");
-    validJson(object(cycle.boundaryOptions ?? {}, "cycle boundary options"), "cycle boundary options");
+    const boundaryOptions = object(cycle.boundaryOptions ?? {}, "cycle boundary options");
+    if (cycle.boundaryPolicy === "bounded_elastic") {
+      check(natural(boundaryOptions.minDurationDays) &&
+        natural(boundaryOptions.maxDurationDays) &&
+        boundaryOptions.minDurationDays <= boundaryOptions.maxDurationDays,
+        "bounded elastic cycle requires valid minimum and maximum duration");
+      check(cycle.durationDays >= boundaryOptions.minDurationDays &&
+        cycle.durationDays <= boundaryOptions.maxDurationDays,
+        "cycle duration outside bounded elastic limits");
+    }
+    validJson(boundaryOptions, "cycle boundary options");
   }
 
   unique(days.map(d => d.cycleKey + ":" + d.dayIndex), "relative day");
