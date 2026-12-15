@@ -228,5 +228,37 @@ const draft = (event) => {
   return event.json(result.replayed ? 200 : 201, result);
 };
 
+const preview = (event) => {
+  const programId = event.request.pathValue("programId");
+  const owner = event.auth.id;
+  ownProgram(event.app, programId, owner);
+  const body = event.requestInfo().body ?? {};
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      !body.program || typeof body.program !== "object" ||
+      Array.isArray(body.program)) {
+    throw new BadRequestError("A program date-range context is required.");
+  }
+  const source = snapshot(event.app, programId, owner);
+  if (!source.cycles.length || !source.tracks.length) {
+    throw new BadRequestError("Create a V2 draft before projecting the schedule.");
+  }
+  const { hydrateV2Graph } = require(__hooks + "/program-model-v2-hydrate.cjs");
+  const { projectSchedule } = require(__hooks + "/program-model-v2-projection.cjs");
+  try {
+    const model = hydrateV2Graph(source, programId);
+    const plan = projectSchedule({
+      program: { ...body.program, key: programId },
+      model, throughLocalDate: body.throughLocalDate,
+    });
+    return event.json(200, {
+      draft: true, timezone: plan.timezone, range: plan.range,
+      occurrences: plan.occurrences, conflicts: plan.conflicts,
+      revisionHash: $security.sha256(plan.revisionInput),
+    });
+  } catch (error) {
+    throw new BadRequestError(error.message);
+  }
+};
+
 // oxlint-disable-next-line import/no-commonjs
-module.exports = { read, draft };
+module.exports = { read, draft, preview };
