@@ -147,3 +147,48 @@ test("hybrid without configured window blocks projection instead of guessing", (
   const plan = projectSchedule({ model, program: programFor("2027-01-09") });
   assert.ok(plan.conflicts.some(x => x.code === "hybrid_window_missing"));
 });
+
+test("rule attribution yields stable versioned contributions without conflating co-dated work", () => {
+  const model = modelFor(9, 2);
+  model.tracks[0].prescriptionRules = [
+    {key:"limit",version:2,when:{dayIndex:1},snapshot:{title:"Limit"}},
+    {key:"accessory",version:1,when:{dayIndex:1},snapshot:{title:"Accessory"}},
+    {key:"strength",version:3,when:{dayIndex:4},snapshot:{title:"Strength"}},
+  ];
+  const plan = projectSchedule({ program: programFor("2027-01-18"), model });
+  assert.deepEqual(plan.prescriptionContributions.filter(c=>c.cycleInstanceKey==="main:1")
+    .map(c=>c.identity), ["main-climb:limit:1","main-climb:accessory:1",
+    "main-climb:strength:1"]);
+  assert.ok(plan.prescriptionContributions.some(c=>c.identity==="main-climb:limit:2"));
+  assert.equal(plan.prescriptionContributions.find(c=>c.identity==="main-climb:limit:1")
+    .prescriptionVersion,2);
+  assert.ok(plan.occurrences.every(o=>o.status==="proposed"));
+});
+test("explicit per-prescription dependencies report violations, not implicit shifts", () => {
+  const model=modelFor(9,1);
+  model.tracks[0].prescriptionRules=[
+    {key:"limit",version:1,when:{dayIndex:1},snapshot:{title:"Limit"}},
+    {key:"strength",version:1,when:{dayIndex:4},snapshot:{title:"Strength"},
+      dependencies:[{beforeContributionIdentity:"main-climb:limit:1",minSeparationDays:5}]},
+  ];
+  const plan=projectSchedule({program:programFor("2027-01-09"),model});
+  assert.ok(plan.conflicts.some(c=>c.code==="ordering_or_spacing_violation" &&
+    c.occurrenceId==="main-climb:strength:1"));
+  assert.equal(plan.occurrences.find(o=>o.relativeDayIndex===4).plannedLocalDate,
+    "2027-01-04");
+  delete model.tracks[0].prescriptionRules[1].dependencies;
+  assert.ok(!projectSchedule({program:programFor("2027-01-09"),model}).conflicts
+    .some(c=>c.code==="ordering_or_spacing_violation"));
+});
+test("calendar rules use week ordinals unaffected by omitted Saturdays", () => {
+  const model=modelFor(9,3);
+  model.tracks[1].prescriptionRules=[{key:"gym",version:1,
+    when:{weekday:6},snapshot:{title:"Gym"}}];
+  const first=projectSchedule({program:programFor("2027-01-27"),model});
+  model.tracks[1].exceptions=[{kind:"omit",date:"2027-01-09"}];
+  const second=projectSchedule({program:programFor("2027-01-27"),model});
+  assert.deepEqual(second.prescriptionContributions.filter(c=>c.trackKey==="sat-mobility")
+    .map(c=>c.identity),["sat-mobility:gym:1","sat-mobility:gym:3","sat-mobility:gym:4"]);
+  assert.equal(first.prescriptionContributions.find(c=>c.identity==="sat-mobility:gym:3")
+    .originalLocalDate,"2027-01-16");
+});

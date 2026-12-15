@@ -37,7 +37,9 @@ const fixture = (programId) => ({
   tracks: [
     { key: "primary", temporalBasis: "cycle_relative", scopeCycleKey: "micro-9",
       constraints: { allowedWeekdays: [1,2,3,4,5,6,7] },
-      recurrence: { kind: "each_cycle_instance", dayIndices: [1, 4, 6] } },
+      recurrence: { kind: "each_cycle_instance", dayIndices: [1, 4, 6] },
+      prescriptionRules: [{key:"climb",version:1,when:{dayIndex:6},
+        snapshot:{title:"Climbing"}}] },
     { key: "sat", temporalBasis: "calendar_relative", schedulingPolicy: "fixed",
       recurrence: { kind: "weekly", weekdays: [6] },
       compositionRule: { kind: "host_selector", host: "unique" } },
@@ -162,7 +164,11 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       .map((x) => x.plannedLocalDate), ["2027-01-02", "2027-01-09"]);
     assert.equal(preview.data.conflicts.length, 0);
     assert.deepEqual(preview.data.warnings, []);
-    assert.deepEqual(preview.data.unknown, []);
+    assert.ok(preview.data.unknown.some(x=>x.code==="unattributed_recurrence"));
+    assert.equal(preview.data.prescriptionContributions.length,1);
+    assert.equal(preview.data.prescriptionContributions[0].identity,"primary:climb:1");
+    assert.equal(preview.data.prescriptionContributions[0].prescriptionSnapshot.title,
+      "Climbing");
     assert.ok(preview.data.occurrences.filter(x => x.trackKey === "primary")
       .every(x => x.schedulingPolicy === "sequential" && x.policySource === "cycle:micro-9"));
     assert.ok(preview.data.occurrences.filter(x => x.trackKey === "sat")

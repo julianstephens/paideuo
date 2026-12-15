@@ -2,6 +2,7 @@
 // PMV2 logical model validation. This module is intentionally platform-neutral:
 // backend write endpoints and migration dry-runs must invoke it before persistence.
 const { validatePlacementConstraints } = require("./program-model-v2-constraints.cjs");
+const { validatePrescriptionRules } = require("./program-model-v2-attribution.cjs");
 const fail = (message) => { throw new Error("Invalid PMV2 graph: " + message); };
 const check = (condition, message) => { if (!condition) fail(message); };
 const array = (value, name) => {
@@ -185,6 +186,8 @@ const validateModelGraph = (model) => {
     check(POLICY.has(track.schedulingPolicy ?? "fixed"), "invalid scheduling policy");
     check(nonnegative(track.priority ?? 0), "invalid track priority");
     try { validatePlacementConstraints(track.constraints); }
+    catch (error) { fail(error.message); }
+    try { validatePrescriptionRules(track); }
     catch (error) { fail(error.message); }
     validJson(array(track.prescriptionRules ?? [], "track rules"), "track rules");
     validJson(object(track.compositionRule ?? {}, "composition rule"), "composition rule");

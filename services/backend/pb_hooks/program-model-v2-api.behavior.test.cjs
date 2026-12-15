@@ -233,3 +233,27 @@ test("persisted hybrid windows return alternatives and respect protected rest", 
   assert.equal(app.operations.length, count);
   assert.equal(app.tables.get("paideuo_scheduled_sessions")[0], original);
 });
+
+test("read-only draft preview attributes two prescriptions to one cycle day", () => {
+  const { app, original } = setup();
+  const model=graph();
+  model.tracks[0].prescriptionRules=[
+    {key:"climb",version:1,when:{dayIndex:6},snapshot:{title:"Primary climbing"}},
+    {key:"supplement",version:1,when:{dayIndex:6},snapshot:{title:"Supplement"}},
+  ];
+  draft(makeEvent(app,undefined,model));
+  const writes=app.operations.length;
+  const event=makeEvent(app);
+  event.requestInfo=()=>({body:{program:{
+    startLocalDate:"2027-01-01",endLocalDate:"2027-01-09",timezone:"America/New_York",
+  }}});
+  const response=preview(event);
+  assert.equal(response.status,200);
+  const attributed=response.data.prescriptionContributions.filter(c=>
+    c.relativeDayIndex===6 && c.trackKey==="primary");
+  assert.deepEqual(attributed.map(c=>c.sourceRuleKey),["climb","supplement"]);
+  assert.equal(attributed[0].prescriptionSnapshot.title,"Primary climbing");
+  assert.equal(attributed[0].persistedContributionId!=null,true);
+  assert.equal(app.operations.length,writes);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0],original);
+});

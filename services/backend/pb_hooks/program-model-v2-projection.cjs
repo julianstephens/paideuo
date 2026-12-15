@@ -2,6 +2,7 @@
 const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
 const { resolveEffectivePolicy } = require("./program-model-v2-policy.cjs");
 const { evaluateScheduleConstraints } = require("./program-model-v2-constraints.cjs");
+const { attributeOccurrences } = require("./program-model-v2-attribution.cjs");
 
 // Civil-day arithmetic deliberately uses UTC dates, not elapsed local hours.
 // The athlete's IANA timezone belongs to the schedule and time-of-day resolver.
@@ -86,7 +87,10 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
         ":" + (instance ? instance.ordinal : date);
       if (seen.has(identity)) return;
       seen.add(identity);
-      const recurrenceOrdinal = instance?.ordinal ?? (daysBetween(start, date) + 1);
+      const recurrenceOrdinal = instance?.ordinal ??
+        (track.temporalBasis === "calendar_relative"
+          ? Math.floor(daysBetween(start, date) / 7) + 1
+          : track.recurrence.dates.slice().sort().indexOf(date) + 1);
       occurrences.push({
         identity, trackKey: track.key, sourceRuleKey, recurrenceOrdinal,
         cycleInstanceKey: instance?.key ?? null, relativeDayIndex: dayIndex ?? null,
@@ -145,17 +149,42 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
     occurrences, protectedDates, range: { start, end },
     byTrack: Object.fromEntries((model.tracks ?? []).map(t => [t.key, t.constraints])),
   });
-  conflicts.push(...diagnostics.conflicts);
+  const attribution = attributeOccurrences({ model, occurrences, range: { start, end } });
+  const byOccurrence = Object.fromEntries(attribution.contributions.map(c => [
+    c.identity, { ...c.constraints, dependencies: c.dependencies },
+  ]));
+  const projectedByIdentity = new Map(occurrences.map(o=>[o.identity,o]));
+  const projectedContributions = attribution.contributions.map(c => {
+    const parent = projectedByIdentity.get(c.occurrenceId);
+    return {
+      ...c, originalLocalDate: parent.originalLocalDate,
+      plannedLocalDate: parent.plannedLocalDate,
+      timezone: parent.timezone,
+      schedulingPolicy: c.schedulingPolicy,
+      activeRange: parent.activeRange, cycleRange: parent.cycleRange,
+    };
+  });
+  const prescriptionDiagnostics = evaluateScheduleConstraints({
+    occurrences: projectedContributions, byOccurrence,
+    protectedDates, range: { start, end },
+  });
+  conflicts.push(...diagnostics.conflicts, ...attribution.conflicts,
+    ...prescriptionDiagnostics.conflicts);
   conflicts.sort((a,b) => serialize(a).localeCompare(serialize(b)));
+  const warnings = [...diagnostics.warnings, ...prescriptionDiagnostics.warnings];
+  const unknown = [...diagnostics.unknown, ...attribution.unknown,
+    ...prescriptionDiagnostics.unknown];
+  const alternatives = { ...diagnostics.alternatives,
+    ...prescriptionDiagnostics.alternatives };
   const revisionInput = serialize({
     programKey: program.key, timezone, throughLocalDate: end,
-    occurrences, conflicts, warnings: diagnostics.warnings,
-    unknown: diagnostics.unknown, alternatives: diagnostics.alternatives,
+    occurrences, prescriptionContributions: projectedContributions, conflicts,
+    warnings, unknown, alternatives,
   });
   // No writes or implicit shifting, even for sequential/hybrid. #127 owns
   // rescheduling proposals; #135 owns contribution host selection.
-  return { timezone, range: { start, end }, occurrences, conflicts,
-    warnings: diagnostics.warnings, unknown: diagnostics.unknown,
-    alternatives: diagnostics.alternatives, revisionInput };
+  return { timezone, range: { start, end }, occurrences,
+    prescriptionContributions: projectedContributions, conflicts,
+    warnings, unknown, alternatives, revisionInput };
 };
 module.exports = { projectSchedule, addCivilDays, daysBetween, weekday };

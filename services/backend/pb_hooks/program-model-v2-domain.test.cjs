@@ -53,7 +53,7 @@ test("rejects out-of-range relative days and duplicate days", () => {
 });
 test("rejects protected rest training and disallowed scripts", () => {
   bad(x=>{x.relativeDays[0].prescriptions=[{key:"bad",type:"workout"}]}, "protected rest");
-  bad(x=>{x.tracks[0].prescriptionRules=[{script:"something()"}]}, "cannot contain scripting");
+  bad(x=>{x.tracks[0].prescriptionRules=[{key:"bad",version:1,when:{dayIndex:1},snapshot:{title:"Test"},script:"something()"}]}, "cannot contain scripting");
 });
 test("validates hierarchy and containment", () => {
   const x=sample();
@@ -92,7 +92,7 @@ test("V2 operation fingerprint canonicalization ignores object insertion order",
 test("typed V2 nested JSON shapes reject structurally invalid metadata", () => {
   bad(x => { x.cycles[0].objectives = {}; }, "cycle objectives must be an array");
   bad(x => { x.cycles[0].boundaryOptions = []; }, "cycle boundary options must be an object");
-  bad(x => { x.tracks[0].prescriptionRules = {}; }, "track rules must be an array");
+  bad(x => { x.tracks[0].prescriptionRules = {}; }, "prescriptionRules must be an array");
   bad(x => { x.tracks[1].compositionRule = ["ambiguous"]; }, "composition rule must be an object");
   bad(x => { x.tracks[1].exceptions = {}; }, "track exceptions must be an array");
   bad(x => { x.contributions[0].prescriptionSnapshot = "invalid"; }, "prescription snapshot must be an object");
