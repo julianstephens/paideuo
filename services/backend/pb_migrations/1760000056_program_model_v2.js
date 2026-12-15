@@ -13,8 +13,8 @@ migrate(
     const text = (name, max = 200, required = false) => ({
       type: "text", name, max, required,
     });
-    const number = (name, min = 0) => ({
-      type: "number", name, min, required: true, onlyInt: true,
+    const number = (name, min = 0, required = true) => ({
+      type: "number", name, min, required, onlyInt: true,
     });
     const select = (name, values) => ({
       type: "select", name, values, maxSelect: 1, required: true,
@@ -50,7 +50,7 @@ migrate(
       select("kind", ["macro", "meso", "micro"]),
       number("position", 1),
       number("duration_days", 1),
-      number("start_offset_days"),
+      number("start_offset_days", 0, false),
       select("boundary_policy", ["fixed", "elastic", "bounded_elastic"]),
       json("boundary_options"),
       json("objectives"),
@@ -101,9 +101,9 @@ migrate(
       select("range_mode", ["inherit", "explicit"]),
       text("start_local_date", 10),
       text("end_local_date", 10),
-      number("priority"),
+      number("priority", 0, false),
       json("recurrence", true),
-      json("prescription_rules", true),
+      json("prescription_rules"),
       json("policy_overrides"),
       json("composition_rule"),
       json("exceptions"),
@@ -119,7 +119,7 @@ migrate(
       relation("cycle_instance", instances),
       text("source_rule_key", 120, true),
       number("recurrence_ordinal", 1),
-      number("relative_day_index"),
+      number("relative_day_index", 0, false),
       text("original_local_date", 10),
       text("planned_local_date", 10),
       text("schedule_timezone", 100),
