@@ -22,11 +22,13 @@ global.Record = class Record {
     return v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
   }
   getInt(key) { return Number(this.values[key] ?? 0); }
+  getBool(key) { return Boolean(this.values[key]); }
   set(key, value) { this.values[key] = value; }
 };
 
 const { read, draft, preview } = require("./program-model-v2.cjs");
 const { create:createAnchor, read:readAnchor }=require("./program-model-v2-anchor.cjs");
+const {readOnlyPreview}=require("./program-model-v2-revision-api.cjs");
 
 const makeApp = () => {
   const tables = new Map();
@@ -44,6 +46,8 @@ const makeApp = () => {
         if (params.programId && table !== "paideuo_programs" && record.get("program") !== params.programId) return false;
         if (params.owner && record.get("owner") !== params.owner) return false;
         if (params.compositionId && record.get("composition") !== params.compositionId) return false;
+        if (params.id && record.id !== params.id) return false;
+        if (params.sessionId && record.get("session") !== params.sessionId) return false;
         return true;
       }),
     save: (record) => {
@@ -374,4 +378,99 @@ test("initial anchor refuses to backfill a published or composed V2 state",()=>{
   assert.throws(()=>createAnchor(event),e=>e.status===409 &&
     /audited anchor reconciliation/.test(e.message));
   assert.equal(app.tables.get("paideuo_v2_schedule_anchors")?.length??0,0);
+});
+
+const anchoredRevisionFixture=()=>{
+  const {app,original}=setup();
+  const m=graph();
+  m.tracks[0].recurrence.dayIndices=[6];
+  m.tracks[0].prescriptionRules=[{
+    key:"climb",version:1,when:{dayIndex:6},
+    snapshot:{title:"Primary climbing"},
+  }];
+  m.relativeDays[1].prescriptions=[{key:"climbing",type:"workout",
+    binding:{trackKey:"primary",ruleKey:"climb"}}];
+  draft(makeEvent(app,undefined,m));
+  const anchorEvent=makeEvent(app);
+  anchorEvent.requestInfo=()=>({body:{
+    operationId:"anchor-revision",
+    startLocalDate:"2027-01-01",endLocalDate:"2027-01-09",
+    timezone:"America/New_York",
+  }});
+  createAnchor(anchorEvent);
+  const call=(body,user="owner123456789")=>{
+    const event=makeEvent(app,user);
+    event.requestInfo=()=>({body});
+    return readOnlyPreview(event,"2027-01-01");
+  };
+  const base=call({}).data.baseRevision;
+  return {app,original,call,base};
+};
+test("authenticated V2 revision preview loads saved anchor, returns stable owner-scoped token and never writes",()=>{
+  const {app,original,call,base}=anchoredRevisionFixture();
+  const writes=app.operations.length;
+  const command={kind:"move",contributionIdentity:"primary:climb:1",
+    toLocalDate:"2027-01-07",reason:"Travel"};
+  const result=call({expectedRevision:base,command});
+  assert.equal(result.status,200);
+  assert.equal(result.data.ready,true);
+  assert.equal(result.data.commitEnabled,false);
+  assert.deepEqual(result.data.affectedContributionIds,["primary:climb:1"]);
+  assert.equal(result.data.changes[0].after.plannedLocalDate,"2027-01-07");
+  assert.equal(result.data.actorId,"owner123456789");
+  assert.equal(call({expectedRevision:base,command}).data.previewHash,result.data.previewHash);
+  assert.equal(app.operations.length,writes);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0],original);
+  assert.throws(()=>call({expectedRevision:base,command},"otherowner12345"),
+    e=>e.status===404);
+  assert.throws(()=>call({expectedRevision:base,command,evidence:[]}),
+    e=>e.status===400);
+});
+test("V2 revision fingerprint tracks persisted contribution state, rejects stale and incomplete history",()=>{
+  const {app,call,base}=anchoredRevisionFixture();
+  const command={kind:"move",contributionIdentity:"primary:climb:1",
+    toLocalDate:"2027-01-07"};
+  const saved=app.tables.get("paideuo_v2_contributions")[0];
+  saved.set("state","published");
+  const stale=call({expectedRevision:base,command});
+  assert.equal(stale.data.ready,false);
+  assert.equal(stale.data.conflicts[0].code,"stale_revision");
+  const missing=call({expectedRevision:stale.data.baseRevision,command});
+  assert.equal(missing.data.ready,false);
+  assert.equal(missing.data.conflicts[0].code,"historical_evidence_unverified");
+});
+test("completed or composition-linked V2 contributions are never treated as free draft work",()=>{
+  const {app,call}=anchoredRevisionFixture();
+  const saved=app.tables.get("paideuo_v2_contributions")[0];
+  saved.set("state","published");
+  const session=new Record({name:"paideuo_scheduled_sessions"},
+    {scheduled_date:"2027-01-06",original_date:"2027-01-06",status:"completed"});
+  app.save(session);
+  const composition=new Record({name:"paideuo_v2_compositions"},{
+    owner:"owner123456789",program:programId,scheduled_session:session.id,
+    composition_key:"host-1",planned_local_date:"2027-01-06",
+    state:"published",revision:1,host_binding:{kind:"explicit"},
+  });
+  app.save(composition);
+  app.save(new Record({name:"paideuo_v2_composition_members"},{
+    owner:"owner123456789",program:programId,
+    composition:composition.id,contribution:saved.id,position:1,
+  }));
+  const token=call({}).data.baseRevision;
+  const result=call({expectedRevision:token,command:{
+    kind:"move",contributionIdentity:"primary:climb:1",
+    toLocalDate:"2027-01-07",
+  }});
+  assert.equal(result.data.ready,false);
+  assert.ok(result.data.conflicts.some(c=>c.code==="immutable_execution_or_deletion"));
+  assert.ok(result.data.conflicts.some(c=>c.code==="host_revalidation_required"));
+});
+test("revision preview requires an authoritative anchor and preserves private ownership",()=>{
+  const {app}=setup();
+  draft(makeEvent(app,undefined,graph()));
+  const event=makeEvent(app);
+  event.requestInfo=()=>({body:{}});
+  assert.throws(()=>readOnlyPreview(event,"2027-01-01"),e=>e.status===409);
+  assert.throws(()=>readOnlyPreview({...event,auth:{id:"otherowner12345"}},"2027-01-01"),
+    e=>e.status===404);
 });

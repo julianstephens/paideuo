@@ -1,0 +1,157 @@
+/* oxlint-disable import/no-commonjs */
+const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
+const {hydrateV2Graph}=require(__hooks+"/program-model-v2-hydrate.cjs");
+const {projectSchedule,addCivilDays}=require(__hooks+"/program-model-v2-projection.cjs");
+const {previewRevision}=require(__hooks+"/program-model-v2-revision-preview.cjs");
+const {active,publicAnchor}=require(__hooks+"/program-model-v2-anchor.cjs");
+const {calendarTodayIn}=require(__hooks+"/calendar-sessions.js");
+
+const rows=(db,table,filter,params)=>
+  db.findRecordsByFilter(table,filter,"created,id",0,0,params);
+const ownerProgram=(db,programId,owner)=>{
+  const [p]=rows(db,"paideuo_programs",
+    "id = {:programId} && owner = {:owner}",{programId,owner});
+  if(!p)throw new NotFoundError("Program not found.");
+  return p;
+};
+const evidenceFor=(db,source)=>{
+  const byTrack=new Map(source.tracks.map(t=>[t.id,t.track_key]));
+  const map=new Map();
+  for(const item of source.contributions){
+    const track=byTrack.get(item.track);
+    if(!track)throw new Error("Contribution has a missing or foreign track.");
+    const identity=track+":"+item.source_rule_key+":"+item.recurrence_ordinal;
+    if(map.has(identity))throw new Error("Duplicate contribution source identity.");
+    map.set(identity,{identity,recordId:item.id,state:item.state,
+      originalDate:item.original_local_date,plannedDate:item.planned_local_date,
+      version:item.prescription_version,snapshot:item.prescription_snapshot});
+  }
+  const memberships=new Map();
+  const compositions=new Map(source.compositions.map(c=>[c.id,c]));
+  for(const member of source.compositionMembers){
+    if(!compositions.has(member.compositionId))
+      throw new Error("Composition member references an unowned composition.");
+    if(!memberships.has(member.contributionId))memberships.set(member.contributionId,[]);
+    memberships.get(member.contributionId).push(member);
+  }
+  const result=[],hostBindings=[],versionRows=[],unverified=[];
+  for(const item of map.values()){
+    const assigned=memberships.get(item.recordId)??[];
+    const evidence={identity:item.identity,state:"unverified"};
+    const compositionsForItem=assigned.map(m=>compositions.get(m.compositionId));
+    if(item.state==="deleted")evidence.state="deleted";
+    else if(item.state==="draft" && assigned.length===0)evidence.state="draft";
+    else if(item.state==="published" && assigned.length===1 &&
+        compositionsForItem[0].state==="published" &&
+        compositionsForItem[0].scheduled_session){
+      const composition=compositionsForItem[0];
+      const sessionId=composition.scheduled_session;
+      const [session]=rows(db,"paideuo_scheduled_sessions",
+        "id = {:id}",{id:sessionId});
+      if(session){
+        const sessionStatus=session.getString("status");
+        const deleted=session.getBool("deleted");
+        const completions=rows(db,"paideuo_session_completions",
+          "session = {:sessionId}",{sessionId});
+        evidence.state=deleted?"deleted":
+          completions.length?"completed":
+          ["planned","completed","skipped"].includes(sessionStatus)
+            ?sessionStatus:"unverified";
+        versionRows.push(["session",session.id,session.getString("updated"),
+          sessionStatus,deleted,session.getString("scheduled_date"),
+          session.getString("original_date"),completions.map(c=>[c.id,c.getString("updated")])]);
+      }
+    }
+    if(assigned.length){
+      hostBindings.push({contributionIdentity:item.identity,
+        compositions:compositionsForItem.map(c=>[c.id,c.state,c.scheduled_session,c.revision])});
+    }
+    if(evidence.state==="unverified")unverified.push(item.identity);
+    result.push(evidence);
+    versionRows.push(["contribution",item.recordId,item.identity,item.state,
+      item.originalDate,item.plannedDate,item.version,item.snapshot]);
+  }
+  for(const c of source.compositions){
+    versionRows.push(["composition",c.id,c.state,c.revision,c.scheduled_session,
+      c.host_binding]);
+  }
+  for(const m of source.compositionMembers){
+    versionRows.push(["membership",m.id,m.compositionId,m.contributionId,m.position]);
+  }
+  return {evidence:result,hostBindings,versionRows,unverified};
+};
+const protectedDatesFor=(model,anchor)=>{
+  const dates=[];
+  for(const day of model.relativeDays??[]){
+    if(!day.protectedRest)continue;
+    for(const instance of model.instances??[]){
+      if(instance.cycleKey!==day.cycleKey)continue;
+      const date=addCivilDays(anchor.startLocalDate,
+        instance.startRelativeDay+day.dayIndex-2);
+      if(date>=anchor.startLocalDate&&date<=anchor.endLocalDate)dates.push(date);
+    }
+  }
+  return [...new Set(dates)].sort();
+};
+// todayOverride is an internal test seam. The registered route supplies only
+// event, never an untrusted date from an HTTP request body.
+const readOnlyPreview=(event,todayOverride)=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  const program=ownerProgram(event.app,programId,owner);
+  const body=event.requestInfo().body??{};
+  if(!body||typeof body!=="object"||Array.isArray(body)||
+      Object.keys(body).some(k=>!["command","expectedRevision"].includes(k)))
+    throw new BadRequestError("Only a command and expectedRevision are accepted.");
+  if(program.getString("status")==="archived"||
+      program.getString("status")==="completed")
+    throw new BadRequestError("Program is not editable.");
+  const anchorRecord=active(event.app,programId,owner);
+  if(!anchorRecord)throw new ApiError(409,"Establish a server-owned V2 anchor before previewing revisions.");
+  const anchor=publicAnchor(anchorRecord);
+  const source=require(__hooks+"/program-model-v2.cjs").snapshot(event.app,programId,owner);
+  if(source.revisions.length===0)throw new ApiError(409,"A versioned V2 draft is required.");
+  const model=hydrateV2Graph(source,programId);
+  const plan=projectSchedule({program:{key:programId,...anchor},model});
+  const historical=evidenceFor(event.app,source);
+  const today=todayOverride??calendarTodayIn(anchor.timezone);
+  if(!today||!/\d{4}-\d{2}-\d{2}/.test(today))
+    throw new ApiError(409,"Schedule timezone cannot be verified.");
+  const protectedDates=protectedDatesFor(model,anchor);
+  const currentRevision=$security.sha256(serialize({
+    programId,programStatus:program.getString("status"),
+    anchor:{...anchor,updated:anchorRecord.getString("updated")},
+    projection:plan.revisionInput,
+    revisions:source.revisions.map(r=>[r.id,r.operation_id,r.kind,r.request_hash,r.after_state]),
+    evidence:historical.versionRows,unknownEvidence:historical.unverified,
+    today,
+  }));
+  if(typeof body.expectedRevision!=="string"||!body.expectedRevision){
+    return event.json(200,{ready:false,commitEnabled:false,
+      baseRevision:currentRevision,conflicts:[{code:"expected_revision_required",severity:"hard"}],
+      changes:[]});
+  }
+  if(body.expectedRevision!==currentRevision){
+    return event.json(200,{ready:false,commitEnabled:false,
+      baseRevision:currentRevision,conflicts:[{code:"stale_revision",severity:"hard"}],
+      changes:[]});
+  }
+  let assessment;
+  try {
+    assessment=previewRevision({
+      projection:plan,command:body.command,
+      evidence:historical.evidence,
+      expectedRevision:body.expectedRevision,currentRevision,
+      todayLocalDate:today,protectedDates,
+      hostBindings:historical.hostBindings,
+    });
+  }catch(error){throw new BadRequestError(error.message);}
+  // Never authorize commit from a preview; a follow-on atomic transaction
+  // must re-read all evidence and independently verify the exact hash.
+  const previewHash=$security.sha256(serialize({baseRevision:currentRevision,
+    actor:owner,command:body.command,proposal:assessment.receiptInput??null}));
+  return event.json(200,{...assessment,previewHash,commitEnabled:false,
+    evidenceStatus:historical.unverified.length?"incomplete":"verified",
+    affectedContributionIds:assessment.changes.map(c=>c.identity),
+    actorId:owner});
+};
+module.exports={readOnlyPreview,evidenceFor,protectedDatesFor};
