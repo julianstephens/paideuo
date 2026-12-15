@@ -3,12 +3,12 @@
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2",
-  (event) => require(__hooks + "/program-model-v2.js").read(event),
+  (event) => require(__hooks + "/program-model-v2.cjs").read(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/draft",
-  (event) => require(__hooks + "/program-model-v2.js").draft(event),
+  (event) => require(__hooks + "/program-model-v2.cjs").draft(event),
   $apis.requireAuth("paideuo_users"),
 );

@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // Route and implementation guards prevent the draft endpoint from accidentally
 // becoming a second calendar publishing path before #127 is implemented.
-const hook = fs.readFileSync(path.join(__dirname, "program-model-v2.js"), "utf8");
+const hook = fs.readFileSync(path.join(__dirname, "program-model-v2.cjs"), "utf8");
 const routes = fs.readFileSync(path.join(__dirname, "program-model-v2.pb.js"), "utf8");
 test("V2 API requires authentication and an owned program", () => {
   assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 2);

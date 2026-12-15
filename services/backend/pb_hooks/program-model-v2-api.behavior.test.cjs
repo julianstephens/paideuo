@@ -25,7 +25,7 @@ global.Record = class Record {
   set(key, value) { this.values[key] = value; }
 };
 
-const { read, draft } = require("./program-model-v2.js");
+const { read, draft } = require("./program-model-v2.cjs");
 
 const makeApp = () => {
   const tables = new Map();
