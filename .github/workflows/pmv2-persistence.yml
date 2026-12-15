@@ -23,8 +23,8 @@ jobs:
       - name: Install PocketBase (pinned)
         run: |
           pocketbase_dir="$RUNNER_TEMP/pocketbase"
-          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \\
-            https://github.com/pocketbase/pocketbase/releases/download/v0.40.1/pocketbase_0.40.1_linux_amd64.zip \\
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            https://github.com/pocketbase/pocketbase/releases/download/v0.40.1/pocketbase_0.40.1_linux_amd64.zip \
             --output "$RUNNER_TEMP/pocketbase.zip"
           unzip -j "$RUNNER_TEMP/pocketbase.zip" pocketbase -d "$pocketbase_dir"
           echo "$pocketbase_dir" >> "$GITHUB_PATH"
