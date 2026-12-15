@@ -443,8 +443,12 @@ test("completed or composition-linked V2 contributions are never treated as free
   const {app,call}=anchoredRevisionFixture();
   const saved=app.tables.get("paideuo_v2_contributions")[0];
   saved.set("state","published");
+  const schedule=new Record({name:"paideuo_program_schedules"},
+    {program:programId,status:"active",start_date:"2027-01-01",timezone:"America/New_York"});
+  app.save(schedule);
   const session=new Record({name:"paideuo_scheduled_sessions"},
-    {scheduled_date:"2027-01-06",original_date:"2027-01-06",status:"completed"});
+    {schedule:schedule.id,scheduled_date:"2027-01-06",
+      original_date:"2027-01-06",status:"completed"});
   app.save(session);
   const composition=new Record({name:"paideuo_v2_compositions"},{
     owner:"owner123456789",program:programId,scheduled_session:session.id,
@@ -473,4 +477,32 @@ test("revision preview requires an authoritative anchor and preserves private ow
   assert.throws(()=>readOnlyPreview(event,"2027-01-01"),e=>e.status===409);
   assert.throws(()=>readOnlyPreview({...event,auth:{id:"otherowner12345"}},"2027-01-01"),
     e=>e.status===404);
+});
+
+test("hosted sessions on a foreign program cannot establish editable evidence",()=>{
+  const {app,call}=anchoredRevisionFixture();
+  const saved=app.tables.get("paideuo_v2_contributions")[0];
+  saved.set("state","published");
+  const foreignSchedule=new Record({name:"paideuo_program_schedules"},
+    {program:"foreign-program",status:"active"});
+  app.save(foreignSchedule);
+  const session=new Record({name:"paideuo_scheduled_sessions"},
+    {schedule:foreignSchedule.id,scheduled_date:"2027-01-06",status:"planned"});
+  app.save(session);
+  const composition=new Record({name:"paideuo_v2_compositions"},{
+    owner:"owner123456789",program:programId,
+    scheduled_session:session.id,composition_key:"host",state:"published",revision:1,
+  });
+  app.save(composition);
+  app.save(new Record({name:"paideuo_v2_composition_members"},{
+    owner:"owner123456789",program:programId,
+    composition:composition.id,contribution:saved.id,position:1,
+  }));
+  const token=call({}).data.baseRevision;
+  const result=call({expectedRevision:token,command:{
+    kind:"move",contributionIdentity:"primary:climb:1",
+    toLocalDate:"2027-01-07",
+  }});
+  assert.equal(result.data.ready,false);
+  assert.equal(result.data.conflicts[0].code,"historical_evidence_unverified");
 });

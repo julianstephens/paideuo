@@ -13,7 +13,7 @@ const ownerProgram=(db,programId,owner)=>{
   if(!p)throw new NotFoundError("Program not found.");
   return p;
 };
-const evidenceFor=(db,source)=>{
+const evidenceFor=(db,source,programId)=>{
   const byTrack=new Map(source.tracks.map(t=>[t.id,t.track_key]));
   const map=new Map();
   for(const item of source.contributions){
@@ -48,6 +48,14 @@ const evidenceFor=(db,source)=>{
       const [session]=rows(db,"paideuo_scheduled_sessions",
         "id = {:id}",{id:sessionId});
       if(session){
+        const [schedule]=rows(db,"paideuo_program_schedules",
+          "id = {:id}",{id:session.getString("schedule")});
+        if(!schedule || schedule.getString("program")!==programId){
+          unverified.push(item.identity);
+          result.push(evidence);
+          versionRows.push(["foreign_or_unverifiable_host",item.identity,sessionId]);
+          continue;
+        }
         const sessionStatus=session.getString("status");
         const deleted=session.getBool("deleted");
         const completions=rows(db,"paideuo_session_completions",
@@ -111,7 +119,7 @@ const readOnlyPreview=(event,todayOverride)=>{
   if(source.revisions.length===0)throw new ApiError(409,"A versioned V2 draft is required.");
   const model=hydrateV2Graph(source,programId);
   const plan=projectSchedule({program:{key:programId,...anchor},model});
-  const historical=evidenceFor(event.app,source);
+  const historical=evidenceFor(event.app,source,programId);
   const today=todayOverride??require(__hooks+"/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if(!today||!/\d{4}-\d{2}-\d{2}/.test(today))
     throw new ApiError(409,"Schedule timezone cannot be verified.");
