@@ -3,6 +3,7 @@
 // backend write endpoints and migration dry-runs must invoke it before persistence.
 const { validatePlacementConstraints } = require("./program-model-v2-constraints.cjs");
 const { validatePrescriptionRules } = require("./program-model-v2-attribution.cjs");
+const { validateRelativeDayBindings } = require("./program-model-v2-relative-day.cjs");
 const fail = (message) => { throw new Error("Invalid PMV2 graph: " + message); };
 const check = (condition, message) => { if (!condition) fail(message); };
 const array = (value, name) => {
@@ -213,6 +214,8 @@ const validateModelGraph = (model) => {
     }
     validJson(object(contribution.prescriptionSnapshot, "prescription snapshot"), "prescription snapshot");
   }
+  try { validateRelativeDayBindings(model); }
+  catch(error) { fail(error.message); }
   return true;
 };
 // Stable request fingerprints must be independent of JSON object key insertion order.

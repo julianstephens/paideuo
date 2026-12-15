@@ -30,16 +30,20 @@ const fixture = (programId) => ({
   relativeDays: [
     { cycleKey: "micro-9", dayIndex: 3, kind: "rest", protectedRest: true },
     { cycleKey: "micro-9", dayIndex: 6, kind: "training", prescriptions: [
-      { key: "climbing", type: "workout" },
-      { key: "strength", type: "workout" },
+      { key: "climbing", type: "workout",
+        binding: {trackKey:"primary",ruleKey:"climb"} },
+      { key: "strength", type: "workout",
+        binding: {trackKey:"primary",ruleKey:"strength"} },
     ] },
   ],
   tracks: [
     { key: "primary", temporalBasis: "cycle_relative", scopeCycleKey: "micro-9",
       constraints: { allowedWeekdays: [1,2,3,4,5,6,7] },
       recurrence: { kind: "each_cycle_instance", dayIndices: [1, 4, 6] },
-      prescriptionRules: [{key:"climb",version:1,when:{dayIndex:6},
-        snapshot:{title:"Climbing"}}] },
+      prescriptionRules: [
+        {key:"climb",version:1,when:{dayIndex:6},snapshot:{title:"Climbing"}},
+        {key:"strength",version:1,when:{dayIndex:6},snapshot:{title:"Strength"}},
+      ] },
     { key: "sat", temporalBasis: "calendar_relative", schedulingPolicy: "fixed",
       recurrence: { kind: "weekly", weekdays: [6] },
       compositionRule: { kind: "host_selector", host: "unique" } },
@@ -165,7 +169,9 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(preview.data.conflicts.length, 0);
     assert.deepEqual(preview.data.warnings, []);
     assert.ok(preview.data.unknown.some(x=>x.code==="unattributed_recurrence"));
-    assert.equal(preview.data.prescriptionContributions.length,1);
+    assert.equal(preview.data.prescriptionContributions.length,2);
+    assert.deepEqual(preview.data.relativeDayBindings.map(b=>b.contributionIdentity),
+      ["primary:climb:1","primary:strength:1"]);
     assert.equal(preview.data.prescriptionContributions[0].identity,"primary:climb:1");
     assert.equal(preview.data.prescriptionContributions[0].prescriptionSnapshot.title,
       "Climbing");
