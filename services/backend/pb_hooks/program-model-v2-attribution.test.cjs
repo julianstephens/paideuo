@@ -86,3 +86,21 @@ test("dependency rules reject contradictory maximum spacing and invalid recovery
     minRecoveryHours:-24}];
   assert.throws(()=>validatePrescriptionRules(t),/Invalid explicit prescription dependency/);
 });
+
+test("historical snapshot edits without version increments are surfaced",()=>{
+  const persisted={trackKey:"climb",ruleKey:"limit",ordinal:1,
+    cycleInstanceKey:"micro:1",relativeDayIndex:1,prescriptionVersion:2,
+    prescriptionSnapshot:{title:"Old title"},originalLocalDate:"2027-01-01"};
+  const result=run({tracks:[track()],contributions:[persisted]},[occurrence(1)]);
+  assert.ok(result.conflicts.some(c=>c.code==="snapshot_changed_without_version_increment"));
+  assert.equal(result.contributions[0].prescriptionSnapshot.title,"Old title");
+  assert.equal(result.contributions[0].authoredSnapshot.title,"Limit");
+});
+test("identical snapshots with different object key order do not cause false conflicts",()=>{
+  const t=track();
+  t.prescriptionRules[0].snapshot={title:"Limit",details:{reps:3,load:5}};
+  const saved={trackKey:"climb",ruleKey:"limit",ordinal:1,
+    cycleInstanceKey:"micro:1",relativeDayIndex:1,prescriptionVersion:2,
+    prescriptionSnapshot:{details:{load:5,reps:3},title:"Limit"}};
+  assert.deepEqual(run({tracks:[t],contributions:[saved]},[occurrence(1)]).conflicts,[]);
+});

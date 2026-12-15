@@ -88,6 +88,15 @@ const matches = (rule, track, occurrence) => {
   return when.date === occurrence.originalLocalDate;
 };
 const mergeConstraints = (base, override) => ({ ...(base ?? {}), ...(override ?? {}) });
+const canonical = value => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));
+  }
+  return value;
+};
+const equalSnapshot = (a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+
 
 const attributeOccurrences = ({ model, occurrences, range }) => {
   const byTrack = new Map((model.tracks ?? []).map(t=>[t.key,t]));
@@ -123,6 +132,18 @@ const attributeOccurrences = ({ model, occurrences, range }) => {
         conflicts.push({code:"prescription_revision_requires_review",severity:"hard",
           occurrenceId:occurrence.identity,contributionIdentity:identity,
           storedVersion:saved.prescriptionVersion,proposedVersion:rule.version});
+      }
+      if (saved && saved.prescriptionVersion === rule.version &&
+          !equalSnapshot(saved.prescriptionSnapshot,rule.snapshot)) {
+        conflicts.push({code:"snapshot_changed_without_version_increment",severity:"hard",
+          occurrenceId:occurrence.identity,contributionIdentity:identity});
+      }
+      if (saved?.originalLocalDate &&
+          saved.originalLocalDate !== occurrence.originalLocalDate) {
+        conflicts.push({code:"original_date_lineage_requires_review",severity:"hard",
+          occurrenceId:occurrence.identity,contributionIdentity:identity,
+          originalLocalDate:saved.originalLocalDate,
+          projectedSourceDate:occurrence.originalLocalDate});
       }
       const metadata = {
         identity, occurrenceId:occurrence.identity, trackKey:track.key,
