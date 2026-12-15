@@ -115,7 +115,7 @@ const protectedDatesFor=(model,anchor)=>{
 };
 // todayOverride is an internal test seam. The registered route supplies only
 // event, never an untrusted date from an HTTP request body.
-const readOnlyPreview=(event,todayOverride)=>{
+const assessRevision=(event,todayOverride)=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
   const program=ownerProgram(event.app,programId,owner);
   const body=event.requestInfo().body??{};
@@ -132,6 +132,36 @@ const readOnlyPreview=(event,todayOverride)=>{
   if(source.revisions.length===0)throw new ApiError(409,"A versioned V2 draft is required.");
   const model=hydrateV2Graph(source,programId);
   const plan=projectSchedule({program:{key:programId,...anchor},model});
+  // A confirmed move overlays the immutable source recurrence. Only ledger
+  // entries matching owned persisted draft rows can modify effective placement.
+  const amendments=new Map();
+  for(const revision of source.revisions){
+    if(revision.kind!=="reschedule")continue;
+    const changes=revision.after_state?.changes;
+    if(!Array.isArray(changes))throw new ApiError(409,"Malformed V2 revision ledger.");
+    for(const change of changes){
+      if(!change?.identity||!change.after?.plannedLocalDate)
+        throw new ApiError(409,"Incomplete V2 revision amendment.");
+      amendments.set(change.identity,change.after.plannedLocalDate);
+    }
+  }
+  for(const contribution of plan.prescriptionContributions){
+    const amended=amendments.get(contribution.identity);
+    if(!amended)continue;
+    const row=source.contributions.find(c=>c.id===contribution.persistedContributionId);
+    if(!row||row.state!=="draft"||row.planned_local_date!==amended)
+      throw new ApiError(409,"Divergent or published V2 amendment requires reconciliation.");
+    contribution.plannedLocalDate=amended;
+  }
+  if(amendments.size){
+    for(const identity of amendments.keys())
+      if(!plan.prescriptionContributions.some(c=>c.identity===identity))
+        throw new ApiError(409,"Revision references a missing contribution.");
+    plan.unknown=plan.unknown.filter(x=>!(x.code==="persisted_placement_differs_from_projection"&&
+      amendments.has(x.contributionIdentity)));
+    plan.revisionInput=serialize({projection:plan.revisionInput,
+      confirmedDraftAmendments:[...amendments].sort((a,b)=>a[0].localeCompare(b[0]))});
+  }
   const historical=evidenceFor(event.app,source,programId,owner);
   const today=todayOverride??require(__hooks+"/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if(!today||!/\d{4}-\d{2}-\d{2}/.test(today))
@@ -146,14 +176,14 @@ const readOnlyPreview=(event,todayOverride)=>{
     today,
   }));
   if(typeof body.expectedRevision!=="string"||!body.expectedRevision){
-    return event.json(200,{ready:false,commitEnabled:false,
+    return {ready:false,commitEnabled:false,
       baseRevision:currentRevision,conflicts:[{code:"expected_revision_required",severity:"hard"}],
-      changes:[]});
+      changes:[]};
   }
   if(body.expectedRevision!==currentRevision){
-    return event.json(200,{ready:false,commitEnabled:false,
+    return {ready:false,commitEnabled:false,
       baseRevision:currentRevision,conflicts:[{code:"stale_revision",severity:"hard"}],
-      changes:[]});
+      changes:[]};
   }
   let assessment;
   try {
@@ -169,11 +199,12 @@ const readOnlyPreview=(event,todayOverride)=>{
   // must re-read all evidence and independently verify the exact hash.
   const previewHash=$security.sha256(serialize({baseRevision:currentRevision,
     actor:owner,command:body.command,proposal:assessment.receiptInput??null}));
-  return event.json(200,{...assessment,previewHash,commitEnabled:false,
+  return {...assessment,previewHash,commitEnabled:false,
     evidenceStatus:historical.unverified.length?"incomplete":"verified",
     executionEvidenceBarriers:historical.executionBarriers,
     offlineSyncStatus:"unverified",
     affectedContributionIds:assessment.changes.map(c=>c.identity),
-    actorId:owner});
+    actorId:owner};
 };
-module.exports={readOnlyPreview,evidenceFor,protectedDatesFor};
+const readOnlyPreview=(event,todayOverride)=>event.json(200,assessRevision(event,todayOverride));
+module.exports={readOnlyPreview,assessRevision,evidenceFor,protectedDatesFor};
