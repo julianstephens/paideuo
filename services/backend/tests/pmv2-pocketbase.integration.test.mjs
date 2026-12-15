@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 
 const root = resolve(import.meta.dirname, "../../..");
 const hooks = join(root, "services/backend/pb_hooks");
@@ -172,6 +173,35 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(after.data.status, "completed");
     assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
     assert.equal(after.data.scheduled_date, "2026-12-07");
+
+    // Roll back only the newest additive V2 migration, on this disposable DB.
+    // PocketBase must release SQLite locks before the migration CLI runs.
+    await new Promise((resolveExit) => {
+      server.once("exit", resolveExit);
+      server.kill("SIGTERM");
+    });
+    const rollback = spawnSync("pocketbase", [
+      "migrate", "down", "1", "--dir=" + dir, "--migrationsDir=" + migrations,
+    ], { cwd: root, encoding: "utf8", timeout: 30000 });
+    assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
+      (rollback.stderr || rollback.stdout || String(rollback.error)));
+    const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+    try {
+      const exists = (name) =>
+        db.prepare("SELECT 1 FROM _collections WHERE name = ?").get(name) !== undefined;
+      assert.equal(exists("paideuo_programs"), true, "Rollback removed V1 program schema");
+      assert.equal(exists("paideuo_scheduled_sessions"), true,
+        "Rollback removed historical scheduled session schema");
+      assert.equal(exists("paideuo_v2_cycles"), false, "V2 cycle collection survived rollback");
+      assert.equal(exists("paideuo_v2_revisions"), false, "V2 revision collection survived rollback");
+      const session = db.prepare(
+        "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
+      ).get(original.data.id);
+      assert.equal(session.status, "completed");
+      assert.equal(session.scheduled_date, "2026-12-07");
+    } finally {
+      db.close();
+    }
   } finally {
     if (server && server.exitCode === null) {
       server.kill("SIGTERM");
