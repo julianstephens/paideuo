@@ -204,3 +204,32 @@ test("cycle policy and explicit track fixed override survive draft persistence",
   assert.equal(restored.tracks.find(t => t.key === "primary").schedulingPolicy, undefined);
   assert.equal(restored.tracks.find(t => t.key === "sat").schedulingPolicy, "fixed");
 });
+
+test("persisted hybrid windows return alternatives and respect protected rest", () => {
+  const { app, original } = setup();
+  const model = graph();
+  model.tracks[0].schedulingPolicy = "hybrid";
+  model.tracks[0].constraints = {
+    hybridWindow: { earliestOffsetDays: -1, latestOffsetDays: 1 },
+  };
+  draft(makeEvent(app, undefined, model));
+  const stored = read(makeEvent(app)).data;
+  assert.deepEqual(stored.tracks.find(t => t.track_key === "primary")
+    .policy_overrides.constraints, model.tracks[0].constraints);
+  const count = app.operations.length;
+  const event = makeEvent(app);
+  event.requestInfo = () => ({ body: { program: {
+    startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
+    timezone: "America/New_York",
+  } } });
+  const result = preview(event);
+  assert.equal(result.status, 200);
+  const day2 = result.data.occurrences.find(x => x.trackKey === "primary" &&
+    x.relativeDayIndex === 2);
+  assert.deepEqual(result.data.alternatives[day2.identity],
+    ["2027-01-01","2027-01-02"]);
+  assert.equal(result.data.occurrences.find(x => x.identity === day2.identity)
+    .plannedLocalDate, "2027-01-02");
+  assert.equal(app.operations.length, count);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0], original);
+});

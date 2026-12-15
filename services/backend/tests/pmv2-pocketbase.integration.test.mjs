@@ -36,6 +36,7 @@ const fixture = (programId) => ({
   ],
   tracks: [
     { key: "primary", temporalBasis: "cycle_relative", scopeCycleKey: "micro-9",
+      constraints: { allowedWeekdays: [1,2,3,4,5,6,7] },
       recurrence: { kind: "each_cycle_instance", dayIndices: [1, 4, 6] } },
     { key: "sat", temporalBasis: "calendar_relative", schedulingPolicy: "fixed",
       recurrence: { kind: "weekly", weekdays: [6] },
@@ -144,6 +145,8 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(read.data.relative_days.find((x) => x.day_index === 6).prescriptions.length, 2);
     assert.equal(read.data.relative_days.find((x) => x.day_index === 3).protected_rest, true);
     assert.equal(read.data.tracks.length, 2);
+    assert.deepEqual(read.data.tracks.find(x => x.track_key === "primary")
+      .policy_overrides.constraints, { allowedWeekdays: [1,2,3,4,5,6,7] });
     assert.deepEqual(read.data.cycles[0].policy_overrides, { schedulingPolicy: "sequential" });
     assert.ok(read.data.relative_days.every((x) => x.program === programId));
     const preview = await http("POST", endpoint + "/preview", {
@@ -158,6 +161,8 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.deepEqual(preview.data.occurrences.filter((x) => x.trackKey === "sat")
       .map((x) => x.plannedLocalDate), ["2027-01-02", "2027-01-09"]);
     assert.equal(preview.data.conflicts.length, 0);
+    assert.deepEqual(preview.data.warnings, []);
+    assert.deepEqual(preview.data.unknown, []);
     assert.ok(preview.data.occurrences.filter(x => x.trackKey === "primary")
       .every(x => x.schedulingPolicy === "sequential" && x.policySource === "cycle:micro-9"));
     assert.ok(preview.data.occurrences.filter(x => x.trackKey === "sat")

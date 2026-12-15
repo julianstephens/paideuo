@@ -138,7 +138,10 @@ const createDraft = (db, programId, owner, model, operationId, fingerprint) => {
       priority: t.priority ?? 0,
       recurrence: t.recurrence,
       prescription_rules: t.prescriptionRules ?? [],
-      policy_overrides: t.schedulingPolicy == null ? {} : { schedulingPolicy: t.schedulingPolicy },
+      policy_overrides: {
+        ...(t.schedulingPolicy == null ? {} : { schedulingPolicy: t.schedulingPolicy }),
+        ...(t.constraints == null ? {} : { constraints: t.constraints }),
+      },
       composition_rule: t.compositionRule ?? {},
       exceptions: t.exceptions ?? [], revision: t.revision ?? 1,
     });
@@ -254,6 +257,8 @@ const preview = (event) => {
     return event.json(200, {
       draft: true, timezone: plan.timezone, range: plan.range,
       occurrences: plan.occurrences, conflicts: plan.conflicts,
+      warnings: plan.warnings, unknown: plan.unknown,
+      alternatives: plan.alternatives,
       revisionHash: $security.sha256(plan.revisionInput),
     });
   } catch (error) {
