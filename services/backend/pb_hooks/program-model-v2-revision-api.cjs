@@ -6,7 +6,7 @@ const {previewRevision}=require(__hooks+"/program-model-v2-revision-preview.cjs"
 const {active,publicAnchor}=require(__hooks+"/program-model-v2-anchor.cjs");
 
 const rows=(db,table,filter,params)=>
-  db.findRecordsByFilter(table,filter,"created,id",0,0,params);
+  db.findRecordsByFilter(table,filter,"id",0,0,params);
 const ownerProgram=(db,programId,owner)=>{
   const [p]=rows(db,"paideuo_programs",
     "id = {:programId} && owner = {:owner}",{programId,owner});
