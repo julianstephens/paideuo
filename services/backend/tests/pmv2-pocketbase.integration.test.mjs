@@ -1,0 +1,230 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
+
+const root = resolve(import.meta.dirname, "../../..");
+const hooks = join(root, "services/backend/pb_hooks");
+const migrations = join(root, "services/backend/pb_migrations");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const freePort = async () => new Promise((resolvePort, reject) => {
+  const server = createServer();
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => {
+    const port = server.address().port;
+    server.close(() => resolvePort(port));
+  });
+});
+const fixture = (programId) => ({
+  modelVersion: 2, programKey: programId, timezone: "America/New_York",
+  cycles: [{ key: "micro-9", kind: "micro", durationDays: 9, position: 1 }],
+  instances: [{
+    key: "micro-9:1", cycleKey: "micro-9", ordinal: 1,
+    startRelativeDay: 1, endRelativeDayExclusive: 10,
+  }],
+  relativeDays: [
+    { cycleKey: "micro-9", dayIndex: 3, kind: "rest", protectedRest: true },
+    { cycleKey: "micro-9", dayIndex: 6, kind: "training", prescriptions: [
+      { key: "climbing", type: "workout" },
+      { key: "strength", type: "workout" },
+    ] },
+  ],
+  tracks: [
+    { key: "primary", temporalBasis: "cycle_relative", scopeCycleKey: "micro-9",
+      recurrence: { kind: "each_cycle_instance", dayIndices: [1, 4, 6] } },
+    { key: "sat", temporalBasis: "calendar_relative",
+      recurrence: { kind: "weekly", weekdays: [6] },
+      compositionRule: { kind: "host_selector", host: "unique" } },
+  ],
+  contributions: [{
+    trackKey: "primary", ruleKey: "climb", ordinal: 1,
+    cycleInstanceKey: "micro-9:1", relativeDayIndex: 6,
+    prescriptionVersion: 1, prescriptionSnapshot: { title: "Climbing" },
+  }],
+});
+test("real PocketBase V2 draft persistence, ownership, uniqueness and historical session protection", {
+  timeout: 120_000,
+  skip: !process.env.PATH || process.env.PMV2_SKIP_POCKETBASE === "1",
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "paideuo-v2-integration-"));
+  const email = "admin@example.test";
+  const password = "PocketBase-test-password-2027!";
+  let server;
+  let serverOutput = "";
+  try {
+    // Explicitly use a fresh temporary DB. Never read or write repo pb_data.
+    const admin = spawnSync("pocketbase", [
+      "superuser", "create", email, password, "--dir", dir,
+    ], { cwd: root, encoding: "utf8", timeout: 30000 });
+    assert.equal(admin.status, 0, "PocketBase superuser creation failed: " +
+      (admin.stderr || admin.stdout || String(admin.error)));
+    const port = await freePort();
+    const base = "http://127.0.0.1:" + port;
+    server = spawn("pocketbase", [
+      "serve", "--http=127.0.0.1:" + port, "--dir=" + dir,
+      "--migrationsDir=" + migrations, "--hooksDir=" + hooks,
+    ], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    for (const stream of [server.stdout, server.stderr]) {
+      stream.on("data", (data) => { serverOutput = (serverOutput + String(data)).slice(-15000); });
+    }
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (server.exitCode !== null) break;
+      try {
+        const health = await fetch(base + "/api/health");
+        if (health.ok) { ready = true; break; }
+      } catch {}
+      await sleep(150);
+    }
+    assert.ok(ready, "PocketBase did not start or migrations failed:\n" + serverOutput);
+    const http = async (method, path, body, token) => {
+      const response = await fetch(base + path, {
+        method, headers: {
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(token ? { Authorization: token } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const json = await response.json().catch(() => null);
+      return { status: response.status, data: json };
+    };
+    const auth = await http("POST", "/api/collections/_superusers/auth-with-password",
+      { identity: email, password });
+    assert.equal(auth.status, 200, "Superuser authentication failed: " + JSON.stringify(auth.data));
+    const adminToken = auth.data.token;
+    const owner = await http("POST", "/api/collections/paideuo_users/records", {
+      email: "athlete@example.test", password, passwordConfirm: password,
+    }, adminToken);
+    assert.equal(owner.status, 200, JSON.stringify(owner.data));
+    const other = await http("POST", "/api/collections/paideuo_users/records", {
+      email: "another@example.test", password, passwordConfirm: password,
+    }, adminToken);
+    assert.equal(other.status, 200, JSON.stringify(other.data));
+    const login = async (identity) => {
+      const r = await http("POST", "/api/collections/paideuo_users/auth-with-password",
+        { identity, password });
+      assert.equal(r.status, 200, "Login failed: " + JSON.stringify(r.data));
+      return r.data.token;
+    };
+    const ownerToken = await login("athlete@example.test");
+    const otherToken = await login("another@example.test");
+    const program = await http("POST", "/api/collections/paideuo_programs/records", {
+      owner: owner.data.id, name: "Nine-day integration test", status: "active",
+    }, adminToken);
+    assert.equal(program.status, 200, JSON.stringify(program.data));
+    const programId = program.data.id;
+
+    // A real V1 completed session must not be modified or regenerated.
+    const schedule = await http("POST", "/api/collections/paideuo_program_schedules/records", {
+      program: programId, start_date: "2026-11-30", timezone: "America/New_York",
+      source_revision: "fixture", status: "active",
+    }, adminToken);
+    assert.equal(schedule.status, 200, JSON.stringify(schedule.data));
+    const original = await http("POST", "/api/collections/paideuo_scheduled_sessions/records", {
+      schedule: schedule.data.id, source_prescription_id: "fixture-completed",
+      scheduled_date: "2026-12-07", original_date: "2026-12-07",
+      program_date: "2026-12-07", slot_position: 1, status: "completed",
+      prescription_snapshot: { title: "Completed historical session", sessionType: "strength" },
+    }, adminToken);
+    assert.equal(original.status, 200, JSON.stringify(original.data));
+
+    const endpoint = "/api/paideuo/programs/" + programId + "/v2";
+    const model = fixture(programId);
+    const created = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
+    assert.equal(created.status, 201, "Draft persistence failed: " + JSON.stringify(created.data));
+    const read = await http("GET", endpoint, undefined, ownerToken);
+    assert.equal(read.status, 200, JSON.stringify(read.data));
+    assert.equal(read.data.cycles[0].duration_days, 9);
+    assert.equal(read.data.relative_days.length, 2);
+    assert.equal(read.data.relative_days.find((x) => x.day_index === 6).prescriptions.length, 2);
+    assert.equal(read.data.relative_days.find((x) => x.day_index === 3).protected_rest, true);
+    assert.equal(read.data.tracks.length, 2);
+    assert.ok(read.data.relative_days.every((x) => x.program === programId));
+
+    const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
+    assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
+    assert.equal(replay.data.replayed, true);
+    assert.equal((await http("GET", endpoint, undefined, otherToken)).status, 404);
+    assert.equal((await http("POST", endpoint + "/draft", {
+      operationId: "other-attempt", model,
+    }, otherToken)).status, 404);
+    const direct = await http("POST", "/api/collections/paideuo_v2_cycles/records", {
+      owner: owner.data.id, program: programId,
+      key: "injected", kind: "micro", duration_days: 5, position: 1,
+      boundary_policy: "fixed", revision: 1,
+    }, ownerToken);
+    assert.ok([403, 404].includes(direct.status), "Direct V2 mutation was allowed: " + JSON.stringify(direct));
+
+    const duplicate = await http("POST", "/api/collections/paideuo_v2_cycles/records", {
+      owner: owner.data.id, program: programId,
+      key: "micro-9", kind: "micro", duration_days: 9, position: 1,
+      boundary_policy: "fixed", revision: 1,
+    }, adminToken);
+    assert.equal(duplicate.status, 400, "DB unique key must reject duplicate cycle identity");
+
+    const after = await http("GET",
+      "/api/collections/paideuo_scheduled_sessions/records/" + original.data.id, undefined, adminToken);
+    assert.equal(after.status, 200);
+    assert.equal(after.data.id, original.data.id);
+    assert.equal(after.data.status, "completed");
+    assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
+    assert.equal(after.data.scheduled_date, "2026-12-07");
+
+    // Roll back only the newest additive V2 migration, on this disposable DB.
+    // PocketBase must release SQLite locks before the migration CLI runs.
+    await new Promise((resolveExit) => {
+      server.once("exit", resolveExit);
+      server.kill("SIGTERM");
+    });
+    const inspectHistory = () => {
+      const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      try {
+        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 8")
+          .all().map(x => x.file);
+      } finally {
+        database.close();
+      }
+    };
+    const appliedBefore = inspectHistory();
+    assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
+      "V2 migration was not registered: " + JSON.stringify(appliedBefore));
+    const rollback = spawnSync("pocketbase", [
+      "migrate", "down", "1", "--dir=" + dir, "--migrationsDir=" + migrations,
+    ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
+    assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
+      (rollback.stderr || rollback.stdout || String(rollback.error)));
+    const appliedAfter = inspectHistory();
+    const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+    try {
+      const exists = (name) =>
+        db.prepare("SELECT 1 FROM _collections WHERE name = ?").get(name) !== undefined;
+      assert.equal(exists("paideuo_programs"), true, "Rollback removed V1 program schema");
+      assert.equal(exists("paideuo_scheduled_sessions"), true,
+        "Rollback removed historical scheduled session schema");
+      assert.equal(exists("paideuo_v2_cycles"), false,
+        "V2 cycle collection survived rollback: " + JSON.stringify({
+          appliedBefore, appliedAfter, rollbackOutput: rollback.stdout,
+          rollbackError: rollback.stderr,
+        }));
+      assert.equal(exists("paideuo_v2_revisions"), false, "V2 revision collection survived rollback");
+      const session = db.prepare(
+        "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
+      ).get(original.data.id);
+      assert.equal(session.status, "completed");
+      assert.equal(session.scheduled_date, "2026-12-07");
+    } finally {
+      db.close();
+    }
+  } finally {
+    if (server && server.exitCode === null) {
+      server.kill("SIGTERM");
+      await Promise.race([new Promise((resolveExit) => server.once("exit", resolveExit)), sleep(3000)]);
+      if (server.exitCode === null) server.kill("SIGKILL");
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

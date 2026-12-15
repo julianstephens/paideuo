@@ -1,0 +1,34 @@
+name: PMV2 persistence
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pmv2-persistence.yml"
+      - "services/backend/pb_hooks/program-model-v2*"
+      - "services/backend/pb_migrations/1760000056_program_model_v2.js"
+      - "services/backend/tests/pmv2-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pocketbase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Install PocketBase (pinned)
+        run: |
+          pocketbase_dir="$RUNNER_TEMP/pocketbase"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            https://github.com/pocketbase/pocketbase/releases/download/v0.40.1/pocketbase_0.40.1_linux_amd64.zip \
+            --output "$RUNNER_TEMP/pocketbase.zip"
+          unzip -j "$RUNNER_TEMP/pocketbase.zip" pocketbase -d "$pocketbase_dir"
+          echo "$pocketbase_dir" >> "$GITHUB_PATH"
+      - name: V2 unit and mock API tests
+        run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs
+      - name: Real PocketBase V2 persistence and migration rollback
+        run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs
