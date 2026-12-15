@@ -1,0 +1,164 @@
+/* oxlint-disable import/no-commonjs */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+
+global.__hooks = __dirname;
+global.$security = { sha256: (s) => createHash("sha256").update(s).digest("hex") };
+global.BadRequestError = class BadRequestError extends Error { constructor(message) { super(message); this.status = 400; } };
+global.NotFoundError = class NotFoundError extends Error { constructor(message) { super(message); this.status = 404; } };
+global.ApiError = class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } };
+
+let nextId = 0;
+global.Record = class Record {
+  constructor(collection, values) {
+    this.collection = collection.name;
+    this.values = { ...values };
+    this.id = String(++nextId).padStart(15, "0");
+  }
+  get(key) { return this.values[key]; }
+  getString(key) {
+    const v = this.values[key];
+    return v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  }
+  getInt(key) { return Number(this.values[key] ?? 0); }
+  set(key, value) { this.values[key] = value; }
+};
+
+const { read, draft } = require("./program-model-v2.js");
+
+const makeApp = () => {
+  const tables = new Map();
+  const operations = [];
+  const getTable = (name) => {
+    if (!tables.has(name)) tables.set(name, []);
+    return tables.get(name);
+  };
+  const app = {
+    tables, operations,
+    findCollectionByNameOrId: (name) => ({ name }),
+    findRecordsByFilter: (table, _filter, _sort, _limit, _offset, params = {}) =>
+      getTable(table).filter((record) => {
+        if (params.programId && table === "paideuo_programs" && record.id !== params.programId) return false;
+        if (params.programId && table !== "paideuo_programs" && record.get("program") !== params.programId) return false;
+        if (params.owner && record.get("owner") !== params.owner) return false;
+        if (params.compositionId && record.get("composition") !== params.compositionId) return false;
+        return true;
+      }),
+    save: (record) => {
+      const table = getTable(record.collection);
+      if (!table.includes(record)) table.push(record);
+      operations.push({ table: record.collection, id: record.id });
+    },
+    runInTransaction: (fn) => fn(app),
+  };
+  return app;
+};
+const programId = "program12345678";
+const makeEvent = (app, user = "owner123456789", model = null, operationId = "draft-one") => ({
+  app, auth: { id: user },
+  request: { pathValue: () => programId },
+  requestInfo: () => ({ body: { operationId, model } }),
+  json: (status, data) => ({ status, data }),
+});
+const graph = () => ({
+  modelVersion: 2, programKey: programId, timezone: "America/New_York",
+  cycles: [{ key: "nine-day", kind: "micro", durationDays: 9, position: 1 }],
+  instances: [{ key: "nine-day-1", cycleKey: "nine-day", ordinal: 1,
+    startRelativeDay: 1, endRelativeDayExclusive: 10 }],
+  relativeDays: [
+    { cycleKey: "nine-day", dayIndex: 3, kind: "rest", protectedRest: true },
+    { cycleKey: "nine-day", dayIndex: 6, kind: "training",
+      prescriptions: [{ key: "climbing", type: "workout" },
+        { key: "strength", type: "workout" }] },
+  ],
+  tracks: [
+    { key: "primary", temporalBasis: "cycle_relative", scopeCycleKey: "nine-day",
+      recurrence: { kind: "each_cycle_instance", dayIndices: [1, 2, 4, 6, 8] } },
+    { key: "sat", temporalBasis: "calendar_relative",
+      recurrence: { kind: "weekly", weekdays: [6] },
+      compositionRule: { kind: "attach_to_explicit_host" } },
+  ],
+  contributions: [{ trackKey: "primary", ruleKey: "climb", ordinal: 1,
+    cycleInstanceKey: "nine-day-1", relativeDayIndex: 6, prescriptionVersion: 1,
+    prescriptionSnapshot: { title: "Primary climbing" } }],
+});
+const setup = () => {
+  const app = makeApp();
+  const p = new Record({ name: "paideuo_programs" },
+    { owner: "owner123456789", status: "active" });
+  p.id = programId;
+  app.save(p);
+  const original = new Record({ name: "paideuo_scheduled_sessions" },
+    { scheduled_date: "2026-12-07", status: "completed" });
+  app.save(original);
+  return { app, original };
+};
+
+test("initial V2 draft persists a nine-day cycle, protected rest, two prescriptions and independent tracks", () => {
+  const { app, original } = setup();
+  const input = graph();
+  const created = draft(makeEvent(app, undefined, input));
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.data.counts, {
+    cycles: 1, instances: 1, days: 2, tracks: 2, contributions: 1,
+  });
+  const loaded = read(makeEvent(app));
+  assert.equal(loaded.status, 200);
+  assert.equal(loaded.data.cycles[0].duration_days, 9);
+  assert.equal(loaded.data.tracks.length, 2);
+  assert.equal(loaded.data.relative_days.find(d => d.day_index === 6).prescriptions.length, 2);
+  assert.equal(loaded.data.relative_days.find(d => d.day_index === 3).protected_rest, true);
+  assert.deepEqual(loaded.data.contributions[0].prescription_snapshot, { title: "Primary climbing" });
+  assert.equal(loaded.data.revisions.length, 1);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0], original);
+  assert.equal(original.get("status"), "completed");
+});
+
+test("duplicate operation is idempotent; mismatched replay and non-revision edits conflict", () => {
+  const { app } = setup();
+  const input = graph();
+  const original = draft(makeEvent(app, undefined, input, "same"));
+  const count = app.operations.length;
+  const replay = draft(makeEvent(app, undefined, input, "same"));
+  assert.equal(replay.status, 200);
+  assert.equal(replay.data.replayed, true);
+  assert.equal(app.operations.length, count);
+  const changed = graph(); changed.cycles[0].durationDays = 10;
+  changed.instances[0].endRelativeDayExclusive = 11;
+  assert.throws(() => draft(makeEvent(app, undefined, changed, "same")),
+    e => e.status === 409);
+  assert.throws(() => draft(makeEvent(app, undefined, graph(), "different")),
+    e => e.status === 409);
+  assert.equal(original.data.operationId, "same");
+});
+
+test("cross-owner read/write is rejected without V2 record leakage", () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph()));
+  assert.throws(() => read(makeEvent(app, "otherowner12345")),
+    e => e.status === 404);
+  assert.throws(() => draft(makeEvent(app, "otherowner12345", graph(), "evil")),
+    e => e.status === 404);
+  assert.equal(app.tables.get("paideuo_v2_revisions").length, 1);
+});
+
+test("invalid graph is rejected before entering a transaction", () => {
+  const { app } = setup();
+  const bad = graph();
+  bad.relativeDays[0].prescriptions = [{ key: "bad", type: "workout" }];
+  assert.throws(() => draft(makeEvent(app, undefined, bad)),
+    e => e.status === 400 && /protected rest/.test(e.message));
+  assert.equal(app.tables.has("paideuo_v2_cycles"), false);
+});
+
+test("program key and lifecycle are enforced", () => {
+  const { app } = setup();
+  const invalid = graph(); invalid.programKey = "another-program";
+  assert.throws(() => draft(makeEvent(app, undefined, invalid)),
+    e => e.status === 400);
+  const program = app.tables.get("paideuo_programs")[0];
+  program.set("status", "archived");
+  assert.throws(() => draft(makeEvent(app, undefined, graph())),
+    e => e.status === 400);
+});
