@@ -57,6 +57,7 @@ const hydrateV2Graph = (source, programKey) => {
       revision: t.revision,
     })),
     contributions: source.contributions.map(c => ({
+      persistedId: c.id,
       trackKey: getKey(tracks, c.track, "Contribution"),
       cycleInstanceKey: getKey(instances, c.cycle_instance, "Contribution instance"),
       ruleKey: c.source_rule_key, ordinal: c.recurrence_ordinal,

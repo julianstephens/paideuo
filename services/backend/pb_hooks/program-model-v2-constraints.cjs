@@ -23,7 +23,7 @@ const validatePlacementConstraints = (value) => {
   const allowed = new Set([
     "earliestLocalDate", "latestLocalDate", "allowedWeekdays",
     "orderedAfterOccurrenceId", "minSeparationDays", "maxSeparationDays",
-    "minRecoveryHours", "fixedPlacement", "hardness", "hybridWindow",
+    "minRecoveryHours", "fixedPlacement", "hardness", "hybridWindow", "dependencies",
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) throw new Error("Unknown placement constraint: " + key);
@@ -64,6 +64,21 @@ const validatePlacementConstraints = (value) => {
   if (!["hard", "soft"].includes(hardness(value.hardness))) {
     throw new Error("Constraint hardness must be hard or soft");
   }
+  if (value.dependencies != null) {
+    if (!Array.isArray(value.dependencies)) throw new Error("Dependencies must be an array");
+    for (const dep of value.dependencies) {
+      if (!dep || typeof dep !== "object" || Array.isArray(dep) ||
+          typeof dep.beforeContributionIdentity !== "string" ||
+          !dep.beforeContributionIdentity.trim() ||
+          !Number.isSafeInteger(dep.minSeparationDays ?? 0) ||
+          (dep.minSeparationDays ?? 0) < 0 ||
+          (dep.maxSeparationDays != null &&
+            (!Number.isSafeInteger(dep.maxSeparationDays) ||
+              dep.maxSeparationDays < (dep.minSeparationDays ?? 0)))) {
+        throw new Error("Invalid explicit dependency");
+      }
+    }
+  }
   if (value.hybridWindow != null) {
     const w = value.hybridWindow;
     if (!w || typeof w !== "object" || Array.isArray(w) ||
@@ -79,7 +94,7 @@ const validatePlacementConstraints = (value) => {
 };
 
 const evaluateScheduleConstraints = ({
-  occurrences, byTrack = {}, protectedDates = [], range,
+  occurrences, byTrack = {}, byOccurrence = {}, protectedDates = [], range,
 }) => {
   if (!Array.isArray(occurrences) || !Array.isArray(protectedDates)) {
     throw new Error("Occurrences and protected dates must be arrays");
@@ -129,6 +144,24 @@ const evaluateScheduleConstraints = ({
       const latest = offset(o.originalLocalDate, rules.hybridWindow.latestOffsetDays);
       if (date < earliest || date > latest) add("outside_hybrid_window", { earliest, latest }, "hard");
     }
+    const dependencies = rules.dependencies ?? [];
+    for (const dep of dependencies) {
+      const predecessor = byId.get(dep.beforeContributionIdentity);
+      if (!predecessor) {
+        add("missing_predecessor", { before: dep.beforeContributionIdentity });
+        continue;
+      }
+      const gap = (civilMs(date) - civilMs(predecessor.plannedLocalDate)) / 86400000;
+      if (gap < (dep.minSeparationDays ?? 0)) {
+        add("ordering_or_spacing_violation", {
+          before: predecessor.identity, minSeparationDays: dep.minSeparationDays ?? 0,
+        });
+      }
+      if (dep.maxSeparationDays != null && gap > dep.maxSeparationDays) {
+        add("max_separation_exceeded", { before: predecessor.identity,
+          maxSeparationDays: dep.maxSeparationDays });
+      }
+    }
     if (rules.orderedAfterOccurrenceId) {
       const predecessor = byId.get(rules.orderedAfterOccurrenceId);
       if (!predecessor) {
@@ -172,7 +205,7 @@ const evaluateScheduleConstraints = ({
     return problems;
   };
   for (const o of occurrences) {
-    const rules = validatePlacementConstraints(byTrack[o.trackKey]);
+    const rules = validatePlacementConstraints(byOccurrence[o.identity] ?? byTrack[o.trackKey]);
     check(o, o.plannedLocalDate, rules);
     if (o.schedulingPolicy !== "hybrid") continue;
     if (!rules.hybridWindow) {
