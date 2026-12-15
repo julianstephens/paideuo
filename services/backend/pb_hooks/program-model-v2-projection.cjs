@@ -1,0 +1,142 @@
+/* oxlint-disable import/no-commonjs */
+const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
+
+// Civil-day arithmetic deliberately uses UTC dates, not elapsed local hours.
+// The athlete's IANA timezone belongs to the schedule and time-of-day resolver.
+const civilMs = (date) => {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error("Invalid civil date: " + date);
+  }
+  const ms = Date.parse(date + "T00:00:00.000Z");
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== date) {
+    throw new Error("Invalid civil date: " + date);
+  }
+  return ms;
+};
+const addCivilDays = (date, count) => {
+  if (!Number.isSafeInteger(count)) throw new Error("Invalid civil day offset");
+  return new Date(civilMs(date) + count * 86400000).toISOString().slice(0, 10);
+};
+const daysBetween = (start, end) => (civilMs(end) - civilMs(start)) / 86400000;
+const weekday = (date) => ((new Date(civilMs(date)).getUTCDay() + 6) % 7) + 1;
+const minDate = (a, b) => a < b ? a : b;
+const maxDate = (a, b) => a > b ? a : b;
+
+const effectivePolicy = (program, cycle, track) => {
+  const policy = track.schedulingPolicy ?? cycle?.schedulingPolicy ??
+    program.schedulingPolicy ?? "fixed";
+  if (!["fixed", "sequential", "hybrid"].includes(policy)) {
+    throw new Error("Unrecognized scheduling policy: " + policy);
+  }
+  return policy;
+};
+
+const projectSchedule = ({ program, model, throughLocalDate }) => {
+  validateModelGraph(model);
+  if (!program || typeof program !== "object" || program.key !== model.programKey) {
+    throw new Error("Program key does not match V2 model");
+  }
+  const start = program.startLocalDate;
+  civilMs(start);
+  const end = throughLocalDate ?? program.endLocalDate;
+  civilMs(end);
+  if (end < start) throw new Error("Projection ends before program starts");
+  if (program.endLocalDate && end > program.endLocalDate) {
+    throw new Error("Projection horizon exceeds the explicit program end");
+  }
+  const timezone = program.timezone ?? model.timezone;
+  if (typeof timezone !== "string" || !timezone.trim()) {
+    throw new Error("IANA timezone is required");
+  }
+  const cycles = new Map((model.cycles ?? []).map(c => [c.key, c]));
+  const instances = (model.instances ?? []).slice().sort((a, b) =>
+    a.startRelativeDay - b.startRelativeDay || a.key.localeCompare(b.key));
+  const windowsFor = (scopeKey) => {
+    if (!scopeKey) return [{ start, end, instance: null }];
+    return instances.filter(i => i.cycleKey === scopeKey).map(i => ({
+      start: addCivilDays(start, i.startRelativeDay - 1),
+      end: addCivilDays(start, i.endRelativeDayExclusive - 2),
+      instance: i,
+    })).filter(w => w.start <= end && w.end >= start);
+  };
+
+  const occurrences = [];
+  const conflicts = [];
+  for (const track of (model.tracks ?? []).slice().sort((a, b) =>
+    (a.priority ?? 0) - (b.priority ?? 0) || a.key.localeCompare(b.key))) {
+    const cycle = track.scopeCycleKey ? cycles.get(track.scopeCycleKey) : null;
+    const policy = effectivePolicy(program, cycle, track);
+    const windows = windowsFor(track.scopeCycleKey);
+    if (track.scopeCycleKey && !windows.length) {
+      conflicts.push({ code: "missing_scope_instance", trackKey: track.key });
+      continue;
+    }
+    const range = track.range ?? { mode: "inherit" };
+    if (range.mode === "explicit") {
+      if (range.startLocalDate < start || (program.endLocalDate &&
+          (range.endLocalDate ?? end) > program.endLocalDate)) {
+        conflicts.push({ code: "range_outside_program", trackKey: track.key });
+        continue;
+      }
+    }
+    const first = range.mode === "explicit" ? range.startLocalDate : start;
+    const last = range.mode === "explicit" ? (range.endLocalDate ?? end) : end;
+    const omitted = new Set((track.exceptions ?? [])
+      .filter(x => x?.kind === "omit" && typeof x.date === "string")
+      .map(x => x.date));
+    const seen = new Set();
+    const emit = (date, sourceRuleKey, instance, dayIndex) => {
+      if (date < first || date > last || date < start || date > end ||
+          omitted.has(date)) return;
+      const identity = track.key + ":" + (instance?.key ?? "calendar") + ":" + sourceRuleKey +
+        ":" + (instance ? instance.ordinal : date);
+      if (seen.has(identity)) return;
+      seen.add(identity);
+      const recurrenceOrdinal = instance?.ordinal ?? (daysBetween(start, date) + 1);
+      occurrences.push({
+        identity, trackKey: track.key, sourceRuleKey, recurrenceOrdinal,
+        cycleInstanceKey: instance?.key ?? null, relativeDayIndex: dayIndex ?? null,
+        originalLocalDate: date, plannedLocalDate: date, timezone,
+        schedulingPolicy: policy, temporalBasis: track.temporalBasis,
+        status: "proposed",
+      });
+    };
+
+    if (track.temporalBasis === "cycle_relative") {
+      for (const w of windows) {
+        const i = w.instance;
+        for (const dayIndex of track.recurrence.dayIndices) {
+          const date = addCivilDays(start, i.startRelativeDay + dayIndex - 2);
+          emit(date, "day:" + dayIndex, i, dayIndex);
+        }
+      }
+    } else if (track.temporalBasis === "calendar_relative") {
+      for (const w of windows) {
+        let date = maxDate(first, maxDate(start, w.start));
+        const finish = minDate(last, minDate(end, w.end));
+        for (; date <= finish; date = addCivilDays(date, 1)) {
+          const d = weekday(date);
+          if (track.recurrence.weekdays.includes(d)) {
+            emit(date, "weekday:" + d, null, null);
+          }
+        }
+      }
+    } else {
+      for (const date of track.recurrence.dates.slice().sort()) {
+        if (windows.some(w => date >= w.start && date <= w.end)) {
+          emit(date, "date:" + date, null, null);
+        }
+      }
+    }
+  }
+  occurrences.sort((a, b) => a.plannedLocalDate.localeCompare(b.plannedLocalDate) ||
+    a.trackKey.localeCompare(b.trackKey) || a.identity.localeCompare(b.identity));
+  const revisionInput = serialize({
+    programKey: program.key, timezone, throughLocalDate: end,
+    occurrences, conflicts,
+  });
+  // No writes or implicit shifting, even for sequential/hybrid. #127 owns
+  // rescheduling proposals; #135 owns contribution host selection.
+  return { timezone, range: { start, end }, occurrences, conflicts, revisionInput };
+};
+module.exports = { projectSchedule, addCivilDays, daysBetween, weekday };
