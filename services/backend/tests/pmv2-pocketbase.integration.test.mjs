@@ -234,6 +234,76 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(previewOther.status, 404);
 
 
+    // Confirm a *separate* unhosted V2 draft through real PocketBase transactions.
+    const draftProgram=await http("POST","/api/collections/paideuo_programs/records",{
+      owner:owner.data.id,name:"Draft revision transaction",status:"active",
+    },adminToken);
+    assert.equal(draftProgram.status,200,JSON.stringify(draftProgram.data));
+    const dp=draftProgram.data.id,de="/api/paideuo/programs/"+dp+"/v2";
+    const dm={modelVersion:2,programKey:dp,timezone:"America/New_York",
+      cycles:[{key:"micro",kind:"micro",durationDays:9,position:1}],
+      instances:[{key:"micro:1",cycleKey:"micro",ordinal:1,
+        startRelativeDay:1,endRelativeDayExclusive:10}],
+      relativeDays:[{cycleKey:"micro",dayIndex:4,kind:"training",
+        prescriptions:[{key:"limit",type:"workout",
+          binding:{trackKey:"draft",ruleKey:"limit"}}]}],
+      tracks:[{key:"draft",temporalBasis:"cycle_relative",scopeCycleKey:"micro",
+        recurrence:{kind:"each_cycle_instance",dayIndices:[4]},
+        prescriptionRules:[{key:"limit",version:1,when:{dayIndex:4},
+          snapshot:{title:"Draft limit session"}}]}],
+      contributions:[{trackKey:"draft",ruleKey:"limit",ordinal:1,
+        cycleInstanceKey:"micro:1",relativeDayIndex:4,
+        prescriptionVersion:1,prescriptionSnapshot:{title:"Draft limit session"}}],
+    };
+    assert.equal((await http("POST",de+"/draft",{
+      operationId:"draft-txn",model:dm,
+    },ownerToken)).status,201);
+    assert.equal((await http("POST",de+"/anchor",{
+      operationId:"anchor-txn",startLocalDate:"2027-01-01",
+      endLocalDate:"2027-01-09",timezone:"America/New_York",
+    },ownerToken)).status,201);
+    const token=(await http("POST",de+"/revisions/preview",{},ownerToken)).data.baseRevision;
+    const command={kind:"move",contributionIdentity:"draft:limit:1",
+      toLocalDate:"2027-01-05",reason:"planned travel"};
+    const approved=await http("POST",de+"/revisions/preview",{
+      expectedRevision:token,command,
+    },ownerToken);
+    assert.equal(approved.status,200,JSON.stringify(approved.data));
+    assert.equal(approved.data.ready,true,JSON.stringify(approved.data));
+    const confirmation={operationId:"confirm-once",expectedRevision:token,
+      previewHash:approved.data.previewHash,command};
+    assert.equal((await http("POST",de+"/revisions/confirm-draft",{
+      ...confirmation,previewHash:"0".repeat(64),
+    },ownerToken)).status,409);
+    const committed=await http("POST",de+"/revisions/confirm-draft",confirmation,ownerToken);
+    assert.equal(committed.status,201,JSON.stringify(committed.data));
+    assert.equal(committed.data.plannedLocalDate,"2027-01-05");
+    assert.equal(committed.data.originalLocalDate,"2027-01-04");
+    const replayConfirm=await http("POST",de+"/revisions/confirm-draft",confirmation,ownerToken);
+    assert.equal(replayConfirm.status,200,JSON.stringify(replayConfirm.data));
+    assert.equal(replayConfirm.data.replayed,true);
+    assert.equal((await http("POST",de+"/revisions/confirm-draft",{
+      ...confirmation,command:{...command,toLocalDate:"2027-01-06"},
+    },ownerToken)).status,409);
+    assert.equal((await http("POST",de+"/revisions/confirm-draft",
+      confirmation,otherToken)).status,404);
+    const stale=await http("POST",de+"/revisions/preview",{
+      expectedRevision:token,command,
+    },ownerToken);
+    assert.equal(stale.data.conflicts[0].code,"stale_revision");
+    const secondCommand={...command,toLocalDate:"2027-01-06"};
+    const nextPreview=await http("POST",de+"/revisions/preview",{
+      expectedRevision:stale.data.baseRevision,command:secondCommand,
+    },ownerToken);
+    assert.equal(nextPreview.data.ready,true,JSON.stringify(nextPreview.data));
+    assert.equal(nextPreview.data.changes[0].before.plannedLocalDate,"2027-01-05");
+    const persisted=await http("GET",de,undefined,ownerToken);
+    assert.equal(persisted.data.contributions[0].original_local_date,"2027-01-04");
+    assert.equal(persisted.data.contributions[0].planned_local_date,"2027-01-05");
+    assert.equal(persisted.data.contributions[0].prescription_snapshot.title,
+      "Draft limit session");
+    assert.equal(persisted.data.revisions.length,2);
+
     const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
     assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
     assert.equal(replay.data.replayed, true);
