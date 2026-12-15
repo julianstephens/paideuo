@@ -394,8 +394,8 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(afterUndo.data.contributions[0].original_local_date,"2027-01-04");
     assert.equal(afterUndo.data.revisions.at(-1).after_state.undoOf,
       "fault-injected-receipt");
-    assert.equal(afterUndo.data.revisions.at(-2).operation_id,
-      "fault-injected-receipt");
+    assert.equal(afterUndo.data.revisions.filter(r=>r.operation_id===
+      "fault-injected-receipt").length,1);
     const persisted=await http("GET",de,undefined,ownerToken);
     assert.equal(persisted.data.contributions[0].original_local_date,"2027-01-04");
     assert.equal(persisted.data.contributions[0].planned_local_date,winningDate);
