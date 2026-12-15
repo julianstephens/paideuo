@@ -110,12 +110,12 @@ const evaluateScheduleConstraints = ({
     const add = (code, detail = {}, severity = hardness(rules.hardness)) => {
       problems.push({ code, detail, severity });
     };
-    if (range && (date < range.start || date > range.end)) add("outside_program_range");
+    if (range && (date < range.start || date > range.end)) add("outside_program_range", {}, "hard");
     if (o.activeRange && (date < o.activeRange.start || date > o.activeRange.end)) {
-      add("outside_track_active_range");
+      add("outside_track_active_range", {}, "hard");
     }
     if (o.cycleRange && (date < o.cycleRange.start || date > o.cycleRange.end)) {
-      add("outside_cycle_instance");
+      add("outside_cycle_instance", {}, "hard");
     }
     if (protectedSet.has(date)) add("protected_rest", {}, "hard");
     if (rules.earliestLocalDate && date < rules.earliestLocalDate) add("before_earliest_date");
@@ -123,11 +123,11 @@ const evaluateScheduleConstraints = ({
     if (rules.allowedWeekdays && !rules.allowedWeekdays.includes(weekday(date))) {
       add("weekday_not_allowed", { allowedWeekdays: rules.allowedWeekdays });
     }
-    if (rules.fixedPlacement && date !== o.originalLocalDate) add("fixed_placement");
+    if (rules.fixedPlacement && date !== o.originalLocalDate) add("fixed_placement", {}, "hard");
     if (rules.hybridWindow) {
       const earliest = offset(o.originalLocalDate, rules.hybridWindow.earliestOffsetDays);
       const latest = offset(o.originalLocalDate, rules.hybridWindow.latestOffsetDays);
-      if (date < earliest || date > latest) add("outside_hybrid_window", { earliest, latest });
+      if (date < earliest || date > latest) add("outside_hybrid_window", { earliest, latest }, "hard");
     }
     if (rules.orderedAfterOccurrenceId) {
       const predecessor = byId.get(rules.orderedAfterOccurrenceId);

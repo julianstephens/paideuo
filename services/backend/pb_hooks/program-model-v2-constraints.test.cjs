@@ -99,3 +99,14 @@ test("hybrid alternatives never cross their cycle or explicit track range", () =
   } });
   assert.deepEqual(result.alternatives.end, ["2027-01-08","2027-01-09"]);
 });
+
+test("structural windows are hard even when a preference is soft", () => {
+  const item = occurrence("a", "2027-01-06");
+  item.cycleRange = { start: "2027-01-01", end: "2027-01-05" };
+  const report = evaluate([item], {climb:{
+    hardness: "soft",
+    hybridWindow: {earliestOffsetDays: -1, latestOffsetDays: 1},
+  }});
+  assert.ok(report.conflicts.some(x=>x.code==="outside_cycle_instance" &&
+    x.severity==="hard"));
+});
