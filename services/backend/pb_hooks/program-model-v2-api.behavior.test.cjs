@@ -26,6 +26,7 @@ global.Record = class Record {
 };
 
 const { read, draft, preview } = require("./program-model-v2.cjs");
+const { create:createAnchor, read:readAnchor }=require("./program-model-v2-anchor.cjs");
 
 const makeApp = () => {
   const tables = new Map();
@@ -309,4 +310,56 @@ test("cross-track or wrong-day relative prescription bindings fail before writes
   assert.throws(()=>draft(makeEvent(app,undefined,model)),
     e=>e.status===400 && /cycle-relative track scoped/.test(e.message));
   assert.equal(app.tables.has("paideuo_v2_cycles"),false);
+});
+
+test("authoritative anchor is owner-scoped, immutable, and idempotent",()=>{
+  const {app,original}=setup();
+  assert.throws(()=>createAnchor(makeEvent(app)),e=>e.status===400);
+  draft(makeEvent(app,undefined,graph()));
+  const event=makeEvent(app);
+  event.requestInfo=()=>({body:{
+    operationId:"anchor-first",startLocalDate:"2027-01-01",
+    endLocalDate:"2027-01-09",timezone:"America/New_York",
+  }});
+  const created=createAnchor(event);
+  assert.equal(created.status,201);
+  assert.equal(created.data.revision,1);
+  assert.equal(readAnchor(event).data.startLocalDate,"2027-01-01");
+  const writes=app.operations.length;
+  assert.equal(createAnchor(event).data.replayed,true);
+  assert.equal(app.operations.length,writes);
+  assert.throws(()=>createAnchor({...event,auth:{id:"another-owner"}}),e=>e.status===404);
+  assert.throws(()=>readAnchor({...event,auth:{id:"another-owner"}}),e=>e.status===404);
+  const amended={...event,requestInfo:()=>({body:{
+    operationId:"anchor-second",startLocalDate:"2027-01-02",
+    endLocalDate:"2027-01-10",timezone:"America/New_York",
+  }})};
+  assert.throws(()=>createAnchor(amended),e=>e.status===409);
+  const previewEvent={...event,requestInfo:()=>({body:{}})};
+  const projected=preview(previewEvent);
+  assert.equal(projected.status,200);
+  assert.equal(projected.data.authoritativeAnchor,true);
+  assert.equal(projected.data.commitEnabled,false);
+  assert.equal(projected.data.range.start,"2027-01-01");
+  assert.equal(preview(previewEvent).data.revisionHash,projected.data.revisionHash);
+  const spoof={...event,requestInfo:()=>({body:{program:{
+    startLocalDate:"2027-01-02",endLocalDate:"2027-01-10",
+    timezone:"America/New_York",
+  }}})};
+  assert.throws(()=>preview(spoof),e=>e.status===409);
+  assert.equal(app.tables.get("paideuo_scheduled_sessions")[0],original);
+});
+test("schedule anchor enforces model timezone, complete cycle horizon and civil dates",()=>{
+  const {app}=setup();draft(makeEvent(app,undefined,graph()));
+  const request=(body)=>{
+    const event=makeEvent(app);event.requestInfo=()=>({body});
+    return ()=>createAnchor(event);
+  };
+  const good={operationId:"anchor",startLocalDate:"2027-01-01",
+    endLocalDate:"2027-01-09",timezone:"America/New_York"};
+  assert.throws(request({...good,timezone:"Europe/London"}),e=>e.status===400);
+  assert.throws(request({...good,endLocalDate:"2027-01-07"}),e=>e.status===400);
+  assert.throws(request({...good,startLocalDate:"2027-02-30"}),e=>e.status===400);
+  assert.equal(app.tables.has("paideuo_v2_schedule_anchors"),false);
+  assert.equal(request(good)().status,201);
 });
