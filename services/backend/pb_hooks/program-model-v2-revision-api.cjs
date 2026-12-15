@@ -115,7 +115,7 @@ const protectedDatesFor=(model,anchor)=>{
 };
 // todayOverride is an internal test seam. The registered route supplies only
 // event, never an untrusted date from an HTTP request body.
-const readOnlyPreview=(event,todayOverride)=>{
+const assessRevision=(event,todayOverride)=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
   const program=ownerProgram(event.app,programId,owner);
   const body=event.requestInfo().body??{};
@@ -176,14 +176,14 @@ const readOnlyPreview=(event,todayOverride)=>{
     today,
   }));
   if(typeof body.expectedRevision!=="string"||!body.expectedRevision){
-    return event.json(200,{ready:false,commitEnabled:false,
+    return {ready:false,commitEnabled:false,
       baseRevision:currentRevision,conflicts:[{code:"expected_revision_required",severity:"hard"}],
-      changes:[]});
+      changes:[]};
   }
   if(body.expectedRevision!==currentRevision){
-    return event.json(200,{ready:false,commitEnabled:false,
+    return {ready:false,commitEnabled:false,
       baseRevision:currentRevision,conflicts:[{code:"stale_revision",severity:"hard"}],
-      changes:[]});
+      changes:[]};
   }
   let assessment;
   try {
@@ -199,11 +199,12 @@ const readOnlyPreview=(event,todayOverride)=>{
   // must re-read all evidence and independently verify the exact hash.
   const previewHash=$security.sha256(serialize({baseRevision:currentRevision,
     actor:owner,command:body.command,proposal:assessment.receiptInput??null}));
-  return event.json(200,{...assessment,previewHash,commitEnabled:false,
+  return {...assessment,previewHash,commitEnabled:false,
     evidenceStatus:historical.unverified.length?"incomplete":"verified",
     executionEvidenceBarriers:historical.executionBarriers,
     offlineSyncStatus:"unverified",
     affectedContributionIds:assessment.changes.map(c=>c.identity),
-    actorId:owner});
+    actorId:owner};
 };
-module.exports={readOnlyPreview,evidenceFor,protectedDatesFor};
+const readOnlyPreview=(event,todayOverride)=>event.json(200,assessRevision(event,todayOverride));
+module.exports={readOnlyPreview,assessRevision,evidenceFor,protectedDatesFor};

@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
-const {readOnlyPreview}=require(__hooks+"/program-model-v2-revision-api.cjs");
+const {assessRevision}=require(__hooks+"/program-model-v2-revision-api.cjs");
 const rows=(db,table,filter,params)=>db.findRecordsByFilter(table,filter,"id",0,0,params);
 const confirmDraft=(event,todayOverride)=>{
   const owner=event.auth.id,programId=event.request.pathValue("programId");
@@ -36,7 +36,7 @@ const confirmDraft=(event,todayOverride)=>{
     const request={...event,app:tx,requestInfo:()=>({body:{
       command:input.command,expectedRevision:input.expectedRevision,
     }})};
-    const preview=readOnlyPreview(request,todayOverride).data;
+    const preview=assessRevision(request,todayOverride);
     if(!preview.ready||preview.previewHash!==input.previewHash||
         preview.changes?.length!==1)
       throw new ApiError(409,"Preview stale, conflicted or no longer eligible.");
