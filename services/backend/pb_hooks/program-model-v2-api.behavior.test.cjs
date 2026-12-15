@@ -44,7 +44,9 @@ const makeApp = () => {
       getTable(table).filter((record) => {
         if (params.programId && table === "paideuo_programs" && record.id !== params.programId) return false;
         if (params.programId && table !== "paideuo_programs" && record.get("program") !== params.programId) return false;
-        if (params.owner && record.get("owner") !== params.owner) return false;
+        if (params.owner && !["paideuo_workout_component_results",
+          "paideuo_google_health_workout_checks"].includes(table) &&
+          record.get("owner") !== params.owner) return false;
         if (params.compositionId && record.get("composition") !== params.compositionId) return false;
         if (params.id && record.id !== params.id) return false;
         if (params.sessionId && record.get("session") !== params.sessionId) return false;
@@ -505,4 +507,83 @@ test("hosted sessions on a foreign program cannot establish editable evidence",(
   }});
   assert.equal(result.data.ready,false);
   assert.equal(result.data.conflicts[0].code,"historical_evidence_unverified");
+});
+
+const hostedEvidenceFixture=()=>{
+  const {app,call}=anchoredRevisionFixture();
+  const saved=app.tables.get("paideuo_v2_contributions")[0];
+  saved.set("state","published");
+  const schedule=new Record({name:"paideuo_program_schedules"},{
+    program:programId,status:"active",start_date:"2027-01-01",
+    timezone:"America/New_York",
+  });
+  app.save(schedule);
+  const session=new Record({name:"paideuo_scheduled_sessions"},{
+    schedule:schedule.id,scheduled_date:"2027-01-06",
+    original_date:"2027-01-06",status:"planned",
+  });
+  app.save(session);
+  const composition=new Record({name:"paideuo_v2_compositions"},{
+    owner:"owner123456789",program:programId,scheduled_session:session.id,
+    composition_key:"host",planned_local_date:"2027-01-06",
+    state:"published",revision:1,
+  });
+  app.save(composition);
+  app.save(new Record({name:"paideuo_v2_composition_members"},{
+    owner:"owner123456789",program:programId,
+    composition:composition.id,contribution:saved.id,position:1,
+  }));
+  const command={kind:"move",contributionIdentity:"primary:climb:1",
+    toLocalDate:"2027-01-07"};
+  return {app,call,session,command};
+};
+test("component results and Health Connect evidence block revision even for a planned host",()=>{
+  const {app,call,session,command}=hostedEvidenceFixture();
+  app.save(new Record({name:"paideuo_workout_component_results"},{
+    session:session.id,component_key:"strength",
+    strength_sets:[{reps:5,load:30}],
+  }));
+  app.save(new Record({name:"paideuo_health_connect_recordings"},{
+    session:session.id,owner:"owner123456789",content_hash:"private-hash",
+    recording:{hr:[120,130,140]},
+  }));
+  const base=call({}).data.baseRevision;
+  const writes=app.operations.length;
+  const result=call({expectedRevision:base,command});
+  assert.equal(result.data.ready,false);
+  assert.equal(result.data.commitEnabled,false);
+  assert.equal(result.data.offlineSyncStatus,"unverified");
+  assert.deepEqual(result.data.executionEvidenceBarriers[0].barriers.map(x=>x.family),
+    ["component_results","health_connect_recording"]);
+  assert.equal(result.data.conflicts[0].code,"historical_evidence_unverified");
+  assert.equal(app.operations.length,writes);
+  assert.ok(!JSON.stringify(result.data).includes("private-hash"),
+    "Health recordings must never appear in API payload");
+});
+test("Google Health links and observations change revision token without exposing records",()=>{
+  const {app,call,session,command}=hostedEvidenceFixture();
+  const base=call({}).data.baseRevision;
+  const link=new Record({name:"paideuo_google_health_exercise_links"},{
+    session:session.id,owner:"owner123456789",exercise:"external01",
+    state:"confirmed",revision:"rev01",
+  });
+  app.save(link);
+  const stale=call({expectedRevision:base,command});
+  assert.equal(stale.data.conflicts[0].code,"stale_revision");
+  const valid=call({expectedRevision:stale.data.baseRevision,command});
+  assert.ok(valid.data.executionEvidenceBarriers[0].barriers.some(x=>
+    x.family==="google_health_exercise_link"));
+  const prior=valid.data.baseRevision;
+  link.set("revision","rev02");
+  assert.notEqual(call({}).data.baseRevision,prior);
+});
+test("a failed execution-evidence query is never interpreted as an empty result",()=>{
+  const {app,call,session,command}=hostedEvidenceFixture();
+  const originalQuery=app.findRecordsByFilter.bind(app);
+  app.findRecordsByFilter=(table,...args)=>{
+    if(table==="paideuo_health_connect_recordings")
+      throw new Error("Health Connect evidence temporarily unavailable");
+    return originalQuery(table,...args);
+  };
+  assert.throws(()=>call({command}),/Health Connect evidence temporarily unavailable/);
 });
