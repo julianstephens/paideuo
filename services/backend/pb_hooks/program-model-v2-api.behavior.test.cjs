@@ -29,6 +29,7 @@ global.Record = class Record {
 const { read, draft, preview } = require("./program-model-v2.cjs");
 const { create:createAnchor, read:readAnchor }=require("./program-model-v2-anchor.cjs");
 const {readOnlyPreview}=require("./program-model-v2-revision-api.cjs");
+const {confirmDraft}=require("./program-model-v2-revision-confirm.cjs");
 
 const makeApp = () => {
   const tables = new Map();
@@ -586,4 +587,78 @@ test("a failed execution-evidence query is never interpreted as an empty result"
     return originalQuery(table,...args);
   };
   assert.throws(()=>call({command}),/Health Connect evidence temporarily unavailable/);
+});
+
+const draftConfirmationFixture=()=>{
+  const {app,call,base}=anchoredRevisionFixture();
+  const confirm=(body,user="owner123456789")=>{
+    const event=makeEvent(app,user);
+    event.requestInfo=()=>({body});
+    return confirmDraft(event,"2027-01-01");
+  };
+  const command={kind:"move",contributionIdentity:"primary:climb:1",
+    toLocalDate:"2027-01-07",reason:"travel"};
+  const preview=call({expectedRevision:base,command}).data;
+  assert.equal(preview.ready,true);
+  return {app,call,confirm,base,command,preview};
+};
+test("draft confirmation atomically records a move and preserves original source metadata",()=>{
+  const {app,call,confirm,base,command,preview}=draftConfirmationFixture();
+  const original=app.tables.get("paideuo_v2_contributions")[0];
+  const snapshot=original.get("prescription_snapshot");
+  const result=confirm({operationId:"confirmed-move",expectedRevision:base,
+    previewHash:preview.previewHash,command});
+  assert.equal(result.status,201);
+  assert.equal(result.data.plannedLocalDate,"2027-01-07");
+  assert.equal(result.data.originalLocalDate,"2027-01-06");
+  assert.equal(original.get("original_local_date"),"2027-01-06");
+  assert.equal(original.get("planned_local_date"),"2027-01-07");
+  assert.equal(original.get("prescription_snapshot"),snapshot);
+  assert.equal(original.get("state"),"draft");
+  const receipts=app.tables.get("paideuo_v2_revisions");
+  assert.equal(receipts.length,2);
+  assert.equal(receipts[1].get("kind"),"reschedule");
+  const latest=call({}).data.baseRevision;
+  assert.notEqual(latest,base);
+  assert.equal(call({expectedRevision:base,command}).data.conflicts[0].code,"stale_revision");
+  const second=call({expectedRevision:latest,command:{
+    ...command,toLocalDate:"2027-01-08",
+  }}).data;
+  assert.equal(second.ready,true,"confirmed draft revisions must remain projectable");
+  assert.equal(second.changes[0].before.plannedLocalDate,"2027-01-07");
+});
+test("idempotent replay returns same receipt without duplicate writes",()=>{
+  const {app,confirm,base,command,preview}=draftConfirmationFixture();
+  const input={operationId:"stable-confirm",expectedRevision:base,
+    previewHash:preview.previewHash,command};
+  const first=confirm(input);
+  const count=app.operations.length;
+  const again=confirm(input);
+  assert.equal(again.status,200);
+  assert.equal(again.data.replayed,true);
+  assert.equal(again.data.plannedLocalDate,first.data.plannedLocalDate);
+  assert.equal(app.operations.length,count);
+  assert.throws(()=>confirm({...input,command:{...command,toLocalDate:"2027-01-08"}}),
+    e=>e.status===409);
+});
+test("confirmation rejects stale state, forged previews, cross-user edits and unsupported skip",()=>{
+  const {confirm,base,command,preview}=draftConfirmationFixture();
+  const input={operationId:"safe",expectedRevision:base,
+    previewHash:preview.previewHash,command};
+  assert.throws(()=>confirm({...input,previewHash:"0".repeat(64)}),e=>e.status===409);
+  assert.throws(()=>confirm({...input,expectedRevision:"0".repeat(64)}),e=>e.status===409);
+  assert.throws(()=>confirm(input,"otherowner12345"),e=>e.status===404);
+  assert.throws(()=>confirm({...input,command:{kind:"skip",
+    contributionIdentity:command.contributionIdentity}}),e=>e.status===400);
+});
+test("confirmation does not mutate historical sessions, hosted contributions or protected rest",()=>{
+  const {app,call,confirm,base,command,preview}=draftConfirmationFixture();
+  const original=app.tables.get("paideuo_scheduled_sessions")[0];
+  const row=app.tables.get("paideuo_v2_contributions")[0];
+  row.set("state","published");
+  assert.throws(()=>confirm({operationId:"reject-hosted",expectedRevision:base,
+    previewHash:preview.previewHash,command}),e=>e.status===409);
+  assert.equal(row.get("planned_local_date"),"");
+  assert.equal(original.get("status"),"completed");
+  assert.equal(app.tables.get("paideuo_v2_revisions").length,1);
 });

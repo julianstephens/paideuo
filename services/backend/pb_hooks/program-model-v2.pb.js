@@ -39,3 +39,10 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-revision-api.cjs").readOnlyPreview(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/revisions/confirm-draft",
+  (event) => require(__hooks + "/program-model-v2-revision-confirm.cjs").confirmDraft(event),
+  $apis.requireAuth("paideuo_users"),
+);

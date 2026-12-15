@@ -132,6 +132,36 @@ const readOnlyPreview=(event,todayOverride)=>{
   if(source.revisions.length===0)throw new ApiError(409,"A versioned V2 draft is required.");
   const model=hydrateV2Graph(source,programId);
   const plan=projectSchedule({program:{key:programId,...anchor},model});
+  // A confirmed move overlays the immutable source recurrence. Only ledger
+  // entries matching owned persisted draft rows can modify effective placement.
+  const amendments=new Map();
+  for(const revision of source.revisions){
+    if(revision.kind!=="reschedule")continue;
+    const changes=revision.after_state?.changes;
+    if(!Array.isArray(changes))throw new ApiError(409,"Malformed V2 revision ledger.");
+    for(const change of changes){
+      if(!change?.identity||!change.after?.plannedLocalDate)
+        throw new ApiError(409,"Incomplete V2 revision amendment.");
+      amendments.set(change.identity,change.after.plannedLocalDate);
+    }
+  }
+  for(const contribution of plan.prescriptionContributions){
+    const amended=amendments.get(contribution.identity);
+    if(!amended)continue;
+    const row=source.contributions.find(c=>c.id===contribution.persistedContributionId);
+    if(!row||row.state!=="draft"||row.planned_local_date!==amended)
+      throw new ApiError(409,"Divergent or published V2 amendment requires reconciliation.");
+    contribution.plannedLocalDate=amended;
+  }
+  if(amendments.size){
+    for(const identity of amendments.keys())
+      if(!plan.prescriptionContributions.some(c=>c.identity===identity))
+        throw new ApiError(409,"Revision references a missing contribution.");
+    plan.unknown=plan.unknown.filter(x=>!(x.code==="persisted_placement_differs_from_projection"&&
+      amendments.has(x.contributionIdentity)));
+    plan.revisionInput=serialize({projection:plan.revisionInput,
+      confirmedDraftAmendments:[...amendments].sort((a,b)=>a[0].localeCompare(b[0]))});
+  }
   const historical=evidenceFor(event.app,source,programId,owner);
   const today=todayOverride??require(__hooks+"/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if(!today||!/\d{4}-\d{2}-\d{2}/.test(today))
