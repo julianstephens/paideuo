@@ -152,7 +152,7 @@ The date values above illustrate identity and date divergence; actual projection
 
 ## 7. One-time migration and V2-only cutover
 
-**Inventory constraint:** the owner has identified only the first two weeks of the GPP program as existing material to migrate. This is an assumption to **verify against the actual database**, not permission to discard unexpected data. The implementation must halt and report any records outside the approved inventory rather than silently deleting them.
+**Inventory constraint:** the connected Paideuo application was queried on December 14, 2026. It exposes one active GPP program with 15 configured weeks, 229 scheduled workout occurrences (42 completed, 187 planned), and nutrition data. There are five completed pre-GPP workouts. See [observed app inventory](program-model-v2-data-inventory.md). Therefore **the first two weeks do not represent the full stored footprint**. This application-level inventory cannot prove that orphaned rows, deleted records, attachments or unsynced Android evidence do not exist. Database-level inventory, backup and parity checks remain mandatory. Any out-of-inventory rows must block destructive cutover.
 
 | Existing persisted source | Required V2 outcome | Evidence / cutover validation |
 |---|---|---|
