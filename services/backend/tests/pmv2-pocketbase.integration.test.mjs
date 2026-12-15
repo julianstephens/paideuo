@@ -298,12 +298,33 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     },ownerToken);
     assert.equal(nextPreview.data.ready,true,JSON.stringify(nextPreview.data));
     assert.equal(nextPreview.data.changes[0].before.plannedLocalDate,"2027-01-05");
+    // Competing confirmations must not both commit the same base revision.
+    const competingCommand={...command,toLocalDate:"2027-01-07"};
+    const competingPreview=await http("POST",de+"/revisions/preview",{
+      expectedRevision:stale.data.baseRevision,command:competingCommand,
+    },ownerToken);
+    assert.equal(competingPreview.data.ready,true,JSON.stringify(competingPreview.data));
+    const attempts=await Promise.all([
+      http("POST",de+"/revisions/confirm-draft",{
+        operationId:"race-a",expectedRevision:stale.data.baseRevision,
+        previewHash:nextPreview.data.previewHash,command:secondCommand,
+      },ownerToken),
+      http("POST",de+"/revisions/confirm-draft",{
+        operationId:"race-b",expectedRevision:stale.data.baseRevision,
+        previewHash:competingPreview.data.previewHash,command:competingCommand,
+      },ownerToken),
+    ]);
+    assert.deepEqual(attempts.map(x=>x.status).sort((a,b)=>a-b),[201,409]);
+    const winningDate=attempts[0].status===201?"2027-01-06":"2027-01-07";
+    const afterRace=await http("GET",de,undefined,ownerToken);
+    assert.equal(afterRace.data.contributions[0].planned_local_date,winningDate);
+    assert.equal(afterRace.data.revisions.length,3);
     const persisted=await http("GET",de,undefined,ownerToken);
     assert.equal(persisted.data.contributions[0].original_local_date,"2027-01-04");
-    assert.equal(persisted.data.contributions[0].planned_local_date,"2027-01-05");
+    assert.equal(persisted.data.contributions[0].planned_local_date,winningDate);
     assert.equal(persisted.data.contributions[0].prescription_snapshot.title,
       "Draft limit session");
-    assert.equal(persisted.data.revisions.length,2);
+    assert.equal(persisted.data.revisions.length,3);
 
     const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
     assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
