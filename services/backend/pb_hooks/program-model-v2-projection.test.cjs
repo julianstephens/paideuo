@@ -1,0 +1,94 @@
+/* oxlint-disable import/no-commonjs */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { projectSchedule, addCivilDays, daysBetween, weekday } = require("./program-model-v2-projection.cjs");
+
+const modelFor = (duration, count) => ({
+  modelVersion: 2, programKey: "winter-gpp",
+  cycles: [{ key: "main", kind: "micro", durationDays: duration }],
+  instances: Array.from({ length: count }, (_, k) => ({
+    key: "main:" + (k + 1), cycleKey: "main", ordinal: k + 1,
+    startRelativeDay: duration * k + 1, endRelativeDayExclusive: duration * (k + 1) + 1,
+  })),
+  tracks: [
+    { key: "main-climb", scopeCycleKey: "main", temporalBasis: "cycle_relative",
+      recurrence: { kind: "each_cycle_instance", dayIndices: [1, Math.min(4, duration)] } },
+    { key: "sat-mobility", temporalBasis: "calendar_relative",
+      recurrence: { kind: "weekly", weekdays: [6] } },
+  ],
+});
+const programFor = (endLocalDate, startLocalDate = "2027-01-01") => ({
+  key: "winter-gpp", startLocalDate, endLocalDate, timezone: "America/New_York",
+});
+const run = (duration, count, start = "2027-01-01") => {
+  const model = modelFor(duration, count);
+  const program = programFor(addCivilDays(start, duration * count - 1), start);
+  return projectSchedule({ program, model });
+};
+
+test("arbitrary cycle lengths drift without a seven-day weekday assumption", () => {
+  for (const duration of [5, 7, 9, 10, 14]) {
+    const plan = run(duration, 3);
+    const climbing = plan.occurrences.filter(x => x.trackKey === "main-climb");
+    assert.equal(climbing.length, 6);
+    assert.deepEqual(climbing.filter(x => x.relativeDayIndex === 1)
+      .map(x => x.plannedLocalDate), [0,1,2].map(x =>
+        addCivilDays("2027-01-01", duration * x)));
+    assert.equal(plan.conflicts.length, 0);
+  }
+});
+test("Saturday supplement stays calendar-fixed while nine-day climbing shifts", () => {
+  const plan = run(9, 3);
+  const supplement = plan.occurrences.filter(x => x.trackKey === "sat-mobility");
+  assert.deepEqual(supplement.map(x => x.plannedLocalDate),
+    ["2027-01-02", "2027-01-09", "2027-01-16", "2027-01-23"]);
+  assert.ok(plan.occurrences.some(x => x.trackKey === "main-climb" &&
+    x.plannedLocalDate === "2027-01-10"));
+  assert.ok(supplement.every(x => x.schedulingPolicy === "fixed"));
+});
+test("projection is pure, stable and does not auto-reschedule sequential tracks", () => {
+  const model = modelFor(9, 2);
+  model.tracks[0].schedulingPolicy = "sequential";
+  const copy = JSON.stringify(model);
+  const program = programFor("2027-01-18");
+  const first = projectSchedule({ program, model });
+  const second = projectSchedule({ program, model });
+  assert.deepEqual(first, second);
+  assert.equal(JSON.stringify(model), copy);
+  assert.ok(first.occurrences.filter(x => x.trackKey === "main-climb")
+    .every(x => x.originalLocalDate === x.plannedLocalDate &&
+      x.schedulingPolicy === "sequential" && x.status === "proposed"));
+});
+test("DST transitions and leap days use civil day arithmetic, not 24 local-hour instants", () => {
+  assert.equal(addCivilDays("2028-02-28", 1), "2028-02-29");
+  assert.equal(addCivilDays("2028-02-29", 1), "2028-03-01");
+  assert.equal(daysBetween("2028-02-28", "2028-03-01"), 2);
+  assert.equal(addCivilDays("2027-03-13", 2), "2027-03-15");
+  assert.equal(weekday("2027-03-13"), 6);
+  assert.equal(weekday("2027-03-14"), 7);
+});
+test("inherited and fixed-end track ranges resolve independently", () => {
+  const model = modelFor(9, 2);
+  model.tracks[1].range = { mode: "explicit", startLocalDate: "2027-01-01",
+    endLocalDate: "2027-01-09" };
+  const plan = projectSchedule({ program: programFor("2027-01-18"), model });
+  assert.deepEqual(plan.occurrences.filter(x => x.trackKey === "sat-mobility")
+    .map(x => x.plannedLocalDate), ["2027-01-02", "2027-01-09"]);
+});
+test("a dated exception omits an occurrence without shifting other tracks", () => {
+  const model = modelFor(9, 2);
+  model.tracks[1].exceptions = [{ kind: "omit", date: "2027-01-09" }];
+  const plan = projectSchedule({ program: programFor("2027-01-18"), model });
+  assert.deepEqual(plan.occurrences.filter(x => x.trackKey === "sat-mobility")
+    .map(x => x.plannedLocalDate), ["2027-01-02", "2027-01-16"]);
+});
+test("explicit out-of-range tracks and missing scoped instances emit conflicts", () => {
+  const model = modelFor(9, 1);
+  model.tracks[1].range = { mode: "explicit", startLocalDate: "2026-12-30" };
+  assert.ok(projectSchedule({ program: programFor("2027-01-09"), model })
+    .conflicts.some(c => c.code === "range_outside_program"));
+  model.tracks[1].range = { mode: "inherit" };
+  model.instances = [];
+  assert.ok(projectSchedule({ program: programFor("2027-01-09"), model })
+    .conflicts.some(c => c.code === "missing_scope_instance"));
+});
