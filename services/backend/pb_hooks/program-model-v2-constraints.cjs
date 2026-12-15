@@ -111,7 +111,13 @@ const evaluateScheduleConstraints = ({
       problems.push({ code, detail, severity });
     };
     if (range && (date < range.start || date > range.end)) add("outside_program_range");
-    if (protectedSet.has(date)) add("protected_rest");
+    if (o.activeRange && (date < o.activeRange.start || date > o.activeRange.end)) {
+      add("outside_track_active_range");
+    }
+    if (o.cycleRange && (date < o.cycleRange.start || date > o.cycleRange.end)) {
+      add("outside_cycle_instance");
+    }
+    if (protectedSet.has(date)) add("protected_rest", {}, "hard");
     if (rules.earliestLocalDate && date < rules.earliestLocalDate) add("before_earliest_date");
     if (rules.latestLocalDate && date > rules.latestLocalDate) add("after_latest_date");
     if (rules.allowedWeekdays && !rules.allowedWeekdays.includes(weekday(date))) {

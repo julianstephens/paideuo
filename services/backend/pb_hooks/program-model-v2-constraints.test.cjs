@@ -81,3 +81,20 @@ test("hybrid dates across leap day and year boundary remain civil", () => {
   assert.deepEqual(result.alternatives.leap,["2028-02-28","2028-02-29","2028-03-01"]);
   assert.deepEqual(result.alternatives.year,["2026-12-31","2027-01-01","2027-01-02"]);
 });
+
+test("hard protected rest stays hard even if track preference is soft", () => {
+  const result = evaluate([occurrence("rest", "2027-01-06")], {
+    climb: { hardness: "soft" },
+  }, ["2027-01-06"]);
+  assert.equal(result.conflicts[0].code, "protected_rest");
+  assert.equal(result.conflicts[0].severity, "hard");
+});
+test("hybrid alternatives never cross their cycle or explicit track range", () => {
+  const o = occurrence("end", "2027-01-09");
+  o.cycleRange = {start:"2027-01-01",end:"2027-01-09"};
+  o.activeRange = {start:"2027-01-02",end:"2027-01-09"};
+  const result = evaluate([o], { climb: {
+    hybridWindow: { earliestOffsetDays:-1, latestOffsetDays:2 },
+  } });
+  assert.deepEqual(result.alternatives.end, ["2027-01-08","2027-01-09"]);
+});

@@ -93,6 +93,11 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
         originalLocalDate: date, plannedLocalDate: date, timezone,
         schedulingPolicy: policy, policySource: resolved.source,
         temporalBasis: track.temporalBasis,
+        activeRange: { start: first, end: last },
+        ...(instance ? { cycleRange: {
+          start: addCivilDays(start, instance.startRelativeDay - 1),
+          end: addCivilDays(start, instance.endRelativeDayExclusive - 2),
+        } } : {}),
         status: "proposed",
       });
     };
