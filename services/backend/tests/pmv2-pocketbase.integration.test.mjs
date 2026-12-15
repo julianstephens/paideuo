@@ -194,7 +194,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       "V2 migration was not registered: " + JSON.stringify(appliedBefore));
     const rollback = spawnSync("pocketbase", [
       "migrate", "down", "1", "--dir=" + dir, "--migrationsDir=" + migrations,
-    ], { cwd: root, encoding: "utf8", timeout: 30000 });
+    ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));
     const appliedAfter = inspectHistory();
