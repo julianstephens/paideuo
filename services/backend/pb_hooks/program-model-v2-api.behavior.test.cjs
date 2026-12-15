@@ -109,6 +109,8 @@ test("initial V2 draft persists a nine-day cycle, protected rest, two prescripti
   assert.equal(loaded.data.tracks.length, 2);
   assert.equal(loaded.data.relative_days.find(d => d.day_index === 6).prescriptions.length, 2);
   assert.equal(loaded.data.relative_days.find(d => d.day_index === 3).protected_rest, true);
+  assert.ok(loaded.data.relative_days.every(d => d.program === programId),
+    "relative days must be program-scoped for authorized reads");
   assert.deepEqual(loaded.data.contributions[0].prescription_snapshot, { title: "Primary climbing" });
   assert.equal(loaded.data.revisions.length, 1);
   assert.equal(app.tables.get("paideuo_scheduled_sessions")[0], original);

@@ -118,7 +118,7 @@ const createDraft = (db, programId, owner, model, operationId, fingerprint) => {
   }
 
   for (const d of model.relativeDays ?? []) {
-    save(db, "relative_days", { owner, cycle: ids.cycles.get(d.cycleKey).id,
+    save(db, "relative_days", { ...common, cycle: ids.cycles.get(d.cycleKey).id,
       day_index: d.dayIndex, day_kind: d.kind,
       protected_rest: d.protectedRest ?? false,
       recovery_assignment: d.recoveryAssignment ?? null,
