@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "modelVersion": 2,
   "status": "contract-examples-not-engine-output",
   "timezone": "America/New_York",
@@ -38,7 +38,7 @@
       ]
     },
     {
-      "id": "legacy-7",
+      "id": "gpp-two-week-cutover",
       "cycle": {
         "kind": "micro",
         "durationDays": 7,
@@ -61,18 +61,31 @@
           }
         ]
       },
-      "legacy": {
-        "startWeekday": 1,
-        "slotWeekdays": [
-          2,
-          6
-        ],
-        "retainOriginalScheduledDates": true
-      },
       "assert": [
-        "v1WeekdayPlacementFaithful",
-        "scheduledSessionIdsPreserved"
-      ]
+        "weekdayPlacementFaithful",
+        "scheduledSessionIdsPreserved",
+        "historicalEvidencePreserved",
+        "unknownInventoryBlocksCutover"
+      ],
+      "migration": {
+        "kind": "one_time_v2_only",
+        "knownWeekCount": 2,
+        "verifyDatabaseInventory": true,
+        "unknownRecords": "block",
+        "weekdayAnchors": "calendar_relative",
+        "preserve": [
+          "sessionIds",
+          "plannedAndActualDates",
+          "prescriptionSnapshots",
+          "componentAndSetResults",
+          "measurements",
+          "heartRateLinks",
+          "revisionHistory"
+        ],
+        "requireBackup": true,
+        "requireDryRunDiff": true,
+        "retireV1AfterConsumerVerification": true
+      }
     },
     {
       "id": "rolling-9-plus-saturday",
@@ -226,7 +239,12 @@
           "dayIndex": 3,
           "protocolAssignment": {
             "kind": "reusable",
-            "protocolId": "mobility-25"
+            "protocolId": "mobility-25",
+            "preferredWindow": {
+              "startLocalTime": "19:00",
+              "endLocalTime": "19:30",
+              "constraintLevel": "soft"
+            }
           }
         },
         {
@@ -249,7 +267,9 @@
       "assert": [
         "separateRecoveryReview",
         "legacyFallbackOnNull",
-        "unknownIsNotNull"
+        "unknownIsNotNull",
+        "preferredWindowOptional",
+        "actualTimeSeparateFromReview"
       ]
     },
     {
@@ -264,6 +284,98 @@
         "civilDayArithmetic",
         "dstGapRejected",
         "dstFoldRequiresOffset"
+      ]
+    },
+    {
+      "id": "range-inheritance",
+      "program": {
+        "startLocalDate": "2027-01-01",
+        "endLocalDate": "2027-06-30"
+      },
+      "tracks": [
+        {
+          "id": "inherited",
+          "range": {
+            "inherit": "program"
+          },
+          "exceptions": [
+            "2027-02-06"
+          ]
+        },
+        {
+          "id": "explicit",
+          "range": {
+            "startLocalDate": "2027-02-01",
+            "endLocalDate": "2027-03-15"
+          }
+        }
+      ],
+      "assert": [
+        "parentExtensionOnlyChangesInheritedTracks",
+        "datedExceptionSuppressesOccurrence"
+      ]
+    },
+    {
+      "id": "dependency-scoped-revision",
+      "request": {
+        "kind": "reschedule",
+        "occurrenceId": "primary-4",
+        "days": 2,
+        "scope": "dependent_only"
+      },
+      "alternatives": [
+        "whole_cycle",
+        "whole_track"
+      ],
+      "assert": [
+        "explicitPreviewAndCommit",
+        "onlyDependentOccurrencesShift",
+        "independentSaturdayUnaffected"
+      ]
+    },
+    {
+      "id": "host-selection-and-capacity",
+      "manualHostOverride": "workout-a",
+      "selectorRule": "single-eligible-gym-host",
+      "standaloneFallback": false,
+      "capacity": [
+        {
+          "kind": "duration",
+          "level": "hard",
+          "minutes": 150
+        },
+        {
+          "kind": "preferredDuration",
+          "level": "soft",
+          "minutes": 90
+        },
+        {
+          "kind": "missingEstimate",
+          "level": "unknown"
+        }
+      ],
+      "assert": [
+        "manualHostWinsIfEligible",
+        "zeroOrMultipleHostsUnresolved",
+        "hardBlocks",
+        "softWarns",
+        "unknownUnverified"
+      ]
+    },
+    {
+      "id": "published-cycle-edit",
+      "change": {
+        "kind": "change_duration",
+        "fromDays": 9,
+        "toDays": 10,
+        "effectiveDate": "2027-02-20",
+        "proposalOnly": true
+      },
+      "assert": [
+        "preservePastCompleted",
+        "futureBoundaryDefault",
+        "explicitEffectiveDate",
+        "versionedPreviewCommit"
       ]
     }
   ]

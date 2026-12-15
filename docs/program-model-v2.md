@@ -1,8 +1,8 @@
 # Program Model V2 — domain and temporal contract
 
-**Status:** Proposed design contract for review · **Version:** 0.1.0 · **Issue:** [#124](https://github.com/julianstephens/paideuo/issues/124) · **Updated:** 2026-12-14
+**Status:** Proposed design contract for review · **Version:** 0.2.0 · **Issue:** [#124](https://github.com/julianstephens/paideuo/issues/124) · **Updated:** 2026-12-14
 
-This document defines V2 semantics; it does **not** claim that the schema, API, or scheduling engine implements them. Implementation belongs to #125–#136. V1 behavior remains authoritative until an explicit per-program V2 activation. References: [V1 program reference](program-reference.md), [workout reference](workout-reference.md), [analysis contracts](planning-analysis.md), [decisions](program-model-v2-decisions.md), and [canonical fixtures](examples/program-model-v2-fixtures.json).
+This document defines V2 semantics; it does **not** claim that the schema, API, or scheduling engine implements them. Implementation belongs to #125–#136. The target runtime is V2-only after a one-time, verified migration of the existing GPP history. No permanent V1 compatibility layer is planned. References: [V1 program reference](program-reference.md), [workout reference](workout-reference.md), [analysis contracts](planning-analysis.md), [decisions](program-model-v2-decisions.md), and [canonical fixtures](examples/program-model-v2-fixtures.json).
 
 ## 1. Non-negotiable boundaries
 
@@ -33,7 +33,7 @@ This document defines V2 semantics; it does **not** claim that the schema, API, 
 | Recovery assignment | \`recoveryAssignmentId\`, restDayOccurrenceId, protocolDefinitionId? or oneOffSnapshot, recurrence/override | Optional. No protocol preserves legacy rest display. Execution and recovery review are separate evidence. |
 | Objective phase | \`objectivePhaseId\`, typed quality, priority, applicable interval, metrics | Multiple objectives can overlap. Attribution through contributions, not duplication of sessions; #132 owns evaluator integration. |
 
-The names above are **logical entities**, not a mandate for one database collection per row. #125 selects physical tables/collections, indexes and backfill strategy.
+The names above are **logical entities**, not a mandate for one database collection per row. #125 selects physical PocketBase collections and indexes. Use dedicated collections for independent identities, ownership, lifecycles and queries; use validated, versioned structured JSON for recurrence, policies, constraints and prescription details. Enforce owner identity and reference validation server-side.
 
 ### Logical ERD (cardinalities)
 
@@ -57,7 +57,7 @@ erDiagram
   SCHEDULED_SESSION ||--o{ REVISION : revised_by
 \`\`\`
 
-The ERD expresses logical relationships only: an occurrence may remain uncomposed or unresolved as a proposal, and a legacy scheduled session may have one source prescription but no V2 composition record. An implementation **must not** require an executable session for a protected rest day. Many-to-many contribution-to-composition over time is permitted only through versioned historical revisions, never simultaneously active double publication of one occurrence.
+The ERD expresses logical relationships only: an occurrence may remain uncomposed or unresolved as a proposal, and a migrated scheduled session may have one source prescription represented by a single V2 contribution. An implementation **must not** require an executable session for a protected rest day. Many-to-many contribution-to-composition over time is permitted only through versioned historical revisions, never simultaneously active double publication of one occurrence.
 
 ## 3. Temporal model
 
@@ -73,6 +73,8 @@ Cycle boundaries are half-open; a child starting at the parent's final exclusive
 
 ## 4. Policy inheritance, boundary, and constraints
 
+Track active dates inherit the program or enclosing cycle range unless explicitly overridden; independent calendar-relative tracks may have optional dated start/end and exceptions. A parent boundary change updates only inherited track boundaries, never explicitly fixed ones.
+
 Effective scheduling policy resolves **program → enclosing cycle instances outer-to-inner → track → occurrence**. A missing override inherits; final fallback is \`fixed\`. Overrides are explicit and persisted for review. A track anchored to an independent calendar recurrence has no required cycle-ancestor override. Valid policies:
 
 | Scheduling policy | Meaning | On missed/unexecuted planned date |
@@ -83,11 +85,11 @@ Effective scheduling policy resolves **program → enclosing cycle instances out
 
 Boundary policies: \`fixed\` forbids changing a published cycle endpoint without an explicit structural revision; \`elastic\` permits an *approved* endpoint change; \`bounded_elastic\` permits an *approved* change within declared min/max, rejecting out-of-range proposals. None of these policies authorizes automatic shifts, and changing a boundary never rewrites past evidence.
 
-Typed constraints (v0.1): \`earliestLocalDate\`, \`latestLocalDate\`, \`minRecoveryHours\`, \`maxSeparationDays\`, \`orderedAfterOccurrenceId\`, \`allowedWeekdays\`, \`fixedPlacement\`, \`protectedRest\`, \`equipmentTags\`, \`durationBudgetMinutes\`, \`hostSelection\`, \`capacityHardness\`. Hard failures block publication; preferences can be explicitly accepted with warnings. Conflicting overrides or multiple candidate hosts are reported rather than guessed.
+Typed constraints (v0.2): \`earliestLocalDate\`, \`latestLocalDate\`, \`minRecoveryHours\`, \`maxSeparationDays\`, \`orderedAfterOccurrenceId\`, \`allowedWeekdays\`, \`fixedPlacement\`, \`protectedRest\`, \`equipmentTags\`, \`durationBudgetMinutes\`, \`hostSelection\`, \`capacityHardness\`. Hard failures block publication; preferences can be explicitly accepted with warnings, and unknown capacity must remain unverified rather than implicitly valid. Optional contributions can only be removed or moved by explicit revision. Conflicting overrides or multiple candidate hosts are reported rather than guessed.
 
 ### Mixed rhythms and session composition
 
-Example: a 9-day climbing microcycle repeats from Monday February 1, 2027. A separate calendar-relative supplemental track recurs every Saturday (strength + mobility) with fixed-time placement and a preferred 150-minute gym window. The microcycle's Saturday content changes each week, but supplemental contributions keep their original Saturday recurrence identity. A composition rule attaches supplemental contributions to the **explicitly selected Saturday host**, checks total planned duration/ordering, and returns a conflict if the host is absent, duplicated, protected as rest, or over capacity. **Never merge merely because contributions share a date.** Missing host has explicit options: choose host, publish separate eligible session, choose another date where allowed, or leave unresolved. #134 defines availability; #135 implements composition.
+Example: a 9-day climbing microcycle repeats from Monday February 1, 2027. A separate calendar-relative supplemental track recurs every Saturday (strength + mobility) with fixed-time placement and a preferred 150-minute gym window. The microcycle's Saturday content changes each week, but supplemental contributions keep their original Saturday recurrence identity. A composition rule uses a validated manual occurrence-level host selection first, then a configured host selector; it attaches supplemental contributions to a **uniquely eligible Saturday host**, checks total planned duration/ordering, and returns a conflict if the host is absent, duplicated, protected as rest, or over capacity. **Never merge merely because contributions share a date.** Missing or multiple eligible hosts leave composition unresolved. Explicit options include choose a host, publish a standalone session only if configured, choose another date where allowed, or leave unresolved. #134 defines availability; #135 implements composition.
 
 A cycle-relative **undulating** track can vary prescription content by recurrence ordinal or phase (e.g. intensity distribution) while remaining cycle-relative. A calendar-relative track can also undulate across successive Saturdays. Variation does not imply changing the track's temporal basis.
 
@@ -101,14 +103,16 @@ A cycle-relative **undulating** track can vary prescription content by recurrenc
 | Explicit skip | Status becomes skipped with reason/time; future projections unchanged; later restore may be permitted via audited revision. |
 | Past scheduled date | Published past occurrence protected from automatic rewrite; any correction is separately audited and cannot erase actual evidence. |
 | Completed workout | Protect execution/results, measurements, heart rate, component outcomes and original prescription snapshot; future plan changes cannot mutate it. |
-| Manual move | Preserve originalPlannedDate and current planned date; retain manual flag and program-projected date separately, as in V1; later regeneration must not overwrite manual choice. |
+| Manual move | Preserve originalPlannedDate and current planned date; retain manual flag and program-projected date separately; later regeneration must not overwrite manual choice. Dependency-scoped changes are proposed by default; whole-cycle/track shifts require a separate selected scope. |
 | Manually edited prescription | Retain session-level snapshot; changes to upstream template/track require explicit review and cannot silently overwrite. |
 | Deleted occurrence | Soft-deleted/tombstoned stable source identity reserves occurrence; regeneration cannot recreate it. Explicit restore is an audited operation with eligibility checks. |
-| Protected rest | Rest is an intentional day type/constraint, not a missing workout. Recovery protocol may be assigned, executed and reviewed independently. |
+| Protected rest | Rest is an intentional day type/constraint, not a missing workout. Recovery protocol may be assigned to the date with an optional preferred local time/window (soft unless explicitly hard), executed with actual timestamps, and reviewed independently. |
 | Multiple sessions/day | Distinct stable scheduled session identities; shared date does not entail merging. |
 | Concurrent programs | Owner/timezone capacity and recovery collisions surfaced across programs; never resolve by picking one program silently. |
 | Cross-year, leap day, DST | IANA-zone civil day/date arithmetic; actual instants tracked separately. DST gap and fold require explicit validation. |
 | Mixed revision | Changes to one track cannot move unrelated tracks, remove completed contributions, or double-count a composed session. |
+
+**Published structural edits** (#127/#128) create a versioned cycle-definition proposal and require an explicit effective date. Default to a future cycle boundary; an earlier effective date is allowed only if no protected historical/completed evidence changes. Preview affected cycle instances, track compositions and future sessions; commit atomically with original snapshot lineage intact.
 
 **Reschedule transaction** (#127): accept typed intent (move/postpone/skip/insert/extend/shorten), scope and expected source revision → generate dated/composition diff → validate constraints, overlaps and historical protection → return blocked/warnings/affected IDs → require explicit selected changes + operationId → revalidate and atomically commit → save immutable before/after and receipt. An undo creates a new revision. A stale preview or reused operationId with mismatched payload is rejected.
 
@@ -146,42 +150,41 @@ A cycle-relative **undulating** track can vary prescription content by recurrenc
 
 The date values above illustrate identity and date divergence; actual projection dates must be generated from a single canonical engine. See the machine-readable fixtures for invariant scenarios, not expected schedule engine outputs.
 
-## 7. V1 → V2 mapping and migration safety
+## 7. One-time migration and V2-only cutover
 
-| Current V1 source | Logical V2 destination | Compatibility / protection |
+**Inventory constraint:** the owner has identified only the first two weeks of the GPP program as existing material to migrate. This is an assumption to **verify against the actual database**, not permission to discard unexpected data. The implementation must halt and report any records outside the approved inventory rather than silently deleting them.
+
+| Existing persisted source | Required V2 outcome | Evidence / cutover validation |
 |---|---|---|
-| \`paideuo_programs\` | Program (modelVersion=1 until explicit activation) | Owner, lifecycle and timezone preserved; existing endpoints remain V1-compatible. |
-| \`paideuo_blocks.duration_weeks\` and block order | Mesocycle/cycle definition with \`durationDays=7*durationWeeks\` | Preserve week names and recovery flags as provenance; conversion does **not** imply Monday in new models. |
-| \`paideuo_program_weeks.position\` | Relative-day ranges 1–7 per legacy week | Retain week IDs for reviews and deep links; no loss of positions or type. |
-| \`paideuo_session_slots.weekday\` | Calendar-relative legacy anchor or cycle-relative 7-day rule **chosen explicitly** | For faithful V1 backfill, preserve original weekday placement and original Monday-anchored dates. Do not reclassify a weekday slot as floating. |
-| \`paideuo_session_prescriptions\` | Versioned prescription definitions/rules | Preserve source IDs, templates, optionality, fields and components. |
-| \`paideuo_program_schedules\` | Published schedule state + projection revision | Keep timezone, start, state, source revision and published session linkage. |
-| \`paideuo_scheduled_sessions\` | Executable session + one legacy source contribution | Keep same row ID, \`source_prescription_id\`, \`source_attribution\`, \`original_date\`, \`program_date\`, \`scheduled_date\`, manual flags, skipped/deleted status, prescription_snapshot and completion/results. |
-| Schedule revision receipts | Idempotent V2 revision receipts | Keep historical receipts untouched; never reuse an operation ID across incompatible V1/V2 payloads. |
-| Weekly reviews / metrics | Cycle-aware views plus legacy week key | Existing reviews remain addressable; no historical synthetic cycle attribution without explicit evidence. |
-| Nutrition program/week/weekday/date targets | V2 resolver with explicit precedence and origin | Do not reinterpret historic consumption/target values; unresolved collisions explicit (#133). |
-| V1 import/MCP payloads | Versioned V1 adapters / V2 contracts | Version negotiated explicitly. No surprise change to existing import/external IDs (#131). |
-| Android cached schedule / offline logs | Concrete dated session contract with optional V2 provenance | Stable session/result IDs; version-gated new fields; already logged sessions survive reschedule and recomposition. |
+| Programs, blocks, week definitions | V2 program + appropriate cycles and relative days | Preserve training intent, order, week metadata, rest constraints and IDs/traceable mapping. |
+| Weekday-based GPP slots and prescriptions | Calendar-relative weekly anchored tracks plus V2 prescription versions | Preserve exact known dates, weekdays, components and optionality; no implicit floating conversion. |
+| Existing published sessions | V2 scheduled sessions and contribution provenance | Preserve stable session identities, original/program/current scheduled dates, snapshots, manual edits/moves, skip/deletion flags. |
+| Executed workouts and results | Existing execution IDs and V2-attributed evidence | Verify all set/component results, duration, RPE, measurements, HR linkage, actual timestamps and notes survive. |
+| Historical revisions and reviews | Historical evidence retained with original source IDs | Do not recalculate results or invent missing historical cycle/day attribution. |
+| Nutrition, imports and offline Android records | V2 consumer contracts | Inventory and reconcile existing data; switch web, Android, import and MCP together or behind a bounded cutover gate, not a perpetual V1 adapter. |
 
-**Backfill principle:** V1 scheduled dates and executable records are facts; construct a V2-compatible read projection rather than regenerate and replace them. V1 templates may map to an explicit seven-day cycle plus calendar-relative weekday anchors. Never promise that migration preserves every alternative recurrence interpretation: ambiguous mappings are flagged for user confirmation, not guessed.
+**Cutover algorithm (#125/#131):** (1) verify data inventory including orphaned/offline records; (2) back up all existing database records and attachments; (3) dry-run a deterministic one-time conversion into V2 entities with old→new ID map; (4) compare planned dates, component snapshots, counts, source linkage and historical results field by field; (5) stop on unknown records, conflicts or unmatched evidence; (6) execute transactionally (or provide a recoverable staged commit where transactions cannot span attachments); (7) verify after cutover on backend, web, Android, import and MCP; (8) retire V1 authoring/scheduling paths only after the V2 consumers are live. Rollback restores the backup and never deletes or fabricates completed training evidence.
 
 ### Staged release gates
 
-1. **#124 specification:** review contract, decision record, ERD and fixtures; no runtime behavior change.
-2. **#125 additive persistence:** introduce V2 typed records, backfill dry-run reports, owner/identity constraints and V1 read compatibility; V1 remains the default.
-3. **#126/#134/#135 scheduling foundation:** deterministic projections, capacity and composition tests; compare against V1 golden schedules for existing programs without mutating them.
-4. **#127 safe revisions:** atomic preview/commit, stale protection, receipts, tombstone preservation and concurrent-track integration tests.
-5. **#128/#129 web authoring and views:** enable V2 draft editing behind a capability flag; publish only after schedule and Android integration are verified.
-6. **#131 Android/import/MCP gate:** versioned contract, offline synchronization and rollback/disable path prior to general publication.
-7. **#130/#133/#132 analysis/nutrition/advanced goals:** migrate projections and aggregation without reconstructing invented historical evidence.
-
-Rollback disables new V2 publication while retaining stored V2 drafts, session IDs, history and completed evidence. Never downgrade a published V2 program into a silently lossy V1 model.
+1. **#124 domain approval:** versioned specification, ERD, accepted design choices and fixtures; no runtime behavior changed.
+2. **#125 migration and persistence:** V2 entities, validation, GPP inventory, backup, dry-run, parity assertions and gated one-time cutover. Do not maintain V1 as a supported post-cutover program mode.
+3. **#126/#134/#135 scheduling foundation:** implement deterministic track projections, availability and composition and compare the GPP golden dates and identities with migration results.
+4. **#127 safe revision mechanism:** versioned structural edits, dependency-scoped moves, optimistic locking, idempotent receipts and history protection.
+5. **#128/#129 web authoring and views:** enable published V2 programs only when the scheduling and migration gates pass.
+6. **#131 Android/import/MCP cutover:** validate versioned V2 contracts, offline records and non-lossy rollback before decommissioning V1 paths.
+7. **#130/#133/#132 analytics/nutrition/objectives:** build cycle-aware attribution without fabricated history.
 
 ## 8. Acceptance fixtures and tests
 
 Canonical cases are in [\`examples/program-model-v2-fixtures.json\`](examples/program-model-v2-fixtures.json): 5-, 7-, 9-, 10- and 14-day cycles; tapering macrocycle; multi-objective overlap; fixed Saturday supplemental overlay; late sequential day; hybrid windows and protected-rest collision; one-off/reusable/unassigned recovery; leap/DST dates. These are **contract examples**, not tests of an unimplemented engine.
 
-Implementation tests must assert stable IDs across re-projection, no duplicate contribution publication, 1-based day-index bounds, containment and time-zone validity; blocked conflict previews; explicit idempotent commits; V1 schedule equality before opt-in; Android offline evidence reconciliation; no fabricated adherence or recovered history. #125–#131 own executable test suites; documentation-only #124 cannot legitimately claim those tests pass.
+Implementation tests must assert stable IDs across re-projection, no duplicate contribution publication, 1-based day-index bounds, containment and time-zone validity; blocked conflict previews; explicit idempotent commits; GPP historical schedule and result parity before cutover; Android offline evidence reconciliation; no fabricated adherence or recovered history. #125–#131 own executable test suites; documentation-only #124 cannot legitimately claim those tests pass.
+
+
+### Policy clarification (accepted in #124)
+
+Sequential revision previews use dependent-occurrence propagation as their **default**, not a whole-cycle shift. Whole-cycle and whole-track shifts remain explicit alternatives. Any impact on independently calendar-anchored tracks requires their explicit inclusion. Published cycle edits use versioned proposals and explicit effective dates rather than mutating a live cycle definition in place. Recovery protocol preferred times are soft by default and do not reclassify rest-day activity as training.
 
 ## 9. Explicit non-goals
 
