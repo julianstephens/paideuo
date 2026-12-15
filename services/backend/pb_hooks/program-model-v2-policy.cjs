@@ -97,8 +97,22 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
     throw new Error("All projected occurrences need valid civil dates");
   }
   dates.set(target.identity, move.toLocalDate);
-  const proposals = [];
+  const changes = new Map();
   const conflicts = [];
+  // A successor moved too early cannot be fixed by changing its predecessor
+  // without additional explicit intent. Report the incoming-edge violation.
+  for (const [before, outgoing] of edges) {
+    for (const edge of outgoing) {
+      if (edge.after !== target.identity) continue;
+      const earliest = addDays(dates.get(before), edge.separation);
+      if (move.toLocalDate < earliest) {
+        conflicts.push({
+          code: "dependency_predecessor_conflict", before, after: target.identity,
+          earliestLocalDate: earliest,
+        });
+      }
+    }
+  }
   const queue = [target.identity];
   while (queue.length) {
     const id = queue.shift();
@@ -115,9 +129,11 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
       }
       const fromLocalDate = dates.get(edge.after);
       dates.set(edge.after, earliest);
-      proposals.push({
+      const previous = changes.get(edge.after);
+      changes.set(edge.after, {
         identity: edge.after, trackKey: dependent.trackKey,
-        fromLocalDate, toLocalDate: earliest, cause: id,
+        fromLocalDate: previous?.fromLocalDate ?? fromLocalDate,
+        toLocalDate: earliest, cause: id,
       });
       queue.push(edge.after);
     }
@@ -141,7 +157,7 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
   return {
     requested: { identity: target.identity,
       fromLocalDate: target.plannedLocalDate, toLocalDate: move.toLocalDate },
-    proposals, conflicts,
+    proposals: [...changes.values()], conflicts,
   };
 };
 module.exports = { resolveEffectivePolicy, assessSequentialMove };

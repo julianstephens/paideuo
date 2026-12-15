@@ -92,3 +92,31 @@ test("cycles and dangling explicit dependencies fail closed", () => {
   assert.throws(() => assessSequentialMove({ ...base, dependencies:
     [{ before: "missing", after: "day7" }] }), /missing/);
 });
+
+test("moving an explicitly constrained successor too early reports predecessor violation", () => {
+  const result = assessSequentialMove({
+    occurrences: sessions(), move: { identity: "day7", toLocalDate: "2027-01-05" },
+    dependencies: [{ before: "day4", after: "day7", minSeparationDays: 3 }],
+  });
+  assert.deepEqual(result.proposals, []);
+  assert.ok(result.conflicts.some(c =>
+    c.code === "dependency_predecessor_conflict" && c.earliestLocalDate === "2027-01-07"));
+});
+test("diamond dependency has one final move per occurrence, not intermediate duplicates", () => {
+  const occurrences = [
+    ...sessions(),
+    { identity: "extra", trackKey: "climb", schedulingPolicy: "sequential",
+      originalLocalDate: "2027-01-08", plannedLocalDate: "2027-01-08" },
+  ];
+  const result = assessSequentialMove({
+    occurrences, move: { identity: "day1", toLocalDate: "2027-01-05" },
+    dependencies: [
+      { before: "day1", after: "day4", minSeparationDays: 1 },
+      { before: "day1", after: "day7", minSeparationDays: 1 },
+      { before: "day4", after: "extra", minSeparationDays: 1 },
+      { before: "day7", after: "extra", minSeparationDays: 3 },
+    ],
+  });
+  assert.equal(result.proposals.filter(x => x.identity === "extra").length, 1);
+  assert.equal(result.proposals.find(x => x.identity === "extra").toLocalDate, "2027-01-10");
+});
