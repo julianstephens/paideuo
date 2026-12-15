@@ -62,7 +62,7 @@ const snapshot = (db, programId, owner) => {
       }[kind];
       for (const field of fields) obj[field] = record.get(field);
       const jsonFields = {
-        cycles: ["boundary_options", "objectives"],
+        cycles: ["boundary_options", "objectives", "policy_overrides"],
         relative_days: ["recovery_assignment", "prescriptions"],
         tracks: ["recurrence", "prescription_rules", "policy_overrides",
           "composition_rule", "exceptions"],
@@ -88,6 +88,7 @@ const createDraft = (db, programId, owner, model, operationId, fingerprint) => {
       duration_days: c.durationDays, start_offset_days: c.startOffsetDays ?? 0,
       boundary_policy: c.boundaryPolicy ?? "fixed",
       boundary_options: c.boundaryOptions ?? {}, objectives: c.objectives ?? [],
+      policy_overrides: c.schedulingPolicy == null ? {} : { schedulingPolicy: c.schedulingPolicy },
       revision: c.revision ?? 1,
     });
     ids.cycles.set(c.key, r);
@@ -137,7 +138,7 @@ const createDraft = (db, programId, owner, model, operationId, fingerprint) => {
       priority: t.priority ?? 0,
       recurrence: t.recurrence,
       prescription_rules: t.prescriptionRules ?? [],
-      policy_overrides: { schedulingPolicy: t.schedulingPolicy ?? "fixed" },
+      policy_overrides: t.schedulingPolicy == null ? {} : { schedulingPolicy: t.schedulingPolicy },
       composition_rule: t.compositionRule ?? {},
       exceptions: t.exceptions ?? [], revision: t.revision ?? 1,
     });

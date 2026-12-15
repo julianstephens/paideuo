@@ -86,6 +86,7 @@ const validateModelGraph = (model) => {
     check(natural(cycle.durationDays), "cycle duration must be positive integer");
     check(nonnegative(cycle.startOffsetDays ?? 0), "invalid startOffsetDays");
     check(BOUNDARY.has(cycle.boundaryPolicy ?? "fixed"), "invalid boundary policy");
+    check(POLICY.has(cycle.schedulingPolicy ?? "fixed"), "invalid cycle scheduling policy");
     check(natural(cycle.revision ?? 1), "invalid cycle revision");
     if (cycle.parentKey != null) {
       const parent = byCycle.get(cycle.parentKey);

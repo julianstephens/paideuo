@@ -186,3 +186,21 @@ test("read-only V2 preview hydrates owned records and leaves completed sessions 
   assert.throws(() => preview({ ...event, auth: { id: "otherowner12345" } }),
     e => e.status === 404);
 });
+
+test("cycle policy and explicit track fixed override survive draft persistence", () => {
+  const { app } = setup();
+  const model = graph();
+  model.cycles[0].schedulingPolicy = "sequential";
+  model.tracks[1].schedulingPolicy = "fixed";
+  draft(makeEvent(app, undefined, model));
+  const source = read(makeEvent(app)).data;
+  assert.deepEqual(source.cycles[0].policy_overrides, { schedulingPolicy: "sequential" });
+  assert.deepEqual(source.tracks.find(t => t.track_key === "sat").policy_overrides,
+    { schedulingPolicy: "fixed" });
+  assert.deepEqual(source.tracks.find(t => t.track_key === "primary").policy_overrides, {});
+  const { hydrateV2Graph } = require("./program-model-v2-hydrate.cjs");
+  const restored = hydrateV2Graph(source, programId);
+  assert.equal(restored.cycles[0].schedulingPolicy, "sequential");
+  assert.equal(restored.tracks.find(t => t.key === "primary").schedulingPolicy, undefined);
+  assert.equal(restored.tracks.find(t => t.key === "sat").schedulingPolicy, "fixed");
+});
