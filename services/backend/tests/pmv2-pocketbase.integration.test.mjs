@@ -272,9 +272,10 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(approved.data.ready,true,JSON.stringify(approved.data));
     const confirmation={operationId:"confirm-once",expectedRevision:token,
       previewHash:approved.data.previewHash,command};
-    assert.equal((await http("POST",de+"/revisions/confirm-draft",{
+    const rejectedHash=await http("POST",de+"/revisions/confirm-draft",{
       ...confirmation,previewHash:"0".repeat(64),
-    },ownerToken)).status,409);
+    },ownerToken);
+    assert.equal(rejectedHash.status,409,JSON.stringify(rejectedHash.data));
     const committed=await http("POST",de+"/revisions/confirm-draft",confirmation,ownerToken);
     assert.equal(committed.status,201,JSON.stringify(committed.data));
     assert.equal(committed.data.plannedLocalDate,"2027-01-05");
