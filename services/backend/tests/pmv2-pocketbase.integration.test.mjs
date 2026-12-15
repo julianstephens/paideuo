@@ -174,6 +174,24 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     }, ownerToken)).status, 409);
     assert.equal((await http("GET", endpoint + "/anchor", undefined, otherToken)).status, 404);
     assert.equal((await http("POST", endpoint + "/anchor", anchorInput, otherToken)).status, 404);
+    const revisionStart=await http("POST", endpoint + "/revisions/preview", {}, ownerToken);
+    assert.equal(revisionStart.status,200,JSON.stringify(revisionStart.data));
+    assert.equal(revisionStart.data.ready,false);
+    assert.equal(revisionStart.data.commitEnabled,false);
+    assert.equal(revisionStart.data.conflicts[0].code,"expected_revision_required");
+    const revisionRead=await http("POST", endpoint + "/revisions/preview", {
+      expectedRevision:revisionStart.data.baseRevision,
+      command:{kind:"move",contributionIdentity:"primary:climb:1",
+        toLocalDate:"2027-01-07"},
+    },ownerToken);
+    assert.equal(revisionRead.status,200,JSON.stringify(revisionRead.data));
+    assert.equal(revisionRead.data.commitEnabled,false);
+    assert.equal(revisionRead.data.ready,false,
+      "Unattributed source slots must not be silently accepted as safe revision evidence");
+    assert.equal((await http("POST",endpoint+"/revisions/preview",{},otherToken)).status,404);
+    assert.equal((await http("POST",endpoint+"/revisions/preview",{
+      expectedRevision:revisionStart.data.baseRevision,evidence:[],
+    },ownerToken)).status,400);
     const anchoredPreview = await http("POST", endpoint + "/preview", {}, ownerToken);
     assert.equal(anchoredPreview.status, 200,
       "Server-anchored projection failed: " + JSON.stringify(anchoredPreview.data));

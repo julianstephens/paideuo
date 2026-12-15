@@ -44,7 +44,8 @@ const snapshot = (db, programId, owner) => {
       continue;
     }
     result[kind] = rows(db, kind, programId, owner).map((record) => {
-      const obj = { id: record.id, program: record.getString("program") };
+      const obj = { id: record.id, program: record.getString("program"),
+        updated: record.getString("updated") };
       const fields = {
         cycles: ["key", "kind", "position", "duration_days", "start_offset_days",
           "boundary_policy", "parent", "revision"],
@@ -287,4 +288,4 @@ const preview = (event) => {
 };
 
 // oxlint-disable-next-line import/no-commonjs
-module.exports = { read, draft, preview };
+module.exports = { read, draft, preview, snapshot };

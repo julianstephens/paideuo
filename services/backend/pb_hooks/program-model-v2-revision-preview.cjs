@@ -103,6 +103,14 @@ const previewRevision=({projection,command,evidence,expectedRevision,currentRevi
     occurrenceId:base.occurrenceId,kind:command.kind,
     before:{plannedLocalDate:base.plannedLocalDate,state:record.state},
     after};
+  const other=projection.prescriptionContributions.filter(x=>x.identity!==base.identity);
+  if(command.kind==="skip") {
+    for(const dependent of other){
+      if((dependent.dependencies??[]).some(d=>d.beforeContributionIdentity===base.identity))
+        hard("dependent_requires_resolution_on_skip",
+          {dependentIdentity:dependent.identity});
+    }
+  }
   if(targetDate!=null) {
     const newPlacement={...base,plannedLocalDate:targetDate};
     const constraints={...base.constraints,dependencies:base.dependencies};
@@ -117,9 +125,15 @@ const previewRevision=({projection,command,evidence,expectedRevision,currentRevi
       code:"constraint_unverified",originalCode:c.code})));
     if(candidate.warnings.length)hard("constraint_warning_requires_confirmation",
       {warnings:candidate.warnings});
-    // Contribution-scope movement is NOT a license to rewrite a composed
-    // workout or other contributions at the same date.
-    const other=projection.prescriptionContributions.filter(x=>x.identity!==base.identity);
+    // Co-dated independent contributions require a host/standalone check
+    // under #135; a calendar collision is not automatic composition.
+    // This blocks confirmation until that domain is integrated.
+    for(const peer of other){
+      if(peer.plannedLocalDate===targetDate)
+        hard("co_dated_contributions_require_composition_review",
+          {otherContributionIdentity:peer.identity});
+    }
+    // Contribution-scope movement never implicitly shifts dependents.
     for(const dependent of other){
       for(const dependency of dependent.dependencies??[]){
         if(dependency.beforeContributionIdentity!==base.identity)continue;

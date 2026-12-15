@@ -107,3 +107,25 @@ test("unverified capacity, orphaned attribution or warnings block change",()=>{
   p.unknown=[];p.conflicts=[{code:"protected_rest"}];
   assert.ok(invoke({projection:p}).conflicts.some(c=>c.code==="baseline_projection_conflicts"));
 });
+
+test("moving onto independent Saturday requires host review, not auto-composition",()=>{
+  const r=invoke({command:{kind:"move",contributionIdentity:first.identity,
+    toLocalDate:"2027-01-09"}});
+  assert.equal(r.ready,false);
+  assert.ok(r.conflicts.some(c=>
+    c.code==="co_dated_contributions_require_composition_review" &&
+    c.otherContributionIdentity===saturday.identity));
+  assert.deepEqual(r.changes.map(c=>c.identity),[first.identity]);
+});
+test("skipping a predecessor explicitly blocks unresolved dependent contributions",()=>{
+  const p=projection();
+  p.prescriptionContributions[1].dependencies=[{
+    beforeContributionIdentity:first.identity,minSeparationDays:3,
+  }];
+  const r=invoke({projection:p,command:{
+    kind:"skip",contributionIdentity:first.identity,
+  }});
+  assert.equal(r.ready,false);
+  assert.ok(r.conflicts.some(c=>c.code==="dependent_requires_resolution_on_skip" &&
+    c.dependentIdentity===saturday.identity));
+});
