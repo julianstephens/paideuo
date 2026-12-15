@@ -363,3 +363,15 @@ test("schedule anchor enforces model timezone, complete cycle horizon and civil 
   assert.equal(app.tables.get("paideuo_v2_schedule_anchors")?.length ?? 0, 0);
   assert.equal(request(good)().status,201);
 });
+
+test("initial anchor refuses to backfill a published or composed V2 state",()=>{
+  const {app}=setup();draft(makeEvent(app,undefined,graph()));
+  const originalContribution=app.tables.get("paideuo_v2_contributions")[0];
+  originalContribution.set("state","published");
+  const event=makeEvent(app);
+  event.requestInfo=()=>({body:{operationId:"anchor",startLocalDate:"2027-01-01",
+    endLocalDate:"2027-01-09",timezone:"America/New_York"}});
+  assert.throws(()=>createAnchor(event),e=>e.status===409 &&
+    /audited anchor reconciliation/.test(e.message));
+  assert.equal(app.tables.get("paideuo_v2_schedule_anchors")?.length??0,0);
+});

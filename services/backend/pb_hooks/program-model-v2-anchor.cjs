@@ -73,6 +73,16 @@ const create=(event)=>{
     // A persisted source model is authoritative for the draft timezone.
     const initial=revisions.find(r=>r.getString("kind")==="structure_edit");
     if(!initial)throw new BadRequestError("Create a V2 draft before establishing its schedule anchor.");
+    if(revisions.length!==1){
+      throw new ApiError(409,"Existing V2 revisions need an audited anchor reconciliation.");
+    }
+    const contributions=find(tx,"paideuo_v2_contributions",
+      "program = {:programId} && owner = {:owner}",{programId,owner});
+    const compositions=find(tx,"paideuo_v2_compositions",
+      "program = {:programId} && owner = {:owner}",{programId,owner});
+    if(contributions.some(c=>c.getString("state")!=="draft")||compositions.length){
+      throw new ApiError(409,"Published or composed V2 work needs audited anchor reconciliation.");
+    }
     const state=JSON.parse(initial.getString("after_state")||"null");
     const sourceModel=state?.sourceModel;
     if(!sourceModel||sourceModel.programKey!==programId||
