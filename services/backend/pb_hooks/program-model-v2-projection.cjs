@@ -87,7 +87,10 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
         ":" + (instance ? instance.ordinal : date);
       if (seen.has(identity)) return;
       seen.add(identity);
-      const recurrenceOrdinal = instance?.ordinal ?? (daysBetween(start, date) + 1);
+      const recurrenceOrdinal = instance?.ordinal ??
+        (track.temporalBasis === "calendar_relative"
+          ? Math.floor(daysBetween(start, date) / 7) + 1
+          : track.recurrence.dates.slice().sort().indexOf(date) + 1);
       occurrences.push({
         identity, trackKey: track.key, sourceRuleKey, recurrenceOrdinal,
         cycleInstanceKey: instance?.key ?? null, relativeDayIndex: dayIndex ?? null,
@@ -157,7 +160,7 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
       ...c, originalLocalDate: parent.originalLocalDate,
       plannedLocalDate: parent.plannedLocalDate,
       timezone: parent.timezone,
-      schedulingPolicy: parent.schedulingPolicy,
+      schedulingPolicy: c.schedulingPolicy,
       activeRange: parent.activeRange, cycleRange: parent.cycleRange,
     };
   });

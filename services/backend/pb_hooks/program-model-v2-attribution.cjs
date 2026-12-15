@@ -130,8 +130,11 @@ const attributeOccurrences = ({ model, occurrences, range }) => {
         prescriptionSnapshot:saved?.prescriptionSnapshot ?? rule.snapshot,
         authoredSnapshot:rule.snapshot,
         persistedContributionId:saved?.persistedId ?? null,
-        originalLocalDate:saved?.originalLocalDate ?? occurrence.originalLocalDate,
-        plannedLocalDate:saved?.plannedLocalDate ?? occurrence.plannedLocalDate,
+        originalLocalDate:occurrence.originalLocalDate,
+        plannedLocalDate:occurrence.plannedLocalDate,
+        persistedOriginalLocalDate:saved?.originalLocalDate ?? null,
+        persistedPlannedLocalDate:saved?.plannedLocalDate ?? null,
+        schedulingPolicy:rule.schedulingPolicy ?? occurrence.schedulingPolicy,
         constraints:mergeConstraints(track.constraints,rule.constraints),
         dependencies:(rule.dependencies ?? []).map(dep=>({...dep})),
       };
