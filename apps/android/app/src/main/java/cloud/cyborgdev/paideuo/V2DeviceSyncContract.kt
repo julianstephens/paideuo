@@ -61,7 +61,7 @@ data class V2DeviceReportSummary(
 internal fun v2QueueHash(attemptIds: List<String>): String {
     val encoded = apiJson.encodeToString(attemptIds).toByteArray(Charsets.UTF_8)
     return MessageDigest.getInstance("SHA-256").digest(encoded)
-        .joinToString("") { "%02x".format(it) }
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 }
 
 internal fun verifyV2DeviceReport(report: V2DeviceQueueObservation) {
