@@ -163,7 +163,7 @@ test("migration is additive, schema owner-scoped, and leaves historical sessions
   ]) {
     assert.match(source, new RegExp(String.raw`create\s*\(\s*"` + name + `"`), name);
   }
-  assert.match(source, /createRule: null, updateRule: null, deleteRule: null/);
+  assert.match(source, /createRule:\s*null,\s*updateRule:\s*null,\s*deleteRule:\s*null/);
   assert.doesNotMatch(
     source,
     /DELETE FROM paideuo_scheduled_sessions|UPDATE paideuo_scheduled_sessions|DROP TABLE paideuo_/,
