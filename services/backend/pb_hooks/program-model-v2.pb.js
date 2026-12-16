@@ -99,3 +99,16 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-execution-reservation.cjs").reserve(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/publication/preview-commit",
+  (event) => require(__hooks+"/program-model-v2-publication-commit.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/publication/commit",
+  (event) => require(__hooks+"/program-model-v2-publication-commit.cjs").publish(event),
+  $apis.requireAuth("paideuo_users"),
+);
