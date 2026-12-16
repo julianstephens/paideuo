@@ -631,7 +631,8 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
     assert.equal(after.data.scheduled_date, "2026-12-07");
 
-    // Roll back all five additive V2 migrations, on this disposable DB.
+    // Roll back through the first V2 migration on this disposable DB, including
+    // any newer app migrations. PocketBase's down command excludes system migrations.
     // PocketBase must release SQLite locks before the migration CLI runs.
     await new Promise((resolveExit) => {
       server.once("exit", resolveExit);
@@ -640,7 +641,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const inspectHistory = () => {
       const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
       try {
-        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 11")
+        return database.prepare("SELECT file FROM _migrations WHERE file LIKE '%.js' ORDER BY file DESC")
           .all().map(x => x.file);
       } finally {
         database.close();
@@ -652,14 +653,18 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.ok(appliedBefore.includes("1760000059_v2_availability.js"));
     assert.ok(appliedBefore.includes("1760000058_v2_authoritative_schedule_anchor.js"));
     assert.ok(appliedBefore.includes("1760000057_v2_cycle_policy_overrides.js"));
-    assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
+    const firstV2 = appliedBefore.indexOf("1760000056_program_model_v2.js");
+    assert.ok(firstV2 >= 0,
       "V2 migration was not registered: " + JSON.stringify(appliedBefore));
+    const rollbackSteps = firstV2 + 1;
     const rollback = spawnSync("pocketbase", [
-      "migrate", "down", "6", "--dir=" + dir, "--migrationsDir=" + migrations,
+      "migrate", "down", String(rollbackSteps), "--dir=" + dir, "--migrationsDir=" + migrations,
     ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));
     const appliedAfter = inspectHistory();
+    assert.deepEqual(appliedAfter, appliedBefore.slice(rollbackSteps),
+      "Rollback did not stop at the first V2 migration:\n" + rollback.stdout + rollback.stderr);
     const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
     try {
       const exists = (name) =>

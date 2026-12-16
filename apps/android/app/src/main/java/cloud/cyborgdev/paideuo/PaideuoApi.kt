@@ -80,6 +80,13 @@ interface PaideuoApi {
     @GET("api/paideuo/check-in-preferences")
     suspend fun checkInPreferences(@Header("Authorization") token: String): CheckInPreferences
 
+    @GET("api/paideuo/v1/google-health/recovery")
+    suspend fun checkInGoogleHealth(
+        @Header("Authorization") token: String,
+        @Query("start") start: String,
+        @Query("end") end: String,
+    ): JsonObject
+
     @PUT("api/paideuo/check-ins/{date}")
     suspend fun saveCheckIn(
         @Header("Authorization") token: String,
