@@ -86,3 +86,16 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-consumer.cjs").read(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/execution-reservations/preview",
+  (event) => require(__hooks+"/program-model-v2-execution-reservation.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/execution-reservations/reserve",
+  (event) => require(__hooks+"/program-model-v2-execution-reservation.cjs").reserve(event),
+  $apis.requireAuth("paideuo_users"),
+);
