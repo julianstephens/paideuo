@@ -1053,7 +1053,8 @@ test(
       assert.equal(reservationHistory.data.revisions.filter(r=>
         r.reason==="Reserve non-executable V2 execution identities").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
-      assert.equal(stageHistory.data.revisions.filter((r) => r.kind === "stage").length, 1);
+      assert.equal(stageHistory.data.revisions.filter((r) => r.kind === "stage").length, 2);
+      assert.equal(stageHistory.data.revisions.filter((r) => r.reason === "Draft V2 execution staging").length, 1);
       const stagedRecord = await http(
         "GET",
         "/api/collections/paideuo_v2_execution_staging/records/" + staged.data.stagingIds[0],
