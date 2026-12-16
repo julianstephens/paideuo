@@ -76,7 +76,7 @@ routerAdd(
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/publication/stage-draft",
-  (event) => require(__hooks+"/program-model-v2-publication-stage.cjs").stageDraft(event),
+  (event) => require(__hooks + "/program-model-v2-publication-stage.cjs").stageDraft(event),
   $apis.requireAuth("paideuo_users"),
 );
 

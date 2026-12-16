@@ -11,842 +11,1725 @@ const root = resolve(import.meta.dirname, "../../..");
 const hooks = join(root, "services/backend/pb_hooks");
 const migrations = join(root, "services/backend/pb_migrations");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = async () => new Promise((resolvePort, reject) => {
-  const server = createServer();
-  server.once("error", reject);
-  server.listen(0, "127.0.0.1", () => {
-    const port = server.address().port;
-    server.close(() => resolvePort(port));
+const freePort = async () =>
+  new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const port = server.address().port;
+      server.close(() => resolvePort(port));
+    });
   });
-});
 const fixture = (programId) => ({
-  modelVersion: 2, programKey: programId, timezone: "America/New_York",
-  cycles: [{ key: "micro-9", kind: "micro", durationDays: 9, position: 1,
-    schedulingPolicy: "sequential" }],
-  instances: [{
-    key: "micro-9:1", cycleKey: "micro-9", ordinal: 1,
-    startRelativeDay: 1, endRelativeDayExclusive: 10,
-  }],
+  modelVersion: 2,
+  programKey: programId,
+  timezone: "America/New_York",
+  cycles: [
+    { key: "micro-9", kind: "micro", durationDays: 9, position: 1, schedulingPolicy: "sequential" },
+  ],
+  instances: [
+    {
+      key: "micro-9:1",
+      cycleKey: "micro-9",
+      ordinal: 1,
+      startRelativeDay: 1,
+      endRelativeDayExclusive: 10,
+    },
+  ],
   relativeDays: [
     { cycleKey: "micro-9", dayIndex: 3, kind: "rest", protectedRest: true },
-    { cycleKey: "micro-9", dayIndex: 6, kind: "training", prescriptions: [
-      { key: "climbing", type: "workout",
-        binding: {trackKey:"primary",ruleKey:"climb"} },
-      { key: "strength", type: "workout",
-        binding: {trackKey:"primary",ruleKey:"strength"} },
-    ] },
+    {
+      cycleKey: "micro-9",
+      dayIndex: 6,
+      kind: "training",
+      prescriptions: [
+        { key: "climbing", type: "workout", binding: { trackKey: "primary", ruleKey: "climb" } },
+        { key: "strength", type: "workout", binding: { trackKey: "primary", ruleKey: "strength" } },
+      ],
+    },
   ],
   tracks: [
-    { key: "primary", temporalBasis: "cycle_relative", scopeCycleKey: "micro-9",
-      constraints: { allowedWeekdays: [1,2,3,4,5,6,7] },
+    {
+      key: "primary",
+      temporalBasis: "cycle_relative",
+      scopeCycleKey: "micro-9",
+      constraints: { allowedWeekdays: [1, 2, 3, 4, 5, 6, 7] },
       recurrence: { kind: "each_cycle_instance", dayIndices: [1, 4, 6] },
       prescriptionRules: [
-        {key:"climb",version:1,when:{dayIndex:6},snapshot:{title:"Climbing"}},
-        {key:"strength",version:1,when:{dayIndex:6},snapshot:{title:"Strength"}},
-      ] },
-    { key: "sat", temporalBasis: "calendar_relative", schedulingPolicy: "fixed",
+        { key: "climb", version: 1, when: { dayIndex: 6 }, snapshot: { title: "Climbing" } },
+        { key: "strength", version: 1, when: { dayIndex: 6 }, snapshot: { title: "Strength" } },
+      ],
+    },
+    {
+      key: "sat",
+      temporalBasis: "calendar_relative",
+      schedulingPolicy: "fixed",
       recurrence: { kind: "weekly", weekdays: [6] },
-      compositionRule: { kind: "host_selector", host: "unique" } },
+      compositionRule: { kind: "host_selector", host: "unique" },
+    },
   ],
-  contributions: [{
-    trackKey: "primary", ruleKey: "climb", ordinal: 1,
-    cycleInstanceKey: "micro-9:1", relativeDayIndex: 6,
-    prescriptionVersion: 1, prescriptionSnapshot: { title: "Climbing" },
-  }],
+  contributions: [
+    {
+      trackKey: "primary",
+      ruleKey: "climb",
+      ordinal: 1,
+      cycleInstanceKey: "micro-9:1",
+      relativeDayIndex: 6,
+      prescriptionVersion: 1,
+      prescriptionSnapshot: { title: "Climbing" },
+    },
+  ],
 });
-test("real PocketBase V2 draft persistence, ownership, uniqueness and historical session protection", {
-  timeout: 120_000,
-  skip: !process.env.PATH || process.env.PMV2_SKIP_POCKETBASE === "1",
-}, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "paideuo-v2-integration-"));
-  const email = "admin@example.test";
-  const password = "PocketBase-test-password-2027!";
-  let server;
-  let serverOutput = "";
-  try {
-    // Explicitly use a fresh temporary DB. Never read or write repo pb_data.
-    const admin = spawnSync("pocketbase", [
-      "superuser", "create", email, password, "--dir", dir,
-    ], { cwd: root, encoding: "utf8", timeout: 30000 });
-    assert.equal(admin.status, 0, "PocketBase superuser creation failed: " +
-      (admin.stderr || admin.stdout || String(admin.error)));
-    const port = await freePort();
-    const base = "http://127.0.0.1:" + port;
-    server = spawn("pocketbase", [
-      "serve", "--http=127.0.0.1:" + port, "--dir=" + dir,
-      "--migrationsDir=" + migrations, "--hooksDir=" + hooks,
-    ], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
-    for (const stream of [server.stdout, server.stderr]) {
-      stream.on("data", (data) => { serverOutput = (serverOutput + String(data)).slice(-15000); });
-    }
-    let ready = false;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (server.exitCode !== null) break;
-      try {
-        const health = await fetch(base + "/api/health");
-        if (health.ok) { ready = true; break; }
-      } catch {}
-      await sleep(150);
-    }
-    assert.ok(ready, "PocketBase did not start or migrations failed:\n" + serverOutput);
-    const http = async (method, path, body, token) => {
-      const response = await fetch(base + path, {
-        method, headers: {
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-          ...(token ? { Authorization: token } : {}),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      const json = await response.json().catch(() => null);
-      return { status: response.status, data: json };
-    };
-    const auth = await http("POST", "/api/collections/_superusers/auth-with-password",
-      { identity: email, password });
-    assert.equal(auth.status, 200, "Superuser authentication failed: " + JSON.stringify(auth.data));
-    const adminToken = auth.data.token;
-    const owner = await http("POST", "/api/collections/paideuo_users/records", {
-      email: "athlete@example.test", password, passwordConfirm: password,
-    }, adminToken);
-    assert.equal(owner.status, 200, JSON.stringify(owner.data));
-    const other = await http("POST", "/api/collections/paideuo_users/records", {
-      email: "another@example.test", password, passwordConfirm: password,
-    }, adminToken);
-    assert.equal(other.status, 200, JSON.stringify(other.data));
-    const login = async (identity) => {
-      const r = await http("POST", "/api/collections/paideuo_users/auth-with-password",
-        { identity, password });
-      assert.equal(r.status, 200, "Login failed: " + JSON.stringify(r.data));
-      return r.data.token;
-    };
-    const ownerToken = await login("athlete@example.test");
-    const otherToken = await login("another@example.test");
-    const program = await http("POST", "/api/collections/paideuo_programs/records", {
-      owner: owner.data.id, name: "Nine-day integration test", status: "active",
-    }, adminToken);
-    assert.equal(program.status, 200, JSON.stringify(program.data));
-    const programId = program.data.id;
-
-    // A real V1 completed session must not be modified or regenerated.
-    const schedule = await http("POST", "/api/collections/paideuo_program_schedules/records", {
-      program: programId, start_date: "2026-11-30", timezone: "America/New_York",
-      source_revision: "fixture", status: "active",
-    }, adminToken);
-    assert.equal(schedule.status, 200, JSON.stringify(schedule.data));
-    const original = await http("POST", "/api/collections/paideuo_scheduled_sessions/records", {
-      schedule: schedule.data.id, source_prescription_id: "fixture-completed",
-      scheduled_date: "2026-12-07", original_date: "2026-12-07",
-      program_date: "2026-12-07", slot_position: 1, status: "completed",
-      prescription_snapshot: { title: "Completed historical session", sessionType: "strength" },
-    }, adminToken);
-    assert.equal(original.status, 200, JSON.stringify(original.data));
-
-    const endpoint = "/api/paideuo/programs/" + programId + "/v2";
-    const model = fixture(programId);
-    const created = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
-    assert.equal(created.status, 201, "Draft persistence failed: " + JSON.stringify(created.data));
-    const read = await http("GET", endpoint, undefined, ownerToken);
-    assert.equal(read.status, 200, JSON.stringify(read.data));
-    assert.equal(read.data.cycles[0].duration_days, 9);
-    assert.equal(read.data.relative_days.length, 2);
-    assert.equal(read.data.relative_days.find((x) => x.day_index === 6).prescriptions.length, 2);
-    assert.equal(read.data.relative_days.find((x) => x.day_index === 3).protected_rest, true);
-    assert.equal(read.data.tracks.length, 2);
-    assert.deepEqual(read.data.tracks.find(x => x.track_key === "primary")
-      .policy_overrides.constraints, { allowedWeekdays: [1,2,3,4,5,6,7] });
-    assert.deepEqual(read.data.cycles[0].policy_overrides, { schedulingPolicy: "sequential" });
-    assert.ok(read.data.relative_days.every((x) => x.program === programId));
-    const anchorInput = {
-      operationId: "v2-anchor-one",
-      startLocalDate: "2027-01-01",
-      endLocalDate: "2027-01-09",
-      timezone: "America/New_York",
-    };
-    const createdAnchor = await http("POST", endpoint + "/anchor", anchorInput, ownerToken);
-    assert.equal(createdAnchor.status, 201, "Anchor creation failed: " + JSON.stringify(createdAnchor.data));
-    assert.equal(createdAnchor.data.revision, 1);
-    assert.equal((await http("GET", endpoint + "/anchor", undefined, ownerToken)).data.timezone,
-      "America/New_York");
-    const replayAnchor = await http("POST", endpoint + "/anchor", anchorInput, ownerToken);
-    assert.equal(replayAnchor.status, 200);
-    assert.equal(replayAnchor.data.replayed, true);
-    assert.equal((await http("POST", endpoint + "/anchor", {
-      ...anchorInput, operationId: "different", startLocalDate: "2027-01-02",
-    }, ownerToken)).status, 409);
-    assert.equal((await http("GET", endpoint + "/anchor", undefined, otherToken)).status, 404);
-    assert.equal((await http("POST", endpoint + "/anchor", anchorInput, otherToken)).status, 404);
-    // #134: owner-scoped availability is independent of schedule publication.
-    const availabilitySpec={
-      timezone:"America/New_York",
-      weekly:[
-        {weekday:2,windows:[{key:"tue",start:"18:00",end:"20:00",
-          capacityMinutes:90,equipment:["wall"]}]},
-        {weekday:6,windows:[{key:"sat",start:"10:00",end:"13:00",
-          capacityMinutes:150,equipment:["wall","weights"]}]},
-      ],exceptions:[{date:"2027-01-09",kind:"closed"}],
-    };
-    assert.equal((await http("GET",endpoint+"/availability",undefined,ownerToken)).status,404);
-    const availabilityInput={operationId:"avail-init",expectedRevision:0,
-      spec:availabilitySpec};
-    const firstAvailability=await http("PUT",endpoint+"/availability",
-      availabilityInput,ownerToken);
-    assert.equal(firstAvailability.status,201,JSON.stringify(firstAvailability.data));
-    assert.equal(firstAvailability.data.revision,1);
-    assert.equal((await http("GET",endpoint+"/availability",
-      undefined,ownerToken)).data.spec.weekly[0].windows[0].capacityMinutes,90);
-    assert.equal((await http("GET",endpoint+"/availability",
-      undefined,otherToken)).status,404);
-    assert.equal((await http("PUT",endpoint+"/availability",
-      availabilityInput,otherToken)).status,404);
-    const replayAvailability=await http("PUT",endpoint+"/availability",
-      availabilityInput,ownerToken);
-    assert.equal(replayAvailability.status,200);
-    assert.equal(replayAvailability.data.replayed,true);
-    assert.equal((await http("PUT",endpoint+"/availability",{
-      ...availabilityInput,spec:{...availabilitySpec,timezone:"UTC"},
-    },ownerToken)).status,409);
-    const newAvailability={...availabilitySpec,
-      exceptions:[...availabilitySpec.exceptions,
-        {date:"2027-01-12",kind:"replace",windows:[
-          {key:"holiday",start:"11:00",end:"12:00",
-            capacityMinutes:60,equipment:["wall"]}]}]};
-    const staleAvailability=await http("PUT",endpoint+"/availability",{
-      operationId:"avail-stale",expectedRevision:0,spec:newAvailability,
-    },ownerToken);
-    assert.equal(staleAvailability.status,409);
-    const updatedAvailability=await http("PUT",endpoint+"/availability",{
-      operationId:"avail-revised",expectedRevision:1,spec:newAvailability,
-    },ownerToken);
-    assert.equal(updatedAvailability.status,201,JSON.stringify(updatedAvailability.data));
-    assert.equal(updatedAvailability.data.revision,2);
-    const attemptedDirect=await http("POST",
-      "/api/collections/paideuo_v2_availability/records",{
-        owner:owner.data.id,program:programId,
-        spec:availabilitySpec,revision:3,operation_id:"injected",
-        request_hash:"a".repeat(64),
-      },ownerToken);
-    assert.ok([403,404].includes(attemptedDirect.status),
-      "Direct availability mutation was allowed: "+JSON.stringify(attemptedDirect));
-    const completedStill=await http("GET",
-      "/api/collections/paideuo_scheduled_sessions/records/"+original.data.id,
-      undefined,adminToken);
-    assert.equal(completedStill.data.status,"completed");
-    assert.equal(completedStill.data.scheduled_date,"2026-12-07");
-
-    // #135: explicit composition decisions are audited and owner-scoped.
-    const unconfiguredCompositionPreview=await http("POST",endpoint+"/preview",{},ownerToken);
-    assert.equal(unconfiguredCompositionPreview.status,200,
-      JSON.stringify(unconfiguredCompositionPreview.data));
-    assert.equal(unconfiguredCompositionPreview.data.composition.status,"unconfigured");
-    assert.equal(unconfiguredCompositionPreview.data.composition.ready,false);
-    assert.equal(unconfiguredCompositionPreview.data.composition.publishEnabled,false);
-    const unconfiguredCompositionHash=unconfiguredCompositionPreview.data.revisionHash;
-    const compositionEndpoint=endpoint+"/composition-bindings";
-    assert.equal((await http("GET",compositionEndpoint,undefined,ownerToken)).status,404);
-    const compositionBindings=[
-      {contributionIdentity:"primary:climb:1",mode:"host",order:0,
-        durationMinutes:45,equipment:["wall"]},
-      {contributionIdentity:"primary:strength:1",mode:"attach",
-        hostIdentity:"primary:climb:1",order:1,
-        durationMinutes:30,equipment:["weights"]},
-    ];
-    const compositionInput={operationId:"composition-one",expectedRevision:0,
-      bindings:compositionBindings};
-    const compositionFirst=await http("PUT",compositionEndpoint,
-      compositionInput,ownerToken);
-    assert.equal(compositionFirst.status,201,JSON.stringify(compositionFirst.data));
-    assert.equal(compositionFirst.data.revision,1);
-    assert.equal(compositionFirst.data.publishEnabled,false);
-    assert.equal((await http("GET",compositionEndpoint,
-      undefined,ownerToken)).data.bindings.length,2);
-    assert.equal((await http("GET",compositionEndpoint,undefined,otherToken)).status,404);
-    assert.equal((await http("PUT",compositionEndpoint,
-      compositionInput,otherToken)).status,404);
-    const compositionReplay=await http("PUT",compositionEndpoint,
-      compositionInput,ownerToken);
-    assert.equal(compositionReplay.status,200);
-    assert.equal(compositionReplay.data.replayed,true);
-    assert.equal((await http("PUT",compositionEndpoint,{
-      ...compositionInput,bindings:compositionBindings.slice(0,1),
-    },ownerToken)).status,409);
-    assert.equal((await http("PUT",compositionEndpoint,{
-      operationId:"composition-stale",expectedRevision:0,
-      bindings:compositionBindings,
-    },ownerToken)).status,409);
-    const revisedBindings=[compositionBindings[0],{
-      ...compositionBindings[1],durationMinutes:25,
-    }];
-    const compositionNext=await http("PUT",compositionEndpoint,{
-      operationId:"composition-two",expectedRevision:1,bindings:revisedBindings,
-    },ownerToken);
-    assert.equal(compositionNext.status,201,JSON.stringify(compositionNext.data));
-    assert.equal(compositionNext.data.revision,2);
-    const composedPreview=await http("POST",endpoint+"/preview",{},ownerToken);
-    assert.equal(composedPreview.status,200,JSON.stringify(composedPreview.data));
-    assert.equal(composedPreview.data.composition.status,"configured");
-    assert.equal(composedPreview.data.publication.status,"preflight");
-    assert.equal(composedPreview.data.publication.commitEnabled,false);
-    assert.equal(composedPreview.data.publication.ready,false);
-    assert.ok(composedPreview.data.publication.conflicts.some(c=>
-      c.code==="existing_calendar_schedule_requires_cutover"),
-      "V1 calendar schedule must prevent parallel V2 publication");
-    assert.ok(composedPreview.data.publication.candidates.length===1);
-    assert.equal(composedPreview.data.publication.candidates[0].logicalKey,
-      "v2-host:primary:climb:1");
-    assert.ok(!Object.hasOwn(composedPreview.data.publication.candidates[0],
-      "executionId"));
-
-    assert.equal(composedPreview.data.composition.revision,2);
-    assert.equal(composedPreview.data.composition.publishEnabled,false);
-    assert.equal(composedPreview.data.composition.workouts.length,1);
-    const composedWorkout=composedPreview.data.composition.workouts[0];
-    assert.equal(composedWorkout.hostIdentity,"primary:climb:1");
-    assert.deepEqual(composedWorkout.members.map(m=>m.contributionIdentity),
-      ["primary:climb:1","primary:strength:1"]);
-    assert.equal(composedWorkout.members[0].prescriptionSnapshot.title,"Climbing");
-    assert.equal(composedWorkout.members[1].prescriptionSnapshot.title,"Strength");
-    assert.ok(composedPreview.data.composition.unknown.some(d=>
-      d.code==="window_assignment_unverified"));
-    assert.notEqual(composedPreview.data.revisionHash,unconfiguredCompositionHash,
-      "Binding edits must invalidate prior read-only preview fingerprints");
-    const repeatedComposed=await http("POST",endpoint+"/preview",{},ownerToken);
-    assert.equal(repeatedComposed.data.revisionHash,composedPreview.data.revisionHash);
-    assert.deepEqual(repeatedComposed.data.composition,composedPreview.data.composition);
-    assert.deepEqual(repeatedComposed.data.publication,composedPreview.data.publication);
-    const stagingCollection="/api/collections/paideuo_v2_execution_staging/records";
-    const injectedStaging={
-      owner:owner.data.id,program:programId,
-      logical_key:"v2-host:primary:climb:1",
-      host_identity:"primary:climb:1",
-      planned_local_date:"2027-01-06",timezone:"America/New_York",
-      preflight_hash:"a".repeat(64),member_snapshots:[{
-        contributionIdentity:"primary:climb:1",trackKey:"primary",
-        sourceRuleKey:"climb",recurrenceOrdinal:1,prescriptionVersion:1,
-        prescriptionSnapshot:{title:"Climbing"},order:0,required:true,
-        durationMinutes:45,equipment:["wall"],
-      }],
-      state:"staged",revision:1,operation_id:"test-only-staging",
-    };
-    const deniedStage=await http("POST",stagingCollection,injectedStaging,ownerToken);
-    assert.ok([403,404].includes(deniedStage.status),
-      "Ordinary users must not create execution identities directly");
-    const stage=await http("POST",stagingCollection,injectedStaging,adminToken);
-    assert.equal(stage.status,200,JSON.stringify(stage.data));
-    const stagedRead=await http("GET",endpoint+"/execution-staging",
-      undefined,ownerToken);
-    assert.equal(stagedRead.status,200,JSON.stringify(stagedRead.data));
-    assert.equal(stagedRead.data.schemaVersion,2);
-    assert.equal(stagedRead.data.kind,"v2_execution_staging_collection");
-    assert.equal(stagedRead.data.executionEnabled,false);
-    assert.equal(stagedRead.data.offlineSyncAuthority,"unverified");
-    assert.equal(stagedRead.data.items.length,1);
-    assert.equal(stagedRead.data.items[0].stagingId,stage.data.id);
-    assert.equal(stagedRead.data.items[0].members[0].contributionIdentity,
-      "primary:climb:1");
-    assert.equal(stagedRead.data.items[0].completionEnabled,false);
-    assert.equal(Object.hasOwn(stagedRead.data.items[0],"sessionId"),false);
-    assert.equal((await http("GET",endpoint+"/execution-staging",
-      undefined,otherToken)).status,404);
-    const duplicateStaging=await http("POST",stagingCollection,{
-      ...injectedStaging,operation_id:"duplicate-staging",
-    },adminToken);
-    assert.notEqual(duplicateStaging.status,200,
-      "One V2 host must never have multiple execution identities");
-    const afterStaging=await http("POST",endpoint+"/preview",{},ownerToken);
-    assert.equal(afterStaging.status,200,JSON.stringify(afterStaging.data));
-    assert.ok(afterStaging.data.publication.conflicts.some(x=>
-      x.code==="existing_execution_staging_requires_reconciliation"));
-    assert.notEqual(afterStaging.data.revisionHash,composedPreview.data.revisionHash);
-    const clearedStage=await http("DELETE",stagingCollection+"/"+stage.data.id,
-      undefined,adminToken);
-    assert.equal(clearedStage.status,204,JSON.stringify(clearedStage.data));
-    const emptyStaging=await http("GET",endpoint+"/execution-staging",
-      undefined,ownerToken);
-    assert.equal(emptyStaging.status,200);
-    assert.deepEqual(emptyStaging.data.items,[]);
-    const afterClear=await http("POST",endpoint+"/preview",{},ownerToken);
-    assert.equal(afterClear.data.revisionHash,composedPreview.data.revisionHash);
-    // Stage must reject the existing V1 schedule even with a current preview hash.
-    const rejectV1Stage=await http("POST",endpoint+"/publication/stage-draft",{
-      operationId:"staging-must-reject-v1",
-      revisionHash:composedPreview.data.revisionHash,
-    },ownerToken);
-    assert.equal(rejectV1Stage.status,409,JSON.stringify(rejectV1Stage.data));
-    assert.equal((await http("POST",endpoint+"/publication/stage-draft",{
-      operationId:"staging-must-reject-v1",
-      revisionHash:composedPreview.data.revisionHash,
-    },otherToken)).status,404);
-
-    // Independent V2-only draft with one explicitly hosted, fully attributed
-    // prescription. It has NO V1 program schedule.
-    const stageProgram=await http("POST","/api/collections/paideuo_programs/records",{
-      owner:owner.data.id,name:"Unpublished V2 staging fixture",status:"active",
-    },adminToken);
-    assert.equal(stageProgram.status,200,JSON.stringify(stageProgram.data));
-    const stagingId=stageProgram.data.id;
-    const stageEndpoint="/api/paideuo/programs/"+stagingId+"/v2";
-    const stageModel={
-      modelVersion:2,programKey:stagingId,timezone:"America/New_York",
-      cycles:[{key:"micro",kind:"micro",durationDays:9,position:1}],
-      instances:[{key:"micro:1",cycleKey:"micro",ordinal:1,
-        startRelativeDay:1,endRelativeDayExclusive:10}],
-      relativeDays:[],
-      tracks:[{key:"single",temporalBasis:"absolute_date",
-        recurrence:{kind:"dates",dates:["2027-01-06"]},
-        prescriptionRules:[{key:"session",version:1,
-          when:{date:"2027-01-06"},snapshot:{title:"Isolated V2 workout"}}]}],
-      contributions:[{trackKey:"single",ruleKey:"session",ordinal:1,
-        prescriptionVersion:1,prescriptionSnapshot:{title:"Isolated V2 workout"}}],
-    };
-    const stageDraft=await http("POST",stageEndpoint+"/draft",{
-      operationId:"staging-program-draft",model:stageModel,
-    },ownerToken);
-    assert.equal(stageDraft.status,201,JSON.stringify(stageDraft.data));
-    const stageAnchor=await http("POST",stageEndpoint+"/anchor",{
-      operationId:"staging-program-anchor",
-      startLocalDate:"2027-01-01",endLocalDate:"2027-01-09",
-      timezone:"America/New_York",
-    },ownerToken);
-    assert.equal(stageAnchor.status,201,JSON.stringify(stageAnchor.data));
-    const stageAvailability=await http("PUT",stageEndpoint+"/availability",{
-      operationId:"staging-program-availability",expectedRevision:0,
-      spec:{timezone:"America/New_York",weekly:[
-        {weekday:3,windows:[{key:"wed",start:"17:00",end:"20:00",
-          capacityMinutes:120,equipment:["wall"]}]},
-      ],exceptions:[]},
-    },ownerToken);
-    assert.equal(stageAvailability.status,201,JSON.stringify(stageAvailability.data));
-    const stageBindings=await http("PUT",stageEndpoint+"/composition-bindings",{
-      operationId:"staging-program-bindings",expectedRevision:0,
-      bindings:[{contributionIdentity:"single:session:1",mode:"standalone",
-        windowKey:"wed",order:0,durationMinutes:90,equipment:["wall"]}],
-    },ownerToken);
-    assert.equal(stageBindings.status,201,JSON.stringify(stageBindings.data));
-    const preStage=await http("POST",stageEndpoint+"/preview",{},ownerToken);
-    assert.equal(preStage.status,200,JSON.stringify(preStage.data));
-    assert.equal(preStage.data.publication.ready,true,JSON.stringify(preStage.data.publication));
-    assert.equal(preStage.data.publication.commitEnabled,false);
-    assert.equal((await http("POST",stageEndpoint+"/publication/stage-draft",{
-      operationId:"stage-stale",revisionHash:"0".repeat(64),
-    },ownerToken)).status,409);
-    const stageRequest={operationId:"stage-once",
-      revisionHash:preStage.data.revisionHash};
-    // An injected receipt failure after staging-row inserts must roll back
-    // every identity; retrying the same operation must remain possible.
-    const stageFaultDb=new DatabaseSync(join(dir,"data.db"));
-    try{
-      stageFaultDb.exec("CREATE TRIGGER pmv2_fail_staging_receipt " +
-        "BEFORE INSERT ON paideuo_v2_revisions " +
-        "WHEN NEW.operation_id = 'stage-once' " +
-        "BEGIN SELECT RAISE(ABORT, 'injected staging receipt failure'); END");
-    }finally{stageFaultDb.close();}
-    try{
-      const rejected=await http("POST",stageEndpoint+"/publication/stage-draft",
-        stageRequest,ownerToken);
-      assert.notEqual(rejected.status,201,
-        "A failed receipt must not leave staged execution identities");
-      const preRetry=await http("POST",stageEndpoint+"/preview",{},ownerToken);
-      assert.equal(preRetry.data.revisionHash,preStage.data.revisionHash,
-        "Failed staging must roll back identity and revision evidence");
-      assert.equal(preRetry.data.publication.ready,true);
-    }finally{
-      const clearFaultDb=new DatabaseSync(join(dir,"data.db"));
-      try{clearFaultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_staging_receipt");}
-      finally{clearFaultDb.close();}
-    }
-    const staged=await http("POST",stageEndpoint+"/publication/stage-draft",
-      stageRequest,ownerToken);
-    assert.equal(staged.status,201,JSON.stringify(staged.data));
-    assert.equal(staged.data.stagedCount,1);
-    assert.equal((await http("PUT",stageEndpoint+"/composition-bindings",{
-      operationId:"binding-after-staging",expectedRevision:1,
-      bindings:[{contributionIdentity:"single:session:1",mode:"standalone",
-        windowKey:"wed",order:0,durationMinutes:80,equipment:["wall"]}],
-    },ownerToken)).status,409,
-    "Staged host snapshots must not be invalidated by later binding edits");
-
-    assert.equal(staged.data.published,false);
-    assert.equal(staged.data.stagingIds.length,1);
-    const sameStage=await http("POST",stageEndpoint+"/publication/stage-draft",
-      stageRequest,ownerToken);
-    assert.equal(sameStage.status,200,JSON.stringify(sameStage.data));
-    assert.equal(sameStage.data.replayed,true);
-    assert.deepEqual(sameStage.data.stagingIds,staged.data.stagingIds);
-    assert.equal((await http("POST",stageEndpoint+"/publication/stage-draft",{
-      ...stageRequest,revisionHash:"a".repeat(64),
-    },ownerToken)).status,409);
-    assert.equal((await http("POST",stageEndpoint+"/publication/stage-draft",{
-      operationId:"stage-again",revisionHash:preStage.data.revisionHash,
-    },ownerToken)).status,409);
-    const stageHistory=await http("GET",stageEndpoint,undefined,ownerToken);
-    assert.equal(stageHistory.data.revisions.filter(r=>r.kind==="stage").length,1);
-    const stagedRecord=await http("GET",
-      "/api/collections/paideuo_v2_execution_staging/records/"+staged.data.stagingIds[0],
-      undefined,adminToken);
-    assert.equal(stagedRecord.status,200,JSON.stringify(stagedRecord.data));
-    assert.equal(stagedRecord.data.member_snapshots[0].prescriptionVersion,1);
-    assert.equal(stagedRecord.data.logical_key,"v2-host:single:session:1");
-    const afterStage=await http("POST",stageEndpoint+"/preview",{},ownerToken);
-    assert.ok(afterStage.data.publication.conflicts.some(c=>
-      c.code==="existing_execution_staging_requires_reconciliation"));
-    assert.equal(afterStage.data.publication.commitEnabled,false);
-    const protectedV1=await http("GET",
-      "/api/collections/paideuo_scheduled_sessions/records/"+original.data.id,
-      undefined,adminToken);
-    assert.equal(protectedV1.data.status,"completed");
-    assert.equal(protectedV1.data.scheduled_date,"2026-12-07");
-
-    assert.equal((await http("POST",endpoint+"/preview",{},otherToken)).status,404);
-
-    const compositionHistory=await http("GET",endpoint,undefined,ownerToken);
-    assert.equal(compositionHistory.data.revisions.filter(r=>
-      r.kind==="composition_edit").length,2);
-    assert.equal((await http("PUT",endpoint+"/availability",{
-      operationId:"availability-after-binding",expectedRevision:2,
-      spec:newAvailability,
-    },ownerToken)).status,409);
-    const directBindings=await http("POST",
-      "/api/collections/paideuo_v2_composition_bindings/records",{
-        owner:owner.data.id,program:programId,
-        revision:3,bindings:[],operation_id:"injected",
-      },ownerToken);
-    assert.ok([403,404].includes(directBindings.status),
-      "Direct composition binding mutation was allowed");
-
-    const revisionStart=await http("POST", endpoint + "/revisions/preview", {}, ownerToken);
-    assert.equal(revisionStart.status,200,JSON.stringify(revisionStart.data));
-    assert.equal(revisionStart.data.ready,false);
-    assert.equal(revisionStart.data.commitEnabled,false);
-    assert.equal(revisionStart.data.conflicts[0].code,"expected_revision_required");
-    const revisionRead=await http("POST", endpoint + "/revisions/preview", {
-      expectedRevision:revisionStart.data.baseRevision,
-      command:{kind:"move",contributionIdentity:"primary:climb:1",
-        toLocalDate:"2027-01-07"},
-    },ownerToken);
-    assert.equal(revisionRead.status,200,JSON.stringify(revisionRead.data));
-    assert.equal(revisionRead.data.commitEnabled,false);
-    assert.equal(revisionRead.data.ready,false,
-      "Unattributed source slots must not be silently accepted as safe revision evidence");
-    assert.equal((await http("POST",endpoint+"/revisions/preview",{},otherToken)).status,404);
-    assert.equal((await http("POST",endpoint+"/revisions/preview",{
-      expectedRevision:revisionStart.data.baseRevision,evidence:[],
-    },ownerToken)).status,400);
-    const anchoredPreview = await http("POST", endpoint + "/preview", {}, ownerToken);
-    assert.equal(anchoredPreview.status, 200,
-      "Server-anchored projection failed: " + JSON.stringify(anchoredPreview.data));
-    assert.equal(anchoredPreview.data.authoritativeAnchor, true);
-    assert.equal(anchoredPreview.data.availability.status,"configured");
-    assert.equal(anchoredPreview.data.availability.revision,2);
-    assert.ok(anchoredPreview.data.availability.unknown.some(x=>
-      x.code==="window_assignment_unverified"||
-      x.code==="availability_unverified"));
-    assert.equal(anchoredPreview.data.availability.days.some(x=>
-      x.windows.some(w=>w.capacityMinutes===150)),false,
-      "Unassigned calendar Saturdays are not silently attributed to a prescription");
-
-    assert.equal(anchoredPreview.data.commitEnabled, false);
-    assert.equal(anchoredPreview.data.range.start, anchorInput.startLocalDate);
-    assert.equal((await http("POST", endpoint + "/preview", {program: {
-      ...anchorInput, startLocalDate: "2027-01-02",
-    }}, ownerToken)).status, 409);
-    const preview = await http("POST", endpoint + "/preview", {
-      program: {
-        startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
-        timezone: "America/New_York",
-      },
-    }, ownerToken);
-    assert.equal(preview.status, 200, "V2 projection failed: " + JSON.stringify(preview.data));
-    assert.equal(preview.data.draft, true);
-    assert.equal(preview.data.occurrences.filter((x) => x.trackKey === "primary").length, 3);
-    assert.deepEqual(preview.data.occurrences.filter((x) => x.trackKey === "sat")
-      .map((x) => x.plannedLocalDate), ["2027-01-02", "2027-01-09"]);
-    assert.equal(preview.data.conflicts.length, 0);
-    assert.deepEqual(preview.data.warnings, []);
-    assert.ok(preview.data.unknown.some(x=>x.code==="unattributed_recurrence"));
-    assert.equal(preview.data.prescriptionContributions.length,2);
-    assert.deepEqual(preview.data.relativeDayBindings.map(b=>b.contributionIdentity),
-      ["primary:climb:1","primary:strength:1"]);
-    assert.equal(preview.data.prescriptionContributions[0].identity,"primary:climb:1");
-    assert.equal(preview.data.prescriptionContributions[0].prescriptionSnapshot.title,
-      "Climbing");
-    assert.ok(preview.data.occurrences.filter(x => x.trackKey === "primary")
-      .every(x => x.schedulingPolicy === "sequential" && x.policySource === "cycle:micro-9"));
-    assert.ok(preview.data.occurrences.filter(x => x.trackKey === "sat")
-      .every(x => x.schedulingPolicy === "fixed" && x.policySource === "track:sat"));
-    const previewOther = await http("POST", endpoint + "/preview", {
-      program: {
-        startLocalDate: "2027-01-01", endLocalDate: "2027-01-09",
-        timezone: "America/New_York",
-      },
-    }, otherToken);
-    assert.equal(previewOther.status, 404);
-
-
-    // Confirm a *separate* unhosted V2 draft through real PocketBase transactions.
-    const draftProgram=await http("POST","/api/collections/paideuo_programs/records",{
-      owner:owner.data.id,name:"Draft revision transaction",status:"active",
-    },adminToken);
-    assert.equal(draftProgram.status,200,JSON.stringify(draftProgram.data));
-    const dp=draftProgram.data.id,de="/api/paideuo/programs/"+dp+"/v2";
-    const dm={modelVersion:2,programKey:dp,timezone:"America/New_York",
-      cycles:[{key:"micro",kind:"micro",durationDays:9,position:1}],
-      instances:[{key:"micro:1",cycleKey:"micro",ordinal:1,
-        startRelativeDay:1,endRelativeDayExclusive:10}],
-      relativeDays:[{cycleKey:"micro",dayIndex:4,kind:"training",
-        prescriptions:[{key:"limit",type:"workout",
-          binding:{trackKey:"draft",ruleKey:"limit"}}]}],
-      tracks:[{key:"draft",temporalBasis:"cycle_relative",scopeCycleKey:"micro",
-        recurrence:{kind:"each_cycle_instance",dayIndices:[4]},
-        prescriptionRules:[{key:"limit",version:1,when:{dayIndex:4},
-          snapshot:{title:"Draft limit session"}}]}],
-      contributions:[{trackKey:"draft",ruleKey:"limit",ordinal:1,
-        cycleInstanceKey:"micro:1",relativeDayIndex:4,
-        prescriptionVersion:1,prescriptionSnapshot:{title:"Draft limit session"}}],
-    };
-    assert.equal((await http("POST",de+"/draft",{
-      operationId:"draft-txn",model:dm,
-    },ownerToken)).status,201);
-    assert.equal((await http("POST",de+"/anchor",{
-      operationId:"anchor-txn",startLocalDate:"2027-01-01",
-      endLocalDate:"2027-01-09",timezone:"America/New_York",
-    },ownerToken)).status,201);
-    const token=(await http("POST",de+"/revisions/preview",{},ownerToken)).data.baseRevision;
-    const command={kind:"move",contributionIdentity:"draft:limit:1",
-      toLocalDate:"2027-01-05",reason:"planned travel"};
-    const approved=await http("POST",de+"/revisions/preview",{
-      expectedRevision:token,command,
-    },ownerToken);
-    assert.equal(approved.status,200,JSON.stringify(approved.data));
-    assert.equal(approved.data.ready,true,JSON.stringify(approved.data));
-    const confirmation={operationId:"confirm-once",expectedRevision:token,
-      previewHash:approved.data.previewHash,command};
-    const rejectedHash=await http("POST",de+"/revisions/confirm-draft",{
-      ...confirmation,previewHash:"0".repeat(64),
-    },ownerToken);
-    assert.equal(rejectedHash.status,409,JSON.stringify(rejectedHash.data));
-    const committed=await http("POST",de+"/revisions/confirm-draft",confirmation,ownerToken);
-    assert.equal(committed.status,201,JSON.stringify(committed.data));
-    assert.equal(committed.data.plannedLocalDate,"2027-01-05");
-    assert.equal(committed.data.originalLocalDate,"2027-01-04");
-    const replayConfirm=await http("POST",de+"/revisions/confirm-draft",confirmation,ownerToken);
-    assert.equal(replayConfirm.status,200,JSON.stringify(replayConfirm.data));
-    assert.equal(replayConfirm.data.replayed,true);
-    assert.equal((await http("POST",de+"/revisions/confirm-draft",{
-      ...confirmation,command:{...command,toLocalDate:"2027-01-06"},
-    },ownerToken)).status,409);
-    assert.equal((await http("POST",de+"/revisions/confirm-draft",
-      confirmation,otherToken)).status,404);
-    const stale=await http("POST",de+"/revisions/preview",{
-      expectedRevision:token,command,
-    },ownerToken);
-    assert.equal(stale.data.conflicts[0].code,"stale_revision");
-    const secondCommand={...command,toLocalDate:"2027-01-06"};
-    const nextPreview=await http("POST",de+"/revisions/preview",{
-      expectedRevision:stale.data.baseRevision,command:secondCommand,
-    },ownerToken);
-    assert.equal(nextPreview.data.ready,true,JSON.stringify(nextPreview.data));
-    assert.equal(nextPreview.data.changes[0].before.plannedLocalDate,"2027-01-05");
-    // Competing confirmations must not both commit the same base revision.
-    const competingCommand={...command,toLocalDate:"2027-01-07"};
-    const competingPreview=await http("POST",de+"/revisions/preview",{
-      expectedRevision:stale.data.baseRevision,command:competingCommand,
-    },ownerToken);
-    assert.equal(competingPreview.data.ready,true,JSON.stringify(competingPreview.data));
-    const attempts=await Promise.all([
-      http("POST",de+"/revisions/confirm-draft",{
-        operationId:"race-a",expectedRevision:stale.data.baseRevision,
-        previewHash:nextPreview.data.previewHash,command:secondCommand,
-      },ownerToken),
-      http("POST",de+"/revisions/confirm-draft",{
-        operationId:"race-b",expectedRevision:stale.data.baseRevision,
-        previewHash:competingPreview.data.previewHash,command:competingCommand,
-      },ownerToken),
-    ]);
-    assert.deepEqual(attempts.map(x=>x.status).sort((a,b)=>a-b),[201,409]);
-    const winningDate=attempts[0].status===201?"2027-01-06":"2027-01-07";
-    const afterRace=await http("GET",de,undefined,ownerToken);
-    assert.equal(afterRace.data.contributions[0].planned_local_date,winningDate);
-    assert.equal(afterRace.data.revisions.length,3);
-    // Inject a SQLite ledger failure after the draft-row save, but before
-    // transaction commit. Both persisted changes must roll back together.
-    const failureStart=await http("POST",de+"/revisions/preview",{},ownerToken);
-    const failureCommand={...command,toLocalDate:"2027-01-08"};
-    const failurePreview=await http("POST",de+"/revisions/preview",{
-      expectedRevision:failureStart.data.baseRevision,command:failureCommand,
-    },ownerToken);
-    assert.equal(failurePreview.data.ready,true,JSON.stringify(failurePreview.data));
-    const failureRequest={
-      operationId:"fault-injected-receipt",
-      expectedRevision:failureStart.data.baseRevision,
-      previewHash:failurePreview.data.previewHash,
-      command:failureCommand,
-    };
-    const beforeFault=await http("GET",de,undefined,ownerToken);
-    const faultDb=new DatabaseSync(join(dir,"data.db"));
+test(
+  "real PocketBase V2 draft persistence, ownership, uniqueness and historical session protection",
+  {
+    timeout: 120_000,
+    skip: !process.env.PATH || process.env.PMV2_SKIP_POCKETBASE === "1",
+  },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "paideuo-v2-integration-"));
+    const email = "admin@example.test";
+    const password = "PocketBase-test-password-2027!";
+    let server;
+    let serverOutput = "";
     try {
-      faultDb.exec("CREATE TRIGGER pmv2_fail_receipt BEFORE INSERT ON paideuo_v2_revisions " +
-        "WHEN NEW.operation_id = 'fault-injected-receipt' " +
-        "BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END");
-    } finally { faultDb.close(); }
-    try {
-      const rejected=await http("POST",de+"/revisions/confirm-draft",
-        failureRequest,ownerToken);
-      assert.notEqual(rejected.status,201,
-        "A failed ledger insert must never report confirmation success");
-      const afterFault=await http("GET",de,undefined,ownerToken);
-      assert.equal(afterFault.data.contributions[0].planned_local_date,
-        beforeFault.data.contributions[0].planned_local_date,
-        "Draft mutation must roll back if receipt insertion fails");
-      assert.deepEqual(afterFault.data.revisions,beforeFault.data.revisions,
-        "Failed operation must not leave behind a revision receipt");
-    } finally {
-      const cleanupDb=new DatabaseSync(join(dir,"data.db"));
-      try { cleanupDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_receipt"); }
-      finally { cleanupDb.close(); }
-    }
-    const retryAfterFault=await http("POST",de+"/revisions/confirm-draft",
-      failureRequest,ownerToken);
-    assert.equal(retryAfterFault.status,201,JSON.stringify(retryAfterFault.data));
-    assert.equal(retryAfterFault.data.replayed,false);
-    assert.equal((await http("POST",de+"/revisions/confirm-draft",
-      failureRequest,ownerToken)).data.replayed,true);
-    // Compensating undo is a new approved draft move, not receipt deletion.
-    const undoStart=await http("POST",de+"/revisions/preview",{},ownerToken);
-    const undoCommand={kind:"move",contributionIdentity:"draft:limit:1",
-      toLocalDate:winningDate,reason:"Undo most recent draft move"};
-    const undoPreview=await http("POST",de+"/revisions/preview",{
-      expectedRevision:undoStart.data.baseRevision,command:undoCommand,
-    },ownerToken);
-    assert.equal(undoPreview.data.ready,true,JSON.stringify(undoPreview.data));
-    const undoRequest={operationId:"undo-fault-revision",
-      undoOf:"fault-injected-receipt",
-      expectedRevision:undoStart.data.baseRevision,
-      previewHash:undoPreview.data.previewHash,command:undoCommand};
-    const invalidUndo=await http("POST",de+"/revisions/confirm-draft",{
-      ...undoRequest,undoOf:"confirm-once",
-    },ownerToken);
-    assert.equal(invalidUndo.status,409,
-      "An older receipt cannot be undone over later revisions");
-    const undone=await http("POST",de+"/revisions/confirm-draft",
-      undoRequest,ownerToken);
-    assert.equal(undone.status,201,JSON.stringify(undone.data));
-    assert.equal(undone.data.undoOf,"fault-injected-receipt");
-    assert.equal(undone.data.plannedLocalDate,winningDate);
-    const undoReplay=await http("POST",de+"/revisions/confirm-draft",
-      undoRequest,ownerToken);
-    assert.equal(undoReplay.status,200);
-    assert.equal(undoReplay.data.replayed,true);
-    const afterUndo=await http("GET",de,undefined,ownerToken);
-    assert.equal(afterUndo.data.revisions.length,5);
-    assert.equal(afterUndo.data.contributions[0].planned_local_date,winningDate);
-    assert.equal(afterUndo.data.contributions[0].original_local_date,"2027-01-04");
-    assert.equal(afterUndo.data.revisions.at(-1).after_state.undoOf,
-      "fault-injected-receipt");
-    assert.equal(afterUndo.data.revisions.filter(r=>r.operation_id===
-      "fault-injected-receipt").length,1);
-    const persisted=await http("GET",de,undefined,ownerToken);
-    assert.equal(persisted.data.contributions[0].original_local_date,"2027-01-04");
-    assert.equal(persisted.data.contributions[0].planned_local_date,winningDate);
-    assert.equal(persisted.data.contributions[0].prescription_snapshot.title,
-      "Draft limit session");
-    assert.equal(persisted.data.revisions.length,5);
-
-    const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
-    assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
-    assert.equal(replay.data.replayed, true);
-    assert.equal((await http("GET", endpoint, undefined, otherToken)).status, 404);
-    assert.equal((await http("POST", endpoint + "/draft", {
-      operationId: "other-attempt", model,
-    }, otherToken)).status, 404);
-    const direct = await http("POST", "/api/collections/paideuo_v2_cycles/records", {
-      owner: owner.data.id, program: programId,
-      key: "injected", kind: "micro", duration_days: 5, position: 1,
-      boundary_policy: "fixed", revision: 1,
-    }, ownerToken);
-    assert.ok([403, 404].includes(direct.status), "Direct V2 mutation was allowed: " + JSON.stringify(direct));
-
-    const duplicate = await http("POST", "/api/collections/paideuo_v2_cycles/records", {
-      owner: owner.data.id, program: programId,
-      key: "micro-9", kind: "micro", duration_days: 9, position: 1,
-      boundary_policy: "fixed", revision: 1,
-    }, adminToken);
-    assert.equal(duplicate.status, 400, "DB unique key must reject duplicate cycle identity");
-
-    const after = await http("GET",
-      "/api/collections/paideuo_scheduled_sessions/records/" + original.data.id, undefined, adminToken);
-    assert.equal(after.status, 200);
-    assert.equal(after.data.id, original.data.id);
-    assert.equal(after.data.status, "completed");
-    assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
-    assert.equal(after.data.scheduled_date, "2026-12-07");
-
-    // Roll back through the first V2 migration on this disposable DB, including
-    // any newer app migrations. PocketBase's down command excludes system migrations.
-    // PocketBase must release SQLite locks before the migration CLI runs.
-    await new Promise((resolveExit) => {
-      server.once("exit", resolveExit);
-      server.kill("SIGTERM");
-    });
-    const inspectHistory = () => {
-      const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
-      try {
-        return database.prepare("SELECT file FROM _migrations WHERE file LIKE '%.js' ORDER BY file DESC")
-          .all().map(x => x.file);
-      } finally {
-        database.close();
+      // Explicitly use a fresh temporary DB. Never read or write repo pb_data.
+      const admin = spawnSync(
+        "pocketbase",
+        ["superuser", "create", email, password, "--dir", dir],
+        { cwd: root, encoding: "utf8", timeout: 30000 },
+      );
+      assert.equal(
+        admin.status,
+        0,
+        "PocketBase superuser creation failed: " +
+          (admin.stderr || admin.stdout || String(admin.error)),
+      );
+      const port = await freePort();
+      const base = "http://127.0.0.1:" + port;
+      server = spawn(
+        "pocketbase",
+        [
+          "serve",
+          "--http=127.0.0.1:" + port,
+          "--dir=" + dir,
+          "--migrationsDir=" + migrations,
+          "--hooksDir=" + hooks,
+        ],
+        { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+      );
+      for (const stream of [server.stdout, server.stderr]) {
+        stream.on("data", (data) => {
+          serverOutput = (serverOutput + String(data)).slice(-15000);
+        });
       }
-    };
-    const appliedBefore = inspectHistory();
-    assert.ok(appliedBefore.includes("1760000062_v2_stage_revision_kind.js"));
-    assert.ok(appliedBefore.includes("1760000061_v2_execution_staging.js"));
-    assert.ok(appliedBefore.includes("1760000060_v2_composition_bindings.js"));
-    assert.ok(appliedBefore.includes("1760000059_v2_availability.js"));
-    assert.ok(appliedBefore.includes("1760000058_v2_authoritative_schedule_anchor.js"));
-    assert.ok(appliedBefore.includes("1760000057_v2_cycle_policy_overrides.js"));
-    const firstV2 = appliedBefore.indexOf("1760000056_program_model_v2.js");
-    assert.ok(firstV2 >= 0,
-      "V2 migration was not registered: " + JSON.stringify(appliedBefore));
-    const rollbackSteps = firstV2 + 1;
-    const rollback = spawnSync("pocketbase", [
-      "migrate", "down", String(rollbackSteps), "--dir=" + dir, "--migrationsDir=" + migrations,
-    ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
-    assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
-      (rollback.stderr || rollback.stdout || String(rollback.error)));
-    const appliedAfter = inspectHistory();
-    assert.deepEqual(appliedAfter, appliedBefore.slice(rollbackSteps),
-      "Rollback did not stop at the first V2 migration:\n" + rollback.stdout + rollback.stderr);
-    const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
-    try {
-      const exists = (name) =>
-        db.prepare("SELECT 1 FROM _collections WHERE name = ?").get(name) !== undefined;
-      assert.equal(exists("paideuo_programs"), true, "Rollback removed V1 program schema");
-      assert.equal(exists("paideuo_scheduled_sessions"), true,
-        "Rollback removed historical scheduled session schema");
-      assert.equal(exists("paideuo_v2_cycles"), false,
-        "V2 cycle collection survived rollback: " + JSON.stringify({
-          appliedBefore, appliedAfter, rollbackOutput: rollback.stdout,
-          rollbackError: rollback.stderr,
-        }));
-      assert.equal(exists("paideuo_v2_revisions"), false, "V2 revision collection survived rollback");
-      assert.equal(exists("paideuo_v2_schedule_anchors"), false, "V2 anchor survived rollback");
-      assert.equal(exists("paideuo_v2_availability"), false, "V2 availability survived rollback");
-      assert.equal(exists("paideuo_v2_composition_bindings"), false,
-        "V2 composition bindings survived rollback");
-      assert.equal(exists("paideuo_v2_execution_staging"), false,
-        "V2 execution staging survived rollback");
-      const session = db.prepare(
-        "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
-      ).get(original.data.id);
-      assert.equal(session.status, "completed");
-      assert.equal(session.scheduled_date, "2026-12-07");
+      let ready = false;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (server.exitCode !== null) break;
+        try {
+          const health = await fetch(base + "/api/health");
+          if (health.ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
+        await sleep(150);
+      }
+      assert.ok(ready, "PocketBase did not start or migrations failed:\n" + serverOutput);
+      const http = async (method, path, body, token) => {
+        const response = await fetch(base + path, {
+          method,
+          headers: {
+            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+            ...(token ? { Authorization: token } : {}),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        const json = await response.json().catch(() => null);
+        return { status: response.status, data: json };
+      };
+      const auth = await http("POST", "/api/collections/_superusers/auth-with-password", {
+        identity: email,
+        password,
+      });
+      assert.equal(
+        auth.status,
+        200,
+        "Superuser authentication failed: " + JSON.stringify(auth.data),
+      );
+      const adminToken = auth.data.token;
+      const owner = await http(
+        "POST",
+        "/api/collections/paideuo_users/records",
+        {
+          email: "athlete@example.test",
+          password,
+          passwordConfirm: password,
+        },
+        adminToken,
+      );
+      assert.equal(owner.status, 200, JSON.stringify(owner.data));
+      const other = await http(
+        "POST",
+        "/api/collections/paideuo_users/records",
+        {
+          email: "another@example.test",
+          password,
+          passwordConfirm: password,
+        },
+        adminToken,
+      );
+      assert.equal(other.status, 200, JSON.stringify(other.data));
+      const login = async (identity) => {
+        const r = await http("POST", "/api/collections/paideuo_users/auth-with-password", {
+          identity,
+          password,
+        });
+        assert.equal(r.status, 200, "Login failed: " + JSON.stringify(r.data));
+        return r.data.token;
+      };
+      const ownerToken = await login("athlete@example.test");
+      const otherToken = await login("another@example.test");
+      const program = await http(
+        "POST",
+        "/api/collections/paideuo_programs/records",
+        {
+          owner: owner.data.id,
+          name: "Nine-day integration test",
+          status: "active",
+        },
+        adminToken,
+      );
+      assert.equal(program.status, 200, JSON.stringify(program.data));
+      const programId = program.data.id;
+
+      // A real V1 completed session must not be modified or regenerated.
+      const schedule = await http(
+        "POST",
+        "/api/collections/paideuo_program_schedules/records",
+        {
+          program: programId,
+          start_date: "2026-11-30",
+          timezone: "America/New_York",
+          source_revision: "fixture",
+          status: "active",
+        },
+        adminToken,
+      );
+      assert.equal(schedule.status, 200, JSON.stringify(schedule.data));
+      const original = await http(
+        "POST",
+        "/api/collections/paideuo_scheduled_sessions/records",
+        {
+          schedule: schedule.data.id,
+          source_prescription_id: "fixture-completed",
+          scheduled_date: "2026-12-07",
+          original_date: "2026-12-07",
+          program_date: "2026-12-07",
+          slot_position: 1,
+          status: "completed",
+          prescription_snapshot: { title: "Completed historical session", sessionType: "strength" },
+        },
+        adminToken,
+      );
+      assert.equal(original.status, 200, JSON.stringify(original.data));
+
+      const endpoint = "/api/paideuo/programs/" + programId + "/v2";
+      const model = fixture(programId);
+      const created = await http(
+        "POST",
+        endpoint + "/draft",
+        { operationId: "real-db-test", model },
+        ownerToken,
+      );
+      assert.equal(
+        created.status,
+        201,
+        "Draft persistence failed: " + JSON.stringify(created.data),
+      );
+      const read = await http("GET", endpoint, undefined, ownerToken);
+      assert.equal(read.status, 200, JSON.stringify(read.data));
+      assert.equal(read.data.cycles[0].duration_days, 9);
+      assert.equal(read.data.relative_days.length, 2);
+      assert.equal(read.data.relative_days.find((x) => x.day_index === 6).prescriptions.length, 2);
+      assert.equal(read.data.relative_days.find((x) => x.day_index === 3).protected_rest, true);
+      assert.equal(read.data.tracks.length, 2);
+      assert.deepEqual(
+        read.data.tracks.find((x) => x.track_key === "primary").policy_overrides.constraints,
+        { allowedWeekdays: [1, 2, 3, 4, 5, 6, 7] },
+      );
+      assert.deepEqual(read.data.cycles[0].policy_overrides, { schedulingPolicy: "sequential" });
+      assert.ok(read.data.relative_days.every((x) => x.program === programId));
+      const anchorInput = {
+        operationId: "v2-anchor-one",
+        startLocalDate: "2027-01-01",
+        endLocalDate: "2027-01-09",
+        timezone: "America/New_York",
+      };
+      const createdAnchor = await http("POST", endpoint + "/anchor", anchorInput, ownerToken);
+      assert.equal(
+        createdAnchor.status,
+        201,
+        "Anchor creation failed: " + JSON.stringify(createdAnchor.data),
+      );
+      assert.equal(createdAnchor.data.revision, 1);
+      assert.equal(
+        (await http("GET", endpoint + "/anchor", undefined, ownerToken)).data.timezone,
+        "America/New_York",
+      );
+      const replayAnchor = await http("POST", endpoint + "/anchor", anchorInput, ownerToken);
+      assert.equal(replayAnchor.status, 200);
+      assert.equal(replayAnchor.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            endpoint + "/anchor",
+            {
+              ...anchorInput,
+              operationId: "different",
+              startLocalDate: "2027-01-02",
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal((await http("GET", endpoint + "/anchor", undefined, otherToken)).status, 404);
+      assert.equal((await http("POST", endpoint + "/anchor", anchorInput, otherToken)).status, 404);
+      // #134: owner-scoped availability is independent of schedule publication.
+      const availabilitySpec = {
+        timezone: "America/New_York",
+        weekly: [
+          {
+            weekday: 2,
+            windows: [
+              {
+                key: "tue",
+                start: "18:00",
+                end: "20:00",
+                capacityMinutes: 90,
+                equipment: ["wall"],
+              },
+            ],
+          },
+          {
+            weekday: 6,
+            windows: [
+              {
+                key: "sat",
+                start: "10:00",
+                end: "13:00",
+                capacityMinutes: 150,
+                equipment: ["wall", "weights"],
+              },
+            ],
+          },
+        ],
+        exceptions: [{ date: "2027-01-09", kind: "closed" }],
+      };
+      assert.equal(
+        (await http("GET", endpoint + "/availability", undefined, ownerToken)).status,
+        404,
+      );
+      const availabilityInput = {
+        operationId: "avail-init",
+        expectedRevision: 0,
+        spec: availabilitySpec,
+      };
+      const firstAvailability = await http(
+        "PUT",
+        endpoint + "/availability",
+        availabilityInput,
+        ownerToken,
+      );
+      assert.equal(firstAvailability.status, 201, JSON.stringify(firstAvailability.data));
+      assert.equal(firstAvailability.data.revision, 1);
+      assert.equal(
+        (await http("GET", endpoint + "/availability", undefined, ownerToken)).data.spec.weekly[0]
+          .windows[0].capacityMinutes,
+        90,
+      );
+      assert.equal(
+        (await http("GET", endpoint + "/availability", undefined, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (await http("PUT", endpoint + "/availability", availabilityInput, otherToken)).status,
+        404,
+      );
+      const replayAvailability = await http(
+        "PUT",
+        endpoint + "/availability",
+        availabilityInput,
+        ownerToken,
+      );
+      assert.equal(replayAvailability.status, 200);
+      assert.equal(replayAvailability.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "PUT",
+            endpoint + "/availability",
+            {
+              ...availabilityInput,
+              spec: { ...availabilitySpec, timezone: "UTC" },
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const newAvailability = {
+        ...availabilitySpec,
+        exceptions: [
+          ...availabilitySpec.exceptions,
+          {
+            date: "2027-01-12",
+            kind: "replace",
+            windows: [
+              {
+                key: "holiday",
+                start: "11:00",
+                end: "12:00",
+                capacityMinutes: 60,
+                equipment: ["wall"],
+              },
+            ],
+          },
+        ],
+      };
+      const staleAvailability = await http(
+        "PUT",
+        endpoint + "/availability",
+        {
+          operationId: "avail-stale",
+          expectedRevision: 0,
+          spec: newAvailability,
+        },
+        ownerToken,
+      );
+      assert.equal(staleAvailability.status, 409);
+      const updatedAvailability = await http(
+        "PUT",
+        endpoint + "/availability",
+        {
+          operationId: "avail-revised",
+          expectedRevision: 1,
+          spec: newAvailability,
+        },
+        ownerToken,
+      );
+      assert.equal(updatedAvailability.status, 201, JSON.stringify(updatedAvailability.data));
+      assert.equal(updatedAvailability.data.revision, 2);
+      const attemptedDirect = await http(
+        "POST",
+        "/api/collections/paideuo_v2_availability/records",
+        {
+          owner: owner.data.id,
+          program: programId,
+          spec: availabilitySpec,
+          revision: 3,
+          operation_id: "injected",
+          request_hash: "a".repeat(64),
+        },
+        ownerToken,
+      );
+      assert.ok(
+        [403, 404].includes(attemptedDirect.status),
+        "Direct availability mutation was allowed: " + JSON.stringify(attemptedDirect),
+      );
+      const completedStill = await http(
+        "GET",
+        "/api/collections/paideuo_scheduled_sessions/records/" + original.data.id,
+        undefined,
+        adminToken,
+      );
+      assert.equal(completedStill.data.status, "completed");
+      assert.equal(completedStill.data.scheduled_date, "2026-12-07");
+
+      // #135: explicit composition decisions are audited and owner-scoped.
+      const unconfiguredCompositionPreview = await http(
+        "POST",
+        endpoint + "/preview",
+        {},
+        ownerToken,
+      );
+      assert.equal(
+        unconfiguredCompositionPreview.status,
+        200,
+        JSON.stringify(unconfiguredCompositionPreview.data),
+      );
+      assert.equal(unconfiguredCompositionPreview.data.composition.status, "unconfigured");
+      assert.equal(unconfiguredCompositionPreview.data.composition.ready, false);
+      assert.equal(unconfiguredCompositionPreview.data.composition.publishEnabled, false);
+      const unconfiguredCompositionHash = unconfiguredCompositionPreview.data.revisionHash;
+      const compositionEndpoint = endpoint + "/composition-bindings";
+      assert.equal((await http("GET", compositionEndpoint, undefined, ownerToken)).status, 404);
+      const compositionBindings = [
+        {
+          contributionIdentity: "primary:climb:1",
+          mode: "host",
+          order: 0,
+          durationMinutes: 45,
+          equipment: ["wall"],
+        },
+        {
+          contributionIdentity: "primary:strength:1",
+          mode: "attach",
+          hostIdentity: "primary:climb:1",
+          order: 1,
+          durationMinutes: 30,
+          equipment: ["weights"],
+        },
+      ];
+      const compositionInput = {
+        operationId: "composition-one",
+        expectedRevision: 0,
+        bindings: compositionBindings,
+      };
+      const compositionFirst = await http("PUT", compositionEndpoint, compositionInput, ownerToken);
+      assert.equal(compositionFirst.status, 201, JSON.stringify(compositionFirst.data));
+      assert.equal(compositionFirst.data.revision, 1);
+      assert.equal(compositionFirst.data.publishEnabled, false);
+      assert.equal(
+        (await http("GET", compositionEndpoint, undefined, ownerToken)).data.bindings.length,
+        2,
+      );
+      assert.equal((await http("GET", compositionEndpoint, undefined, otherToken)).status, 404);
+      assert.equal(
+        (await http("PUT", compositionEndpoint, compositionInput, otherToken)).status,
+        404,
+      );
+      const compositionReplay = await http(
+        "PUT",
+        compositionEndpoint,
+        compositionInput,
+        ownerToken,
+      );
+      assert.equal(compositionReplay.status, 200);
+      assert.equal(compositionReplay.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "PUT",
+            compositionEndpoint,
+            {
+              ...compositionInput,
+              bindings: compositionBindings.slice(0, 1),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "PUT",
+            compositionEndpoint,
+            {
+              operationId: "composition-stale",
+              expectedRevision: 0,
+              bindings: compositionBindings,
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const revisedBindings = [
+        compositionBindings[0],
+        {
+          ...compositionBindings[1],
+          durationMinutes: 25,
+        },
+      ];
+      const compositionNext = await http(
+        "PUT",
+        compositionEndpoint,
+        {
+          operationId: "composition-two",
+          expectedRevision: 1,
+          bindings: revisedBindings,
+        },
+        ownerToken,
+      );
+      assert.equal(compositionNext.status, 201, JSON.stringify(compositionNext.data));
+      assert.equal(compositionNext.data.revision, 2);
+      const composedPreview = await http("POST", endpoint + "/preview", {}, ownerToken);
+      assert.equal(composedPreview.status, 200, JSON.stringify(composedPreview.data));
+      assert.equal(composedPreview.data.composition.status, "configured");
+      assert.equal(composedPreview.data.publication.status, "preflight");
+      assert.equal(composedPreview.data.publication.commitEnabled, false);
+      assert.equal(composedPreview.data.publication.ready, false);
+      assert.ok(
+        composedPreview.data.publication.conflicts.some(
+          (c) => c.code === "existing_calendar_schedule_requires_cutover",
+        ),
+        "V1 calendar schedule must prevent parallel V2 publication",
+      );
+      assert.ok(composedPreview.data.publication.candidates.length === 1);
+      assert.equal(
+        composedPreview.data.publication.candidates[0].logicalKey,
+        "v2-host:primary:climb:1",
+      );
+      assert.ok(!Object.hasOwn(composedPreview.data.publication.candidates[0], "executionId"));
+
+      assert.equal(composedPreview.data.composition.revision, 2);
+      assert.equal(composedPreview.data.composition.publishEnabled, false);
+      assert.equal(composedPreview.data.composition.workouts.length, 1);
+      const composedWorkout = composedPreview.data.composition.workouts[0];
+      assert.equal(composedWorkout.hostIdentity, "primary:climb:1");
+      assert.deepEqual(
+        composedWorkout.members.map((m) => m.contributionIdentity),
+        ["primary:climb:1", "primary:strength:1"],
+      );
+      assert.equal(composedWorkout.members[0].prescriptionSnapshot.title, "Climbing");
+      assert.equal(composedWorkout.members[1].prescriptionSnapshot.title, "Strength");
+      assert.ok(
+        composedPreview.data.composition.unknown.some(
+          (d) => d.code === "window_assignment_unverified",
+        ),
+      );
+      assert.notEqual(
+        composedPreview.data.revisionHash,
+        unconfiguredCompositionHash,
+        "Binding edits must invalidate prior read-only preview fingerprints",
+      );
+      const repeatedComposed = await http("POST", endpoint + "/preview", {}, ownerToken);
+      assert.equal(repeatedComposed.data.revisionHash, composedPreview.data.revisionHash);
+      assert.deepEqual(repeatedComposed.data.composition, composedPreview.data.composition);
+      assert.deepEqual(repeatedComposed.data.publication, composedPreview.data.publication);
+      const stagingCollection = "/api/collections/paideuo_v2_execution_staging/records";
+      const injectedStaging = {
+        owner: owner.data.id,
+        program: programId,
+        logical_key: "v2-host:primary:climb:1",
+        host_identity: "primary:climb:1",
+        planned_local_date: "2027-01-06",
+        timezone: "America/New_York",
+        preflight_hash: "a".repeat(64),
+        member_snapshots: [
+          {
+            contributionIdentity: "primary:climb:1",
+            trackKey: "primary",
+            sourceRuleKey: "climb",
+            recurrenceOrdinal: 1,
+            prescriptionVersion: 1,
+            prescriptionSnapshot: { title: "Climbing" },
+            order: 0,
+            required: true,
+            durationMinutes: 45,
+            equipment: ["wall"],
+          },
+        ],
+        state: "staged",
+        revision: 1,
+        operation_id: "test-only-staging",
+      };
+      const deniedStage = await http("POST", stagingCollection, injectedStaging, ownerToken);
+      assert.ok(
+        [403, 404].includes(deniedStage.status),
+        "Ordinary users must not create execution identities directly",
+      );
+      const stage = await http("POST", stagingCollection, injectedStaging, adminToken);
+      assert.equal(stage.status, 200, JSON.stringify(stage.data));
+      const stagedRead = await http("GET", endpoint + "/execution-staging", undefined, ownerToken);
+      assert.equal(stagedRead.status, 200, JSON.stringify(stagedRead.data));
+      assert.equal(stagedRead.data.schemaVersion, 2);
+      assert.equal(stagedRead.data.kind, "v2_execution_staging_collection");
+      assert.equal(stagedRead.data.executionEnabled, false);
+      assert.equal(stagedRead.data.offlineSyncAuthority, "unverified");
+      assert.equal(stagedRead.data.items.length, 1);
+      assert.equal(stagedRead.data.items[0].stagingId, stage.data.id);
+      assert.equal(stagedRead.data.items[0].members[0].contributionIdentity, "primary:climb:1");
+      assert.equal(stagedRead.data.items[0].completionEnabled, false);
+      assert.equal(Object.hasOwn(stagedRead.data.items[0], "sessionId"), false);
+      assert.equal(
+        (await http("GET", endpoint + "/execution-staging", undefined, otherToken)).status,
+        404,
+      );
+      const duplicateStaging = await http(
+        "POST",
+        stagingCollection,
+        {
+          ...injectedStaging,
+          operation_id: "duplicate-staging",
+        },
+        adminToken,
+      );
+      assert.notEqual(
+        duplicateStaging.status,
+        200,
+        "One V2 host must never have multiple execution identities",
+      );
+      const afterStaging = await http("POST", endpoint + "/preview", {}, ownerToken);
+      assert.equal(afterStaging.status, 200, JSON.stringify(afterStaging.data));
+      assert.ok(
+        afterStaging.data.publication.conflicts.some(
+          (x) => x.code === "existing_execution_staging_requires_reconciliation",
+        ),
+      );
+      assert.notEqual(afterStaging.data.revisionHash, composedPreview.data.revisionHash);
+      const clearedStage = await http(
+        "DELETE",
+        stagingCollection + "/" + stage.data.id,
+        undefined,
+        adminToken,
+      );
+      assert.equal(clearedStage.status, 204, JSON.stringify(clearedStage.data));
+      const emptyStaging = await http(
+        "GET",
+        endpoint + "/execution-staging",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(emptyStaging.status, 200);
+      assert.deepEqual(emptyStaging.data.items, []);
+      const afterClear = await http("POST", endpoint + "/preview", {}, ownerToken);
+      assert.equal(afterClear.data.revisionHash, composedPreview.data.revisionHash);
+      // Stage must reject the existing V1 schedule even with a current preview hash.
+      const rejectV1Stage = await http(
+        "POST",
+        endpoint + "/publication/stage-draft",
+        {
+          operationId: "staging-must-reject-v1",
+          revisionHash: composedPreview.data.revisionHash,
+        },
+        ownerToken,
+      );
+      assert.equal(rejectV1Stage.status, 409, JSON.stringify(rejectV1Stage.data));
+      assert.equal(
+        (
+          await http(
+            "POST",
+            endpoint + "/publication/stage-draft",
+            {
+              operationId: "staging-must-reject-v1",
+              revisionHash: composedPreview.data.revisionHash,
+            },
+            otherToken,
+          )
+        ).status,
+        404,
+      );
+
+      // Independent V2-only draft with one explicitly hosted, fully attributed
+      // prescription. It has NO V1 program schedule.
+      const stageProgram = await http(
+        "POST",
+        "/api/collections/paideuo_programs/records",
+        {
+          owner: owner.data.id,
+          name: "Unpublished V2 staging fixture",
+          status: "active",
+        },
+        adminToken,
+      );
+      assert.equal(stageProgram.status, 200, JSON.stringify(stageProgram.data));
+      const stagingId = stageProgram.data.id;
+      const stageEndpoint = "/api/paideuo/programs/" + stagingId + "/v2";
+      const stageModel = {
+        modelVersion: 2,
+        programKey: stagingId,
+        timezone: "America/New_York",
+        cycles: [{ key: "micro", kind: "micro", durationDays: 9, position: 1 }],
+        instances: [
+          {
+            key: "micro:1",
+            cycleKey: "micro",
+            ordinal: 1,
+            startRelativeDay: 1,
+            endRelativeDayExclusive: 10,
+          },
+        ],
+        relativeDays: [],
+        tracks: [
+          {
+            key: "single",
+            temporalBasis: "absolute_date",
+            recurrence: { kind: "dates", dates: ["2027-01-06"] },
+            prescriptionRules: [
+              {
+                key: "session",
+                version: 1,
+                when: { date: "2027-01-06" },
+                snapshot: { title: "Isolated V2 workout" },
+              },
+            ],
+          },
+        ],
+        contributions: [
+          {
+            trackKey: "single",
+            ruleKey: "session",
+            ordinal: 1,
+            prescriptionVersion: 1,
+            prescriptionSnapshot: { title: "Isolated V2 workout" },
+          },
+        ],
+      };
+      const stageDraft = await http(
+        "POST",
+        stageEndpoint + "/draft",
+        {
+          operationId: "staging-program-draft",
+          model: stageModel,
+        },
+        ownerToken,
+      );
+      assert.equal(stageDraft.status, 201, JSON.stringify(stageDraft.data));
+      const stageAnchor = await http(
+        "POST",
+        stageEndpoint + "/anchor",
+        {
+          operationId: "staging-program-anchor",
+          startLocalDate: "2027-01-01",
+          endLocalDate: "2027-01-09",
+          timezone: "America/New_York",
+        },
+        ownerToken,
+      );
+      assert.equal(stageAnchor.status, 201, JSON.stringify(stageAnchor.data));
+      const stageAvailability = await http(
+        "PUT",
+        stageEndpoint + "/availability",
+        {
+          operationId: "staging-program-availability",
+          expectedRevision: 0,
+          spec: {
+            timezone: "America/New_York",
+            weekly: [
+              {
+                weekday: 3,
+                windows: [
+                  {
+                    key: "wed",
+                    start: "17:00",
+                    end: "20:00",
+                    capacityMinutes: 120,
+                    equipment: ["wall"],
+                  },
+                ],
+              },
+            ],
+            exceptions: [],
+          },
+        },
+        ownerToken,
+      );
+      assert.equal(stageAvailability.status, 201, JSON.stringify(stageAvailability.data));
+      const stageBindings = await http(
+        "PUT",
+        stageEndpoint + "/composition-bindings",
+        {
+          operationId: "staging-program-bindings",
+          expectedRevision: 0,
+          bindings: [
+            {
+              contributionIdentity: "single:session:1",
+              mode: "standalone",
+              windowKey: "wed",
+              order: 0,
+              durationMinutes: 90,
+              equipment: ["wall"],
+            },
+          ],
+        },
+        ownerToken,
+      );
+      assert.equal(stageBindings.status, 201, JSON.stringify(stageBindings.data));
+      const preStage = await http("POST", stageEndpoint + "/preview", {}, ownerToken);
+      assert.equal(preStage.status, 200, JSON.stringify(preStage.data));
+      assert.equal(
+        preStage.data.publication.ready,
+        true,
+        JSON.stringify(preStage.data.publication),
+      );
+      assert.equal(preStage.data.publication.commitEnabled, false);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            stageEndpoint + "/publication/stage-draft",
+            {
+              operationId: "stage-stale",
+              revisionHash: "0".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const stageRequest = { operationId: "stage-once", revisionHash: preStage.data.revisionHash };
+      // An injected receipt failure after staging-row inserts must roll back
+      // every identity; retrying the same operation must remain possible.
+      const stageFaultDb = new DatabaseSync(join(dir, "data.db"));
+      try {
+        stageFaultDb.exec(
+          "CREATE TRIGGER pmv2_fail_staging_receipt " +
+            "BEFORE INSERT ON paideuo_v2_revisions " +
+            "WHEN NEW.operation_id = 'stage-once' " +
+            "BEGIN SELECT RAISE(ABORT, 'injected staging receipt failure'); END",
+        );
+      } finally {
+        stageFaultDb.close();
+      }
+      try {
+        const rejected = await http(
+          "POST",
+          stageEndpoint + "/publication/stage-draft",
+          stageRequest,
+          ownerToken,
+        );
+        assert.notEqual(
+          rejected.status,
+          201,
+          "A failed receipt must not leave staged execution identities",
+        );
+        const preRetry = await http("POST", stageEndpoint + "/preview", {}, ownerToken);
+        assert.equal(
+          preRetry.data.revisionHash,
+          preStage.data.revisionHash,
+          "Failed staging must roll back identity and revision evidence",
+        );
+        assert.equal(preRetry.data.publication.ready, true);
+      } finally {
+        const clearFaultDb = new DatabaseSync(join(dir, "data.db"));
+        try {
+          clearFaultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_staging_receipt");
+        } finally {
+          clearFaultDb.close();
+        }
+      }
+      const staged = await http(
+        "POST",
+        stageEndpoint + "/publication/stage-draft",
+        stageRequest,
+        ownerToken,
+      );
+      assert.equal(staged.status, 201, JSON.stringify(staged.data));
+      assert.equal(staged.data.stagedCount, 1);
+      assert.equal(
+        (
+          await http(
+            "PUT",
+            stageEndpoint + "/composition-bindings",
+            {
+              operationId: "binding-after-staging",
+              expectedRevision: 1,
+              bindings: [
+                {
+                  contributionIdentity: "single:session:1",
+                  mode: "standalone",
+                  windowKey: "wed",
+                  order: 0,
+                  durationMinutes: 80,
+                  equipment: ["wall"],
+                },
+              ],
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Staged host snapshots must not be invalidated by later binding edits",
+      );
+
+      assert.equal(staged.data.published, false);
+      assert.equal(staged.data.stagingIds.length, 1);
+      const sameStage = await http(
+        "POST",
+        stageEndpoint + "/publication/stage-draft",
+        stageRequest,
+        ownerToken,
+      );
+      assert.equal(sameStage.status, 200, JSON.stringify(sameStage.data));
+      assert.equal(sameStage.data.replayed, true);
+      assert.deepEqual(sameStage.data.stagingIds, staged.data.stagingIds);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            stageEndpoint + "/publication/stage-draft",
+            {
+              ...stageRequest,
+              revisionHash: "a".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            stageEndpoint + "/publication/stage-draft",
+            {
+              operationId: "stage-again",
+              revisionHash: preStage.data.revisionHash,
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
+      assert.equal(stageHistory.data.revisions.filter((r) => r.kind === "stage").length, 1);
+      const stagedRecord = await http(
+        "GET",
+        "/api/collections/paideuo_v2_execution_staging/records/" + staged.data.stagingIds[0],
+        undefined,
+        adminToken,
+      );
+      assert.equal(stagedRecord.status, 200, JSON.stringify(stagedRecord.data));
+      assert.equal(stagedRecord.data.member_snapshots[0].prescriptionVersion, 1);
+      assert.equal(stagedRecord.data.logical_key, "v2-host:single:session:1");
+      const afterStage = await http("POST", stageEndpoint + "/preview", {}, ownerToken);
+      assert.ok(
+        afterStage.data.publication.conflicts.some(
+          (c) => c.code === "existing_execution_staging_requires_reconciliation",
+        ),
+      );
+      assert.equal(afterStage.data.publication.commitEnabled, false);
+      const protectedV1 = await http(
+        "GET",
+        "/api/collections/paideuo_scheduled_sessions/records/" + original.data.id,
+        undefined,
+        adminToken,
+      );
+      assert.equal(protectedV1.data.status, "completed");
+      assert.equal(protectedV1.data.scheduled_date, "2026-12-07");
+
+      assert.equal((await http("POST", endpoint + "/preview", {}, otherToken)).status, 404);
+
+      const compositionHistory = await http("GET", endpoint, undefined, ownerToken);
+      assert.equal(
+        compositionHistory.data.revisions.filter((r) => r.kind === "composition_edit").length,
+        2,
+      );
+      assert.equal(
+        (
+          await http(
+            "PUT",
+            endpoint + "/availability",
+            {
+              operationId: "availability-after-binding",
+              expectedRevision: 2,
+              spec: newAvailability,
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const directBindings = await http(
+        "POST",
+        "/api/collections/paideuo_v2_composition_bindings/records",
+        {
+          owner: owner.data.id,
+          program: programId,
+          revision: 3,
+          bindings: [],
+          operation_id: "injected",
+        },
+        ownerToken,
+      );
+      assert.ok(
+        [403, 404].includes(directBindings.status),
+        "Direct composition binding mutation was allowed",
+      );
+
+      const revisionStart = await http("POST", endpoint + "/revisions/preview", {}, ownerToken);
+      assert.equal(revisionStart.status, 200, JSON.stringify(revisionStart.data));
+      assert.equal(revisionStart.data.ready, false);
+      assert.equal(revisionStart.data.commitEnabled, false);
+      assert.equal(revisionStart.data.conflicts[0].code, "expected_revision_required");
+      const revisionRead = await http(
+        "POST",
+        endpoint + "/revisions/preview",
+        {
+          expectedRevision: revisionStart.data.baseRevision,
+          command: {
+            kind: "move",
+            contributionIdentity: "primary:climb:1",
+            toLocalDate: "2027-01-07",
+          },
+        },
+        ownerToken,
+      );
+      assert.equal(revisionRead.status, 200, JSON.stringify(revisionRead.data));
+      assert.equal(revisionRead.data.commitEnabled, false);
+      assert.equal(
+        revisionRead.data.ready,
+        false,
+        "Unattributed source slots must not be silently accepted as safe revision evidence",
+      );
+      assert.equal(
+        (await http("POST", endpoint + "/revisions/preview", {}, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            endpoint + "/revisions/preview",
+            {
+              expectedRevision: revisionStart.data.baseRevision,
+              evidence: [],
+            },
+            ownerToken,
+          )
+        ).status,
+        400,
+      );
+      const anchoredPreview = await http("POST", endpoint + "/preview", {}, ownerToken);
+      assert.equal(
+        anchoredPreview.status,
+        200,
+        "Server-anchored projection failed: " + JSON.stringify(anchoredPreview.data),
+      );
+      assert.equal(anchoredPreview.data.authoritativeAnchor, true);
+      assert.equal(anchoredPreview.data.availability.status, "configured");
+      assert.equal(anchoredPreview.data.availability.revision, 2);
+      assert.ok(
+        anchoredPreview.data.availability.unknown.some(
+          (x) => x.code === "window_assignment_unverified" || x.code === "availability_unverified",
+        ),
+      );
+      assert.equal(
+        anchoredPreview.data.availability.days.some((x) =>
+          x.windows.some((w) => w.capacityMinutes === 150),
+        ),
+        false,
+        "Unassigned calendar Saturdays are not silently attributed to a prescription",
+      );
+
+      assert.equal(anchoredPreview.data.commitEnabled, false);
+      assert.equal(anchoredPreview.data.range.start, anchorInput.startLocalDate);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            endpoint + "/preview",
+            {
+              program: {
+                ...anchorInput,
+                startLocalDate: "2027-01-02",
+              },
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const preview = await http(
+        "POST",
+        endpoint + "/preview",
+        {
+          program: {
+            startLocalDate: "2027-01-01",
+            endLocalDate: "2027-01-09",
+            timezone: "America/New_York",
+          },
+        },
+        ownerToken,
+      );
+      assert.equal(preview.status, 200, "V2 projection failed: " + JSON.stringify(preview.data));
+      assert.equal(preview.data.draft, true);
+      assert.equal(preview.data.occurrences.filter((x) => x.trackKey === "primary").length, 3);
+      assert.deepEqual(
+        preview.data.occurrences.filter((x) => x.trackKey === "sat").map((x) => x.plannedLocalDate),
+        ["2027-01-02", "2027-01-09"],
+      );
+      assert.equal(preview.data.conflicts.length, 0);
+      assert.deepEqual(preview.data.warnings, []);
+      assert.ok(preview.data.unknown.some((x) => x.code === "unattributed_recurrence"));
+      assert.equal(preview.data.prescriptionContributions.length, 2);
+      assert.deepEqual(
+        preview.data.relativeDayBindings.map((b) => b.contributionIdentity),
+        ["primary:climb:1", "primary:strength:1"],
+      );
+      assert.equal(preview.data.prescriptionContributions[0].identity, "primary:climb:1");
+      assert.equal(
+        preview.data.prescriptionContributions[0].prescriptionSnapshot.title,
+        "Climbing",
+      );
+      assert.ok(
+        preview.data.occurrences
+          .filter((x) => x.trackKey === "primary")
+          .every((x) => x.schedulingPolicy === "sequential" && x.policySource === "cycle:micro-9"),
+      );
+      assert.ok(
+        preview.data.occurrences
+          .filter((x) => x.trackKey === "sat")
+          .every((x) => x.schedulingPolicy === "fixed" && x.policySource === "track:sat"),
+      );
+      const previewOther = await http(
+        "POST",
+        endpoint + "/preview",
+        {
+          program: {
+            startLocalDate: "2027-01-01",
+            endLocalDate: "2027-01-09",
+            timezone: "America/New_York",
+          },
+        },
+        otherToken,
+      );
+      assert.equal(previewOther.status, 404);
+
+      // Confirm a *separate* unhosted V2 draft through real PocketBase transactions.
+      const draftProgram = await http(
+        "POST",
+        "/api/collections/paideuo_programs/records",
+        {
+          owner: owner.data.id,
+          name: "Draft revision transaction",
+          status: "active",
+        },
+        adminToken,
+      );
+      assert.equal(draftProgram.status, 200, JSON.stringify(draftProgram.data));
+      const dp = draftProgram.data.id,
+        de = "/api/paideuo/programs/" + dp + "/v2";
+      const dm = {
+        modelVersion: 2,
+        programKey: dp,
+        timezone: "America/New_York",
+        cycles: [{ key: "micro", kind: "micro", durationDays: 9, position: 1 }],
+        instances: [
+          {
+            key: "micro:1",
+            cycleKey: "micro",
+            ordinal: 1,
+            startRelativeDay: 1,
+            endRelativeDayExclusive: 10,
+          },
+        ],
+        relativeDays: [
+          {
+            cycleKey: "micro",
+            dayIndex: 4,
+            kind: "training",
+            prescriptions: [
+              { key: "limit", type: "workout", binding: { trackKey: "draft", ruleKey: "limit" } },
+            ],
+          },
+        ],
+        tracks: [
+          {
+            key: "draft",
+            temporalBasis: "cycle_relative",
+            scopeCycleKey: "micro",
+            recurrence: { kind: "each_cycle_instance", dayIndices: [4] },
+            prescriptionRules: [
+              {
+                key: "limit",
+                version: 1,
+                when: { dayIndex: 4 },
+                snapshot: { title: "Draft limit session" },
+              },
+            ],
+          },
+        ],
+        contributions: [
+          {
+            trackKey: "draft",
+            ruleKey: "limit",
+            ordinal: 1,
+            cycleInstanceKey: "micro:1",
+            relativeDayIndex: 4,
+            prescriptionVersion: 1,
+            prescriptionSnapshot: { title: "Draft limit session" },
+          },
+        ],
+      };
+      assert.equal(
+        (
+          await http(
+            "POST",
+            de + "/draft",
+            {
+              operationId: "draft-txn",
+              model: dm,
+            },
+            ownerToken,
+          )
+        ).status,
+        201,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            de + "/anchor",
+            {
+              operationId: "anchor-txn",
+              startLocalDate: "2027-01-01",
+              endLocalDate: "2027-01-09",
+              timezone: "America/New_York",
+            },
+            ownerToken,
+          )
+        ).status,
+        201,
+      );
+      const token = (await http("POST", de + "/revisions/preview", {}, ownerToken)).data
+        .baseRevision;
+      const command = {
+        kind: "move",
+        contributionIdentity: "draft:limit:1",
+        toLocalDate: "2027-01-05",
+        reason: "planned travel",
+      };
+      const approved = await http(
+        "POST",
+        de + "/revisions/preview",
+        {
+          expectedRevision: token,
+          command,
+        },
+        ownerToken,
+      );
+      assert.equal(approved.status, 200, JSON.stringify(approved.data));
+      assert.equal(approved.data.ready, true, JSON.stringify(approved.data));
+      const confirmation = {
+        operationId: "confirm-once",
+        expectedRevision: token,
+        previewHash: approved.data.previewHash,
+        command,
+      };
+      const rejectedHash = await http(
+        "POST",
+        de + "/revisions/confirm-draft",
+        {
+          ...confirmation,
+          previewHash: "0".repeat(64),
+        },
+        ownerToken,
+      );
+      assert.equal(rejectedHash.status, 409, JSON.stringify(rejectedHash.data));
+      const committed = await http(
+        "POST",
+        de + "/revisions/confirm-draft",
+        confirmation,
+        ownerToken,
+      );
+      assert.equal(committed.status, 201, JSON.stringify(committed.data));
+      assert.equal(committed.data.plannedLocalDate, "2027-01-05");
+      assert.equal(committed.data.originalLocalDate, "2027-01-04");
+      const replayConfirm = await http(
+        "POST",
+        de + "/revisions/confirm-draft",
+        confirmation,
+        ownerToken,
+      );
+      assert.equal(replayConfirm.status, 200, JSON.stringify(replayConfirm.data));
+      assert.equal(replayConfirm.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            de + "/revisions/confirm-draft",
+            {
+              ...confirmation,
+              command: { ...command, toLocalDate: "2027-01-06" },
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (await http("POST", de + "/revisions/confirm-draft", confirmation, otherToken)).status,
+        404,
+      );
+      const stale = await http(
+        "POST",
+        de + "/revisions/preview",
+        {
+          expectedRevision: token,
+          command,
+        },
+        ownerToken,
+      );
+      assert.equal(stale.data.conflicts[0].code, "stale_revision");
+      const secondCommand = { ...command, toLocalDate: "2027-01-06" };
+      const nextPreview = await http(
+        "POST",
+        de + "/revisions/preview",
+        {
+          expectedRevision: stale.data.baseRevision,
+          command: secondCommand,
+        },
+        ownerToken,
+      );
+      assert.equal(nextPreview.data.ready, true, JSON.stringify(nextPreview.data));
+      assert.equal(nextPreview.data.changes[0].before.plannedLocalDate, "2027-01-05");
+      // Competing confirmations must not both commit the same base revision.
+      const competingCommand = { ...command, toLocalDate: "2027-01-07" };
+      const competingPreview = await http(
+        "POST",
+        de + "/revisions/preview",
+        {
+          expectedRevision: stale.data.baseRevision,
+          command: competingCommand,
+        },
+        ownerToken,
+      );
+      assert.equal(competingPreview.data.ready, true, JSON.stringify(competingPreview.data));
+      const attempts = await Promise.all([
+        http(
+          "POST",
+          de + "/revisions/confirm-draft",
+          {
+            operationId: "race-a",
+            expectedRevision: stale.data.baseRevision,
+            previewHash: nextPreview.data.previewHash,
+            command: secondCommand,
+          },
+          ownerToken,
+        ),
+        http(
+          "POST",
+          de + "/revisions/confirm-draft",
+          {
+            operationId: "race-b",
+            expectedRevision: stale.data.baseRevision,
+            previewHash: competingPreview.data.previewHash,
+            command: competingCommand,
+          },
+          ownerToken,
+        ),
+      ]);
+      assert.deepEqual(
+        attempts.map((x) => x.status).sort((a, b) => a - b),
+        [201, 409],
+      );
+      const winningDate = attempts[0].status === 201 ? "2027-01-06" : "2027-01-07";
+      const afterRace = await http("GET", de, undefined, ownerToken);
+      assert.equal(afterRace.data.contributions[0].planned_local_date, winningDate);
+      assert.equal(afterRace.data.revisions.length, 3);
+      // Inject a SQLite ledger failure after the draft-row save, but before
+      // transaction commit. Both persisted changes must roll back together.
+      const failureStart = await http("POST", de + "/revisions/preview", {}, ownerToken);
+      const failureCommand = { ...command, toLocalDate: "2027-01-08" };
+      const failurePreview = await http(
+        "POST",
+        de + "/revisions/preview",
+        {
+          expectedRevision: failureStart.data.baseRevision,
+          command: failureCommand,
+        },
+        ownerToken,
+      );
+      assert.equal(failurePreview.data.ready, true, JSON.stringify(failurePreview.data));
+      const failureRequest = {
+        operationId: "fault-injected-receipt",
+        expectedRevision: failureStart.data.baseRevision,
+        previewHash: failurePreview.data.previewHash,
+        command: failureCommand,
+      };
+      const beforeFault = await http("GET", de, undefined, ownerToken);
+      const faultDb = new DatabaseSync(join(dir, "data.db"));
+      try {
+        faultDb.exec(
+          "CREATE TRIGGER pmv2_fail_receipt BEFORE INSERT ON paideuo_v2_revisions " +
+            "WHEN NEW.operation_id = 'fault-injected-receipt' " +
+            "BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END",
+        );
+      } finally {
+        faultDb.close();
+      }
+      try {
+        const rejected = await http(
+          "POST",
+          de + "/revisions/confirm-draft",
+          failureRequest,
+          ownerToken,
+        );
+        assert.notEqual(
+          rejected.status,
+          201,
+          "A failed ledger insert must never report confirmation success",
+        );
+        const afterFault = await http("GET", de, undefined, ownerToken);
+        assert.equal(
+          afterFault.data.contributions[0].planned_local_date,
+          beforeFault.data.contributions[0].planned_local_date,
+          "Draft mutation must roll back if receipt insertion fails",
+        );
+        assert.deepEqual(
+          afterFault.data.revisions,
+          beforeFault.data.revisions,
+          "Failed operation must not leave behind a revision receipt",
+        );
+      } finally {
+        const cleanupDb = new DatabaseSync(join(dir, "data.db"));
+        try {
+          cleanupDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_receipt");
+        } finally {
+          cleanupDb.close();
+        }
+      }
+      const retryAfterFault = await http(
+        "POST",
+        de + "/revisions/confirm-draft",
+        failureRequest,
+        ownerToken,
+      );
+      assert.equal(retryAfterFault.status, 201, JSON.stringify(retryAfterFault.data));
+      assert.equal(retryAfterFault.data.replayed, false);
+      assert.equal(
+        (await http("POST", de + "/revisions/confirm-draft", failureRequest, ownerToken)).data
+          .replayed,
+        true,
+      );
+      // Compensating undo is a new approved draft move, not receipt deletion.
+      const undoStart = await http("POST", de + "/revisions/preview", {}, ownerToken);
+      const undoCommand = {
+        kind: "move",
+        contributionIdentity: "draft:limit:1",
+        toLocalDate: winningDate,
+        reason: "Undo most recent draft move",
+      };
+      const undoPreview = await http(
+        "POST",
+        de + "/revisions/preview",
+        {
+          expectedRevision: undoStart.data.baseRevision,
+          command: undoCommand,
+        },
+        ownerToken,
+      );
+      assert.equal(undoPreview.data.ready, true, JSON.stringify(undoPreview.data));
+      const undoRequest = {
+        operationId: "undo-fault-revision",
+        undoOf: "fault-injected-receipt",
+        expectedRevision: undoStart.data.baseRevision,
+        previewHash: undoPreview.data.previewHash,
+        command: undoCommand,
+      };
+      const invalidUndo = await http(
+        "POST",
+        de + "/revisions/confirm-draft",
+        {
+          ...undoRequest,
+          undoOf: "confirm-once",
+        },
+        ownerToken,
+      );
+      assert.equal(
+        invalidUndo.status,
+        409,
+        "An older receipt cannot be undone over later revisions",
+      );
+      const undone = await http("POST", de + "/revisions/confirm-draft", undoRequest, ownerToken);
+      assert.equal(undone.status, 201, JSON.stringify(undone.data));
+      assert.equal(undone.data.undoOf, "fault-injected-receipt");
+      assert.equal(undone.data.plannedLocalDate, winningDate);
+      const undoReplay = await http(
+        "POST",
+        de + "/revisions/confirm-draft",
+        undoRequest,
+        ownerToken,
+      );
+      assert.equal(undoReplay.status, 200);
+      assert.equal(undoReplay.data.replayed, true);
+      const afterUndo = await http("GET", de, undefined, ownerToken);
+      assert.equal(afterUndo.data.revisions.length, 5);
+      assert.equal(afterUndo.data.contributions[0].planned_local_date, winningDate);
+      assert.equal(afterUndo.data.contributions[0].original_local_date, "2027-01-04");
+      assert.equal(afterUndo.data.revisions.at(-1).after_state.undoOf, "fault-injected-receipt");
+      assert.equal(
+        afterUndo.data.revisions.filter((r) => r.operation_id === "fault-injected-receipt").length,
+        1,
+      );
+      const persisted = await http("GET", de, undefined, ownerToken);
+      assert.equal(persisted.data.contributions[0].original_local_date, "2027-01-04");
+      assert.equal(persisted.data.contributions[0].planned_local_date, winningDate);
+      assert.equal(
+        persisted.data.contributions[0].prescription_snapshot.title,
+        "Draft limit session",
+      );
+      assert.equal(persisted.data.revisions.length, 5);
+
+      const replay = await http(
+        "POST",
+        endpoint + "/draft",
+        { operationId: "real-db-test", model },
+        ownerToken,
+      );
+      assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
+      assert.equal(replay.data.replayed, true);
+      assert.equal((await http("GET", endpoint, undefined, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            endpoint + "/draft",
+            {
+              operationId: "other-attempt",
+              model,
+            },
+            otherToken,
+          )
+        ).status,
+        404,
+      );
+      const direct = await http(
+        "POST",
+        "/api/collections/paideuo_v2_cycles/records",
+        {
+          owner: owner.data.id,
+          program: programId,
+          key: "injected",
+          kind: "micro",
+          duration_days: 5,
+          position: 1,
+          boundary_policy: "fixed",
+          revision: 1,
+        },
+        ownerToken,
+      );
+      assert.ok(
+        [403, 404].includes(direct.status),
+        "Direct V2 mutation was allowed: " + JSON.stringify(direct),
+      );
+
+      const duplicate = await http(
+        "POST",
+        "/api/collections/paideuo_v2_cycles/records",
+        {
+          owner: owner.data.id,
+          program: programId,
+          key: "micro-9",
+          kind: "micro",
+          duration_days: 9,
+          position: 1,
+          boundary_policy: "fixed",
+          revision: 1,
+        },
+        adminToken,
+      );
+      assert.equal(duplicate.status, 400, "DB unique key must reject duplicate cycle identity");
+
+      const after = await http(
+        "GET",
+        "/api/collections/paideuo_scheduled_sessions/records/" + original.data.id,
+        undefined,
+        adminToken,
+      );
+      assert.equal(after.status, 200);
+      assert.equal(after.data.id, original.data.id);
+      assert.equal(after.data.status, "completed");
+      assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
+      assert.equal(after.data.scheduled_date, "2026-12-07");
+
+      // Roll back through the first V2 migration on this disposable DB, including
+      // any newer app migrations. PocketBase's down command excludes system migrations.
+      // PocketBase must release SQLite locks before the migration CLI runs.
+      await new Promise((resolveExit) => {
+        server.once("exit", resolveExit);
+        server.kill("SIGTERM");
+      });
+      const inspectHistory = () => {
+        const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+        try {
+          return database
+            .prepare("SELECT file FROM _migrations WHERE file LIKE '%.js' ORDER BY file DESC")
+            .all()
+            .map((x) => x.file);
+        } finally {
+          database.close();
+        }
+      };
+      const appliedBefore = inspectHistory();
+      assert.ok(appliedBefore.includes("1760000062_v2_stage_revision_kind.js"));
+      assert.ok(appliedBefore.includes("1760000061_v2_execution_staging.js"));
+      assert.ok(appliedBefore.includes("1760000060_v2_composition_bindings.js"));
+      assert.ok(appliedBefore.includes("1760000059_v2_availability.js"));
+      assert.ok(appliedBefore.includes("1760000058_v2_authoritative_schedule_anchor.js"));
+      assert.ok(appliedBefore.includes("1760000057_v2_cycle_policy_overrides.js"));
+      const firstV2 = appliedBefore.indexOf("1760000056_program_model_v2.js");
+      assert.ok(firstV2 >= 0, "V2 migration was not registered: " + JSON.stringify(appliedBefore));
+      const rollbackSteps = firstV2 + 1;
+      const rollback = spawnSync(
+        "pocketbase",
+        ["migrate", "down", String(rollbackSteps), "--dir=" + dir, "--migrationsDir=" + migrations],
+        { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 },
+      );
+      assert.equal(
+        rollback.status,
+        0,
+        "V2 migration rollback failed: " +
+          (rollback.stderr || rollback.stdout || String(rollback.error)),
+      );
+      const appliedAfter = inspectHistory();
+      assert.deepEqual(
+        appliedAfter,
+        appliedBefore.slice(rollbackSteps),
+        "Rollback did not stop at the first V2 migration:\n" + rollback.stdout + rollback.stderr,
+      );
+      const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      try {
+        const exists = (name) =>
+          db.prepare("SELECT 1 FROM _collections WHERE name = ?").get(name) !== undefined;
+        assert.equal(exists("paideuo_programs"), true, "Rollback removed V1 program schema");
+        assert.equal(
+          exists("paideuo_scheduled_sessions"),
+          true,
+          "Rollback removed historical scheduled session schema",
+        );
+        assert.equal(
+          exists("paideuo_v2_cycles"),
+          false,
+          "V2 cycle collection survived rollback: " +
+            JSON.stringify({
+              appliedBefore,
+              appliedAfter,
+              rollbackOutput: rollback.stdout,
+              rollbackError: rollback.stderr,
+            }),
+        );
+        assert.equal(
+          exists("paideuo_v2_revisions"),
+          false,
+          "V2 revision collection survived rollback",
+        );
+        assert.equal(exists("paideuo_v2_schedule_anchors"), false, "V2 anchor survived rollback");
+        assert.equal(exists("paideuo_v2_availability"), false, "V2 availability survived rollback");
+        assert.equal(
+          exists("paideuo_v2_composition_bindings"),
+          false,
+          "V2 composition bindings survived rollback",
+        );
+        assert.equal(
+          exists("paideuo_v2_execution_staging"),
+          false,
+          "V2 execution staging survived rollback",
+        );
+        const session = db
+          .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
+          .get(original.data.id);
+        assert.equal(session.status, "completed");
+        assert.equal(session.scheduled_date, "2026-12-07");
+      } finally {
+        db.close();
+      }
     } finally {
-      db.close();
+      if (server && server.exitCode === null) {
+        server.kill("SIGTERM");
+        await Promise.race([
+          new Promise((resolveExit) => server.once("exit", resolveExit)),
+          sleep(3000),
+        ]);
+        if (server.exitCode === null) server.kill("SIGKILL");
+      }
+      rmSync(dir, { recursive: true, force: true });
     }
-  } finally {
-    if (server && server.exitCode === null) {
-      server.kill("SIGTERM");
-      await Promise.race([new Promise((resolveExit) => server.once("exit", resolveExit)), sleep(3000)]);
-      if (server.exitCode === null) server.kill("SIGKILL");
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  },
+);
