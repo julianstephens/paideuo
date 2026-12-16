@@ -101,3 +101,17 @@ test("fixed Saturday supplemental source identity never changes with host placem
   assert.equal(supplement.plannedLocalDate,"2027-01-02");
   assert.equal(supplement.identity,"sat:strength:1");
 });
+
+test("separate hosts sharing a window cannot each claim the full capacity",()=>{
+  const contributions=[c("primary:climb:1"),c("sat:strength:1")];
+  const bindings=[
+    b("primary:climb:1","standalone",{windowKey:"sat",durationMinutes:90,
+      equipment:["wall"]}),
+    b("sat:strength:1","standalone",{windowKey:"sat",durationMinutes:90,
+      equipment:["weights"]}),
+  ];
+  const result=resolve(contributions,bindings);
+  assert.equal(result.workouts.length,2);
+  assert.ok(result.unknown.some(x=>x.code==="shared_window_capacity_unverified"));
+  assert.equal(result.ready,false);
+});
