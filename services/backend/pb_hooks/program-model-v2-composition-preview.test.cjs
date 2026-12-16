@@ -40,6 +40,11 @@ test("composes typed persisted bindings into a deterministic read-only workout",
   assert.equal(r.ready,true,JSON.stringify(r));
   assert.equal(r.publishEnabled,false);
   assert.equal(r.workouts.length,1);
+  assert.deepEqual(r.windowUtilization,[{
+    date:"2027-01-06",windowKey:"wed",hostIdentities:["primary:climb:1"],
+    demandMinutes:110,capacityMinutes:150,remainingMinutes:40,
+    status:"within_capacity",
+  }]);
   assert.equal(r.workouts[0].hostIdentity,"primary:climb:1");
   assert.deepEqual(r.workouts[0].members.map(m=>m.contributionIdentity),
     ["primary:climb:1","sat:strength:1"]);
@@ -80,4 +85,32 @@ test("projection warnings do not authorize publication or erase unresolved sourc
   p.unknown=[];
   p.conflicts=[{code:"dependency_cycle"}];
   assert.equal(run(p).ready,false);
+});
+
+test("separate hosts consume one aggregate window rather than duplicate its budget",()=>{
+  const contributions=[contribution("primary:climb:1"),
+    contribution("sat:strength:1")];
+  const separate=[
+    {contributionIdentity:"primary:climb:1",mode:"standalone",order:0,
+      windowKey:"wed",durationMinutes:90,equipment:["wall"]},
+    {contributionIdentity:"sat:strength:1",mode:"standalone",order:0,
+      windowKey:"wed",durationMinutes:80,equipment:["weights"]},
+  ];
+  const result=run(plan(contributions),{storedBindings:separate});
+  assert.equal(result.workouts.length,2);
+  assert.equal(result.windowUtilization[0].demandMinutes,170);
+  assert.equal(result.windowUtilization[0].capacityMinutes,150);
+  assert.equal(result.windowUtilization[0].remainingMinutes,-20);
+  assert.equal(result.windowUtilization[0].status,"exceeded");
+  assert.ok(result.conflicts.some(x=>x.code==="capacity_exceeded"));
+  assert.equal(result.ready,false);
+});
+test("incomplete duration preserves unknown rather than inventing available capacity",()=>{
+  const incomplete=[bindings[0],{...bindings[1],durationMinutes:null}];
+  const r=run(plan([contribution("primary:climb:1"),
+    contribution("sat:strength:1")]),{storedBindings:incomplete});
+  assert.equal(r.windowUtilization[0].status,"unverified");
+  assert.equal(r.windowUtilization[0].demandMinutes,null);
+  assert.equal(r.windowUtilization[0].remainingMinutes,null);
+  assert.equal(r.ready,false);
 });
