@@ -102,6 +102,23 @@ const composeProjectedWorkouts=({contributions,bindings,availability=null,protec
               capacityMinutes:issue.capacityMinutes})});
     }
   }
+  // Different hosts on the same date/window consume one shared budget.
+  // This first slice does not allocate a joint host capacity; fail closed
+  // instead of certifying each host independently as executable.
+  const claims=new Map();
+  for(const w of workouts){
+    if(!w.windowKey)continue;
+    const key=w.plannedLocalDate+":"+w.windowKey;
+    const peers=claims.get(key)??[];
+    peers.push(w.hostIdentity);
+    claims.set(key,peers);
+  }
+  for(const peers of claims.values()){
+    if(peers.length<2)continue;
+    for(const identity of peers)
+      diagnostic(unknown,"shared_window_capacity_unverified",identity,
+        {hostIdentities:[...peers].sort()});
+  }
   const stable=(a,b)=>a.contributionIdentity.localeCompare(b.contributionIdentity)||
     a.code.localeCompare(b.code);
   conflicts.sort(stable);unknown.sort(stable);warnings.sort(stable);
