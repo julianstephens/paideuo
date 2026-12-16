@@ -341,6 +341,130 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(clearedStage.status,204,JSON.stringify(clearedStage.data));
     const afterClear=await http("POST",endpoint+"/preview",{},ownerToken);
     assert.equal(afterClear.data.revisionHash,composedPreview.data.revisionHash);
+    // Stage must reject the existing V1 schedule even with a current preview hash.
+    const rejectV1Stage=await http("POST",endpoint+"/publication/stage-draft",{
+      operationId:"staging-must-reject-v1",
+      revisionHash:composedPreview.data.revisionHash,
+    },ownerToken);
+    assert.equal(rejectV1Stage.status,409,JSON.stringify(rejectV1Stage.data));
+    assert.equal((await http("POST",endpoint+"/publication/stage-draft",{
+      operationId:"staging-must-reject-v1",
+      revisionHash:composedPreview.data.revisionHash,
+    },otherToken)).status,404);
+
+    // Independent V2-only draft with one explicitly hosted, fully attributed
+    // prescription. It has NO V1 program schedule.
+    const stageProgram=await http("POST","/api/collections/paideuo_programs/records",{
+      owner:owner.data.id,name:"Unpublished V2 staging fixture",status:"active",
+    },adminToken);
+    assert.equal(stageProgram.status,200,JSON.stringify(stageProgram.data));
+    const stagingId=stageProgram.data.id;
+    const stageEndpoint="/api/paideuo/programs/"+stagingId+"/v2";
+    const stageModel={
+      modelVersion:2,programKey:stagingId,timezone:"America/New_York",
+      cycles:[{key:"micro",kind:"micro",durationDays:9,position:1}],
+      instances:[{key:"micro:1",cycleKey:"micro",ordinal:1,
+        startRelativeDay:1,endRelativeDayExclusive:10}],
+      relativeDays:[],
+      tracks:[{key:"single",temporalBasis:"absolute_date",
+        recurrence:{kind:"dates",dates:["2027-01-06"]},
+        prescriptionRules:[{key:"session",version:1,
+          when:{date:"2027-01-06"},snapshot:{title:"Isolated V2 workout"}}]}],
+      contributions:[{trackKey:"single",ruleKey:"session",ordinal:1,
+        prescriptionVersion:1,prescriptionSnapshot:{title:"Isolated V2 workout"}}],
+    };
+    const stageDraft=await http("POST",stageEndpoint+"/draft",{
+      operationId:"staging-program-draft",model:stageModel,
+    },ownerToken);
+    assert.equal(stageDraft.status,201,JSON.stringify(stageDraft.data));
+    const stageAnchor=await http("POST",stageEndpoint+"/anchor",{
+      operationId:"staging-program-anchor",
+      startLocalDate:"2027-01-01",endLocalDate:"2027-01-09",
+      timezone:"America/New_York",
+    },ownerToken);
+    assert.equal(stageAnchor.status,201,JSON.stringify(stageAnchor.data));
+    const stageAvailability=await http("PUT",stageEndpoint+"/availability",{
+      operationId:"staging-program-availability",expectedRevision:0,
+      spec:{timezone:"America/New_York",weekly:[
+        {weekday:3,windows:[{key:"wed",start:"17:00",end:"20:00",
+          capacityMinutes:120,equipment:["wall"]}]},
+      ],exceptions:[]},
+    },ownerToken);
+    assert.equal(stageAvailability.status,201,JSON.stringify(stageAvailability.data));
+    const stageBindings=await http("PUT",stageEndpoint+"/composition-bindings",{
+      operationId:"staging-program-bindings",expectedRevision:0,
+      bindings:[{contributionIdentity:"single:session:1",mode:"standalone",
+        windowKey:"wed",order:0,durationMinutes:90,equipment:["wall"]}],
+    },ownerToken);
+    assert.equal(stageBindings.status,201,JSON.stringify(stageBindings.data));
+    const preStage=await http("POST",stageEndpoint+"/preview",{},ownerToken);
+    assert.equal(preStage.status,200,JSON.stringify(preStage.data));
+    assert.equal(preStage.data.publication.ready,true,JSON.stringify(preStage.data.publication));
+    assert.equal(preStage.data.publication.commitEnabled,false);
+    assert.equal((await http("POST",stageEndpoint+"/publication/stage-draft",{
+      operationId:"stage-stale",revisionHash:"0".repeat(64),
+    },ownerToken)).status,409);
+    const stageRequest={operationId:"stage-once",
+      revisionHash:preStage.data.revisionHash};
+    // An injected receipt failure after staging-row inserts must roll back
+    // every identity; retrying the same operation must remain possible.
+    const stageFaultDb=new DatabaseSync(join(dir,"data.db"));
+    try{
+      stageFaultDb.exec("CREATE TRIGGER pmv2_fail_staging_receipt " +
+        "BEFORE INSERT ON paideuo_v2_revisions " +
+        "WHEN NEW.operation_id = 'stage-once' " +
+        "BEGIN SELECT RAISE(ABORT, 'injected staging receipt failure'); END");
+    }finally{stageFaultDb.close();}
+    try{
+      const rejected=await http("POST",stageEndpoint+"/publication/stage-draft",
+        stageRequest,ownerToken);
+      assert.notEqual(rejected.status,201,
+        "A failed receipt must not leave staged execution identities");
+      const preRetry=await http("POST",stageEndpoint+"/preview",{},ownerToken);
+      assert.equal(preRetry.data.revisionHash,preStage.data.revisionHash,
+        "Failed staging must roll back identity and revision evidence");
+      assert.equal(preRetry.data.publication.ready,true);
+    }finally{
+      const clearFaultDb=new DatabaseSync(join(dir,"data.db"));
+      try{clearFaultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_staging_receipt");}
+      finally{clearFaultDb.close();}
+    }
+    const staged=await http("POST",stageEndpoint+"/publication/stage-draft",
+      stageRequest,ownerToken);
+    assert.equal(staged.status,201,JSON.stringify(staged.data));
+    assert.equal(staged.data.stagedCount,1);
+    assert.equal((await http("PUT",stageEndpoint+"/composition-bindings",{
+      operationId:"binding-after-staging",expectedRevision:1,
+      bindings:[{contributionIdentity:"single:session:1",mode:"standalone",
+        windowKey:"wed",order:0,durationMinutes:80,equipment:["wall"]}],
+    },ownerToken)).status,409,
+    "Staged host snapshots must not be invalidated by later binding edits");
+
+    assert.equal(staged.data.published,false);
+    assert.equal(staged.data.stagingIds.length,1);
+    const sameStage=await http("POST",stageEndpoint+"/publication/stage-draft",
+      stageRequest,ownerToken);
+    assert.equal(sameStage.status,200,JSON.stringify(sameStage.data));
+    assert.equal(sameStage.data.replayed,true);
+    assert.deepEqual(sameStage.data.stagingIds,staged.data.stagingIds);
+    assert.equal((await http("POST",stageEndpoint+"/publication/stage-draft",{
+      ...stageRequest,revisionHash:"a".repeat(64),
+    },ownerToken)).status,409);
+    assert.equal((await http("POST",stageEndpoint+"/publication/stage-draft",{
+      operationId:"stage-again",revisionHash:preStage.data.revisionHash,
+    },ownerToken)).status,409);
+    const stageHistory=await http("GET",stageEndpoint,undefined,ownerToken);
+    assert.equal(stageHistory.data.revisions.filter(r=>r.kind==="stage").length,1);
+    const stagedRecord=await http("GET",
+      "/api/collections/paideuo_v2_execution_staging/records/"+staged.data.stagingIds[0],
+      undefined,adminToken);
+    assert.equal(stagedRecord.status,200,JSON.stringify(stagedRecord.data));
+    assert.equal(stagedRecord.data.member_snapshots[0].prescriptionVersion,1);
+    assert.equal(stagedRecord.data.logical_key,"v2-host:single:session:1");
+    const afterStage=await http("POST",stageEndpoint+"/preview",{},ownerToken);
+    assert.ok(afterStage.data.publication.conflicts.some(c=>
+      c.code==="existing_execution_staging_requires_reconciliation"));
+    assert.equal(afterStage.data.publication.commitEnabled,false);
     const protectedV1=await http("GET",
       "/api/collections/paideuo_scheduled_sessions/records/"+original.data.id,
       undefined,adminToken);
@@ -640,13 +764,14 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const inspectHistory = () => {
       const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
       try {
-        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 11")
+        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 12")
           .all().map(x => x.file);
       } finally {
         database.close();
       }
     };
     const appliedBefore = inspectHistory();
+    assert.ok(appliedBefore.includes("1760000062_v2_stage_revision_kind.js"));
     assert.ok(appliedBefore.includes("1760000061_v2_execution_staging.js"));
     assert.ok(appliedBefore.includes("1760000060_v2_composition_bindings.js"));
     assert.ok(appliedBefore.includes("1760000059_v2_availability.js"));
@@ -655,7 +780,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
       "V2 migration was not registered: " + JSON.stringify(appliedBefore));
     const rollback = spawnSync("pocketbase", [
-      "migrate", "down", "6", "--dir=" + dir, "--migrationsDir=" + migrations,
+      "migrate", "down", "7", "--dir=" + dir, "--migrationsDir=" + migrations,
     ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));

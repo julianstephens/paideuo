@@ -72,3 +72,10 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-composition-api.cjs").save(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/publication/stage-draft",
+  (event) => require(__hooks+"/program-model-v2-publication-stage.cjs").stageDraft(event),
+  $apis.requireAuth("paideuo_users"),
+);
