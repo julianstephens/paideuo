@@ -5,9 +5,10 @@ const {serialize}=require("./program-model-v2-domain.cjs");
 // coordinates, NOT PocketBase IDs. A confirm transaction must assign and
 // persist actual execution IDs exactly once.
 const publicationPreflight=({composition,projection,anchor,programStatus,
-  existingCompositions=[],existingSchedule=false})=>{
+  existingCompositions=[],existingExecutionStaging=[],existingSchedule=false})=>{
   if(!composition||!projection||!Array.isArray(projection.prescriptionContributions)||
-    !Array.isArray(composition.workouts)||!Array.isArray(existingCompositions))
+    !Array.isArray(composition.workouts)||!Array.isArray(existingCompositions)||
+    !Array.isArray(existingExecutionStaging))
     throw Error("Invalid publication preflight input");
   const conflicts=[],unknown=[];
   const block=(code,details={})=>conflicts.push({code,severity:"hard",...details});
@@ -17,6 +18,8 @@ const publicationPreflight=({composition,projection,anchor,programStatus,
   if(!["draft","active"].includes(programStatus))block("program_not_editable");
   if(existingSchedule)block("existing_calendar_schedule_requires_cutover");
   if(existingCompositions.length)block("existing_v2_compositions_require_reconciliation");
+  if(existingExecutionStaging.length)
+    block("existing_execution_staging_requires_reconciliation");
   if(!composition.revision||composition.status!=="configured")
     block("composition_revision_required");
   if(!composition.ready)block("composition_not_ready");
@@ -66,6 +69,8 @@ const publicationPreflight=({composition,projection,anchor,programStatus,
       });
     }
     candidates.push({
+      // Immutable candidate snapshots are inputs to a future single-use
+      // audited staging transaction, never sufficient to enable publication.
       // Stable logical identity, not a generated execution record ID.
       logicalKey:"v2-host:"+host,hostIdentity:host,
       plannedLocalDate:date,timezone:anchor?.timezone??null,
