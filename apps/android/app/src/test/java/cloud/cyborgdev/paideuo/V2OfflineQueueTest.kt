@@ -134,6 +134,34 @@ class V2OfflineQueueTest {
     }
 
     @Test
+    fun savedAttemptsAndPendingReportSequencesSurviveDatabaseRestart() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "v2-offline-restart-${java.util.UUID.randomUUID()}"
+        try {
+            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().let { db ->
+                try {
+                    val repository = V2OfflineRepository(db)
+                    repository.stage(account,published,attempt(),1)
+                    val report = repository.prepareObservation(account,"program-1","device-1",
+                        "a".repeat(64),"report-1")
+                    assertEquals(1,report.sequence)
+                } finally { db.close() }
+            }
+            Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build().let { db ->
+                try {
+                    val repository = V2OfflineRepository(db)
+                    assertEquals(1,repository.pending(account,"program-1").size)
+                    val retry = repository.prepareObservation(account,"program-1","device-1",
+                        "a".repeat(64),"new-operation")
+                    assertEquals(1,retry.sequence)
+                    assertEquals("report-1",retry.operationId)
+                    assertEquals(listOf("exec-1:attempt-1"),retry.pendingAttemptIds)
+                } finally { db.close() }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
     fun v2JournalCannotReplaceOrClearTheV1Schedule() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
