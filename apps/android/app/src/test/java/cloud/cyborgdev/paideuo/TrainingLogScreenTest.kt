@@ -90,6 +90,10 @@ class TrainingLogScreenTest {
             }
             val log = log(server)
             compose({ CheckInScreen(log, "owner", date) }) { screen ->
+                screen.awaitText("7h 00m")
+                screen.awaitText("55 BPM")
+                screen.awaitText("Sleep stages")
+                screen.click("Reading details  +")
                 screen.awaitText("Sleep · 420 min asleep")
                 screen.awaitText("Resting heart rate · 55 BPM")
                 screen.awaitText("Heart rate variability · No reading")
