@@ -1905,6 +1905,8 @@ test(
         );
         assert.equal(exists("paideuo_v2_execution_reservations"),false,
           "V2 execution reservations survived rollback");
+        assert.equal(exists("paideuo_v2_published_executions"),false,
+          "V2 publication snapshots survived rollback");
         const session = db
           .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
           .get(original.data.id);
