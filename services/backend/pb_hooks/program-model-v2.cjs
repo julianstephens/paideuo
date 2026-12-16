@@ -233,15 +233,9 @@ const draft = (event) => {
   return event.json(result.replayed ? 200 : 201, result);
 };
 
-const preview = (event) => {
-  const programId = event.request.pathValue("programId");
-  const owner = event.auth.id;
-  ownProgram(event.app, programId, owner);
-  const body = event.requestInfo().body ?? {};
-  if (!body || typeof body !== "object" || Array.isArray(body))
-    throw new BadRequestError("Invalid V2 schedule preview payload.");
+const assessPreview = (db, programId, owner, body = {}) => {
   const {active,publicAnchor}=require(__hooks+"/program-model-v2-anchor.cjs");
-  const anchor=active(event.app,programId,owner);
+  const anchor=active(db,programId,owner);
   const anchored=anchor?publicAnchor(anchor):null;
   if (!anchored && (!body.program || typeof body.program !== "object" ||
       Array.isArray(body.program))) {
@@ -253,7 +247,7 @@ const preview = (event) => {
        body.program.timezone!==anchored.timezone)) {
     throw new ApiError(409,"Client-provided schedule context conflicts with the persisted anchor.");
   }
-  const source = snapshot(event.app, programId, owner);
+  const source = snapshot(db, programId, owner);
   if (!source.cycles.length || !source.tracks.length) {
     throw new BadRequestError("Create a V2 draft before projecting the schedule.");
   }
@@ -267,7 +261,7 @@ const preview = (event) => {
     });
     // Availability is server-owned; client-supplied placement and budgets
     // must never be treated as authoritative scheduling evidence.
-    const availabilityRows=event.app.findRecordsByFilter("paideuo_v2_availability",
+    const availabilityRows=db.findRecordsByFilter("paideuo_v2_availability",
       "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
     if(availabilityRows.length>1)
       throw new ApiError(409,"Duplicate program availability requires reconciliation.");
@@ -282,7 +276,7 @@ const preview = (event) => {
         plan.prescriptionContributions:plan.occurrences,
     });
     availability.revision=availabilityRow?.getInt("revision")??null;
-    const compositionRows=event.app.findRecordsByFilter("paideuo_v2_composition_bindings",
+    const compositionRows=db.findRecordsByFilter("paideuo_v2_composition_bindings",
       "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
     if(compositionRows.length>1)
       throw new ApiError(409,"Duplicate composition bindings require reconciliation.");
@@ -296,12 +290,12 @@ const preview = (event) => {
       availability:availabilitySpec,storedBindings:compositionBindings,
       revision:compositionRow?.getInt("revision")??null,
     });
-    const schedules=event.app.findRecordsByFilter("paideuo_program_schedules",
+    const schedules=db.findRecordsByFilter("paideuo_program_schedules",
       "program = {:programId}","id",0,0,{programId});
     const {publicationPreflight}=require(
       __hooks+"/program-model-v2-publication-preflight.cjs");
-    const program=ownProgram(event.app,programId,owner);
-    const executionStaging=event.app.findRecordsByFilter(
+    const program=ownProgram(db,programId,owner);
+    const executionStaging=db.findRecordsByFilter(
       "paideuo_v2_execution_staging",
       "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
     const publication=publicationPreflight({
@@ -311,7 +305,7 @@ const preview = (event) => {
       existingExecutionStaging:executionStaging.map(row=>({id:row.id})),
       existingSchedule:schedules.length!==0,
     });
-    return event.json(200, {
+    return {
       publication,
       composition,
       availability,
@@ -340,11 +334,20 @@ const preview = (event) => {
           r.id,r.operation_id,r.request_hash,
         ]),
       })),
-    });
+    };
   } catch (error) {
     throw new BadRequestError(error.message);
   }
 };
 
+const preview = (event) => {
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  ownProgram(event.app,programId,owner);
+  const body=event.requestInfo().body??{};
+  if(!body||typeof body!=="object"||Array.isArray(body))
+    throw new BadRequestError("Invalid V2 schedule preview payload.");
+  return event.json(200,assessPreview(event.app,programId,owner,body));
+};
+
 // oxlint-disable-next-line import/no-commonjs
-module.exports = { read, draft, preview, snapshot };
+module.exports = { read, draft, preview, snapshot, assessPreview };

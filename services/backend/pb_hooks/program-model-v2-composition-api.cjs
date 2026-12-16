@@ -68,6 +68,9 @@ const save=event=>{
     if(source.contributions.some(c=>c.state!=="draft")||
        source.compositions.length||source.compositionMembers.length)
       throw new ApiError(409,"Published or composed work requires an impact review.");
+    if(find(tx,"paideuo_v2_execution_staging",
+      "program = {:programId} && owner = {:owner}",{programId,owner}).length)
+      throw new ApiError(409,"Staged execution identities require impact review.");
     const prior=stored(tx,programId,owner);
     if((prior?.getInt("revision")??0)!==input.expectedRevision)
       throw new ApiError(409,"Composition revision is stale.");
