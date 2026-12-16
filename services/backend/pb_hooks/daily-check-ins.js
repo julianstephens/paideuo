@@ -73,6 +73,7 @@ const entryData = (record) => ({
   ...blank(fields),
   ...readJson(record, "measurements"),
   ...readJson(record, "nutrition"),
+  ...(readJson(record, "weight_source") && { weightSource: readJson(record, "weight_source") }),
 });
 
 const list = (event, legacy) => {
@@ -132,6 +133,8 @@ const write = (event, legacy) => {
     );
     let measurements = readJson(record, "measurements");
     let nutritionData = readJson(record, "nutrition");
+    const oldWeight = nutritionData?.morningWeightKg ?? null;
+    let weightSource = readJson(record, "weight_source");
     if (legacy) {
       measurements = removing
         ? null
@@ -147,6 +150,25 @@ const write = (event, legacy) => {
       nutritionData = merge(nutritionData, nutrition, body, disabled);
     }
 
+    const weight = nutritionData?.morningWeightKg ?? null;
+    if (!legacy && oldWeight !== weight) {
+      if (weight !== null && Object.hasOwn(body, "googleHealthWeightId")) {
+        if (oldWeight !== null || typeof body.googleHealthWeightId !== "string") {
+          throw new BadRequestError("Choose a Google Health weigh-in for an empty weight field.");
+        }
+        weightSource = require("./google-health-recovery.js").suggest(
+          tx,
+          owner,
+          date,
+          body.googleHealthWeightId,
+          weight,
+        );
+      } else {
+        weightSource = null;
+        require("./google-health-weight-export.js").schedule(tx, owner, date, weight);
+      }
+    }
+
     if (!measurements && !nutritionData) {
       if (record) tx.delete(record);
       result = { date, ...blank(fields) };
@@ -155,6 +177,7 @@ const write = (event, legacy) => {
     const entry = record ?? new Record(tx.findCollectionByNameOrId(collection), { owner, date });
     entry.set("measurements", measurements);
     entry.set("nutrition", nutritionData);
+    entry.set("weight_source", weightSource);
     tx.save(entry);
     result = legacy ? { date, ...measurements } : entryData(entry);
   });

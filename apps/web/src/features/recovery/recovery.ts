@@ -90,7 +90,7 @@ export const checkInFieldKeys = checkInSections.flatMap(({ fields }) =>
 
 type NumericMetric = (typeof recoveryMetrics | typeof nutritionMetrics)[number]["key"];
 export type CheckInEntry = components["schemas"]["CheckInEntry"];
-export type CheckInFields = Omit<CheckInEntry, "date">;
+export type CheckInFields = Omit<CheckInEntry, "date" | "weightSource">;
 export type CheckInField = keyof CheckInFields;
 export type CheckInSection = (typeof checkInSections)[number];
 
@@ -134,7 +134,7 @@ export const checkInApi = {
       undefined,
       signal,
     ),
-  save: (date: string, fields: Partial<Record<CheckInField, number | string | null>>) =>
+  save: (date: string, fields: components["schemas"]["CheckInWrite"]) =>
     apiRequest<CheckInEntry>(entryPath(date), "PUT", fields),
   remove: (date: string) => apiRequest<void>(entryPath(date), "DELETE"),
   preferences: (signal: AbortSignal) =>

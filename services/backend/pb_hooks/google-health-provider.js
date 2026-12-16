@@ -15,8 +15,8 @@ const retryDelay = (headers, now, attempt) => {
 
 const providerClient = ({ config, refreshToken, send, wait, now }) => {
   const deadline = now() + 25000;
-  const request = (options) => {
-    for (let attempt = 0; attempt < 3; attempt++) {
+  const request = (options, attempts = 3) => {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       const remaining = deadline - now();
       if (remaining < 1000) throw failure("request_failed");
       let response;
@@ -25,9 +25,15 @@ const providerClient = ({ config, refreshToken, send, wait, now }) => {
       } catch {
         // Transport failures share the retry budget with transient HTTP failures.
       }
-      if (response && ![429, 500, 502, 503, 504].includes(response.statusCode)) return response;
+      if (
+        response &&
+        (attempts === 1 || ![429, 500, 502, 503, 504].includes(response.statusCode))
+      ) {
+        return response;
+      }
       const delay = retryDelay(response?.headers, now(), attempt);
-      if (attempt === 2 || now() + delay + 1000 > deadline) throw failure("request_failed");
+      if (attempt + 1 === attempts || now() + delay + 1000 > deadline)
+        throw failure("request_failed");
       wait(delay);
     }
     throw failure("request_failed");
@@ -52,7 +58,8 @@ const providerClient = ({ config, refreshToken, send, wait, now }) => {
     throw failure("request_failed");
   }
 
-  return (type, filter, pageSize, consume, { reconcile = false } = {}) => {
+  const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
+  const list = (type, filter, pageSize, consume, { reconcile = false, sourceFamily } = {}) => {
     const endpoint =
       "https://health.googleapis.com/v4/users/me/dataTypes/" +
       type +
@@ -62,8 +69,18 @@ const providerClient = ({ config, refreshToken, send, wait, now }) => {
     do {
       try {
         const response = request({
-          url: endpoint + "?" + form({ filter, pageSize, ...(pageToken && { pageToken }) }),
-          headers: { Authorization: "Bearer " + token, Accept: "application/json" },
+          url:
+            endpoint +
+            "?" +
+            form({
+              filter,
+              pageSize,
+              ...(pageToken && { pageToken }),
+              ...(sourceFamily && {
+                dataSourceFamily: "users/me/dataSourceFamilies/" + sourceFamily,
+              }),
+            }),
+          headers,
         });
         if (response.statusCode === 401) throw failure("reconnect_required");
         if (response.statusCode === 403) throw failure("permission_denied");
@@ -91,6 +108,17 @@ const providerClient = ({ config, refreshToken, send, wait, now }) => {
       }
     } while (pageToken);
   };
+  list.writeWeight = (method, resource, body) =>
+    request(
+      {
+        method,
+        url: "https://health.googleapis.com/v4/" + resource,
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      method === "POST" && !resource.endsWith(":batchDelete") ? 1 : 3,
+    );
+  return list;
 };
 
 const sourceMetadata = (dataSource) =>
@@ -99,7 +127,7 @@ const sourceMetadata = (dataSource) =>
       id: dataSource?.dataSourceId,
       platform: dataSource?.platform,
       app: dataSource?.application?.packageName,
-      device: dataSource?.device?.model,
+      device: dataSource?.device?.model || dataSource?.device?.displayName,
     }).filter(([, value]) => typeof value === "string" && value),
   );
 

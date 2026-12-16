@@ -191,6 +191,8 @@ Configure the consent screen for these restricted scopes.
 
 - `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`
 - `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`
+- `https://www.googleapis.com/auth/googlehealth.sleep.readonly` for optional sleep sync
+- `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly` for optional weight export
 
 Follow
 [Google's setup and verification requirements](https://developers.google.com/health/setup)
@@ -208,6 +210,28 @@ Set these variables in the **PocketBase process environment** and restart Pocket
 Keep the encryption key in your server's secret store and back it up separately
 from the PocketBase database. Users need an active profile in the Google Health
 app before they can connect in **Settings → Google Health**.
+
+After applying the Google Health recovery migration or importing the updated
+collections export, enable the desired categories under **Settings → Google
+Health → Recovery and weight**. Set the sync timezone for date-only check-ins
+and for readings that lack an offset. Enabled import categories refresh the most
+recent seven local days hourly. **Sync now** also accepts a date range of up to
+56 days.
+
+Validate each category with the linked account before relying on automatic sync.
+Check a sleep session that crosses midnight, a daily resting heart rate reading,
+and an external weigh-in. For export, save a test weight after opting in, confirm
+it appears once in Google Health, then edit and clear it from the check-in.
+Enable `PAIDEUO_GOOGLE_HEALTH_HRV_VALIDATED=true` in the PocketBase environment
+after confirming that the linked Fitbit returns daily average HRV in milliseconds.
+Use synthetic values in fixtures and logs.
+
+When enabled, weight import offers the latest Google Health weigh-in on the
+selected check-in date. Saving a suggested weight keeps its source. Weight
+export sends new or edited manual values after opt-in. A request with an
+uncertain outcome is checked against Paideuo's own Google Health records before
+another write. If confirmation is unavailable, **Sync now** can check for the
+record again.
 
 ## OpenAI macro estimates
 
