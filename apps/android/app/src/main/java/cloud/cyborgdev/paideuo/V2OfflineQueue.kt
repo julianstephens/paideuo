@@ -7,6 +7,8 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
 import androidx.room.withTransaction
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
