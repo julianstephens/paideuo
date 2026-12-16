@@ -232,6 +232,62 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(completedStill.data.status,"completed");
     assert.equal(completedStill.data.scheduled_date,"2026-12-07");
 
+    // #135: explicit composition decisions are audited and owner-scoped.
+    const compositionEndpoint=endpoint+"/composition-bindings";
+    assert.equal((await http("GET",compositionEndpoint,undefined,ownerToken)).status,404);
+    const compositionBindings=[
+      {contributionIdentity:"primary:climb:1",mode:"host",order:0,
+        durationMinutes:45,equipment:["wall"]},
+      {contributionIdentity:"primary:strength:1",mode:"attach",
+        hostIdentity:"primary:climb:1",order:1,
+        durationMinutes:30,equipment:["weights"]},
+    ];
+    const compositionInput={operationId:"composition-one",expectedRevision:0,
+      bindings:compositionBindings};
+    const compositionFirst=await http("PUT",compositionEndpoint,
+      compositionInput,ownerToken);
+    assert.equal(compositionFirst.status,201,JSON.stringify(compositionFirst.data));
+    assert.equal(compositionFirst.data.revision,1);
+    assert.equal(compositionFirst.data.publishEnabled,false);
+    assert.equal((await http("GET",compositionEndpoint,
+      undefined,ownerToken)).data.bindings.length,2);
+    assert.equal((await http("GET",compositionEndpoint,undefined,otherToken)).status,404);
+    assert.equal((await http("PUT",compositionEndpoint,
+      compositionInput,otherToken)).status,404);
+    const compositionReplay=await http("PUT",compositionEndpoint,
+      compositionInput,ownerToken);
+    assert.equal(compositionReplay.status,200);
+    assert.equal(compositionReplay.data.replayed,true);
+    assert.equal((await http("PUT",compositionEndpoint,{
+      ...compositionInput,bindings:compositionBindings.slice(0,1),
+    },ownerToken)).status,409);
+    assert.equal((await http("PUT",compositionEndpoint,{
+      operationId:"composition-stale",expectedRevision:0,
+      bindings:compositionBindings,
+    },ownerToken)).status,409);
+    const revisedBindings=[compositionBindings[0],{
+      ...compositionBindings[1],durationMinutes:25,
+    }];
+    const compositionNext=await http("PUT",compositionEndpoint,{
+      operationId:"composition-two",expectedRevision:1,bindings:revisedBindings,
+    },ownerToken);
+    assert.equal(compositionNext.status,201,JSON.stringify(compositionNext.data));
+    assert.equal(compositionNext.data.revision,2);
+    const compositionHistory=await http("GET",endpoint,undefined,ownerToken);
+    assert.equal(compositionHistory.data.revisions.filter(r=>
+      r.kind==="composition_edit").length,2);
+    assert.equal((await http("PUT",endpoint+"/availability",{
+      operationId:"availability-after-binding",expectedRevision:2,
+      spec:newAvailability,
+    },ownerToken)).status,409);
+    const directBindings=await http("POST",
+      "/api/collections/paideuo_v2_composition_bindings/records",{
+        owner:owner.data.id,program:programId,
+        revision:3,bindings:[],operation_id:"injected",
+      },ownerToken);
+    assert.ok([403,404].includes(directBindings.status),
+      "Direct composition binding mutation was allowed");
+
     const revisionStart=await http("POST", endpoint + "/revisions/preview", {}, ownerToken);
     assert.equal(revisionStart.status,200,JSON.stringify(revisionStart.data));
     assert.equal(revisionStart.data.ready,false);
@@ -499,7 +555,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
     assert.equal(after.data.scheduled_date, "2026-12-07");
 
-    // Roll back all four additive V2 migrations, on this disposable DB.
+    // Roll back all five additive V2 migrations, on this disposable DB.
     // PocketBase must release SQLite locks before the migration CLI runs.
     await new Promise((resolveExit) => {
       server.once("exit", resolveExit);
@@ -508,20 +564,21 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const inspectHistory = () => {
       const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
       try {
-        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 9")
+        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 10")
           .all().map(x => x.file);
       } finally {
         database.close();
       }
     };
     const appliedBefore = inspectHistory();
+    assert.ok(appliedBefore.includes("1760000060_v2_composition_bindings.js"));
     assert.ok(appliedBefore.includes("1760000059_v2_availability.js"));
     assert.ok(appliedBefore.includes("1760000058_v2_authoritative_schedule_anchor.js"));
     assert.ok(appliedBefore.includes("1760000057_v2_cycle_policy_overrides.js"));
     assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
       "V2 migration was not registered: " + JSON.stringify(appliedBefore));
     const rollback = spawnSync("pocketbase", [
-      "migrate", "down", "4", "--dir=" + dir, "--migrationsDir=" + migrations,
+      "migrate", "down", "5", "--dir=" + dir, "--migrationsDir=" + migrations,
     ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));
@@ -541,6 +598,8 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       assert.equal(exists("paideuo_v2_revisions"), false, "V2 revision collection survived rollback");
       assert.equal(exists("paideuo_v2_schedule_anchors"), false, "V2 anchor survived rollback");
       assert.equal(exists("paideuo_v2_availability"), false, "V2 availability survived rollback");
+      assert.equal(exists("paideuo_v2_composition_bindings"), false,
+        "V2 composition bindings survived rollback");
       const session = db.prepare(
         "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
       ).get(original.data.id);

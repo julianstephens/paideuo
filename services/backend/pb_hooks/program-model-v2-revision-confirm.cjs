@@ -82,6 +82,17 @@ const confirmDraft=(event,todayOverride)=>{
         !["move","postpone"].includes(change.kind)||
         !change.after.plannedLocalDate)
       throw new ApiError(409,"Only unhosted draft moves and postponements are supported.");
+    // Explicit composition decisions cannot be silently invalidated by a
+    // contribution-scoped move. A later audited composition preview must
+    // reconcile the host and all attached members first.
+    const [bindingRecord]=rows(tx,"paideuo_v2_composition_bindings",
+      "program = {:programId} && owner = {:owner}",{programId,owner});
+    if(bindingRecord){
+      const declared=JSON.parse(bindingRecord.getString("bindings")||"[]");
+      if(declared.some(b=>b.contributionIdentity===change.identity||
+         b.hostIdentity===change.identity))
+        throw new ApiError(409,"Explicit composition binding requires a host impact review.");
+    }
     const tracks=rows(tx,"paideuo_v2_tracks",
       "program = {:programId} && owner = {:owner}",{programId,owner});
     const track=tracks.find(r=>r.getString("track_key")===change.trackKey);
