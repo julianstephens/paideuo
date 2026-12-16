@@ -282,7 +282,22 @@ const preview = (event) => {
         plan.prescriptionContributions:plan.occurrences,
     });
     availability.revision=availabilityRow?.getInt("revision")??null;
+    const compositionRows=event.app.findRecordsByFilter("paideuo_v2_composition_bindings",
+      "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
+    if(compositionRows.length>1)
+      throw new ApiError(409,"Duplicate composition bindings require reconciliation.");
+    const compositionRow=compositionRows[0];
+    const compositionBindings=compositionRow?
+      JSON.parse(compositionRow.getString("bindings")||"[]"):null;
+    const {previewComposition}=require(
+      __hooks+"/program-model-v2-composition-preview.cjs");
+    const composition=previewComposition({
+      model,plan,programStartLocalDate:plan.range.start,
+      availability:availabilitySpec,storedBindings:compositionBindings,
+      revision:compositionRow?.getInt("revision")??null,
+    });
     return event.json(200, {
+      composition,
       availability,
       draft: true, authoritativeAnchor: Boolean(anchored),
       commitEnabled: false, timezone: plan.timezone, range: plan.range,
@@ -297,6 +312,8 @@ const preview = (event) => {
         anchor: anchored,
         availability: availabilityRow?[availabilityRow.id,
           availabilityRow.getInt("revision"),availabilitySpec]:null,
+        composition: compositionRow?[compositionRow.id,
+          compositionRow.getInt("revision"),compositionBindings]:null,
         revisionReceipts: source.revisions.map(r=>[
           r.id,r.operation_id,r.request_hash,
         ]),
