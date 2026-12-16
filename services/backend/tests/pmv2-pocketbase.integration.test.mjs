@@ -1258,6 +1258,10 @@ test(
         observation,ownerToken);
       assert.equal(reported.status,201,JSON.stringify(reported.data));
       assert.equal(reported.data.ready,false);
+      assert.equal(reported.data.operationId,observation.operationId);
+      assert.equal(reported.data.publicationHash,observation.publicationHash);
+      assert.equal(reported.data.queueHash,observation.queueHash);
+      assert.equal(reported.data.pendingCount,observation.pendingCount);
       assert.equal(reported.data.offlineSyncAuthority,"unverified");
       const replayed=await http("POST",syncUrl+"/observations",
         observation,ownerToken);
