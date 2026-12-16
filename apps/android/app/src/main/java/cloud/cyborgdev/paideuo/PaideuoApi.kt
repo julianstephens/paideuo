@@ -30,6 +30,20 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // V2 device observations only. Neither endpoint enables completion or workout execution.
+    @GET("api/paideuo/programs/{programId}/v2/device-sync/preflight")
+    suspend fun v2DeviceCutoverPreflight(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2DeviceCutoverPreflight
+
+    @POST("api/paideuo/programs/{programId}/v2/device-sync/observations")
+    suspend fun submitV2DeviceQueueObservation(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body observation: V2DeviceQueueObservation,
+    ): V2DeviceQueueReceipt
+
     // Published programming only: never feed this into the V1 execution cache.
     @GET("api/paideuo/programs/{programId}/v2/published-executions")
     suspend fun v2PublishedExecutions(
