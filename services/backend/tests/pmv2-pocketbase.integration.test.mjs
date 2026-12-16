@@ -312,6 +312,35 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(repeatedComposed.data.revisionHash,composedPreview.data.revisionHash);
     assert.deepEqual(repeatedComposed.data.composition,composedPreview.data.composition);
     assert.deepEqual(repeatedComposed.data.publication,composedPreview.data.publication);
+    const stagingCollection="/api/collections/paideuo_v2_execution_staging/records";
+    const injectedStaging={
+      owner:owner.data.id,program:programId,
+      logical_key:"v2-host:primary:climb:1",
+      host_identity:"primary:climb:1",
+      planned_local_date:"2027-01-06",timezone:"America/New_York",
+      preflight_hash:"a".repeat(64),member_snapshots:[{title:"Climbing"}],
+      state:"staged",revision:1,operation_id:"test-only-staging",
+    };
+    const deniedStage=await http("POST",stagingCollection,injectedStaging,ownerToken);
+    assert.ok([403,404].includes(deniedStage.status),
+      "Ordinary users must not create execution identities directly");
+    const stage=await http("POST",stagingCollection,injectedStaging,adminToken);
+    assert.equal(stage.status,200,JSON.stringify(stage.data));
+    const duplicate=await http("POST",stagingCollection,{
+      ...injectedStaging,operation_id:"duplicate-staging",
+    },adminToken);
+    assert.notEqual(duplicate.status,200,
+      "One V2 host must never have multiple execution identities");
+    const afterStaging=await http("POST",endpoint+"/preview",{},ownerToken);
+    assert.equal(afterStaging.status,200,JSON.stringify(afterStaging.data));
+    assert.ok(afterStaging.data.publication.conflicts.some(x=>
+      x.code==="existing_execution_staging_requires_reconciliation"));
+    assert.notEqual(afterStaging.data.revisionHash,composedPreview.data.revisionHash);
+    const clearedStage=await http("DELETE",stagingCollection+"/"+stage.data.id,
+      undefined,adminToken);
+    assert.equal(clearedStage.status,204,JSON.stringify(clearedStage.data));
+    const afterClear=await http("POST",endpoint+"/preview",{},ownerToken);
+    assert.equal(afterClear.data.revisionHash,composedPreview.data.revisionHash);
     const protectedV1=await http("GET",
       "/api/collections/paideuo_scheduled_sessions/records/"+original.data.id,
       undefined,adminToken);
@@ -611,13 +640,14 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const inspectHistory = () => {
       const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
       try {
-        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 10")
+        return database.prepare("SELECT file FROM _migrations ORDER BY file DESC LIMIT 11")
           .all().map(x => x.file);
       } finally {
         database.close();
       }
     };
     const appliedBefore = inspectHistory();
+    assert.ok(appliedBefore.includes("1760000061_v2_execution_staging.js"));
     assert.ok(appliedBefore.includes("1760000060_v2_composition_bindings.js"));
     assert.ok(appliedBefore.includes("1760000059_v2_availability.js"));
     assert.ok(appliedBefore.includes("1760000058_v2_authoritative_schedule_anchor.js"));
@@ -625,7 +655,7 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.ok(appliedBefore.includes("1760000056_program_model_v2.js"),
       "V2 migration was not registered: " + JSON.stringify(appliedBefore));
     const rollback = spawnSync("pocketbase", [
-      "migrate", "down", "5", "--dir=" + dir, "--migrationsDir=" + migrations,
+      "migrate", "down", "6", "--dir=" + dir, "--migrationsDir=" + migrations,
     ], { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 });
     assert.equal(rollback.status, 0, "V2 migration rollback failed: " +
       (rollback.stderr || rollback.stdout || String(rollback.error)));
@@ -647,6 +677,8 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       assert.equal(exists("paideuo_v2_availability"), false, "V2 availability survived rollback");
       assert.equal(exists("paideuo_v2_composition_bindings"), false,
         "V2 composition bindings survived rollback");
+      assert.equal(exists("paideuo_v2_execution_staging"), false,
+        "V2 execution staging survived rollback");
       const session = db.prepare(
         "SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?",
       ).get(original.data.id);
