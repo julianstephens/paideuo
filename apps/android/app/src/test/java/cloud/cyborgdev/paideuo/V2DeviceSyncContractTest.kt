@@ -39,10 +39,18 @@ class V2DeviceSyncContractTest {
         val receipt = V2DeviceQueueReceipt(
             schemaVersion = 2,kind = "v2_device_queue_receipt",
             programId = "program1",deviceKey = "android-1",
-            sequence = 1,receiptId = "receipt-1",replayed = false,
+            sequence = 1,operationId = sent.operationId,
+            publicationHash = sent.publicationHash,queueHash = sent.queueHash,
+            pendingCount = sent.pendingCount,receiptId = "receipt-1",replayed = false,
             ready = false,offlineSyncAuthority = "unverified",
         )
         verifyV2DeviceReceipt(sent,receipt)
+        assertThrows(IllegalArgumentException::class.java) {
+            verifyV2DeviceReceipt(sent,receipt.copy(operationId = "other"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            verifyV2DeviceReceipt(sent,receipt.copy(queueHash = "b".repeat(64)))
+        }
         assertThrows(IllegalArgumentException::class.java) {
             verifyV2DeviceReceipt(sent,receipt.copy(ready = true))
         }
