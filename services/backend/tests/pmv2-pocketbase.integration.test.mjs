@@ -976,6 +976,80 @@ test(
         ).status,
         409,
       );
+      // Non-executable execution ID reservation is isolated from V1 sessions.
+      assert.equal((await http("GET",endpoint+"/execution-reservations/preview",
+        undefined,ownerToken)).status,409,
+        "V1 calendar schedule must block identity reservation");
+      const reserveUrl=stageEndpoint+"/execution-reservations";
+      const reservationPreview=await http("GET",reserveUrl+"/preview",
+        undefined,ownerToken);
+      assert.equal(reservationPreview.status,200,JSON.stringify(reservationPreview.data));
+      assert.equal(reservationPreview.data.stagingCount,1);
+      assert.equal(reservationPreview.data.ready,true);
+      assert.equal(reservationPreview.data.commitEnabled,false);
+      assert.equal((await http("GET",reserveUrl+"/preview",
+        undefined,otherToken)).status,404);
+      const reservationRequest={
+        operationId:"reserve-once",
+        expectedStagingHash:reservationPreview.data.stagingHash,
+      };
+      assert.equal((await http("POST",reserveUrl+"/reserve",{
+        operationId:"stale-reserve",expectedStagingHash:"0".repeat(64),
+      },ownerToken)).status,409);
+      const reserved=await http("POST",reserveUrl+"/reserve",
+        reservationRequest,ownerToken);
+      assert.equal(reserved.status,201,JSON.stringify(reserved.data));
+      assert.equal(reserved.data.kind,"v2_execution_identity_reservation");
+      assert.equal(reserved.data.published,false);
+      assert.equal(reserved.data.executable,false);
+      assert.equal(reserved.data.offlineSyncAuthority,"unverified");
+      assert.equal(reserved.data.reservations.length,1);
+      assert.notEqual(reserved.data.reservations[0].executionId,
+        staged.data.stagingIds[0]);
+      const replayedReservation=await http("POST",reserveUrl+"/reserve",
+        reservationRequest,ownerToken);
+      assert.equal(replayedReservation.status,200,JSON.stringify(replayedReservation.data));
+      assert.equal(replayedReservation.data.replayed,true);
+      assert.deepEqual(replayedReservation.data.reservations,
+        reserved.data.reservations);
+      assert.equal((await http("POST",reserveUrl+"/reserve",{
+        ...reservationRequest,expectedStagingHash:"f".repeat(64),
+      },ownerToken)).status,409);
+      assert.equal((await http("POST",reserveUrl+"/reserve",{
+        operationId:"reserve-again",
+        expectedStagingHash:reservationPreview.data.stagingHash,
+      },ownerToken)).status,409);
+      const reservationRecord=await http("GET",
+        "/api/collections/paideuo_v2_execution_reservations/records/"+
+          reserved.data.reservations[0].executionId,undefined,adminToken);
+      assert.equal(reservationRecord.status,200,JSON.stringify(reservationRecord.data));
+      assert.equal(reservationRecord.data.staging,staged.data.stagingIds[0]);
+      assert.equal(reservationRecord.data.state,"reserved");
+      assert.ok([403,404].includes((await http("POST",
+        "/api/collections/paideuo_v2_execution_reservations/records",{
+          owner:owner.data.id,program:stagingId,
+          staging:staged.data.stagingIds[0],
+          logical_key:"injected",execution_key:"injected",
+          operation_id:"injected",snapshot_hash:"f".repeat(64),
+          state:"reserved",revision:1,
+        },ownerToken)).status));
+      const duplicateReservation=await http("POST",
+        "/api/collections/paideuo_v2_execution_reservations/records",{
+          owner:owner.data.id,program:stagingId,
+          staging:staged.data.stagingIds[0],
+          logical_key:"duplicate",execution_key:"duplicate",
+          operation_id:"admin-duplicate",snapshot_hash:"f".repeat(64),
+          state:"reserved",revision:1,
+        },adminToken);
+      assert.notEqual(duplicateReservation.status,200,
+        "Unique staging mapping must prevent duplicate execution identities");
+      const reservedPreview=await http("POST",stageEndpoint+"/preview",{},ownerToken);
+      assert.ok(reservedPreview.data.publication.conflicts.some(x=>
+        x.code==="execution_identities_already_reserved"));
+      assert.notEqual(reservedPreview.data.revisionHash,preStage.data.revisionHash);
+      const reservationHistory=await http("GET",stageEndpoint,undefined,ownerToken);
+      assert.equal(reservationHistory.data.revisions.filter(r=>
+        r.reason==="Reserve non-executable V2 execution identities").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
       assert.equal(stageHistory.data.revisions.filter((r) => r.kind === "stage").length, 1);
       const stagedRecord = await http(
@@ -1648,6 +1722,7 @@ test(
         }
       };
       const appliedBefore = inspectHistory();
+      assert.ok(appliedBefore.includes("1760000063_v2_execution_reservations.js"));
       assert.ok(appliedBefore.includes("1760000062_v2_stage_revision_kind.js"));
       assert.ok(appliedBefore.includes("1760000061_v2_execution_staging.js"));
       assert.ok(appliedBefore.includes("1760000060_v2_composition_bindings.js"));
@@ -1712,6 +1787,8 @@ test(
           false,
           "V2 execution staging survived rollback",
         );
+        assert.equal(exists("paideuo_v2_execution_reservations"),false,
+          "V2 execution reservations survived rollback");
         const session = db
           .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
           .get(original.data.id);
