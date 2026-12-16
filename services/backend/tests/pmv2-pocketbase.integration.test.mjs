@@ -318,7 +318,12 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       logical_key:"v2-host:primary:climb:1",
       host_identity:"primary:climb:1",
       planned_local_date:"2027-01-06",timezone:"America/New_York",
-      preflight_hash:"a".repeat(64),member_snapshots:[{title:"Climbing"}],
+      preflight_hash:"a".repeat(64),member_snapshots:[{
+        contributionIdentity:"primary:climb:1",trackKey:"primary",
+        sourceRuleKey:"climb",recurrenceOrdinal:1,prescriptionVersion:1,
+        prescriptionSnapshot:{title:"Climbing"},order:0,required:true,
+        durationMinutes:45,equipment:["wall"],
+      }],
       state:"staged",revision:1,operation_id:"test-only-staging",
     };
     const deniedStage=await http("POST",stagingCollection,injectedStaging,ownerToken);
@@ -326,6 +331,21 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       "Ordinary users must not create execution identities directly");
     const stage=await http("POST",stagingCollection,injectedStaging,adminToken);
     assert.equal(stage.status,200,JSON.stringify(stage.data));
+    const stagedRead=await http("GET",endpoint+"/execution-staging",
+      undefined,ownerToken);
+    assert.equal(stagedRead.status,200,JSON.stringify(stagedRead.data));
+    assert.equal(stagedRead.data.schemaVersion,2);
+    assert.equal(stagedRead.data.kind,"v2_execution_staging_collection");
+    assert.equal(stagedRead.data.executionEnabled,false);
+    assert.equal(stagedRead.data.offlineSyncAuthority,"unverified");
+    assert.equal(stagedRead.data.items.length,1);
+    assert.equal(stagedRead.data.items[0].stagingId,stage.data.id);
+    assert.equal(stagedRead.data.items[0].members[0].contributionIdentity,
+      "primary:climb:1");
+    assert.equal(stagedRead.data.items[0].completionEnabled,false);
+    assert.equal(Object.hasOwn(stagedRead.data.items[0],"sessionId"),false);
+    assert.equal((await http("GET",endpoint+"/execution-staging",
+      undefined,otherToken)).status,404);
     const duplicateStaging=await http("POST",stagingCollection,{
       ...injectedStaging,operation_id:"duplicate-staging",
     },adminToken);
@@ -339,6 +359,10 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const clearedStage=await http("DELETE",stagingCollection+"/"+stage.data.id,
       undefined,adminToken);
     assert.equal(clearedStage.status,204,JSON.stringify(clearedStage.data));
+    const emptyStaging=await http("GET",endpoint+"/execution-staging",
+      undefined,ownerToken);
+    assert.equal(emptyStaging.status,200);
+    assert.deepEqual(emptyStaging.data.items,[]);
     const afterClear=await http("POST",endpoint+"/preview",{},ownerToken);
     assert.equal(afterClear.data.revisionHash,composedPreview.data.revisionHash);
     // Stage must reject the existing V1 schedule even with a current preview hash.
