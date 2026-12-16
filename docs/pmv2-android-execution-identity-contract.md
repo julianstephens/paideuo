@@ -141,3 +141,32 @@ and items explicitly require `executionEnabled:false`,
 This endpoint does **not** imply that Android can start, complete, sync, or
 reschedule published V2 workouts. Those operations require a future
 versioned execution API and verified offline-evidence handshake.
+
+## Offline completion protocol — contract-only
+
+The pure backend `program-model-v2-completion-protocol.cjs` and Android
+`V2CompletionProtocol.kt` define future V2 attempt and acknowledgement
+messages. **No POST route or Android upload path has been registered.**
+Published V2 workouts remain non-executable.
+
+A finished attempt identifies the program, reserved `executionId`,
+logical host key, execution revision, persistent local `attemptId`,
+idempotent `operationId`, immutable prescription `snapshotHash`,
+completion time, elapsed duration, and attributed component results.
+Each result is keyed by both component and source contribution identity,
+with a stable result digest. Unknown, duplicated, or mismatched component
+identities are rejected.
+
+A response must match all the original identities, revision, and snapshot
+hash. A 2xx response or an `accepted` label is **insufficient** to clear a
+local attempt: the acknowledgement additionally needs a durable server
+receipt and exact per-component result digest confirmation. Missing or
+partial confirmation, revision conflict, or rejected attempts preserve
+all locally recorded evidence.
+
+Before enabling this protocol, implement owner-authenticated server
+submission with transactional result persistence and idempotent receipts,
+stronger canonical payload-digest validation, explicit sync authority
+and device watermarks, and Room-backed retry/ack queues. The V1
+`WorkoutSync` remains authoritative for existing V1 sessions and is
+not compatible with this envelope.
