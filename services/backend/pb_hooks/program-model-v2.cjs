@@ -499,7 +499,10 @@ const assessPreview = (db, programId, owner, body = {}) => {
           existingCompositionIds: source.compositions.map((c) => c.id).sort(),
           existingExecutionStagingIds: executionStaging.map((row) => row.id).sort(),
           existingExecutionReservationIds: executionReservations.map((row) => row.id).sort(),
-          existingPublishedExecutionIds: publishedExecutions.map((row) => row.id).sort(),
+          existingPublishedExecutions: publishedExecutions.map((row) => [
+            row.id,row.getString("reservation"),row.getString("snapshot_hash"),
+            row.getInt("revision"),
+          ]).sort((a,b)=>a[0].localeCompare(b[0])),
           revisionReceipts: source.revisions.map((r) => [r.id, r.operation_id, r.request_hash]),
         }),
       ),
