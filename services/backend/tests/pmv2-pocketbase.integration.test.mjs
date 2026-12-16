@@ -1162,6 +1162,30 @@ test(
         x.code==="already_published"));
       assert.notEqual(afterPublishPreview.data.revisionHash,
         reservedPreview.data.revisionHash);
+      const publishedInventory=await http("GET",
+        stageEndpoint+"/published-executions",undefined,ownerToken);
+      assert.equal(publishedInventory.status,200,JSON.stringify(publishedInventory.data));
+      assert.equal(publishedInventory.data.kind,"v2_published_execution_collection");
+      assert.equal(publishedInventory.data.schemaVersion,2);
+      assert.equal(publishedInventory.data.executionEnabled,false);
+      assert.equal(publishedInventory.data.completionEnabled,false);
+      assert.equal(publishedInventory.data.offlineSyncAuthority,"unverified");
+      assert.equal(publishedInventory.data.items.length,1);
+      assert.equal(publishedInventory.data.items[0].executionId,
+        reserved.data.reservations[0].executionId);
+      assert.equal(publishedInventory.data.items[0].stagingId,
+        staged.data.stagingIds[0]);
+      assert.equal(publishedInventory.data.items[0].members[0].prescriptionVersion,1);
+      assert.equal(Object.hasOwn(publishedInventory.data.items[0],"sessionId"),false);
+      assert.equal((await http("GET",stageEndpoint+"/published-executions",
+        undefined,otherToken)).status,404);
+      const unpublishedInventory=await http("GET",
+        endpoint+"/published-executions",undefined,ownerToken);
+      assert.equal(unpublishedInventory.status,200);
+      assert.deepEqual(unpublishedInventory.data.items,[]);
+      const repeatPublished=await http("GET",
+        stageEndpoint+"/published-executions",undefined,ownerToken);
+      assert.deepEqual(repeatPublished.data,publishedInventory.data);
       const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
       assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
