@@ -74,3 +74,11 @@ test("unanchored and non-editable programs cannot pass publication preflight",()
   assert.ok(r.conflicts.some(x=>x.code==="authoritative_anchor_required"));
   assert.ok(r.conflicts.some(x=>x.code==="program_not_editable"));
 });
+
+test("existing V2 execution staging refuses duplicate materialization",()=>{
+  const staged=run({existingExecutionStaging:[{id:"existing-stage"}]});
+  assert.equal(staged.ready,false);
+  assert.ok(staged.conflicts.some(c=>
+    c.code==="existing_execution_staging_requires_reconciliation"));
+  assert.equal(staged.commitEnabled,false);
+});

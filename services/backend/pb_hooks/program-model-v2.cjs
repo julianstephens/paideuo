@@ -301,10 +301,14 @@ const preview = (event) => {
     const {publicationPreflight}=require(
       __hooks+"/program-model-v2-publication-preflight.cjs");
     const program=ownProgram(event.app,programId,owner);
+    const executionStaging=event.app.findRecordsByFilter(
+      "paideuo_v2_execution_staging",
+      "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
     const publication=publicationPreflight({
       composition,projection:plan,anchor:anchored,
       programStatus:program.getString("status"),
       existingCompositions:source.compositions,
+      existingExecutionStaging:executionStaging.map(row=>({id:row.id})),
       existingSchedule:schedules.length!==0,
     });
     return event.json(200, {
@@ -331,6 +335,7 @@ const preview = (event) => {
         publicationUnknown: publication.unknown,
         existingScheduleIds: schedules.map(s=>s.id).sort(),
         existingCompositionIds: source.compositions.map(c=>c.id).sort(),
+        existingExecutionStagingIds: executionStaging.map(row=>row.id).sort(),
         revisionReceipts: source.revisions.map(r=>[
           r.id,r.operation_id,r.request_hash,
         ]),
