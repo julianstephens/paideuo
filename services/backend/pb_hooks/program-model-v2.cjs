@@ -265,7 +265,25 @@ const preview = (event) => {
       program: { ...(anchored ?? body.program), key: programId },
       model, throughLocalDate: body.throughLocalDate,
     });
+    // Availability is server-owned; client-supplied placement and budgets
+    // must never be treated as authoritative scheduling evidence.
+    const availabilityRows=event.app.findRecordsByFilter("paideuo_v2_availability",
+      "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
+    if(availabilityRows.length>1)
+      throw new ApiError(409,"Duplicate program availability requires reconciliation.");
+    const availabilityRow=availabilityRows[0];
+    const availabilitySpec=availabilityRow?
+      JSON.parse(availabilityRow.getString("spec")||"null"):null;
+    const {inspectProjectedAvailability}=require(
+      __hooks+"/program-model-v2-availability-preview.cjs");
+    const availability=inspectProjectedAvailability({
+      spec:availabilitySpec,timezone:plan.timezone,
+      occurrences:plan.prescriptionContributions.length?
+        plan.prescriptionContributions:plan.occurrences,
+    });
+    availability.revision=availabilityRow?.getInt("revision")??null;
     return event.json(200, {
+      availability,
       draft: true, authoritativeAnchor: Boolean(anchored),
       commitEnabled: false, timezone: plan.timezone, range: plan.range,
       occurrences: plan.occurrences,
@@ -277,6 +295,8 @@ const preview = (event) => {
       revisionHash: $security.sha256(serialize({
         projection: plan.revisionInput,
         anchor: anchored,
+        availability: availabilityRow?[availabilityRow.id,
+          availabilityRow.getInt("revision"),availabilitySpec]:null,
         revisionReceipts: source.revisions.map(r=>[
           r.id,r.operation_id,r.request_hash,
         ]),
