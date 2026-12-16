@@ -1076,6 +1076,94 @@ test(
       const reservationHistory=await http("GET",stageEndpoint,undefined,ownerToken);
       assert.equal(reservationHistory.data.revisions.filter(r=>
         r.reason==="Reserve non-executable V2 execution identities").length,1);
+      const publishUrl=stageEndpoint+"/publication";
+      const publishPreview=await http("GET",publishUrl+"/preview-commit",
+        undefined,ownerToken);
+      assert.equal(publishPreview.status,200,JSON.stringify(publishPreview.data));
+      assert.equal(publishPreview.data.kind,"v2_publication_preview");
+      assert.equal(publishPreview.data.ready,true);
+      assert.equal(publishPreview.data.executionEnabled,false);
+      assert.equal(publishPreview.data.offlineSyncAuthority,"unverified");
+      assert.equal((await http("GET",endpoint+"/publication/preview-commit",
+        undefined,ownerToken)).status,409,"V1 schedule must block publication");
+      assert.equal((await http("GET",publishUrl+"/preview-commit",
+        undefined,otherToken)).status,404);
+      const publishRequest={operationId:"publish-once",
+        expectedFingerprint:publishPreview.data.fingerprint};
+      assert.equal((await http("POST",publishUrl+"/commit",{
+        operationId:"publish-stale",expectedFingerprint:"0".repeat(64),
+      },ownerToken)).status,409);
+      const publicationFault=new DatabaseSync(join(dir,"data.db"));
+      try{
+        publicationFault.exec("CREATE TRIGGER pmv2_fail_publication_receipt "+
+          "BEFORE INSERT ON paideuo_v2_revisions "+
+          "WHEN NEW.operation_id = 'publish-once' "+
+          "BEGIN SELECT RAISE(ABORT, 'injected publication receipt failure'); END");
+      }finally{publicationFault.close();}
+      try{
+        const failed=await http("POST",publishUrl+"/commit",
+          publishRequest,ownerToken);
+        assert.notEqual(failed.status,201,
+          "Receipt failure must roll back published snapshots");
+        const unchanged=await http("GET",publishUrl+"/preview-commit",
+          undefined,ownerToken);
+        assert.equal(unchanged.status,200,JSON.stringify(unchanged.data));
+        assert.equal(unchanged.data.ready,true);
+        assert.equal(unchanged.data.fingerprint,publishPreview.data.fingerprint);
+      }finally{
+        const db=new DatabaseSync(join(dir,"data.db"));
+        try{db.exec("DROP TRIGGER IF EXISTS pmv2_fail_publication_receipt");}
+        finally{db.close();}
+      }
+      const published=await http("POST",publishUrl+"/commit",
+        publishRequest,ownerToken);
+      assert.equal(published.status,201,JSON.stringify(published.data));
+      assert.equal(published.data.status,"published");
+      assert.equal(published.data.publishedCount,1);
+      assert.equal(published.data.executionEnabled,false);
+      assert.equal(published.data.completionEnabled,false);
+      assert.equal(published.data.offlineSyncAuthority,"unverified");
+      assert.equal(published.data.v1CalendarChanged,false);
+      assert.equal(published.data.published[0].executionId,
+        reserved.data.reservations[0].executionId);
+      const publicationReplay=await http("POST",publishUrl+"/commit",
+        publishRequest,ownerToken);
+      assert.equal(publicationReplay.status,200,JSON.stringify(publicationReplay.data));
+      assert.equal(publicationReplay.data.replayed,true);
+      assert.deepEqual(publicationReplay.data.published,published.data.published);
+      assert.equal((await http("POST",publishUrl+"/commit",{
+        ...publishRequest,expectedFingerprint:"f".repeat(64),
+      },ownerToken)).status,409);
+      assert.equal((await http("POST",publishUrl+"/commit",{
+        operationId:"publish-again",
+        expectedFingerprint:publishPreview.data.fingerprint,
+      },ownerToken)).status,409);
+      const snapshotRecord=await http("GET",
+        "/api/collections/paideuo_v2_published_executions/records/"+
+          published.data.published[0].publicationId,undefined,adminToken);
+      assert.equal(snapshotRecord.status,200,JSON.stringify(snapshotRecord.data));
+      assert.equal(snapshotRecord.data.reservation,reserved.data.reservations[0].executionId);
+      assert.equal(snapshotRecord.data.snapshot.executionId,
+        reserved.data.reservations[0].executionId);
+      assert.equal(snapshotRecord.data.snapshot.members[0].prescriptionVersion,1);
+      assert.equal(snapshotRecord.data.snapshot.executionEnabled,false);
+      assert.equal(snapshotRecord.data.snapshot.offlineSyncAuthority,"unverified");
+      const deniedPublication=await http("POST",
+        "/api/collections/paideuo_v2_published_executions/records",{
+          owner:owner.data.id,program:stagingId,
+          reservation:reserved.data.reservations[0].executionId,
+          logical_key:"injected",execution_key:"injected",
+          snapshot_hash:"f".repeat(64),snapshot:{},
+          operation_id:"injected",revision:1,
+        },ownerToken);
+      assert.ok([403,404].includes(deniedPublication.status));
+      const afterPublishPreview=await http("POST",stageEndpoint+"/preview",{},ownerToken);
+      assert.ok(afterPublishPreview.data.publication.conflicts.some(x=>
+        x.code==="already_published"));
+      assert.notEqual(afterPublishPreview.data.revisionHash,
+        reservedPreview.data.revisionHash);
+      const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
+      assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
       assert.equal(stageHistory.data.revisions.filter((r) => r.kind === "stage").length, 2);
       assert.equal(stageHistory.data.revisions.filter((r) => r.reason === "Draft V2 execution staging").length, 1);
@@ -1749,6 +1837,7 @@ test(
         }
       };
       const appliedBefore = inspectHistory();
+      assert.ok(appliedBefore.includes("1760000064_v2_published_execution_snapshots.js"));
       assert.ok(appliedBefore.includes("1760000063_v2_execution_reservations.js"));
       assert.ok(appliedBefore.includes("1760000062_v2_stage_revision_kind.js"));
       assert.ok(appliedBefore.includes("1760000061_v2_execution_staging.js"));
