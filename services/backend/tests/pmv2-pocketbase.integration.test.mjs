@@ -1295,6 +1295,8 @@ test(
       const emptyPreflight=await http("GET",syncUrl+"/preflight",
         undefined,ownerToken);
       assert.equal(emptyPreflight.data.reportedDeviceCount,2);
+      assert.deepEqual(emptyPreflight.data.devices.find(x=>
+        x.deviceKey==="android-install-2").pendingAttemptIds,[]);
       assert.equal(emptyPreflight.data.ready,false,
         "Even an empty device report cannot confer global cutover authority");
       assert.equal(emptyPreflight.data.enrolledDeviceSetVerified,false);
