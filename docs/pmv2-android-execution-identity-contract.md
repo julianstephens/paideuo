@@ -228,3 +228,31 @@ offline queue or a reporting background worker.
 Activation requires independently verified device inventory, durable queue
 drain acknowledgements and result receipts, and a reviewed capability
 transition. **No activation endpoint exists.**
+
+## Android Room V2-only offline evidence journal
+
+Android Room version 9 introduces `V2OfflineAttempt` and
+`V2OfflineQueueReport` without modifying or sharing the existing V1
+`WorkoutExecution`, `CachedWorkout` or `PendingLogWrite` tables.
+The additive 8→9 migration retains all legacy sessions and recorded evidence.
+
+`V2OfflineRepository.stage` writes an immutable, owner/origin/program-scoped
+attempt payload using its operation and attempt identities. Repeating an
+identical attempt is idempotent; a changed payload or reused operation ID is
+rejected. `acknowledge` requires the V2 completion verifier to match a durable
+receipt and all component result hashes before it changes local state. An
+acknowledged attempt is **retained on device**, not deleted.
+
+`prepareObservation` derives sorted execution-qualified pending attempt IDs
+directly from Room, computes the canonical queue hash, and durably stores a
+device report with a monotonically increasing sequence number. A report
+without a validated remote acknowledgement is retried with its **original**
+operation ID, sequence and queue hash, even if the local queue changes.
+`acknowledgeObservation` verifies that the receipt corresponds to the exact
+saved report before allowing a new sequence.
+
+**This is storage and protocol construction only.** No V2 workout is enabled,
+no Android screen/worker or Retrofit mutation calls these methods, and device
+observations remain insufficient to prove enrollment or authorize cutover.
+Full migration and network-interruption testing is still required before
+activation.
