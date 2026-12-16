@@ -83,6 +83,8 @@ const report=event=>{
         throw new ApiError(409,"Device operation ID reused with different evidence.");
       result={schemaVersion:2,kind:"v2_device_queue_receipt",
         programId,deviceKey:input.deviceKey,sequence:input.sequence,
+        operationId:input.operationId,publicationHash:fingerprint,
+        queueHash:input.queueHash,pendingCount:input.pendingCount,
         receiptId:receipt.id,replayed:true,ready:false,
         offlineSyncAuthority:"unverified"};
       status=200;return;
@@ -107,6 +109,8 @@ const report=event=>{
     tx.save(record);
     result={schemaVersion:2,kind:"v2_device_queue_receipt",
       programId,deviceKey:input.deviceKey,sequence:input.sequence,
+      operationId:input.operationId,publicationHash:fingerprint,
+      queueHash:input.queueHash,pendingCount:input.pendingCount,
       receiptId:record.id,replayed:false,ready:false,
       offlineSyncAuthority:"unverified"};
   });
