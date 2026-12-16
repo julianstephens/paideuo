@@ -130,6 +130,7 @@ class V2OfflineQueueTest {
                     receipt.copy(sequence=2,operationId="report-2",
                         queueHash="f".repeat(64))) }
             }
+            Unit // JUnit 4 test methods must return void, not assertThrows's exception.
         } finally { db.close() }
     }
 
