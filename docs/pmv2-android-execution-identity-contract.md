@@ -62,3 +62,28 @@ offline authority they return observe-only even with no pending attempts.
    conflict responses that preserve local result snapshots and queue entries.
 4. Add Room schema migration, full end-to-end offline tests, and V1→V2 GPP
    parity/rollback rehearsal. No parallel V1/V2 publication at any point.
+
+## Durable V2 execution identity reservation (non-executable)
+
+`GET /api/paideuo/programs/{programId}/v2/execution-reservations/preview`
+returns the owner-scoped, server-calculated hash of the full staged source
+snapshots. A subsequent `POST .../execution-reservations/reserve` accepts only
+`operationId` and `expectedStagingHash`; the backend revalidates ownership,
+authoritative staging receipts, existing V1 schedules, and current staging
+records inside a single transaction.
+
+Every `paideuo_v2_execution_reservations` record has a unique staging
+reference and program/logical-host key. Its PocketBase record ID is the reserved
+future **executionId**, distinct from the staging record ID. The independent
+reservation key is a unique locator, not an Android session ID. The mapping
+contains a digest of the immutable staged source record; it is created with a
+distinct audit receipt and is not subsequently overwritten.
+
+The reserved identity is **not published**, **not executable**, and **not
+offline-sync authoritative**. Its existence blocks new publication preflights
+pending the separate, reviewed publication transaction. The user-facing V1
+calendar and Android Room execution cache remain unchanged.
+
+Reservation explicitly refuses programs with an existing V1 calendar schedule,
+foreign staging evidence, or previous identity mappings. A
+conflicting revision or operation ID must not create a second execution ID.
