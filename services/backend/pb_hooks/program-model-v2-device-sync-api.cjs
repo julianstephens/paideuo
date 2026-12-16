@@ -25,12 +25,20 @@ const context=(db,programId,owner)=>{
     "program = {:programId} && owner = {:owner}",params);
   return {fingerprint,reports};
 };
-const hydrate=row=>({
-  deviceKey:row.getString("device_key"),sequence:row.getInt("sequence"),
-  pendingAttemptIds:JSON.parse(row.getString("pending_attempt_ids")||"[]"),
-  pendingCount:row.getInt("pending_count"),queueHash:row.getString("queue_hash"),
-  publicationHash:row.getString("publication_hash"),recordId:row.id,
-});
+const hydrate=row=>{
+  const count=row.getInt("pending_count");
+  const raw=JSON.parse(row.getString("pending_attempt_ids")||"null");
+  const ids=raw===null&&count===0?[]:raw;
+  if(!Array.isArray(ids)||ids.length!==count||
+     hash(ids)!==row.getString("queue_hash"))
+    throw new ApiError(409,"Stored device observation requires reconciliation.");
+  return {
+    deviceKey:row.getString("device_key"),sequence:row.getInt("sequence"),
+    pendingAttemptIds:ids,pendingCount:count,
+    queueHash:row.getString("queue_hash"),
+    publicationHash:row.getString("publication_hash"),recordId:row.id,
+  };
+};
 const summary=(fingerprint,reports)=>{
   const latest=new Map();
   for(const report of reports){
