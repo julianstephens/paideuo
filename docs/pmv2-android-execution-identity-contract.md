@@ -115,3 +115,29 @@ offline synchronization authority.
 A subsequent activation/cutover operation must remain impossible until
 versioned Android execution and completion APIs, result mapping, offline
 acknowledgements and the GPP migration checks exist.
+
+## Read-only published workout consumer
+
+`GET /api/paideuo/programs/{programId}/v2/published-executions` is
+authenticated and returns an owner-scoped `schemaVersion: 2` envelope with
+`kind: "v2_published_execution_collection"`, program ID and full immutable
+published records, in local-date/logical-host order. Each item is the versioned
+`V2PublishedExecution` record, including reserved `executionId`,
+`stagingId`, `logicalKey`, planned date/timezone and fully attributed member
+snapshots.
+
+Before returning an item, the backend verifies its checksum against the
+canonical immutable source snapshot, its reservation→staging identity chain,
+and the original publication audit receipt. A missing link or altered snapshot
+fails closed rather than silently producing a partly executable schedule.
+
+Android decodes this inventory with a separate
+`V2PublishedExecutionEnvelope` and `requireReadOnlyContract()`. Neither
+the endpoint nor its Android models write into the current V1
+`CachedWorkout`, `WorkoutExecution`, or `WorkoutSync` paths. Both envelope
+and items explicitly require `executionEnabled:false`,
+`completionEnabled:false` and `offlineSyncAuthority:"unverified"`.
+
+This endpoint does **not** imply that Android can start, complete, sync, or
+reschedule published V2 workouts. Those operations require a future
+versioned execution API and verified offline-evidence handshake.
