@@ -84,7 +84,8 @@ const report=event=>{
     const previous=last?hydrate(last):null;
     const results=rows(tx,"paideuo_v2_execution_results",
       "program = {:programId} && owner = {:owner}",{programId,owner});
-    const receipted=new Set(results.map(r=>r.getString("attempt_id")));
+    const receipted=new Set(results.map(r=>
+      r.getString("execution")+":"+r.getString("attempt_id")));
     try{checkTransition(previous,input,receipted);}
     catch(error){throw new ApiError(409,error.message);}
     const record=new Record(tx.findCollectionByNameOrId(
