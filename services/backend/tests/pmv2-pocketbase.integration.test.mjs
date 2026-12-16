@@ -233,6 +233,13 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(completedStill.data.scheduled_date,"2026-12-07");
 
     // #135: explicit composition decisions are audited and owner-scoped.
+    const unconfiguredCompositionPreview=await http("POST",endpoint+"/preview",{},ownerToken);
+    assert.equal(unconfiguredCompositionPreview.status,200,
+      JSON.stringify(unconfiguredCompositionPreview.data));
+    assert.equal(unconfiguredCompositionPreview.data.composition.status,"unconfigured");
+    assert.equal(unconfiguredCompositionPreview.data.composition.ready,false);
+    assert.equal(unconfiguredCompositionPreview.data.composition.publishEnabled,false);
+    const unconfiguredCompositionHash=unconfiguredCompositionPreview.data.revisionHash;
     const compositionEndpoint=endpoint+"/composition-bindings";
     assert.equal((await http("GET",compositionEndpoint,undefined,ownerToken)).status,404);
     const compositionBindings=[
@@ -273,6 +280,27 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     },ownerToken);
     assert.equal(compositionNext.status,201,JSON.stringify(compositionNext.data));
     assert.equal(compositionNext.data.revision,2);
+    const composedPreview=await http("POST",endpoint+"/preview",{},ownerToken);
+    assert.equal(composedPreview.status,200,JSON.stringify(composedPreview.data));
+    assert.equal(composedPreview.data.composition.status,"configured");
+    assert.equal(composedPreview.data.composition.revision,2);
+    assert.equal(composedPreview.data.composition.publishEnabled,false);
+    assert.equal(composedPreview.data.composition.workouts.length,1);
+    const composedWorkout=composedPreview.data.composition.workouts[0];
+    assert.equal(composedWorkout.hostIdentity,"primary:climb:1");
+    assert.deepEqual(composedWorkout.members.map(m=>m.contributionIdentity),
+      ["primary:climb:1","primary:strength:1"]);
+    assert.equal(composedWorkout.members[0].prescriptionSnapshot.title,"Climbing");
+    assert.equal(composedWorkout.members[1].prescriptionSnapshot.title,"Strength");
+    assert.ok(composedPreview.data.composition.unknown.some(d=>
+      d.code==="window_assignment_unverified"));
+    assert.notEqual(composedPreview.data.revisionHash,unconfiguredCompositionHash,
+      "Binding edits must invalidate prior read-only preview fingerprints");
+    const repeatedComposed=await http("POST",endpoint+"/preview",{},ownerToken);
+    assert.equal(repeatedComposed.data.revisionHash,composedPreview.data.revisionHash);
+    assert.deepEqual(repeatedComposed.data.composition,composedPreview.data.composition);
+    assert.equal((await http("POST",endpoint+"/preview",{},otherToken)).status,404);
+
     const compositionHistory=await http("GET",endpoint,undefined,ownerToken);
     assert.equal(compositionHistory.data.revisions.filter(r=>
       r.kind==="composition_edit").length,2);
