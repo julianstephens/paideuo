@@ -27,7 +27,7 @@ const context=(db,programId,owner)=>{
 };
 const hydrate=row=>({
   deviceKey:row.getString("device_key"),sequence:row.getInt("sequence"),
-  pendingAttemptIds:JSON.parse(row.getString("pending_attempt_ids")||"null"),
+  pendingAttemptIds:JSON.parse(row.getString("pending_attempt_ids")||"[]"),
   pendingCount:row.getInt("pending_count"),queueHash:row.getString("queue_hash"),
   publicationHash:row.getString("publication_hash"),recordId:row.id,
 });
