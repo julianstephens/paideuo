@@ -2,7 +2,7 @@
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
 const {visibleStaging}=require(__hooks+"/program-model-v2-consumer.cjs");
 const find=(db,table,filter,params)=>db.findRecordsByFilter(
-  table,filter,"created,id",0,0,params);
+  table,filter,"id",0,0,params);
 const stagingState=(rows)=>rows.map(r=>({
   id:r.id,program:r.getString("program"),owner:r.getString("owner"),
   logicalKey:r.getString("logical_key"),hostIdentity:r.getString("host_identity"),
@@ -119,9 +119,7 @@ const reserve=event=>{
 };
 const preview=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  let items;
-  try{items=eligible(event.app,programId,owner);}
-  catch(err){throw new ApiError(409,"DEBUG-RESERVATION:"+String(err.message||err));}
+  const items=eligible(event.app,programId,owner);
   const reservations=find(event.app,"paideuo_v2_execution_reservations",
     "program = {:programId} && owner = {:owner}",{programId,owner});
   return event.json(200,{kind:"v2_execution_identity_reservation_preview",
