@@ -1,6 +1,7 @@
 package cloud.cyborgdev.paideuo
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Future V2 result protocol only. This intentionally has no Retrofit POST method
@@ -28,6 +29,9 @@ data class V2ComponentResultEvidence(
     val componentKey: String,
     val contributionIdentity: String,
     val resultHash: String,
+    // Future server requires the complete evidence that this hash protects.
+    // Optional for backward-compatible parsing until cutover migration.
+    val result: JsonObject? = null,
 )
 
 @Serializable

@@ -119,3 +119,10 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-published-consumer.cjs").read(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/executions/{executionId}/completion",
+  (event) => require(__hooks+"/program-model-v2-execution-results.cjs").submit(event),
+  $apis.requireAuth("paideuo_users"),
+);
