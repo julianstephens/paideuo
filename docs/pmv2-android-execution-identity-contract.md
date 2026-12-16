@@ -87,3 +87,31 @@ calendar and Android Room execution cache remain unchanged.
 Reservation explicitly refuses programs with an existing V1 calendar schedule,
 foreign staging evidence, or previous identity mappings. A
 conflicting revision or operation ID must not create a second execution ID.
+
+## Atomic publication of immutable snapshots — execution still disabled
+
+The owner-scoped `GET /api/paideuo/programs/{programId}/v2/publication/preview-commit`
+calculates a fingerprint over the complete server-owned staged source and reserved
+execution mapping. `POST .../v2/publication/commit` accepts only
+`operationId` and `expectedFingerprint`. Both endpoints explicitly reject
+programs with existing V1 schedules.
+
+Confirmation rechecks staging, original stage receipts, reservation receipts,
+source snapshot hashes, ownership, program state, and absence of prior
+publication **inside one database transaction**. It creates one immutable
+`paideuo_v2_published_executions` record per reserved execution ID and a
+`publish`-kind audit receipt atomically. A retry of the same operation returns
+the original result without creating duplicate records. Direct user mutation
+of published snapshots is forbidden; the program/logical host, reservation,
+and execution keys are unique.
+
+The published snapshot is a **historical programming artifact**, not an
+Android-executable workout. Its contract requires `executionEnabled:false`,
+`completionEnabled:false`, and `offlineSyncAuthority:"unverified"`.
+Publication does not create `paideuo_scheduled_sessions` rows, update V1
+calendar data, import results, start Health Connect recordings, or establish
+offline synchronization authority.
+
+A subsequent activation/cutover operation must remain impossible until
+versioned Android execution and completion APIs, result mapping, offline
+acknowledgements and the GPP migration checks exist.
