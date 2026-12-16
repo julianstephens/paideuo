@@ -58,6 +58,12 @@ const save=event=>{
       "program = {:programId} && owner = {:owner}",{programId,owner});
     if(contributions.some(c=>c.getString("state")!=="draft")||compositions.length)
       throw new ApiError(409,"Published or composed availability changes require impact preview.");
+    // Changing a window or its resources can invalidate explicit host
+    // assignments. Require a future impact preview before such edits.
+    const bindingRows=find(tx,"paideuo_v2_composition_bindings",
+      "program = {:programId} && owner = {:owner}",{programId,owner});
+    if(bindingRows.some(r=>JSON.parse(r.getString("bindings")||"[]").length))
+      throw new ApiError(409,"Composition-bound availability requires impact review.");
     const prior=stored(tx,programId,owner);
     if(prior&&prior.getString("operation_id")===input.operationId){
       if(prior.getString("request_hash")!==hash)
