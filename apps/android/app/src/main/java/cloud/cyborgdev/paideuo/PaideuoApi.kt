@@ -30,6 +30,13 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Read-only V2 staging. These records have no executable sessionId.
+    @GET("api/paideuo/programs/{programId}/v2/execution-staging")
+    suspend fun v2ExecutionStaging(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2StagingEnvelope
+
     @POST("api/collections/paideuo_users/auth-with-password")
     suspend fun signIn(@Body credentials: PasswordCredentials): AuthResponse
 
