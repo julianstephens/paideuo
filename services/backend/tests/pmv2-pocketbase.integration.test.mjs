@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 
 const root = resolve(import.meta.dirname, "../../..");
 const hooks = join(root, "services/backend/pb_hooks");
@@ -1229,6 +1230,91 @@ test(
       },ownerToken);
       assert.ok([403,404].includes(directResult.status),
         "Direct client result writes must be denied");
+      const syncUrl=stageEndpoint+"/device-sync";
+      const preflight=await http("GET",syncUrl+"/preflight",undefined,ownerToken);
+      assert.equal(preflight.status,200,JSON.stringify(preflight.data));
+      assert.equal(preflight.data.ready,false);
+      assert.equal(preflight.data.enrolledDeviceSetVerified,false);
+      assert.equal(preflight.data.offlineSyncAuthority,"unverified");
+      assert.equal(preflight.data.reportedDeviceCount,0);
+      assert.equal((await http("GET",endpoint+"/device-sync/preflight",
+        undefined,ownerToken)).status,409,"V1 must block V2 device preflight");
+      assert.equal((await http("GET",syncUrl+"/preflight",
+        undefined,otherToken)).status,404);
+      const queueHash=ids=>createHash("sha256").update(
+        JSON.stringify(ids)).digest("hex");
+      const pendingId=reserved.data.reservations[0].executionId+":local-attempt-1";
+      const pending=[pendingId];
+      const observation={
+        schemaVersion:2,kind:"v2_device_queue_observation",
+        operationId:"device-report-1",deviceKey:"android-install-1",sequence:1,
+        publicationHash:preflight.data.publicationHash,
+        pendingAttemptIds:pending,pendingCount:1,queueHash:queueHash(pending),
+      };
+      assert.equal((await http("POST",syncUrl+"/observations",{
+        ...observation,publicationHash:"0".repeat(64),
+      },ownerToken)).status,409,"Stale publication hash must be rejected");
+      const reported=await http("POST",syncUrl+"/observations",
+        observation,ownerToken);
+      assert.equal(reported.status,201,JSON.stringify(reported.data));
+      assert.equal(reported.data.ready,false);
+      assert.equal(reported.data.operationId,observation.operationId);
+      assert.equal(reported.data.publicationHash,observation.publicationHash);
+      assert.equal(reported.data.queueHash,observation.queueHash);
+      assert.equal(reported.data.pendingCount,observation.pendingCount);
+      assert.equal(reported.data.offlineSyncAuthority,"unverified");
+      const replayed=await http("POST",syncUrl+"/observations",
+        observation,ownerToken);
+      assert.equal(replayed.status,200,JSON.stringify(replayed.data));
+      assert.equal(replayed.data.receiptId,reported.data.receiptId);
+      assert.equal(replayed.data.replayed,true);
+      assert.equal((await http("POST",syncUrl+"/observations",{
+        ...observation,pendingAttemptIds:[],pendingCount:0,
+        queueHash:queueHash([]),
+      },ownerToken)).status,409,"Reused operation cannot hide evidence");
+      assert.equal((await http("POST",syncUrl+"/observations",{
+        ...observation,operationId:"device-report-3",sequence:3,
+      },ownerToken)).status,409,"Cannot skip a device queue sequence");
+      assert.equal((await http("POST",syncUrl+"/observations",{
+        ...observation,operationId:"device-report-2",sequence:2,
+        pendingAttemptIds:[],pendingCount:0,queueHash:queueHash([]),
+      },ownerToken)).status,409,
+        "Pending local evidence may not disappear without a result receipt");
+      const stillPending=await http("POST",syncUrl+"/observations",{
+        ...observation,operationId:"device-report-2",sequence:2,
+      },ownerToken);
+      assert.equal(stillPending.status,201,JSON.stringify(stillPending.data));
+      const observed=await http("GET",syncUrl+"/preflight",undefined,ownerToken);
+      assert.equal(observed.status,200);
+      assert.equal(observed.data.reportedDeviceCount,1);
+      assert.equal(observed.data.devices[0].sequence,2);
+      assert.deepEqual(observed.data.devices[0].pendingAttemptIds,pending);
+      assert.equal(observed.data.ready,false);
+      assert.equal(observed.data.executionEnabled,false);
+      const emptyDevice=await http("POST",syncUrl+"/observations",{
+        ...observation,deviceKey:"android-install-2",operationId:"empty-device-1",
+        pendingAttemptIds:[],pendingCount:0,queueHash:queueHash([]),
+      },ownerToken);
+      assert.equal(emptyDevice.status,201,JSON.stringify(emptyDevice.data));
+      const emptyPreflight=await http("GET",syncUrl+"/preflight",
+        undefined,ownerToken);
+      assert.equal(emptyPreflight.data.reportedDeviceCount,2);
+      assert.deepEqual(emptyPreflight.data.devices.find(x=>
+        x.deviceKey==="android-install-2").pendingAttemptIds,[]);
+      assert.equal(emptyPreflight.data.ready,false,
+        "Even an empty device report cannot confer global cutover authority");
+      assert.equal(emptyPreflight.data.enrolledDeviceSetVerified,false);
+      assert.equal((await http("POST",syncUrl+"/observations",
+        observation,otherToken)).status,404);
+      const injectedReport=await http("POST",
+        "/api/collections/paideuo_v2_device_sync_reports/records",{
+        owner:owner.data.id,program:stagingId,
+        device_key:"injected",sequence:1,operation_id:"injected",
+        request_hash:"a".repeat(64),publication_hash:preflight.data.publicationHash,
+        pending_attempt_ids:[],pending_count:0,queue_hash:queueHash([]),
+      },ownerToken);
+      assert.ok([403,404].includes(injectedReport.status),
+        "Client cannot bypass report transition checks");
       const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
       assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
@@ -1904,6 +1990,7 @@ test(
         }
       };
       const appliedBefore = inspectHistory();
+      assert.ok(appliedBefore.includes("1760000066_v2_device_sync_reports.js"));
       assert.ok(appliedBefore.includes("1760000065_v2_execution_results.js"));
       assert.ok(appliedBefore.includes("1760000064_v2_published_execution_snapshots.js"));
       assert.ok(appliedBefore.includes("1760000063_v2_execution_reservations.js"));
@@ -1977,6 +2064,8 @@ test(
           "V2 publication snapshots survived rollback");
         assert.equal(exists("paideuo_v2_execution_results"),false,
           "V2 result evidence survived rollback");
+        assert.equal(exists("paideuo_v2_device_sync_reports"),false,
+          "V2 device queue reports survived rollback");
         const session = db
           .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
           .get(original.data.id);
