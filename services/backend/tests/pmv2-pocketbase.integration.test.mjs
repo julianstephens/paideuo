@@ -406,10 +406,40 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     },ownerToken)).status,409);
     const stageRequest={operationId:"stage-once",
       revisionHash:preStage.data.revisionHash};
+    // An injected receipt failure after staging-row inserts must roll back
+    // every identity; retrying the same operation must remain possible.
+    const stageFaultDb=new DatabaseSync(join(dir,"data.db"));
+    try{
+      stageFaultDb.exec("CREATE TRIGGER pmv2_fail_staging_receipt " +
+        "BEFORE INSERT ON paideuo_v2_revisions " +
+        "WHEN NEW.operation_id = 'stage-once' " +
+        "BEGIN SELECT RAISE(ABORT, 'injected staging receipt failure'); END");
+    }finally{stageFaultDb.close();}
+    try{
+      const rejected=await http("POST",stageEndpoint+"/publication/stage-draft",
+        stageRequest,ownerToken);
+      assert.notEqual(rejected.status,201,
+        "A failed receipt must not leave staged execution identities");
+      const preRetry=await http("POST",stageEndpoint+"/preview",{},ownerToken);
+      assert.equal(preRetry.data.revisionHash,preStage.data.revisionHash,
+        "Failed staging must roll back identity and revision evidence");
+      assert.equal(preRetry.data.publication.ready,true);
+    }finally{
+      const clearFaultDb=new DatabaseSync(join(dir,"data.db"));
+      try{clearFaultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_staging_receipt");}
+      finally{clearFaultDb.close();}
+    }
     const staged=await http("POST",stageEndpoint+"/publication/stage-draft",
       stageRequest,ownerToken);
     assert.equal(staged.status,201,JSON.stringify(staged.data));
     assert.equal(staged.data.stagedCount,1);
+    assert.equal((await http("PUT",stageEndpoint+"/composition-bindings",{
+      operationId:"binding-after-staging",expectedRevision:1,
+      bindings:[{contributionIdentity:"single:session:1",mode:"standalone",
+        windowKey:"wed",order:0,durationMinutes:80,equipment:["wall"]}],
+    },ownerToken)).status,409,
+    "Staged host snapshots must not be invalidated by later binding edits");
+
     assert.equal(staged.data.published,false);
     assert.equal(staged.data.stagingIds.length,1);
     const sameStage=await http("POST",stageEndpoint+"/publication/stage-draft",
