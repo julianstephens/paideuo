@@ -998,6 +998,30 @@ test(
       assert.equal((await http("POST",reserveUrl+"/reserve",{
         operationId:"stale-reserve",expectedStagingHash:"0".repeat(64),
       },ownerToken)).status,409);
+      // Fault after attempting mapping inserts: receipt failure must roll
+      // back every reserved identity and permit retry of the same operation.
+      const reserveFault=new DatabaseSync(join(dir,"data.db"));
+      try{
+        reserveFault.exec("CREATE TRIGGER pmv2_fail_reservation_receipt "+
+          "BEFORE INSERT ON paideuo_v2_revisions "+
+          "WHEN NEW.operation_id = 'reserve-once' "+
+          "BEGIN SELECT RAISE(ABORT, 'injected identity receipt failure'); END");
+      }finally{reserveFault.close();}
+      try{
+        const attempted=await http("POST",reserveUrl+"/reserve",
+          reservationRequest,ownerToken);
+        assert.notEqual(attempted.status,201,
+          "Receipt failure must roll back reservation IDs");
+        const stillReady=await http("GET",reserveUrl+"/preview",
+          undefined,ownerToken);
+        assert.equal(stillReady.status,200,JSON.stringify(stillReady.data));
+        assert.equal(stillReady.data.ready,true);
+        assert.equal(stillReady.data.stagingHash,reservationPreview.data.stagingHash);
+      }finally{
+        const faultDb=new DatabaseSync(join(dir,"data.db"));
+        try{faultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_reservation_receipt");}
+        finally{faultDb.close();}
+      }
       const reserved=await http("POST",reserveUrl+"/reserve",
         reservationRequest,ownerToken);
       assert.equal(reserved.status,201,JSON.stringify(reserved.data));
