@@ -1,5 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
+const {visibleStaging}=require(__hooks+"/program-model-v2-consumer.cjs");
 const find=(db,table,filter,params)=>db.findRecordsByFilter(
   table,filter,"created,id",0,0,params);
 const stagingState=(rows)=>rows.map(r=>({
@@ -27,6 +28,20 @@ const eligible=(tx,programId,owner)=>{
   const staged=find(tx,"paideuo_v2_execution_staging",
     "program = {:programId} && owner = {:owner}",{programId,owner});
   if(!staged.length)throw new ApiError(409,"No staged V2 workouts.");
+  // A row inserted outside the staging transaction is insufficient evidence.
+  // Every staging identity must be backed by its immutable stage receipt.
+  const receipts=find(tx,"paideuo_v2_revisions",
+    "program = {:programId} && owner = {:owner}",{programId,owner});
+  for(const row of staged){
+    visibleStaging(row);
+    const receipt=receipts.find(r=>r.getString("kind")==="stage"&&
+      r.getString("operation_id")===row.getString("operation_id"));
+    const after=receipt?JSON.parse(receipt.getString("after_state")||"null"):null;
+    if(!after?.result||!Array.isArray(after.result.stagingIds)||
+       !after.result.stagingIds.includes(row.id)||
+       after.result.revisionHash!==row.getString("preflight_hash"))
+      throw new ApiError(409,"Staged execution identity lacks authoritative receipt.");
+  }
   const items=stagingState(staged);
   if(items.some(item=>item.state!=="staged"||item.owner!==owner||
     item.program!==programId||!Array.isArray(item.members)||!item.members.length))
