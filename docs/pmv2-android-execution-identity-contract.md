@@ -170,3 +170,30 @@ stronger canonical payload-digest validation, explicit sync authority
 and device watermarks, and Room-backed retry/ack queues. The V1
 `WorkoutSync` remains authoritative for existing V1 sessions and is
 not compatible with this envelope.
+
+## Reserved V2 results collection and guarded submission route
+
+The additive `paideuo_v2_execution_results` collection reserves immutable
+per-attempt evidence and acknowledgement storage. Unique database indexes
+prevent two receipts for one `(execution, attemptId)` and reuse of an
+`(program, operationId)`; direct user writes, updates and deletes are denied.
+The records refer only to V2 published snapshots and reserved execution IDs.
+No V1 scheduled-session rows are changed.
+
+An authenticated, owner-scoped
+`POST /api/paideuo/programs/{programId}/v2/executions/{executionId}/completion`
+route now exists, but currently **always rejects writes for published
+workouts** with HTTP 409. It verifies the program and published identity,
+rejects existing V1 schedules, and requires verified execution, completion,
+and offline-sync authority before accepting any result or replay. Every
+published V2 snapshot still has `executionEnabled:false`,
+`completionEnabled:false` and `offlineSyncAuthority:"unverified"`.
+There is no activation route or override parameter.
+
+The internal transaction is prepared to store complete attempts with a
+durable per-component acknowledgement, matching canonical snapshot and
+result-content hashes, and idempotent conflict rules. Its positive commit
+path is **not yet reachable or integration-tested**; enabling it requires a
+separately reviewed versioned activation contract, server/device watermark
+verification, and full integration tests before any Android submission is
+wired up. The Android V1 `WorkoutSync` remains untouched.
