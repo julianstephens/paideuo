@@ -451,6 +451,10 @@ const assessPreview = (db, programId, owner, body = {}) => {
       "program = {:programId} && owner = {:owner}",
       "id",0,0,{programId,owner},
     );
+    const publishedExecutions = db.findRecordsByFilter(
+      "paideuo_v2_published_executions",
+      "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner},
+    );
     const publication = publicationPreflight({
       composition,
       projection: plan,
@@ -459,6 +463,7 @@ const assessPreview = (db, programId, owner, body = {}) => {
       existingCompositions: source.compositions,
       existingExecutionStaging: executionStaging.map((row) => ({ id: row.id })),
       existingExecutionReservations: executionReservations.map((row) => ({ id: row.id })),
+      existingPublishedExecutions: publishedExecutions.map((row) => ({ id: row.id })),
       existingSchedule: schedules.length !== 0,
     });
     return {
@@ -494,6 +499,7 @@ const assessPreview = (db, programId, owner, body = {}) => {
           existingCompositionIds: source.compositions.map((c) => c.id).sort(),
           existingExecutionStagingIds: executionStaging.map((row) => row.id).sort(),
           existingExecutionReservationIds: executionReservations.map((row) => row.id).sort(),
+          existingPublishedExecutionIds: publishedExecutions.map((row) => row.id).sort(),
           revisionReceipts: source.revisions.map((r) => [r.id, r.operation_id, r.request_hash]),
         }),
       ),
