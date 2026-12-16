@@ -236,7 +236,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     val visibleRecovery = recoveryCheckIn.filterNot { field ->
         field.key in disabled || (field.key in syncedKeys &&
             field.display(day?.entry, day?.sleepInMinutes ?: false).isEmpty() &&
-            field.key !in remember(draftJson) { apiJson.decodeFromString<JsonObject>(draftJson) })
+            field.key !in drafts)
     }
     val visibleNutrition = nutritionCheckIn.filterNot { it.key in disabled }
     val visibleNotes = checkInNotes.filterNot { it.key in disabled }
