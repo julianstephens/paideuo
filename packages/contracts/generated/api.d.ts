@@ -1890,6 +1890,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/v1/google-health/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read synced recovery and weight for up to 56 dates */
+        get: operations["listGoogleHealthRecovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/recovery/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set the sync timezone or toggle one category */
+        patch: operations["updateGoogleHealthRecoverySettings"];
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/recovery/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync enabled categories for a date range */
+        post: operations["syncGoogleHealthRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/google-health/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disconnect Google Health */
+        post: operations["disconnectGoogleHealth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/check-ins": {
         parameters: {
             query?: never;
@@ -5121,6 +5189,7 @@ export interface components {
             trainingRecovery: number | null;
             proteinGrams: number | null;
             nutritionNotes: string;
+            weightSource?: components["schemas"]["GoogleHealthWeightSource"];
         };
         CheckInWrite: {
             sleepHours?: number | null;
@@ -5152,6 +5221,119 @@ export interface components {
             trainingRecovery?: number | null;
             proteinGrams?: number | null;
             nutritionNotes?: string | null;
+            googleHealthWeightId?: string;
+        };
+        GoogleHealthWeightSource: {
+            readingId: string;
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            measuredAt: string;
+            offsetSeconds: number | null;
+            timezone: string | null;
+            source: {
+                id?: string;
+                platform?: string;
+                app?: string;
+                device?: string;
+            };
+        };
+        GoogleHealthRecoveryStatus: {
+            timezone: string | null;
+            categories: {
+                sleep: {
+                    enabled: boolean;
+                    granted: boolean;
+                    available: boolean;
+                    state: string;
+                    /** Format: date-time */
+                    lastSuccess: string | null;
+                };
+                restingHeartRate: {
+                    enabled: boolean;
+                    granted: boolean;
+                    available: boolean;
+                    state: string;
+                    /** Format: date-time */
+                    lastSuccess: string | null;
+                };
+                hrv: {
+                    enabled: boolean;
+                    granted: boolean;
+                    available: boolean;
+                    state: string;
+                    /** Format: date-time */
+                    lastSuccess: string | null;
+                };
+                weightImport: {
+                    enabled: boolean;
+                    granted: boolean;
+                    available: boolean;
+                    state: string;
+                    /** Format: date-time */
+                    lastSuccess: string | null;
+                };
+                weightExport: {
+                    enabled: boolean;
+                    granted: boolean;
+                    available: boolean;
+                    state: string;
+                    /** Format: date-time */
+                    lastSuccess: string | null;
+                };
+            };
+        };
+        GoogleHealthRecoveryReading: {
+            id: string;
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            category: "sleep" | "restingHeartRate" | "hrv" | "weightImport";
+            source: {
+                id?: string;
+                platform?: string;
+                app?: string;
+                device?: string;
+            };
+            value: number | null;
+            /** @enum {string} */
+            coverage: "complete" | "partial" | "interval_only";
+            timezone: string | null;
+            /** Format: date-time */
+            measuredAt?: string;
+            offsetSeconds?: number | null;
+            /** Format: date-time */
+            startedAt?: string;
+            startOffsetSeconds?: number | null;
+            intervalMinutes?: number;
+            mainSleep?: boolean;
+            stageMinutes?: {
+                [key: string]: number;
+            };
+            stages?: {
+                type: string;
+                /** Format: date-time */
+                startedAt: string;
+                /** Format: date-time */
+                endedAt: string;
+            }[];
+        };
+        GoogleHealthRecoveryDay: {
+            readings: components["schemas"]["GoogleHealthRecoveryReading"][];
+            weight: components["schemas"]["GoogleHealthRecoveryReading"] | null;
+            weightSuggestion: components["schemas"]["GoogleHealthRecoveryReading"] | null;
+            weightExportState: string | null;
+            availability: {
+                sleep: string;
+                restingHeartRate: string;
+                hrv: string;
+                weightImport: string;
+            };
+        };
+        GoogleHealthRecoveryRange: components["schemas"]["GoogleHealthRecoveryStatus"] & {
+            days: {
+                [key: string]: components["schemas"]["GoogleHealthRecoveryDay"];
+            };
         };
         CheckInPreferences: {
             disabled: ("sleepHours" | "sleepQuality" | "fatigue" | "soreness" | "readiness" | "restingHeartRate" | "notes" | "nutritionAdequacy" | "trainingFueling" | "calories" | "mealTiming" | "skippedMeals" | "morningWeightKg" | "hunger" | "digestion" | "energy" | "trainingRecovery" | "proteinGrams" | "nutritionNotes")[];
@@ -8768,6 +8950,130 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["409"];
             429: components["responses"]["429"];
+        };
+    };
+    listGoogleHealthRecovery: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleHealthRecoveryRange"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateGoogleHealthRecoverySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    category?: "sleep" | "restingHeartRate" | "hrv" | "weightImport" | "weightExport";
+                    enabled?: boolean;
+                    timezone: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleHealthRecoveryStatus"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            409: components["responses"]["409"];
+        };
+    };
+    syncGoogleHealthRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    start?: string;
+                    /** Format: date */
+                    end?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleHealthRecoveryStatus"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    disconnectGoogleHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    deleteImportedData: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        connected: boolean;
+                        revoked: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
         };
     };
     listCheckIns: {

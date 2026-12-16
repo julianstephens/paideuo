@@ -32,10 +32,7 @@
           }
         ]
       },
-      "assert": [
-        "dayIndicesAreOneBased",
-        "noWeekdayAnchor"
-      ]
+      "assert": ["dayIndicesAreOneBased", "noWeekdayAnchor"]
     },
     {
       "id": "gpp-two-week-cutover",
@@ -98,26 +95,14 @@
         {
           "id": "primary",
           "basis": "cycle_relative",
-          "relativeDays": [
-            1,
-            2,
-            4,
-            5,
-            6,
-            8
-          ]
+          "relativeDays": [1, 2, 4, 5, 6, 8]
         },
         {
           "id": "supplemental",
           "basis": "calendar_relative",
-          "weeklyWeekdays": [
-            6
-          ],
+          "weeklyWeekdays": [6],
           "policy": "fixed",
-          "components": [
-            "strength",
-            "mobility"
-          ],
+          "components": ["strength", "mobility"],
           "composition": {
             "mode": "explicit_host",
             "hostRuleId": "long-saturday-gym"
@@ -142,10 +127,7 @@
         "kind": "micro",
         "durationDays": 10
       },
-      "assert": [
-        "arbitraryLength",
-        "notCalendarWeek"
-      ]
+      "assert": ["arbitraryLength", "notCalendarWeek"]
     },
     {
       "id": "micro-14",
@@ -153,10 +135,7 @@
         "kind": "micro",
         "durationDays": 14
       },
-      "assert": [
-        "arbitraryLength",
-        "cycleCalendarProjectionIndependent"
-      ]
+      "assert": ["arbitraryLength", "cycleCalendarProjectionIndependent"]
     },
     {
       "id": "tapered-macro",
@@ -189,11 +168,7 @@
           "toDayExclusive": 61
         }
       ],
-      "assert": [
-        "childContained",
-        "objectivesMayOverlap",
-        "endExclusive"
-      ]
+      "assert": ["childContained", "objectivesMayOverlap", "endExclusive"]
     },
     {
       "id": "late-sequential",
@@ -226,11 +201,7 @@
           "date": "2027-02-07"
         }
       ],
-      "assert": [
-        "sundayCandidateBlocked",
-        "explicitChoice",
-        "noSilentOverride"
-      ]
+      "assert": ["sundayCandidateBlocked", "explicitChoice", "noSilentOverride"]
     },
     {
       "id": "recoveries",
@@ -275,16 +246,8 @@
     {
       "id": "dst-and-leap",
       "zone": "America/New_York",
-      "localDates": [
-        "2028-02-29",
-        "2027-03-14",
-        "2027-11-07"
-      ],
-      "assert": [
-        "civilDayArithmetic",
-        "dstGapRejected",
-        "dstFoldRequiresOffset"
-      ]
+      "localDates": ["2028-02-29", "2027-03-14", "2027-11-07"],
+      "assert": ["civilDayArithmetic", "dstGapRejected", "dstFoldRequiresOffset"]
     },
     {
       "id": "range-inheritance",
@@ -298,9 +261,7 @@
           "range": {
             "inherit": "program"
           },
-          "exceptions": [
-            "2027-02-06"
-          ]
+          "exceptions": ["2027-02-06"]
         },
         {
           "id": "explicit",
@@ -310,10 +271,7 @@
           }
         }
       ],
-      "assert": [
-        "parentExtensionOnlyChangesInheritedTracks",
-        "datedExceptionSuppressesOccurrence"
-      ]
+      "assert": ["parentExtensionOnlyChangesInheritedTracks", "datedExceptionSuppressesOccurrence"]
     },
     {
       "id": "dependency-scoped-revision",
@@ -323,10 +281,7 @@
         "days": 2,
         "scope": "dependent_only"
       },
-      "alternatives": [
-        "whole_cycle",
-        "whole_track"
-      ],
+      "alternatives": ["whole_cycle", "whole_track"],
       "assert": [
         "explicitPreviewAndCommit",
         "onlyDependentOccurrencesShift",

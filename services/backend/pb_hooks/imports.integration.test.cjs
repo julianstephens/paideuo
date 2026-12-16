@@ -3891,7 +3891,11 @@ test("Google Health links only verified profiles and keeps credentials private",
     async ({ admin, baseUrl, restart }) => {
       const { client, userId } = await createAuthedUser(admin, baseUrl, "health-owner");
       const { client: other } = await createAuthedUser(admin, baseUrl, "health-other");
-      const getStatus = (account = client) => account.send(endpoint);
+      const getStatus = async (account = client) => {
+        const { recovery, ...status } = await account.send(endpoint);
+        assert.ok(Object.values(recovery.categories).every(({ enabled }) => !enabled));
+        return status;
+      };
       const start = () => client.send(endpoint + "/start", { method: "POST" });
       const complete = (account, state, code) =>
         account.send(endpoint + "/complete", { method: "POST", body: { state, code } });
@@ -7659,3 +7663,302 @@ test("analysis evidence follows metrics owner and date scope and preserves unava
     assert.deepEqual((await other.send(url + "&analysis=true")).analysis.rows, []);
   });
 });
+
+for (const useCollectionsExport of [false, true]) {
+  test(`Google Health recovery and weight sync (${useCollectionsExport ? "collections export" : "migrations"})`, async () => {
+    const health = "/api/paideuo/v1/google-health";
+    const key = "0123456789abcdefghijklmnopqrstuv";
+    const start = "2026-10-31";
+    const end = "2026-11-02";
+    const checkins = "/api/paideuo/check-ins";
+    const metricsScope =
+      "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
+    const activityScope =
+      "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
+    const sleepScope = "https://www.googleapis.com/auth/googlehealth.sleep.readonly";
+    const writeScope =
+      "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly";
+    const observations = "paideuo_google_health_recovery";
+    const exports = "paideuo_google_health_weight_exports";
+    const remoteName = "users/health-owner/dataTypes/weight/dataPoints/created";
+    let statePath;
+
+    await withPocketBase(
+      async ({ admin, baseUrl }) => {
+        const { client, userId } = await createAuthedUser(admin, baseUrl, "recovery-owner");
+        const { client: other } = await createAuthedUser(admin, baseUrl, "recovery-other");
+        const auth = async (body, code) => {
+          const attempt = await client.send(health + "/start", { method: "POST", body });
+          await client.send(health + "/complete", {
+            method: "POST",
+            body: { state: attempt.state, code },
+          });
+          return new URL(attempt.authorizationUrl).searchParams.get("scope");
+        };
+        const range = (first = start, last = end) =>
+          client.send(health + "/recovery?" + new URLSearchParams({ start: first, end: last }));
+        const put = (date, body) => client.send(checkins + "/" + date, { method: "PUT", body });
+        const setting = (category, enabled) =>
+          client.send(health + "/recovery/settings", {
+            method: "PATCH",
+            body: { category, enabled, timezone: "America/New_York" },
+          });
+        const sync = (first = start, last = end) =>
+          client.send(health + "/recovery/sync", {
+            method: "POST",
+            body: { start: first, end: last },
+          });
+        const outbox = () => admin.collection(exports).getFullList();
+        const process = async () => {
+          await admin.send("/api/test/process-weight-export", { method: "POST" });
+          return JSON.parse(fs.readFileSync(statePath, "utf8"));
+        };
+
+        await auth({}, "baseline");
+        await put(start, { morningWeightKg: 68, fatigue: 4 });
+        await put("2026-11-01", { restingHeartRate: 63, readiness: 2 });
+        await assert.rejects(setting("sleep", true), { status: 403 });
+        assert.ok(
+          (
+            await auth(
+              { reconnect: true, category: "sleep", timezone: "America/New_York" },
+              "baseline",
+            )
+          ).includes(sleepScope),
+        );
+        assert.equal((await sync()).categories.sleep.state, "permission_denied");
+        assert.ok(
+          (
+            await auth(
+              { reconnect: true, category: "weightExport", timezone: "America/New_York" },
+              "expanded",
+            )
+          ).includes(writeScope),
+        );
+        await setting("restingHeartRate", true);
+        await setting("hrv", true);
+        await setting("weightImport", true);
+        assert.equal((await sync()).categories.sleep.state, "success");
+        assert.equal((await outbox()).length, 0, "opt-in never backfills");
+        const day = (await range()).days["2026-11-01"];
+        assert.equal(day.readings.find(({ category }) => category === "sleep").value, 480);
+        assert.equal(
+          day.readings.find(({ category }) => category === "sleep").stageMinutes.LIGHT,
+          480,
+        );
+        assert.equal(
+          day.readings.find(({ category }) => category === "sleep").source.device,
+          "Fitbit test",
+        );
+        assert.equal(
+          day.readings.find(({ category }) => category === "restingHeartRate").value,
+          51,
+        );
+        assert.equal(day.readings.find(({ category }) => category === "hrv").value, 38.5);
+        assert.equal(day.weightSuggestion.value, 70.25);
+        assert.equal((await range()).days[start].availability.sleep, "no_reading");
+        const saved = await client.send(checkins + "?start=" + start + "&end=" + end);
+        assert.equal(saved[1].restingHeartRate, 63);
+        assert.equal(saved[1].readiness, 2);
+        assert.equal(saved[0].fatigue, 4);
+        const foreign = await other.send(health + "/recovery?start=" + start + "&end=" + end);
+        assert.deepEqual(foreign.days["2026-11-01"].readings, []);
+        assert.equal(foreign.days["2026-11-01"].weightSuggestion, null);
+        await assert.rejects(other.collection(observations).getList(), { status: 403 });
+        await assert.rejects(
+          put("2026-11-01", { morningWeightKg: 15, googleHealthWeightId: day.weightSuggestion.id }),
+          { status: 400 },
+        );
+        const accepted = await put("2026-11-01", {
+          morningWeightKg: 70.25,
+          googleHealthWeightId: day.weightSuggestion.id,
+        });
+        assert.equal(accepted.weightSource.readingId, day.weightSuggestion.id);
+        assert.equal((await outbox()).length, 0, "accepting a suggestion never exports");
+
+        const before = (await admin.collection(observations).getFullList()).length;
+        const mock = JSON.parse(fs.readFileSync(statePath, "utf8"));
+        fs.writeFileSync(statePath, JSON.stringify({ ...mock, sleepMode: "incomplete" }));
+        assert.equal((await sync()).categories.sleep.state, "incomplete");
+        assert.equal((await admin.collection(observations).getFullList()).length, before);
+        assert.equal(
+          (await range()).days["2026-11-01"].readings.find(({ category }) => category === "sleep")
+            .value,
+          480,
+        );
+        fs.writeFileSync(statePath, JSON.stringify({ ...mock, sleepMode: "corrected" }));
+        await sync();
+        assert.equal(
+          (await range()).days["2026-11-01"].readings.find(({ category }) => category === "sleep")
+            .value,
+          470,
+        );
+        assert.equal((await admin.collection(observations).getFullList()).length, before);
+
+        await put(end, { morningWeightKg: 72 });
+        await setting("weightExport", false);
+        await put(end, { morningWeightKg: 72.25 });
+        await setting("weightExport", true);
+        assert.equal((await process()).creates, 0, "re-enabling never sends a superseded weight");
+        await put(end, { morningWeightKg: 72.5 });
+        let queued = (await outbox())[0];
+        assert.equal(queued.owner, userId);
+        assert.equal(queued.delivery.sampleTime.physicalTime, "2026-11-02T17:00:00Z");
+        assert.equal(queued.delivery.sampleTime.utcOffset, "-18000s");
+        const failedCreate = await process();
+        assert.equal(failedCreate.creates, 1);
+        queued = (await outbox())[0];
+        assert.equal(queued.delivery.state, "confirming_create");
+        await admin.collection(exports).update(queued.id, { next_at: Date.now() - 1 });
+        const reconciled = await process();
+        assert.equal(reconciled.creates, 1);
+        assert.equal((await outbox())[0].delivery.remoteName, remoteName);
+        await put(end, { morningWeightKg: 73 });
+        assert.equal((await process()).remote.weight.weightGrams, 73000);
+        assert.equal((await process()).creates, 1);
+        await sync();
+        assert.equal((await range()).days[end].weightSuggestion, null, "own writes are excluded");
+        await put(end, { morningWeightKg: null });
+        assert.equal((await process()).remote, null);
+        assert.equal((await outbox()).length, 0);
+
+        await sync("2026-03-07", "2026-03-08");
+        const spring = await range("2026-03-07", "2026-03-08");
+        assert.equal(spring.days["2026-03-07"].availability.sleep, "no_reading");
+        assert.equal(
+          spring.days["2026-03-08"].readings.find(({ category }) => category === "sleep").value,
+          420,
+        );
+
+        await setting("weightImport", false);
+        assert.equal((await range()).days["2026-11-01"].weightSuggestion, null);
+        const disconnect = (deleteImportedData) =>
+          client.send(health + "/disconnect", {
+            method: "POST",
+            body: { deleteImportedData },
+          });
+        assert.deepEqual(await disconnect(false), { connected: false, revoked: true });
+        const retained = (await range()).days["2026-11-01"];
+        assert.equal(
+          retained.readings.find(({ category }) => category === "sleep").source.device,
+          "Fitbit test",
+        );
+        assert.equal(retained.weightSuggestion, null);
+        await auth({}, "baseline");
+        assert.deepEqual(await disconnect(true), { connected: false, revoked: true });
+        assert.equal((await admin.collection(observations).getFullList()).length, 0);
+        const remaining = await client.send(checkins + "?start=" + start + "&end=" + end);
+        assert.equal(remaining[1].morningWeightKg, null);
+        assert.equal(remaining[1].readiness, 2);
+        assert.equal(remaining[0].morningWeightKg, 68);
+      },
+      {
+        useCollectionsExport,
+        env: {
+          PAIDEUO_GOOGLE_HEALTH_ORIGIN: "https://paideuo.example.com",
+          PAIDEUO_GOOGLE_HEALTH_CLIENT_ID: "test-client",
+          PAIDEUO_GOOGLE_HEALTH_CLIENT_SECRET: "test-secret",
+          PAIDEUO_GOOGLE_HEALTH_ENCRYPTION_KEY: key,
+          PAIDEUO_GOOGLE_HEALTH_HRV_VALIDATED: "true",
+        },
+        prepareHooks: (hooksDir) => {
+          statePath = path.join(hooksDir, "mock-recovery-state.json");
+          fs.writeFileSync(
+            statePath,
+            JSON.stringify({ remote: null, creates: 0, sleepMode: "normal" }),
+          );
+          const oauth = path.join(hooksDir, "google-health.js");
+          fs.writeFileSync(
+            oauth,
+            fs
+              .readFileSync(oauth, "utf8")
+              .replace("$http.send({ ...request, timeout: 10 })", "mockOAuth(request)") +
+              `
+const mockOAuth = ({ url, body }) => {
+  if (url.endsWith("/identity")) return { statusCode: 200, json: { healthUserId: "health-owner" } };
+  if (url.endsWith("/revoke")) return { statusCode: 200 };
+  const scopes = ["${activityScope}", "${metricsScope}"];
+  if (body.includes("code=expanded")) scopes.push("${sleepScope}", "${writeScope}");
+  return { statusCode: 200, json: { access_token: "access", refresh_token: "refresh", scope: scopes.join(" ") } };
+};
+`,
+          );
+          const recovery = path.join(hooksDir, "google-health-recovery.js");
+          fs.writeFileSync(
+            recovery,
+            fs
+              .readFileSync(recovery, "utf8")
+              .replace("$http.send(options)", "mockProvider(options)") +
+              `
+const mockProvider = ({ url, method, body }) => {
+  const file = ${JSON.stringify(statePath)};
+  const state = JSON.parse(toString($os.readFile(file)));
+  const save = () => $os.writeFile(file, JSON.stringify(state), 384);
+  const ok = (dataPoints, nextPageToken) => ({ statusCode: 200, json: { dataPoints, nextPageToken } });
+  const point = (type, id, payload) => ({
+    name: "users/health-owner/dataTypes/" + type + "/dataPoints/" + id,
+    dataSource: { device: { model: "Fitbit test" } },
+    ...payload,
+  });
+  if (url.endsWith("/token")) return { statusCode: 200, json: { access_token: "access" } };
+  if (url.includes("/sleep/dataPoints")) {
+    const spring = url.includes("2026-03-07");
+    const id = spring ? "spring" : "sleep1";
+    if (!url.includes(":reconcile")) {
+      if (url.includes("dataSourceFamily=")) return { statusCode: 400 };
+      return ok([point("sleep", id, {})]);
+    }
+    if (!decodeURIComponent(url).includes("users/me/dataSourceFamilies/google-wearables")) return { statusCode: 400 };
+    if (url.includes("pageToken=")) return { statusCode: 400 };
+    const endTime = spring ? "2026-03-08T11:00:00Z"
+      : state.sleepMode === "corrected" ? "2026-11-01T10:50:00Z" : "2026-11-01T11:00:00Z";
+    const startTime = spring ? "2026-03-08T04:00:00Z" : "2026-11-01T03:00:00Z";
+    return ok([{ dataPointName: "users/health-owner/dataTypes/sleep/dataPoints/" + id, sleep: {
+      interval: { startTime, endTime, startUtcOffset: spring ? "-18000s" : "-14400s",
+        endUtcOffset: spring ? "-14400s" : "-18000s" },
+      stages: [{ type: "LIGHT", startTime, endTime }],
+      metadata: { mainSleep: true },
+    } }], state.sleepMode === "incomplete" ? "page2" : undefined);
+  }
+  const date = { year: 2026, month: 11, day: 1 };
+  if (url.includes("/daily-resting-heart-rate/")) return ok([point("daily-resting-heart-rate", "rhr1", { dailyRestingHeartRate: { date, beatsPerMinute: "51" } })]);
+  if (url.includes("/daily-heart-rate-variability/")) return ok([point("daily-heart-rate-variability", "hrv1", { dailyHeartRateVariability: { date, averageHeartRateVariabilityMilliseconds: 38.5 } })]);
+  if (method === "PATCH") {
+    state.remote = JSON.parse(body);
+    save();
+    return { statusCode: 200, json: { done: true, response: state.remote } };
+  }
+  if (url.endsWith(":batchDelete")) {
+    state.remote = null;
+    save();
+    return { statusCode: 200, json: { done: true } };
+  }
+  if (method === "POST") {
+    state.creates++;
+    state.remote = { name: "${remoteName}", ...JSON.parse(body) };
+    save();
+    throw new Error("Connection lost after accepting create");
+  }
+  if (decodeURIComponent(url).includes("self-sources")) return ok(state.remote ? [state.remote] : []);
+  return ok([
+    ...[["early", "11", 70500], ["later", "12", 70250]].map(([id, hour, weightGrams]) =>
+      point("weight", id, { weight: { weightGrams, sampleTime: { physicalTime: "2026-11-01T" + hour + ":00:00Z", utcOffset: "-18000s" } } })),
+    ...(state.remote ? [state.remote] : []),
+  ]);
+};
+`,
+          );
+          fs.writeFileSync(
+            path.join(hooksDir, "zz_recovery_test.pb.js"),
+            `
+routerAdd("POST", "/api/test/process-weight-export", (event) => {
+  require(__hooks + "/google-health-weight-export.js").runDue(event.app);
+  return event.noContent(204);
+}, $apis.requireSuperuserAuth());
+`,
+          );
+        },
+      },
+    );
+  });
+}

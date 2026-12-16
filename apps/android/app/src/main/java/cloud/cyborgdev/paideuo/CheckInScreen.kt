@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cloud.cyborgdev.paideuo.contracts.models.GoogleHealthRecoveryDay
+import cloud.cyborgdev.paideuo.contracts.models.GoogleHealthWeightSource
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -34,11 +36,14 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 
 private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+private const val WEIGHT = "morningWeightKg"
+private const val WEIGHT_ID = "googleHealthWeightId"
 
 internal enum class CheckInKind { Decimal, Whole, Rating, Choice, Notes }
 
@@ -104,7 +109,7 @@ internal val nutritionCheckIn = listOf(
     CheckInField("calories", "Calories consumed", CheckInKind.Decimal, "kcal"),
     CheckInField("proteinGrams", "Protein intake", CheckInKind.Decimal, "g"),
     CheckInField("skippedMeals", "Skipped meals", CheckInKind.Whole),
-    CheckInField("morningWeightKg", "Morning body weight", CheckInKind.Decimal, "kg", min = 0.01),
+    CheckInField(WEIGHT, "Morning body weight", CheckInKind.Decimal, "kg", min = 0.01),
     rating("hunger", "Hunger", "1 Very little · 5 Very hungry"),
     rating("digestion", "Digestion", "1 Very uncomfortable · 5 Very comfortable"),
     rating("trainingRecovery", "Training recovery", "1 Poorly recovered · 5 Fully recovered"),
@@ -120,16 +125,35 @@ internal data class CheckInPatch(val fields: JsonObject, val invalid: Set<String
 
 internal fun checkInPatch(day: CheckInDay, drafts: JsonObject): CheckInPatch {
     val invalid = mutableSetOf<String>()
+    val suggestionId = drafts.string(WEIGHT_ID)
     val fields = buildMap {
         for (field in recoveryCheckIn + nutritionCheckIn + checkInNotes) {
             val draft = drafts[field.key]?.jsonPrimitive?.content ?: continue
-            if (field.key in day.disabled || draft == field.display(day.entry, day.sleepInMinutes)) continue
+            if (field.key in day.disabled) continue
+            val value = field.display(day.entry, day.sleepInMinutes)
+            if (field.key == WEIGHT && suggestionId != null && value.isNotEmpty() &&
+                suggestionId != day.entry.weightSourceId()
+            ) {
+                invalid += WEIGHT
+                continue
+            }
+            if (draft == value) continue
             val parsed = field.parse(draft, day.sleepInMinutes)
             if (parsed == null) invalid += field.key
             else if (!matchesCheckIn(parsed, day.entry?.get(field.key)?.jsonPrimitive)) put(field.key, parsed)
         }
+        if (suggestionId != null && get(WEIGHT) != null && get(WEIGHT) != JsonNull) {
+            put(WEIGHT_ID, JsonPrimitive(suggestionId))
+        }
     }
     return CheckInPatch(JsonObject(fields), invalid)
+}
+
+private fun JsonObject?.weightSourceId() = (this?.get("weightSource") as? JsonObject)?.string("readingId")
+
+internal fun updateCheckInDraft(drafts: JsonObject, field: String, value: String): JsonObject {
+    val fields = if (field == WEIGHT) drafts - WEIGHT_ID else drafts
+    return JsonObject(fields + (field to JsonPrimitive(value)))
 }
 
 private fun matchesCheckIn(value: JsonPrimitive, saved: JsonPrimitive?): Boolean = when {
@@ -150,9 +174,23 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     var saveMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    var googleHealthRetry by remember { mutableIntStateOf(0) }
+    var googleHealth by remember { mutableStateOf<GoogleHealthRecoveryDay?>(null) }
+    var googleHealthFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<PendingLogWrite?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(log, ownerId, date, googleHealthRetry) {
+        try {
+            googleHealth = log.checkInGoogleHealth(ownerId, date)
+            googleHealthFailed = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            googleHealthFailed = true
+        }
+    }
 
     LaunchedEffect(log, ownerId, date, retry) {
         error = null
@@ -188,7 +226,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     val visibleNutrition = nutritionCheckIn.filterNot { it.key in disabled }
     val visibleNotes = checkInNotes.filterNot { it.key in disabled }
     val update: (CheckInField, String) -> Unit = { field, value ->
-        draftJson = JsonObject(drafts + (field.key to JsonPrimitive(value))).toString()
+        draftJson = updateCheckInDraft(drafts, field.key, value).toString()
         saveMessage = null
         error = null
     }
@@ -208,6 +246,12 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
                             log.discardPending(queued)
                             pending = null
                             error = null
+                            if (WEIGHT_ID in drafts) {
+                                draftJson = JsonObject(drafts - WEIGHT_ID - WEIGHT).toString()
+                                day = null
+                                retry++
+                                googleHealthRetry++
+                            }
                         }
                     }
                 }
@@ -227,17 +271,26 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
                     try {
                         val saved = log.saveCheckIn(ownerId, date, fields)
                         val skipped = fields.filter { (key, value) ->
-                            !matchesCheckIn(value.jsonPrimitive, saved[key]?.jsonPrimitive)
+                            if (key == WEIGHT_ID) value.jsonPrimitive.content != saved.weightSourceId()
+                            else !matchesCheckIn(value.jsonPrimitive, saved[key]?.jsonPrimitive)
                         }.keys
                         day = current.copy(entry = saved)
                         pending = null
-                        draftJson = JsonObject(drafts.filterKeys { it in skipped }).toString()
+                        val remaining = if (WEIGHT_ID in skipped && WEIGHT !in skipped) {
+                            skipped - WEIGHT_ID
+                        } else skipped
+                        draftJson = JsonObject(drafts.filterKeys { it in remaining }).toString()
+                        googleHealthRetry++
                         if (skipped.isEmpty()) {
                             saveMessage = "Check-in saved."
                         } else {
                             val preferences = log.checkInPreferences(ownerId)
                             day = CheckInDay(saved, preferences)
-                            error = "Check-in settings changed. Review the available fields."
+                            error = if (WEIGHT_ID in skipped && WEIGHT !in skipped) {
+                                "The Google Health suggestion was not applied. Review your saved weight."
+                            } else {
+                                "Check-in settings changed. Review the available fields."
+                            }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -302,6 +355,11 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         if (visibleRecovery.isEmpty() && visibleNutrition.isEmpty() && visibleNotes.isEmpty()) {
             Text("All check-in fields are hidden. Manage them in Paideuo’s web settings.")
         }
+        googleHealth?.let { GoogleHealthCheckInReadings(it, showWeight = WEIGHT !in disabled) }
+        if (googleHealthFailed) {
+            LogStatus("Google Health readings are unavailable.")
+            WorkoutSecondaryButton("Retry Google Health readings", onClick = { googleHealthRetry++ })
+        }
         if (visibleRecovery.isNotEmpty()) PaideuoPanel {
             PaideuoStatus("Recovery")
             visibleRecovery.forEach { field ->
@@ -310,8 +368,36 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         }
         if (visibleNutrition.isNotEmpty()) PaideuoPanel {
             PaideuoStatus("Nutrition")
+            val editable = !busy && pending == null
             visibleNutrition.forEach { field ->
-                CheckInControl(field, drafts, current, !busy && pending == null, field.key in patch?.invalid.orEmpty(), update)
+                CheckInControl(field, drafts, current, editable, field.key in patch?.invalid.orEmpty(), update)
+                if (field.key == WEIGHT) {
+                    val suggestion = googleHealth?.weightSuggestion
+                    val value = suggestion?.value
+                    if (suggestion != null && value != null && !googleHealthFailed &&
+                        WEIGHT !in drafts && field.display(current.entry, current.sleepInMinutes).isEmpty()
+                    ) {
+                        WorkoutSecondaryButton("Use Google Health weight · ${value.targetNumber()} kg", enabled = editable) {
+                            draftJson = JsonObject(drafts + mapOf(
+                                WEIGHT to JsonPrimitive(value.targetNumber()),
+                                WEIGHT_ID to JsonPrimitive(suggestion.id),
+                            )).toString()
+                            saveMessage = null
+                            error = null
+                        }
+                        GoogleHealthCheckInDetail(suggestion.provenance())
+                    } else if (suggestion != null && suggestion.id == drafts.string(WEIGHT_ID)) {
+                        GoogleHealthCheckInDetail(suggestion.provenance())
+                    } else if (WEIGHT !in drafts) {
+                        (current.entry?.get("weightSource") as? JsonObject)?.let {
+                            val savedSource = apiJson.decodeFromJsonElement<GoogleHealthWeightSource>(it)
+                            GoogleHealthCheckInDetail(savedSource.provenance())
+                        }
+                    }
+                    googleHealth?.weightExportState?.let {
+                        GoogleHealthCheckInDetail("Google Health export · ${googleHealthSyncStatus(it)}")
+                    }
+                }
             }
         }
         visibleNotes.forEach { field -> CheckInControl(field, drafts, current, !busy && pending == null, false, update) }

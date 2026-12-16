@@ -12,14 +12,14 @@
 
 Read-only queries cover October 1, 2026 – April 28, 2027 in nonoverlapping ranges of no more than 42 days each. Response counts:
 
-| Inclusive query range | Completed | Planned | Total |
-|---|---:|---:|---:|
-| 2026-10-01 to 2026-11-11 | 0 | 0 | 0 |
-| 2026-11-12 to 2026-12-23 | 42 | 22 | 64 |
-| 2026-12-24 to 2027-02-03 | 0 | 97 | 97 |
-| 2027-02-04 to 2027-03-17 | 0 | 68 | 68 |
-| 2027-03-18 to 2027-04-28 | 0 | 0 | 0 |
-| **Total** | **42** | **187** | **229** |
+| Inclusive query range    | Completed | Planned |   Total |
+| ------------------------ | --------: | ------: | ------: |
+| 2026-10-01 to 2026-11-11 |         0 |       0 |       0 |
+| 2026-11-12 to 2026-12-23 |        42 |      22 |      64 |
+| 2026-12-24 to 2027-02-03 |         0 |      97 |      97 |
+| 2027-02-04 to 2027-03-17 |         0 |      68 |      68 |
+| 2027-03-18 to 2027-04-28 |         0 |       0 |       0 |
+| **Total**                |    **42** | **187** | **229** |
 
 Earliest returned scheduled date: **2026-11-21**; latest: **2027-02-28**. Of the 42 completed workouts, five are dated before the GPP start date 2026-11-30. Listed rest sessions are included among scheduled occurrences. \`list_workouts\` returns concrete dated sessions and results but does not expose full database-level history or prove an absence of rows outside the queried date range.
 

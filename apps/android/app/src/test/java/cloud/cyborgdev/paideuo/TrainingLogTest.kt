@@ -53,6 +53,27 @@ class TrainingLogTest {
     }
 
     @Test
+    fun aWeightSuggestionKeepsItsSourceOnlyUntilTheWeightIsEdited() {
+        val preferences = apiJson.decodeFromString<CheckInPreferences>(
+            """{"disabled":[],"hiddenCharts":[],"hiddenSummary":[],"durationUnit":"hours",
+                "planNutritionView":"dashboard","calendarMacroTolerance":{"withinPercent":7.5,"warningPercent":15}}""",
+        )
+        val day = CheckInDay(preferences = preferences)
+        val suggested = json("""{"morningWeightKg":"70.25","googleHealthWeightId":"scale-1"}""")
+        assertEquals(
+            json("""{"morningWeightKg":70.25,"googleHealthWeightId":"scale-1"}"""),
+            checkInPatch(day, suggested).fields,
+        )
+        val withNotes = updateCheckInDraft(suggested, "notes", "Training day")
+        assertEquals(JsonPrimitive("scale-1"), checkInPatch(day, withNotes).fields["googleHealthWeightId"])
+        val manual = updateCheckInDraft(suggested, "morningWeightKg", "70.5")
+        assertEquals(json("""{"morningWeightKg":70.5}"""), checkInPatch(day, manual).fields)
+        val existing = day.copy(entry = json("""{"morningWeightKg":71}"""))
+        assertEquals(setOf("morningWeightKg"), checkInPatch(existing, suggested).invalid)
+        assertTrue(checkInPatch(existing, suggested).fields.isEmpty())
+    }
+
+    @Test
     fun PlanDefinedProtocolsRenderAndSubmitThroughTheCanonicalApi() = runBlocking {
         MockWebServer().use { server ->
             val log = TrainingLog(createPaideuoApi(server.url("/").toString()), { auth }) {}

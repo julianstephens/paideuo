@@ -24,6 +24,14 @@ import { Disclosure, FormField, Notice } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { fullDate } from "../calendar/dates";
 import { useCheckInPreferences } from "./checkInPreferences";
+import { GoogleHealthReadings } from "./GoogleHealthReadings";
+import {
+  googleHealthRecoveryKey,
+  readingTime,
+  sourceLabel,
+  syncLabels,
+  useGoogleHealthRecovery,
+} from "./googleHealthRecovery";
 import { metricsKey } from "../compliance/metrics";
 import {
   checkInApi,
@@ -78,6 +86,9 @@ const CheckInForm = ({
   const queryClient = useQueryClient();
   const preferences = useCheckInPreferences(ownerId);
   const [draft, setDraft] = useState<Partial<Record<CheckInField, string>>>({});
+  const [weightId, setWeightId] = useState<string>();
+  const googleHealth = useGoogleHealthRecovery(ownerId, date, date);
+  const synced = googleHealth.data?.days[date];
   const [saved, setSaved] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const clearTrigger = useRef<HTMLButtonElement>(null);
@@ -102,7 +113,9 @@ const CheckInForm = ({
       );
       void queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) });
       await queryClient.invalidateQueries({ queryKey: checkInKey(ownerId) });
+      void queryClient.invalidateQueries({ queryKey: googleHealthRecoveryKey(ownerId) });
       setDraft({});
+      setWeightId(undefined);
       setSaved(`${dailyCheckInTitle} ${clear ? "cleared" : "saved"}.`);
     },
   });
@@ -136,6 +149,12 @@ const CheckInForm = ({
   });
   return (
     <Stack gap="3">
+      {synced && (
+        <GoogleHealthReadings day={synced} showStatus showWeight={!hidden.has("morningWeightKg")} />
+      )}
+      {googleHealth.isError && (
+        <Notice role="status">Google Health readings are unavailable.</Notice>
+      )}
       {!visible.length && (
         <Notice>
           All check-in fields are hidden.{" "}
@@ -149,7 +168,15 @@ const CheckInForm = ({
           event.preventDefault();
           if (busy || !changedFields.length) return;
           setSaved("");
-          mutation.mutate({ fields: Object.fromEntries(changedFields) });
+          mutation.mutate({
+            fields: {
+              ...Object.fromEntries(changedFields),
+              ...(weightId &&
+                changedFields.some(([key]) => key === "morningWeightKg") && {
+                  googleHealthWeightId: weightId,
+                }),
+            },
+          });
         }}
       >
         <Stack gap="3">
@@ -184,8 +211,15 @@ const CheckInForm = ({
                   const value = draft[key] ?? String(entry?.[key] ?? "");
                   const onValueChange = (next: string) => {
                     setSaved("");
+                    if (key === "morningWeightKg") setWeightId(undefined);
                     setDraft((current) => ({ ...current, [key]: next }));
                   };
+                  const suggestion =
+                    key === "morningWeightKg" &&
+                    draft[key] === undefined &&
+                    entry?.morningWeightKg == null
+                      ? synced?.weightSuggestion
+                      : null;
                   if ("min" in field && field.min === 1 && field.max === 5) {
                     return (
                       <Grid key={key} gridRow="span 2" templateRows="subgrid" minW="0">
@@ -265,18 +299,55 @@ const CheckInForm = ({
                         {help}
                       </Flex>
                       {"min" in field ? (
-                        <Input
-                          id={fieldId}
-                          aria-describedby={descriptionId}
-                          type="number"
-                          inputMode={field.step === "any" ? "decimal" : "numeric"}
-                          min={field.min}
-                          max={"max" in field ? field.max : undefined}
-                          step={field.step}
-                          value={value}
-                          disabled={busy}
-                          onChange={(event) => onValueChange(event.target.value)}
-                        />
+                        <Stack gap="1">
+                          <Input
+                            id={fieldId}
+                            aria-describedby={descriptionId}
+                            type="number"
+                            inputMode={field.step === "any" ? "decimal" : "numeric"}
+                            min={field.min}
+                            max={"max" in field ? field.max : undefined}
+                            step={field.step}
+                            value={value}
+                            disabled={busy}
+                            onChange={(event) => onValueChange(event.target.value)}
+                          />
+                          {suggestion?.value != null && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              alignSelf="start"
+                              disabled={busy}
+                              onClick={() => {
+                                onValueChange(String(suggestion.value));
+                                setWeightId(suggestion.id);
+                              }}
+                            >
+                              Use Google Health weight · {suggestion.value} kg
+                            </Button>
+                          )}
+                          {suggestion && (
+                            <Text fontSize="xs" color="fg.muted">
+                              {sourceLabel(suggestion)} · {readingTime(suggestion)}
+                            </Text>
+                          )}
+                          {key === "morningWeightKg" &&
+                            value &&
+                            entry?.weightSource &&
+                            draft[key] === undefined && (
+                              <Text fontSize="xs" color="fg.muted">
+                                {sourceLabel(entry.weightSource)} ·{" "}
+                                {readingTime(entry.weightSource)}
+                              </Text>
+                            )}
+                          {key === "morningWeightKg" && synced?.weightExportState && (
+                            <Text fontSize="xs" color="fg.muted">
+                              Google Health export ·{" "}
+                              {syncLabels[synced.weightExportState] ?? synced.weightExportState}
+                            </Text>
+                          )}
+                        </Stack>
                       ) : (
                         <NativeSelect.Root disabled={busy}>
                           <NativeSelect.Field

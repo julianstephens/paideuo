@@ -3,9 +3,13 @@
 migrate(
   (app) => {
     const cycles = app.findCollectionByNameOrId("paideuo_v2_cycles");
-    cycles.fields.add(new JSONField({
-      id: "json826407122", name: "policy_overrides", maxSize: 16384,
-    }));
+    cycles.fields.add(
+      new JSONField({
+        id: "json826407122",
+        name: "policy_overrides",
+        maxSize: 16384,
+      }),
+    );
     app.save(cycles);
   },
   (app) => {

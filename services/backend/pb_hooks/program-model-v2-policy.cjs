@@ -7,7 +7,7 @@ const validatePolicy = (value, label) => {
 };
 const resolveEffectivePolicy = ({ program, cycles = [], track, occurrence }) => {
   if (!program || !track) throw new Error("Program and track are required");
-  const byKey = new Map(cycles.map(c => [c.key, c]));
+  const byKey = new Map(cycles.map((c) => [c.key, c]));
   let policy = program.schedulingPolicy ?? "fixed";
   validatePolicy(policy, "program scheduling policy");
   const chain = [];
@@ -46,14 +46,21 @@ const resolveEffectivePolicy = ({ program, cycles = [], track, occurrence }) => 
 // Edges establish explicit order/recovery requirements; adjacency in a
 // sequential track is not an edge and never authorizes an automatic move.
 const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTrackKeys }) => {
-  if (!Array.isArray(occurrences) || !Array.isArray(dependencies) || !move ||
-      typeof move !== "object") throw new Error("Invalid move assessment input");
-  const civilDate = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+  if (
+    !Array.isArray(occurrences) ||
+    !Array.isArray(dependencies) ||
+    !move ||
+    typeof move !== "object"
+  )
+    throw new Error("Invalid move assessment input");
+  const civilDate = (d) =>
+    typeof d === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(d) &&
     Number.isFinite(Date.parse(d + "T00:00:00.000Z")) &&
-    new Date(Date.parse(d + "T00:00:00.000Z")).toISOString().slice(0,10) === d;
-  const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00.000Z") +
-    n * 86400000).toISOString().slice(0,10);
-  const byId = new Map(occurrences.map(o => [o.identity, o]));
+    new Date(Date.parse(d + "T00:00:00.000Z")).toISOString().slice(0, 10) === d;
+  const addDays = (d, n) =>
+    new Date(Date.parse(d + "T00:00:00.000Z") + n * 86400000).toISOString().slice(0, 10);
+  const byId = new Map(occurrences.map((o) => [o.identity, o]));
   if (byId.size !== occurrences.length) throw new Error("Duplicate occurrence identity");
   const target = byId.get(move.identity);
   if (!target || !civilDate(move.toLocalDate)) throw new Error("Unknown move or invalid date");
@@ -67,7 +74,8 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
   const edges = new Map();
   const distinct = new Set();
   for (const dep of dependencies) {
-    const before = byId.get(dep.before), after = byId.get(dep.after);
+    const before = byId.get(dep.before),
+      after = byId.get(dep.after);
     if (!before || !after || before.identity === after.identity) {
       throw new Error("Dependency has missing or self-referential occurrence");
     }
@@ -82,18 +90,20 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
     edges.get(before.identity).push({ after: after.identity, separation });
   }
   // Detect cycles even when not reachable from the selected move.
-  const visiting = new Set(), visited = new Set();
-  const dfs = id => {
+  const visiting = new Set(),
+    visited = new Set();
+  const dfs = (id) => {
     if (visiting.has(id)) throw new Error("Cyclic dependency graph");
     if (visited.has(id)) return;
     visiting.add(id);
     for (const edge of edges.get(id) ?? []) dfs(edge.after);
-    visiting.delete(id); visited.add(id);
+    visiting.delete(id);
+    visited.add(id);
   };
   for (const id of byId.keys()) dfs(id);
 
-  const dates = new Map(occurrences.map(o => [o.identity, o.plannedLocalDate]));
-  if ([...dates.values()].some(d => !civilDate(d))) {
+  const dates = new Map(occurrences.map((o) => [o.identity, o.plannedLocalDate]));
+  if ([...dates.values()].some((d) => !civilDate(d))) {
     throw new Error("All projected occurrences need valid civil dates");
   }
   dates.set(target.identity, move.toLocalDate);
@@ -107,7 +117,9 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
       const earliest = addDays(dates.get(before), edge.separation);
       if (move.toLocalDate < earliest) {
         conflicts.push({
-          code: "dependency_predecessor_conflict", before, after: target.identity,
+          code: "dependency_predecessor_conflict",
+          before,
+          after: target.identity,
           earliestLocalDate: earliest,
         });
       }
@@ -122,8 +134,11 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
       if (dates.get(edge.after) >= earliest) continue;
       if (!scoped.has(dependent.trackKey)) {
         conflicts.push({
-          code: "dependent_track_outside_scope", before: id, after: edge.after,
-          earliestLocalDate: earliest, trackKey: dependent.trackKey,
+          code: "dependent_track_outside_scope",
+          before: id,
+          after: edge.after,
+          earliestLocalDate: earliest,
+          trackKey: dependent.trackKey,
         });
         continue;
       }
@@ -131,33 +146,45 @@ const assessSequentialMove = ({ occurrences, move, dependencies = [], includedTr
       dates.set(edge.after, earliest);
       const previous = changes.get(edge.after);
       changes.set(edge.after, {
-        identity: edge.after, trackKey: dependent.trackKey,
+        identity: edge.after,
+        trackKey: dependent.trackKey,
         fromLocalDate: previous?.fromLocalDate ?? fromLocalDate,
-        toLocalDate: earliest, cause: id,
+        toLocalDate: earliest,
+        cause: id,
       });
       queue.push(edge.after);
     }
   }
   // Sequential chronology is meaningful but it is not permission to move
   // uninvolved work. Surface violations without fabricating dependency edges.
-  const trackOrder = occurrences.filter(o => o.trackKey === target.trackKey &&
-    o.schedulingPolicy === "sequential").slice().sort((a,b) =>
-    a.originalLocalDate.localeCompare(b.originalLocalDate) ||
-    a.identity.localeCompare(b.identity));
+  const trackOrder = occurrences
+    .filter((o) => o.trackKey === target.trackKey && o.schedulingPolicy === "sequential")
+    .slice()
+    .sort(
+      (a, b) =>
+        a.originalLocalDate.localeCompare(b.originalLocalDate) ||
+        a.identity.localeCompare(b.identity),
+    );
   for (let i = 1; i < trackOrder.length; i++) {
-    const before = trackOrder[i-1], after = trackOrder[i];
+    const before = trackOrder[i - 1],
+      after = trackOrder[i];
     if (dates.get(before.identity) > dates.get(after.identity)) {
       conflicts.push({
         code: "sequential_order_conflict",
-        before: before.identity, after: after.identity,
+        before: before.identity,
+        after: after.identity,
         message: "Order is violated; no undeclared downstream move was proposed.",
       });
     }
   }
   return {
-    requested: { identity: target.identity,
-      fromLocalDate: target.plannedLocalDate, toLocalDate: move.toLocalDate },
-    proposals: [...changes.values()], conflicts,
+    requested: {
+      identity: target.identity,
+      fromLocalDate: target.plannedLocalDate,
+      toLocalDate: move.toLocalDate,
+    },
+    proposals: [...changes.values()],
+    conflicts,
   };
 };
 module.exports = { resolveEffectivePolicy, assessSequentialMove };

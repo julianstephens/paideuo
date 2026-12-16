@@ -1,11 +1,13 @@
 package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
+import cloud.cyborgdev.paideuo.contracts.models.GoogleHealthRecoveryDay
 import java.time.LocalDate
 import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import retrofit2.HttpException
 
 internal data class CheckInDay(
@@ -32,6 +34,13 @@ internal class TrainingLog(
 
     suspend fun checkInPreferences(ownerId: String) =
         authorized(ownerId, api::checkInPreferences)
+
+    suspend fun checkInGoogleHealth(ownerId: String, date: LocalDate) = authorized(ownerId) { token ->
+        val civilDate = date.toString()
+        val response = api.checkInGoogleHealth(token, civilDate, civilDate)
+        (response["days"] as? JsonObject)?.get(civilDate)
+            ?.let { apiJson.decodeFromJsonElement<GoogleHealthRecoveryDay>(it) }
+    }
 
 
     suspend fun pendingCheckIn(ownerId: String, date: LocalDate) =

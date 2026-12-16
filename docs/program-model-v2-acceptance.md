@@ -10,16 +10,16 @@ The tests use the reviewed scenario IDs in `docs/examples/program-model-v2-fixtu
 
 ## Covered acceptance scenarios
 
-| Scenario | Assertions |
-| --- | --- |
-| 5/7/9/10/14-day microcycles | Three independent cycle instances, stable relative-day attribution, recurrence independent of weekdays. |
-| Rolling nine-day + Saturday | Calendar-anchored Saturday stays fixed, overlapping dates remain separate contributions without invented workout hosts. |
-| Nested macro/meso/micro | Effective policy ancestry, explicit track override, no destructive fixed/bounded-elastic boundary adjustment. |
-| Sequential dependency | No implicit shift; only an explicit spacing edge can propose a downstream move. |
-| Hybrid + protected rest | Eligible alternatives never silently cross protected rest, cycle boundaries, or publication decisions. |
-| Ordinal undulation | One relative-day prescription explicitly binds to rule variants by instance ordinal; overlapping ordinals reject. |
-| Partial-horizon + leap/DST | Civil-date arithmetic and contribution IDs survive truncation and date transitions. |
-| Synthetic GPP two-week sample | Stable Monday/Tuesday/Thursday/Friday/Saturday weekday anchors from 2026-11-30. **This is not live-data parity.** |
+| Scenario                      | Assertions                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 5/7/9/10/14-day microcycles   | Three independent cycle instances, stable relative-day attribution, recurrence independent of weekdays.                 |
+| Rolling nine-day + Saturday   | Calendar-anchored Saturday stays fixed, overlapping dates remain separate contributions without invented workout hosts. |
+| Nested macro/meso/micro       | Effective policy ancestry, explicit track override, no destructive fixed/bounded-elastic boundary adjustment.           |
+| Sequential dependency         | No implicit shift; only an explicit spacing edge can propose a downstream move.                                         |
+| Hybrid + protected rest       | Eligible alternatives never silently cross protected rest, cycle boundaries, or publication decisions.                  |
+| Ordinal undulation            | One relative-day prescription explicitly binds to rule variants by instance ordinal; overlapping ordinals reject.       |
+| Partial-horizon + leap/DST    | Civil-date arithmetic and contribution IDs survive truncation and date transitions.                                     |
+| Synthetic GPP two-week sample | Stable Monday/Tuesday/Thursday/Friday/Saturday weekday anchors from 2026-11-30. **This is not live-data parity.**       |
 
 The V2 preview may report hard conflicts for unresolved relative-day bindings; those conflicts are intentional publication blockers, not excuses to infer a rule or discard work.
 

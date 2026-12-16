@@ -21,6 +21,8 @@ import {
   summarize,
 } from "./recovery";
 import type { CheckInEntry } from "./recovery";
+import { GoogleHealthReadings } from "./GoogleHealthReadings";
+import { useGoogleHealthRecovery } from "./googleHealthRecovery";
 
 const metricNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const shortDate = (date: string) =>
@@ -110,6 +112,10 @@ export const RecoveryResults = ({
   updateParams: UpdateFilters;
 }) => {
   const window = report.window;
+  const synced = useGoogleHealthRecovery(ownerId, window?.start, window?.end);
+  const wearableDays = Object.entries(synced.data?.days ?? {}).filter(
+    ([, day]) => day.readings.length > 0 || day.weight,
+  );
   const query = useQuery({
     queryKey: [...checkInKey(ownerId), window?.start, window?.end],
     queryFn: ({ signal }) => listCheckIns(window!, signal),
@@ -120,6 +126,17 @@ export const RecoveryResults = ({
   const selectedNumeric = numericTrends.filter(({ key }) => selected.has(key));
   const selectedChoices = nutritionChoices.filter(({ key }) => selected.has(key));
   const entries = query.data ?? [];
+  const manualResting = new Map(
+    entries.flatMap(({ date, restingHeartRate }) =>
+      restingHeartRate == null ? [] : [[date, restingHeartRate] as const],
+    ),
+  );
+  const wearableResting = wearableDays.flatMap(([date, day]) => {
+    if (manualResting.has(date)) return [];
+    const value = day.readings.find(({ category }) => category === "restingHeartRate")?.value;
+    return value == null ? [] : [[date, value] as const];
+  });
+  const usesWearableResting = selected.has("restingHeartRate") && wearableResting.length > 0;
   const chartPeriods = weekly ? report.days : report.periods;
   const chartBuckets = chartPeriods.flatMap(({ label, window }) =>
     window
@@ -133,6 +150,7 @@ export const RecoveryResults = ({
                 year: "2-digit",
               }),
             entries: entries.filter(({ date }) => date >= window.start && date <= window.end),
+            window,
           },
         ]
       : [],
@@ -142,7 +160,18 @@ export const RecoveryResults = ({
       name: key as string,
       label,
       unit: unit as string,
-      read: (entries: CheckInEntry[]) => summarize(entries, key).mean,
+      read: (entries: CheckInEntry[], { start, end }: NonNullable<MetricsReport["window"]>) => {
+        if (key !== "restingHeartRate") return summarize(entries, key).mean;
+        const values = [
+          ...entries.flatMap(({ restingHeartRate }) =>
+            restingHeartRate == null ? [] : [restingHeartRate],
+          ),
+          ...wearableResting.flatMap(([date, value]) =>
+            date >= start && date <= end ? [value] : [],
+          ),
+        ];
+        return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+      },
     })),
     ...selectedChoices.flatMap(({ key, label, choices }) =>
       choices.map(({ value, label: choiceLabel }) => ({
@@ -157,10 +186,10 @@ export const RecoveryResults = ({
     ),
   ];
   const unitMaxima = new Map<string, number>();
-  const measurements = chartBuckets.map(({ label, entries }) => ({
+  const measurements = chartBuckets.map(({ label, entries, window }) => ({
     label,
     values: metrics.map(({ unit, read }) => {
-      const value = read(entries);
+      const value = read(entries, window);
       unitMaxima.set(unit, Math.max(unitMaxima.get(unit) ?? (unit === "/ 5" ? 5 : 0), value ?? 0));
       return value;
     }),
@@ -224,11 +253,17 @@ export const RecoveryResults = ({
           </Stack>
         )}
         {query.data && !entries.length && <Notice>No check-ins in this date range.</Notice>}
-        {query.data && entries.length > 0 && (
+        {query.data && (entries.length > 0 || usesWearableResting) && (
           <Stack gap="4">
             <Text color="fg.muted" fontSize="sm">
               {weekly ? "Daily measurements" : "Averages use days with a recorded value."}
             </Text>
+            {usesWearableResting && (
+              <Text color="fg.muted" fontSize="sm">
+                Resting heart rate uses saved check-in values when available and Google Health on
+                other days.
+              </Text>
+            )}
             {mixedUnits && (
               <Text color="fg.muted" fontSize="sm">
                 The axis shows percent of each unit’s highest plotted value. Ratings use 5 as their
@@ -328,6 +363,20 @@ export const RecoveryResults = ({
           </Table.Root>
         </Table.ScrollArea>
         <DailyDetails entries={entries} />
+        {wearableDays.length > 0 && (
+          <Disclosure label="Google Health readings">
+            <Stack gap="3">
+              {wearableDays.map(([date, day]) => (
+                <Stack key={date} gap="1">
+                  <Text fontSize="sm" fontWeight="medium">
+                    {shortDate(date)}
+                  </Text>
+                  <GoogleHealthReadings day={day} />
+                </Stack>
+              ))}
+            </Stack>
+          </Disclosure>
+        )}
       </Panel>
       <FoodNutritionMetrics report={report} weekly={weekly} />
     </Stack>

@@ -22,6 +22,9 @@ test("V2 draft creation is an atomic, idempotent first revision", () => {
   assert.match(hook, /state: "draft"/);
 });
 test("V2 endpoints cannot write calendar or historical training evidence", () => {
-  assert.doesNotMatch(hook, /tx\.save\([^)]*scheduled_sessions|createScheduledSession|prescription_snapshot.*completed/);
+  assert.doesNotMatch(
+    hook,
+    /tx\.save\([^)]*scheduled_sessions|createScheduledSession|prescription_snapshot.*completed/,
+  );
   assert.doesNotMatch(hook, /paideuo_schedule_revision_receipts|paideuo_session_completions/);
 });

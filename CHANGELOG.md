@@ -1,3 +1,7 @@
+## v0.16.0
+
+- Add support for Fitbit enriched daily check-ins
+
 ## v0.15.3
 
 - Fix issue where Cloudflare blocked GHA runner requests

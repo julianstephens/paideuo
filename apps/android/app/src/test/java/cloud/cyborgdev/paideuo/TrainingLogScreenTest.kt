@@ -22,10 +22,13 @@ import java.time.Duration
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,9 +45,67 @@ import org.robolectric.shadows.ShadowChoreographer
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TrainingLogScreenTest {
     @Test
-    fun changingTheLogSelectionClearsThePreviousEditorState() {
+    fun trainingLogEditorsKeepDatesAndGoogleHealthSourcesSeparate() {
         switchingCheckInDateDropsUnsavedEditsWhileTheNewEntryLoads()
         switchingProtocolsAndDatesNeverShowsAnotherSelectionPreviousResult()
+        googleHealthReadingsAndWeightSuggestionLeaveManualRecoveryAlone()
+    }
+
+    private fun googleHealthReadingsAndWeightSuggestionLeaveManualRecoveryAlone() {
+        val date = LocalDate.parse("2026-12-08")
+        val saved = AtomicReference<JsonObject?>()
+        val disabled = (recoveryCheckIn + nutritionCheckIn + checkInNotes).map { it.key }
+            .filter { it !in setOf("morningWeightKg", "restingHeartRate") }
+            .joinToString(",") { "\"$it\"" }
+        val weight = """{"id":"scale-1","date":"$date","category":"weightImport","source":{"device":"Scale"},
+            "value":70.25,"coverage":"complete","timezone":null,"measuredAt":"${date}T12:00:00Z","offsetSeconds":-18000}"""
+        val sleeping = """{"id":"sleep-1","date":"$date","category":"sleep","source":{"device":"Fitbit Air"},
+            "value":420,"coverage":"partial","timezone":null,"stageMinutes":{"REM":90}}"""
+        val resting = """{"id":"rest-1","date":"$date","category":"restingHeartRate","source":{"device":"Fitbit Air"},
+            "value":55,"coverage":"complete","timezone":null}"""
+        MockWebServer().use { server ->
+            server.dispatcher = responses { request ->
+                val url = checkNotNull(request.requestUrl)
+                when (url.encodedPath) {
+                    "/api/paideuo/check-in-preferences" -> json(
+                        """{"disabled":[$disabled],"hiddenCharts":[],"hiddenSummary":[],"durationUnit":"hours",
+                            "planNutritionView":"dashboard","calendarMacroTolerance":{"withinPercent":7.5,"warningPercent":15}}""",
+                    )
+                    "/api/paideuo/check-ins" -> json("""[{"date":"$date","restingHeartRate":63}]""")
+                    "/api/paideuo/v1/google-health/recovery" -> {
+                        check(url.queryParameter("start") == "$date" && url.queryParameter("end") == "$date")
+                        check(request.getHeader("Authorization") == "token")
+                        json("""{"timezone":null,"days":{"$date":{"readings":[$sleeping,$resting],
+                            "weight":$weight,"weightSuggestion":$weight,"weightExportState":null,
+                            "availability":{"sleep":"available","restingHeartRate":"available","hrv":"no_reading","weightImport":"available"}}}}""")
+                    }
+                    "/api/paideuo/check-ins/$date" -> {
+                        saved.set(apiJson.decodeFromString<JsonObject>(request.body.readUtf8()))
+                        json("""{"date":"$date","restingHeartRate":63,"morningWeightKg":70.25,"weightSource":{
+                            "readingId":"scale-1","date":"$date","measuredAt":"${date}T12:00:00Z",
+                            "source":{"device":"Scale"},"timezone":null,"offsetSeconds":-18000}}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val log = log(server)
+            compose({ CheckInScreen(log, "owner", date) }) { screen ->
+                screen.awaitText("Sleep · 420 min asleep")
+                screen.awaitText("Resting heart rate · 55 BPM")
+                screen.awaitText("Heart rate variability · No reading")
+                screen.awaitText("63")
+                screen.click("Use Google Health weight · 70.25 kg")
+                screen.awaitText("70.25")
+                screen.click("Save check-in")
+                screen.awaitText("Check-in saved.")
+                assertEquals(
+                    apiJson.decodeFromString<JsonObject>("""{"morningWeightKg":70.25,"googleHealthWeightId":"scale-1"}"""),
+                    saved.get(),
+                )
+                assertFalse(screen.hasText("Use Google Health weight · 70.25 kg"))
+                assertTrue(screen.hasText("63"))
+            }
+        }
     }
 
     private fun switchingCheckInDateDropsUnsavedEditsWhileTheNewEntryLoads() {

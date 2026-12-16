@@ -92,3 +92,39 @@ routerAdd(
   (event) => require(__hooks + "/heart-rate-component-ranges.js").change(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/v1/google-health/disconnect",
+  (event) => require(__hooks + "/google-health.js").disconnect(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "PATCH",
+  "/api/paideuo/v1/google-health/recovery/settings",
+  (event) => require(__hooks + "/google-health-recovery-settings.js").update(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/v1/google-health/recovery/sync",
+  (event) => require(__hooks + "/google-health-recovery.js").syncNow(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
+  "/api/paideuo/v1/google-health/recovery",
+  (event) => require(__hooks + "/google-health-recovery.js").list(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+cronAdd("paideuo-google-health-recovery", "* * * * *", () => {
+  require(__hooks + "/google-health-recovery.js").runDue($app);
+});
+
+cronAdd("paideuo-google-health-weight-export", "* * * * *", () => {
+  require(__hooks + "/google-health-weight-export.js").runDue($app);
+});
