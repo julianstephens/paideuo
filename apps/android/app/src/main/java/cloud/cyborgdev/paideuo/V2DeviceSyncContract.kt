@@ -25,6 +25,10 @@ data class V2DeviceQueueReceipt(
     val programId: String,
     val deviceKey: String,
     val sequence: Int,
+    val operationId: String,
+    val publicationHash: String,
+    val queueHash: String,
+    val pendingCount: Int,
     val receiptId: String,
     val replayed: Boolean,
     val ready: Boolean,
@@ -85,6 +89,9 @@ internal fun verifyV2DeviceReceipt(
     verifyV2DeviceReport(sent)
     require(receipt.schemaVersion == 2 && receipt.kind == "v2_device_queue_receipt")
     require(receipt.deviceKey == sent.deviceKey && receipt.sequence == sent.sequence)
+    require(receipt.operationId == sent.operationId)
+    require(receipt.publicationHash == sent.publicationHash)
+    require(receipt.queueHash == sent.queueHash && receipt.pendingCount == sent.pendingCount)
     require(receipt.receiptId.isNotBlank() && !receipt.ready)
     require(receipt.offlineSyncAuthority == "unverified")
 }
