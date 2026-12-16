@@ -376,7 +376,8 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
             WorkoutSecondaryButton("Retry Google Health readings", onClick = { googleHealthRetry++ })
         }
         if (visibleRecovery.isNotEmpty()) PaideuoPanel {
-            PaideuoStatus("How you feel")\n            Text("Device measurements do not replace your assessment.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PaideuoStatus("How you feel")
+            Text("Device measurements do not replace your assessment.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             visibleRecovery.forEach { field ->
                 CheckInControl(field, drafts, current, !busy && pending == null, field.key in patch?.invalid.orEmpty(), update)
             }
