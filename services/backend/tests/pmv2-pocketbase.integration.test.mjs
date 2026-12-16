@@ -1287,6 +1287,17 @@ test(
       assert.deepEqual(observed.data.devices[0].pendingAttemptIds,pending);
       assert.equal(observed.data.ready,false);
       assert.equal(observed.data.executionEnabled,false);
+      const emptyDevice=await http("POST",syncUrl+"/observations",{
+        ...observation,deviceKey:"android-install-2",operationId:"empty-device-1",
+        pendingAttemptIds:[],pendingCount:0,queueHash:queueHash([]),
+      },ownerToken);
+      assert.equal(emptyDevice.status,201,JSON.stringify(emptyDevice.data));
+      const emptyPreflight=await http("GET",syncUrl+"/preflight",
+        undefined,ownerToken);
+      assert.equal(emptyPreflight.data.reportedDeviceCount,2);
+      assert.equal(emptyPreflight.data.ready,false,
+        "Even an empty device report cannot confer global cutover authority");
+      assert.equal(emptyPreflight.data.enrolledDeviceSetVerified,false);
       assert.equal((await http("POST",syncUrl+"/observations",
         observation,otherToken)).status,404);
       const injectedReport=await http("POST",
