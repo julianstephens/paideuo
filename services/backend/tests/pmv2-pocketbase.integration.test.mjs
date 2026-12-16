@@ -1186,6 +1186,49 @@ test(
       const repeatPublished=await http("GET",
         stageEndpoint+"/published-executions",undefined,ownerToken);
       assert.deepEqual(repeatPublished.data,publishedInventory.data);
+      // A published programming snapshot is not an activated workout. The
+      // completion route must reject attempts before inserting any result.
+      const completionUrl=stageEndpoint+"/executions/"+
+        reserved.data.reservations[0].executionId+"/completion";
+      const submission={
+        schemaVersion:2,kind:"v2_completion_attempt",
+        attemptId:"local-v2-attempt",operationId:"offline-v2-submit",
+        programId:stagingId,executionId:reserved.data.reservations[0].executionId,
+        logicalKey:publishedInventory.data.items[0].logicalKey,
+        executionRevision:1,state:"finished",
+        snapshotHash:snapshotRecord.data.snapshot_hash,
+        finishedAt:"2027-01-06T20:00:00Z",elapsedMs:300000,
+        componentResults:[{
+          componentKey:publishedInventory.data.items[0].members[0].componentKey,
+          contributionIdentity:publishedInventory.data.items[0].members[0].contributionIdentity,
+          resultHash:"a".repeat(64),result:{sets:[]},
+        }],
+      };
+      const blockedCompletion=await http("POST",completionUrl,submission,ownerToken);
+      assert.equal(blockedCompletion.status,409,JSON.stringify(blockedCompletion.data));
+      const repeatedCompletion=await http("POST",completionUrl,submission,ownerToken);
+      assert.equal(repeatedCompletion.status,409,
+        "Idempotent retries cannot bypass disabled completion authority");
+      assert.equal((await http("POST",completionUrl,submission,otherToken)).status,404);
+      const oldCompletion=await http("POST",endpoint+"/executions/"+
+        reserved.data.reservations[0].executionId+"/completion",submission,ownerToken);
+      assert.equal(oldCompletion.status,409,"V1 schedule must block V2 completion");
+      const resultsUrl="/api/collections/paideuo_v2_execution_results/records";
+      const results=await http("GET",resultsUrl+"?filter="+encodeURIComponent(
+        "program='"+stagingId+"'"),undefined,adminToken);
+      assert.equal(results.status,200,JSON.stringify(results.data));
+      assert.equal(results.data.totalItems,0,
+        "No result can be recorded before Android/offline cutover");
+      const directResult=await http("POST",resultsUrl,{
+        owner:owner.data.id,program:stagingId,
+        execution:reserved.data.reservations[0].executionId,
+        publication:published.data.published[0].publicationId,
+        attempt_id:"injected",operation_id:"injected",
+        request_hash:"b".repeat(64),snapshot_hash:"a".repeat(64),
+        evidence:submission,acknowledgement:{accepted:true},execution_revision:1,
+      },ownerToken);
+      assert.ok([403,404].includes(directResult.status),
+        "Direct client result writes must be denied");
       const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
       assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
@@ -1861,6 +1904,7 @@ test(
         }
       };
       const appliedBefore = inspectHistory();
+      assert.ok(appliedBefore.includes("1760000065_v2_execution_results.js"));
       assert.ok(appliedBefore.includes("1760000064_v2_published_execution_snapshots.js"));
       assert.ok(appliedBefore.includes("1760000063_v2_execution_reservations.js"));
       assert.ok(appliedBefore.includes("1760000062_v2_stage_revision_kind.js"));
@@ -1931,6 +1975,8 @@ test(
           "V2 execution reservations survived rollback");
         assert.equal(exists("paideuo_v2_published_executions"),false,
           "V2 publication snapshots survived rollback");
+        assert.equal(exists("paideuo_v2_execution_results"),false,
+          "V2 result evidence survived rollback");
         const session = db
           .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
           .get(original.data.id);
