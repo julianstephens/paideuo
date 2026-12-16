@@ -7,29 +7,8 @@ const {validatePublishedExecution}=require(
 const read=(db,table,filter,params)=>db.findRecordsByFilter(
   table,filter,"id",0,0,params);
 const checksum=value=>$security.sha256(serialize(value));
-const verifiedEvidence=(request,published,snapshotHash)=>{
-  validAttempt(request,published);
-  if(request.snapshotHash!==snapshotHash||
-     checksum(published)!==snapshotHash)
-    throw new ApiError(409,"Published snapshot fingerprint has changed.");
-  for(const component of request.componentResults){
-    if(!component.result||typeof component.result!=="object"||
-       Array.isArray(component.result)||
-       checksum(component.result)!==component.resultHash)
-      throw new BadRequestError("Component evidence checksum mismatch.");
-  }
-  return request;
-};
-const acknowledgement=(attempt,receiptId,status)=>({
-  schemaVersion:2,kind:"v2_completion_ack",
-  programId:attempt.programId,executionId:attempt.executionId,
-  executionRevision:attempt.executionRevision,
-  attemptId:attempt.attemptId,operationId:attempt.operationId,
-  snapshotHash:attempt.snapshotHash,status,receiptId,
-  confirmedComponents:attempt.componentResults.map(c=>({
-    componentKey:c.componentKey,resultHash:c.resultHash,
-  })),
-});
+const {verifiedEvidence,acknowledgement}=require(
+  __hooks+"/program-model-v2-result-integrity.cjs");
 // Preparing an immutable receipt is deliberately distinct from activating
 // execution. This handler has NO enablement option and NO client-supplied
 // authority override. Current V2 publications always have disabled authority.
@@ -69,7 +48,8 @@ const submit=event=>{
        snapshot.completionEnabled!==true||
        snapshot.offlineSyncAuthority!=="verified")
       throw new ApiError(409,"V2 completion is disabled pending offline sync cutover.");
-    verifiedEvidence(input,snapshot,publication.getString("snapshot_hash"));
+    verifiedEvidence(input,snapshot,publication.getString("snapshot_hash"),
+      value=>$security.sha256(value));
     const inputHash=checksum(input);
     const existing=read(tx,"paideuo_v2_execution_results",
       "program = {:programId} && owner = {:owner}",params);
