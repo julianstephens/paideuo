@@ -977,9 +977,11 @@ test(
         409,
       );
       // Non-executable execution ID reservation is isolated from V1 sessions.
-      assert.equal((await http("GET",endpoint+"/execution-reservations/preview",
-        undefined,ownerToken)).status,409,
-        "V1 calendar schedule must block identity reservation");
+      const v1Reservation=await http("GET",endpoint+"/execution-reservations/preview",
+        undefined,ownerToken);
+      assert.equal(v1Reservation.status,409,
+        "V1 calendar schedule must block identity reservation: "+
+          JSON.stringify(v1Reservation.data));
       const reserveUrl=stageEndpoint+"/execution-reservations";
       const reservationPreview=await http("GET",reserveUrl+"/preview",
         undefined,ownerToken);
