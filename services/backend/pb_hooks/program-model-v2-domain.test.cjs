@@ -161,7 +161,7 @@ test("migration is additive, schema owner-scoped, and leaves historical sessions
     "composition_members",
     "revisions",
   ]) {
-    assert.ok(source.includes('create("' + name + '"'), name);
+    assert.match(source, new RegExp('create\\\\s*\\\\(\\\\s*"' + name + '"'), name);
   }
   assert.match(source, /createRule: null, updateRule: null, deleteRule: null/);
   assert.doesNotMatch(
