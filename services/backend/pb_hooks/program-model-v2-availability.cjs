@@ -41,6 +41,13 @@ const validateWindows=windows=>{
     if(ids.has(w.key))throw Error("Duplicate window key");
     ids.add(w.key);
   }
+  // Overlapping windows cannot be summed as independent budgets until
+  // allocation semantics explicitly model shared physical resources.
+  for(let i=0;i<windows.length;i++)for(let j=i+1;j<windows.length;j++){
+    if(minute(windows[i].start)<minute(windows[j].end)&&
+       minute(windows[j].start)<minute(windows[i].end))
+      throw Error("Overlapping availability windows require explicit resolution");
+  }
   return windows;
 };
 const validateAvailability=spec=>{
