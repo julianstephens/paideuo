@@ -59,3 +59,16 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-availability-api.cjs").save(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/composition-bindings",
+  (event) => require(__hooks + "/program-model-v2-composition-api.cjs").read(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "PUT",
+  "/api/paideuo/programs/{programId}/v2/composition-bindings",
+  (event) => require(__hooks + "/program-model-v2-composition-api.cjs").save(event),
+  $apis.requireAuth("paideuo_users"),
+);
