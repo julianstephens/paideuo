@@ -201,7 +201,7 @@ internal fun GoogleHealthCheckInReadings(day: GoogleHealthRecoveryDay, showWeigh
             }
             states.forEach { (label, state) ->
                 if (label != "Weight" || !missingWeight) {
-                    GoogleHealthCheckInDetail("$" + "{label} · $" + "{googleHealthSyncStatus(state)}")
+                    GoogleHealthCheckInDetail("${label} · ${googleHealthSyncStatus(state)}")
                 }
             }
         }
