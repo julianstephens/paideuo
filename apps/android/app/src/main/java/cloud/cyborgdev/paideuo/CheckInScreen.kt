@@ -222,7 +222,22 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     val drafts = remember(draftJson) { apiJson.decodeFromString<JsonObject>(draftJson) }
     val patch = remember(current, drafts) { current?.let { checkInPatch(it, drafts) } }
     val disabled = current?.disabled.orEmpty()
-    val visibleRecovery = recoveryCheckIn.filterNot { it.key in disabled }
+    val syncedKeys = buildSet {
+        if (googleHealth?.readings?.any {
+            it.category == cloud.cyborgdev.paideuo.contracts.models.GoogleHealthRecoveryReading.Category.sleep &&
+                (it.value != null || it.intervalMinutes != null)
+        } == true) add("sleepHours")
+        if (googleHealth?.readings?.any {
+            it.category == cloud.cyborgdev.paideuo.contracts.models.GoogleHealthRecoveryReading.Category.restingHeartRate &&
+                it.value != null
+        } == true) add("restingHeartRate")
+    }
+    // Keep already-entered manual measurements visible. Synced data never silently replaces a saved value.
+    val visibleRecovery = recoveryCheckIn.filterNot { field ->
+        field.key in disabled || (field.key in syncedKeys &&
+            field.display(day?.entry, day?.sleepInMinutes ?: false).isEmpty() &&
+            field.key !in remember(draftJson) { apiJson.decodeFromString<JsonObject>(draftJson) })
+    }
     val visibleNutrition = nutritionCheckIn.filterNot { it.key in disabled }
     val visibleNotes = checkInNotes.filterNot { it.key in disabled }
     val update: (CheckInField, String) -> Unit = { field, value ->
@@ -309,7 +324,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
     } else null
 
     PaideuoScreen(header = { PaideuoHeader() }, footer = footer) {
-        WorkoutScreenTitle("Check-in", "Daily log", date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
+        WorkoutScreenTitle("Recovery", "Daily check-in", date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
         if (current == null) {
             if (error == null) CircularProgressIndicator()
             else {
@@ -361,7 +376,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
             WorkoutSecondaryButton("Retry Google Health readings", onClick = { googleHealthRetry++ })
         }
         if (visibleRecovery.isNotEmpty()) PaideuoPanel {
-            PaideuoStatus("Recovery")
+            PaideuoStatus("How you feel")\n            Text("Device measurements do not replace your assessment.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             visibleRecovery.forEach { field ->
                 CheckInControl(field, drafts, current, !busy && pending == null, field.key in patch?.invalid.orEmpty(), update)
             }
