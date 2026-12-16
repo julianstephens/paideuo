@@ -112,6 +112,47 @@ test("separate hosts sharing a window cannot each claim the full capacity",()=>{
   ];
   const result=resolve(contributions,bindings);
   assert.equal(result.workouts.length,2);
+  assert.ok(result.conflicts.some(x=>x.code==="capacity_exceeded" &&
+    x.demandMinutes===180 && x.capacityMinutes===150));
+  assert.equal(result.ready,false);
+});
+
+test("independent hosts share one capacity budget without duplicate demand",()=>{
+  const contributions=[c("primary:climb:1"),c("sat:strength:1")];
+  const bindings=[
+    b("primary:climb:1","standalone",{windowKey:"sat",order:0,
+      durationMinutes:90,equipment:["wall"]}),
+    b("sat:strength:1","standalone",{windowKey:"sat",order:0,
+      durationMinutes:60,equipment:["weights"]}),
+  ];
+  const result=resolve(contributions,bindings);
+  assert.equal(result.ready,true,JSON.stringify(result));
+  assert.equal(result.workouts.length,2);
+  assert.deepEqual(result.conflicts,[]);
+});
+test("unknown duration on one host blocks aggregate capacity certification",()=>{
+  const contributions=[c("primary:climb:1"),c("sat:strength:1")];
+  const bindings=[
+    b("primary:climb:1","standalone",{windowKey:"sat",durationMinutes:90,
+      equipment:["wall"]}),
+    b("sat:strength:1","standalone",{windowKey:"sat",durationMinutes:null,
+      equipment:["weights"]}),
+  ];
+  const result=resolve(contributions,bindings);
   assert.ok(result.unknown.some(x=>x.code==="shared_window_capacity_unverified"));
   assert.equal(result.ready,false);
+});
+test("shared capacity soft preference stays a warning rather than permission",()=>{
+  const withSoft=structuredClone(availability);
+  withSoft.weekly[0].windows[0].hardness="soft";
+  const contributions=[c("primary:climb:1"),c("sat:strength:1")];
+  const bindings=[
+    b("primary:climb:1","standalone",{windowKey:"sat",
+      durationMinutes:90,equipment:["wall"]}),
+    b("sat:strength:1","standalone",{windowKey:"sat",
+      durationMinutes:90,equipment:["weights"]}),
+  ];
+  const r=resolve(contributions,bindings,{availability:withSoft});
+  assert.ok(r.warnings.some(x=>x.code==="capacity_exceeded"&&x.demandMinutes===180));
+  assert.equal(r.conflicts.length,0);
 });

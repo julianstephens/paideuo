@@ -102,22 +102,49 @@ const composeProjectedWorkouts=({contributions,bindings,availability=null,protec
               capacityMinutes:issue.capacityMinutes})});
     }
   }
-  // Different hosts on the same date/window consume one shared budget.
-  // This first slice does not allocate a joint host capacity; fail closed
-  // instead of certifying each host independently as executable.
+  // A window is one shared resource pool even when each workout is
+  // independently hosted. Account for every host once; unresolved demand
+  // stays unknown instead of certifying an available remainder.
   const claims=new Map();
-  for(const w of workouts){
-    if(!w.windowKey)continue;
-    const key=w.plannedLocalDate+":"+w.windowKey;
+  for(const workout of workouts){
+    if(!workout.windowKey)continue;
+    const key=workout.plannedLocalDate+":"+workout.windowKey;
     const peers=claims.get(key)??[];
-    peers.push(w.hostIdentity);
+    peers.push(workout);
     claims.set(key,peers);
   }
   for(const peers of claims.values()){
     if(peers.length<2)continue;
-    for(const identity of peers)
-      diagnostic(unknown,"shared_window_capacity_unverified",identity,
-        {hostIdentities:[...peers].sort()});
+    const [first]=peers;
+    const identities=peers.map(w=>w.hostIdentity).sort();
+    const durationKnown=peers.every(w=>
+      w.members.every(m=>m.durationMinutes!==null));
+    if(!durationKnown){
+      for(const identity of identities)
+        diagnostic(unknown,"shared_window_capacity_unverified",identity,
+          {hostIdentities:identities,windowKey:first.windowKey});
+      continue;
+    }
+    if(!availability)continue;
+    const assignments=peers.map(w=>({
+      identity:w.hostIdentity,windowKey:w.windowKey,
+      durationMinutes:w.members.reduce((sum,m)=>sum+m.durationMinutes,0),
+      equipment:w.members.every(m=>m.equipment!==null)?
+        [...new Set(w.members.flatMap(m=>m.equipment))].sort():null,
+    }));
+    const shared=assessCapacity(availability,first.plannedLocalDate,assignments);
+    for(const issue of shared.conflicts.filter(x=>x.code==="capacity_exceeded"))
+      diagnostic(conflicts,"capacity_exceeded",first.hostIdentity,{
+        windowKey:first.windowKey,hostIdentities:identities,
+        demandMinutes:issue.demandMinutes,capacityMinutes:issue.capacityMinutes});
+    for(const issue of shared.warnings.filter(x=>x.code==="capacity_exceeded"))
+      diagnostic(warnings,"capacity_exceeded",first.hostIdentity,{
+        windowKey:first.windowKey,hostIdentities:identities,
+        demandMinutes:issue.demandMinutes,capacityMinutes:issue.capacityMinutes});
+    if(shared.unknown.some(x=>x.code==="capacity_unverified"))
+      for(const identity of identities)
+        diagnostic(unknown,"shared_window_capacity_unverified",identity,
+          {hostIdentities:identities,windowKey:first.windowKey});
   }
   const stable=(a,b)=>a.contributionIdentity.localeCompare(b.contributionIdentity)||
     a.code.localeCompare(b.code);
