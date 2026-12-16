@@ -36,6 +36,13 @@ const save=event=>{
     !Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0||
     !Array.isArray(input.bindings))
     throw new BadRequestError("Invalid composition revision request.");
+  const allowed=["contributionIdentity","mode","hostIdentity","windowKey",
+    "required","order","durationMinutes","equipment"];
+  for(const binding of input.bindings){
+    if(!binding||typeof binding!=="object"||Array.isArray(binding)||
+       Object.keys(binding).some(k=>!allowed.includes(k)))
+      throw new BadRequestError("Composition binding has unsupported fields.");
+  }
   const hash=$security.sha256(serialize(input));
   let result,replayed=false;
   event.app.runInTransaction(tx=>{
