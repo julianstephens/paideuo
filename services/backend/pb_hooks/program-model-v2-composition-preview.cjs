@@ -1,6 +1,7 @@
 /* oxlint-disable import/no-commonjs */
 const {composeProjectedWorkouts}=require("./program-model-v2-composition.cjs");
 const {addCivilDays}=require("./program-model-v2-projection.cjs");
+const {resolveDay}=require("./program-model-v2-availability.cjs");
 
 // Assemble a read-only composition from server-owned authored model,
 // projected contributions, and versioned binding decisions. A projected
@@ -17,6 +18,36 @@ const protectedRestDates=({model,programStartLocalDate,range})=>{
     }
   }
   return [...dates].sort();
+};
+const summarizeWindowUtilization=(workouts,availability)=>{
+  const groups=new Map();
+  for(const w of workouts){
+    if(!w.windowKey)continue;
+    const key=w.plannedLocalDate+":"+w.windowKey;
+    const group=groups.get(key)??{date:w.plannedLocalDate,windowKey:w.windowKey,
+      hostIdentities:[],members:[]};
+    group.hostIdentities.push(w.hostIdentity);
+    group.members.push(...w.members);
+    groups.set(key,group);
+  }
+  return [...groups.values()].sort((a,b)=>a.date.localeCompare(b.date)||
+    a.windowKey.localeCompare(b.windowKey)).map(g=>{
+    const day=availability?resolveDay(availability,g.date):null;
+    const window=day?.windows.find(w=>w.key===g.windowKey);
+    const durationKnown=g.members.every(m=>m.durationMinutes!==null);
+    const demandMinutes=durationKnown?
+      g.members.reduce((sum,m)=>sum+m.durationMinutes,0):null;
+    const capacityMinutes=window?.capacityMinutes??null;
+    return {date:g.date,windowKey:g.windowKey,
+      hostIdentities:g.hostIdentities.sort(),
+      demandMinutes,capacityMinutes,
+      remainingMinutes:demandMinutes===null||capacityMinutes===null?
+        null:capacityMinutes-demandMinutes,
+      status:!availability?"unconfigured":
+        !window?"unavailable":
+        demandMinutes===null||capacityMinutes===null?"unverified":
+        demandMinutes>capacityMinutes?"exceeded":"within_capacity"};
+  });
 };
 const previewComposition=({model,plan,programStartLocalDate,availability,
   storedBindings=null,revision=null})=>{
@@ -43,7 +74,9 @@ const previewComposition=({model,plan,programStartLocalDate,availability,
   const ready=status==="configured"&&assessment.ready&&
     plan.conflicts.length===0&&plan.unknown.length===0;
   return {status,revision,ready,publishEnabled:false,
-    workouts:assessment.workouts,conflicts,warnings:assessment.warnings,
+    workouts:assessment.workouts,
+    windowUtilization:summarizeWindowUtilization(assessment.workouts,availability),
+    conflicts,warnings:assessment.warnings,
     unknown,protectedDates:rest};
 };
 module.exports={previewComposition,protectedRestDates};
