@@ -1,18 +1,22 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
 const {assessRevision}=require(__hooks+"/program-model-v2-revision-api.cjs");
-const rows=(db,table,filter,params)=>db.findRecordsByFilter(table,filter,"id",0,0,params);
+const rows=(db,table,filter,params,sort="id")=>
+  db.findRecordsByFilter(table,filter,sort,0,0,params);
 const confirmDraft=(event,todayOverride)=>{
   const owner=event.auth.id,programId=event.request.pathValue("programId");
   const input=event.requestInfo().body;
   if(!input||typeof input!=="object"||Array.isArray(input)||
-      Object.keys(input).some(k=>!["operationId","command","expectedRevision","previewHash"].includes(k))||
+      Object.keys(input).some(k=>!["operationId","command","expectedRevision","previewHash","undoOf"].includes(k))||
       typeof input.operationId!=="string"||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.operationId)||
       typeof input.expectedRevision!=="string"||!/^[a-f0-9]{64}$/.test(input.expectedRevision)||
       typeof input.previewHash!=="string"||!/^[a-f0-9]{64}$/.test(input.previewHash)||
       !input.command||typeof input.command!=="object"||Array.isArray(input.command)||
-      !["move","postpone"].includes(input.command.kind))
+      !["move","postpone"].includes(input.command.kind)||
+      (input.undoOf!==undefined && (typeof input.undoOf!=="string"||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.undoOf)||
+       input.command.kind!=="move")))
     throw new BadRequestError("Invalid draft confirmation request.");
   const hash=$security.sha256(serialize(input));
   let result,replayed=false;
@@ -21,7 +25,7 @@ const confirmDraft=(event,todayOverride)=>{
       "id = {:programId} && owner = {:owner}",{programId,owner});
     if(!program)throw new NotFoundError("Program not found.");
     const revisions=rows(tx,"paideuo_v2_revisions",
-      "program = {:programId} && owner = {:owner}",{programId,owner});
+      "program = {:programId} && owner = {:owner}",{programId,owner},"created,id");
     const prior=revisions.find(r=>r.getString("operation_id")===input.operationId);
     if(prior){
       if(prior.getString("request_hash")!==hash||prior.getString("kind")!=="reschedule")
@@ -30,6 +34,32 @@ const confirmDraft=(event,todayOverride)=>{
       if(!saved?.result||!Array.isArray(saved.changes))
         throw new ApiError(409,"Stored revision receipt is incomplete.");
       result=saved.result;replayed=true;return;
+    }
+    if(input.undoOf){
+      // Compensation is only supported for the most recent draft placement
+      // revision of this contribution. A newer move must not be overwritten
+      // by undoing an older receipt, even when its date happens to match.
+      const targetIndex=revisions.findIndex(r=>r.getString("operation_id")===input.undoOf);
+      if(targetIndex<0)throw new ApiError(409,"Undo target receipt not found.");
+      const target=revisions[targetIndex];
+      if(target.getString("kind")!=="reschedule")
+        throw new ApiError(409,"Only a confirmed draft move can be undone.");
+      const targetBefore=JSON.parse(target.getString("before_state")||"null");
+      const targetAfter=JSON.parse(target.getString("after_state")||"null");
+      if(targetBefore?.state!=="draft"||targetAfter?.after?.state!=="draft"||
+          targetBefore.identity!==input.command.contributionIdentity||
+          targetAfter.after.identity!==input.command.contributionIdentity||
+          targetBefore.recordId!==targetAfter.after.recordId||
+          targetBefore.plannedLocalDate!==input.command.toLocalDate)
+        throw new ApiError(409,"Undo request does not reverse the target draft revision.");
+      for(const later of revisions.slice(targetIndex+1)){
+        if(later.getString("kind")!=="reschedule")continue;
+        const state=JSON.parse(later.getString("after_state")||"null");
+        if(!Array.isArray(state?.changes))
+          throw new ApiError(409,"Revision history needs reconciliation.");
+        if(state.changes.some(c=>c.identity===targetBefore.identity))
+          throw new ApiError(409,"A later revision supersedes this undo target.");
+      }
     }
     if(!["draft","active"].includes(program.getString("status")))
       throw new ApiError(409,"Program is not editable.");
@@ -41,6 +71,12 @@ const confirmDraft=(event,todayOverride)=>{
         preview.changes?.length!==1)
       throw new ApiError(409,"Preview stale, conflicted or no longer eligible.");
     const change=preview.changes[0];
+    if(input.undoOf){
+      const source=revisions.find(r=>r.getString("operation_id")===input.undoOf);
+      const state=JSON.parse(source.getString("after_state")||"null");
+      if(change.before.plannedLocalDate!==state?.after?.plannedLocalDate)
+        throw new ApiError(409,"Undo target is no longer the current placement.");
+    }
     if(change.identity!==input.command.contributionIdentity||
         change.before.state!=="draft"||change.after.state!=="draft"||
         !["move","postpone"].includes(change.kind)||
@@ -79,13 +115,15 @@ const confirmDraft=(event,todayOverride)=>{
     tx.save(row);
     result={status:"committed",operationId:input.operationId,
       contributionIdentity:change.identity,plannedLocalDate:after.plannedLocalDate,
-      originalLocalDate:original,kind:change.kind,previewHash:input.previewHash};
+      originalLocalDate:original,kind:change.kind,previewHash:input.previewHash,
+      ...(input.undoOf?{undoOf:input.undoOf}:{})};
     tx.save(new Record(tx.findCollectionByNameOrId("paideuo_v2_revisions"),{
       owner,program:programId,operation_id:input.operationId,request_hash:hash,
       kind:"reschedule",reason:input.command.reason??"",
       before_state:before,
       after_state:{changes:[change],result,baseRevision:preview.baseRevision,
-        previewHash:input.previewHash,after},
+        previewHash:input.previewHash,after,
+        ...(input.undoOf?{undoOf:input.undoOf}:{})},
       affected_ids:[row.id],
     }));
   });

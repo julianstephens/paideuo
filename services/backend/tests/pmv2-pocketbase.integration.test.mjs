@@ -362,12 +362,46 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(retryAfterFault.data.replayed,false);
     assert.equal((await http("POST",de+"/revisions/confirm-draft",
       failureRequest,ownerToken)).data.replayed,true);
+    // Compensating undo is a new approved draft move, not receipt deletion.
+    const undoStart=await http("POST",de+"/revisions/preview",{},ownerToken);
+    const undoCommand={kind:"move",contributionIdentity:"draft:limit:1",
+      toLocalDate:winningDate,reason:"Undo most recent draft move"};
+    const undoPreview=await http("POST",de+"/revisions/preview",{
+      expectedRevision:undoStart.data.baseRevision,command:undoCommand,
+    },ownerToken);
+    assert.equal(undoPreview.data.ready,true,JSON.stringify(undoPreview.data));
+    const undoRequest={operationId:"undo-fault-revision",
+      undoOf:"fault-injected-receipt",
+      expectedRevision:undoStart.data.baseRevision,
+      previewHash:undoPreview.data.previewHash,command:undoCommand};
+    const invalidUndo=await http("POST",de+"/revisions/confirm-draft",{
+      ...undoRequest,undoOf:"confirm-once",
+    },ownerToken);
+    assert.equal(invalidUndo.status,409,
+      "An older receipt cannot be undone over later revisions");
+    const undone=await http("POST",de+"/revisions/confirm-draft",
+      undoRequest,ownerToken);
+    assert.equal(undone.status,201,JSON.stringify(undone.data));
+    assert.equal(undone.data.undoOf,"fault-injected-receipt");
+    assert.equal(undone.data.plannedLocalDate,winningDate);
+    const undoReplay=await http("POST",de+"/revisions/confirm-draft",
+      undoRequest,ownerToken);
+    assert.equal(undoReplay.status,200);
+    assert.equal(undoReplay.data.replayed,true);
+    const afterUndo=await http("GET",de,undefined,ownerToken);
+    assert.equal(afterUndo.data.revisions.length,5);
+    assert.equal(afterUndo.data.contributions[0].planned_local_date,winningDate);
+    assert.equal(afterUndo.data.contributions[0].original_local_date,"2027-01-04");
+    assert.equal(afterUndo.data.revisions.at(-1).after_state.undoOf,
+      "fault-injected-receipt");
+    assert.equal(afterUndo.data.revisions.filter(r=>r.operation_id===
+      "fault-injected-receipt").length,1);
     const persisted=await http("GET",de,undefined,ownerToken);
     assert.equal(persisted.data.contributions[0].original_local_date,"2027-01-04");
-    assert.equal(persisted.data.contributions[0].planned_local_date,"2027-01-08");
+    assert.equal(persisted.data.contributions[0].planned_local_date,winningDate);
     assert.equal(persisted.data.contributions[0].prescription_snapshot.title,
       "Draft limit session");
-    assert.equal(persisted.data.revisions.length,4);
+    assert.equal(persisted.data.revisions.length,5);
 
     const replay = await http("POST", endpoint + "/draft", { operationId: "real-db-test", model }, ownerToken);
     assert.equal(replay.status, 200, "Idempotent replay failed: " + JSON.stringify(replay.data));
