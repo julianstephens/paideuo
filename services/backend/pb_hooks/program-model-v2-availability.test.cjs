@@ -84,6 +84,10 @@ test("reject invalid time windows, dates, duplicate rules and timezone",()=>{
   const dup=example();dup.exceptions=[
     {date:"2027-01-09",kind:"closed"},{date:"2027-01-09",kind:"closed"}];
   assert.throws(()=>validateAvailability(dup),/repeated dated exception/);
+  const overlapping=example();overlapping.weekly[0].windows.push({
+    key:"second",start:"19:00",end:"20:00",capacityMinutes:30,equipment:["wall"],
+  });
+  assert.throws(()=>validateAvailability(overlapping),/Overlapping availability windows/);
   const overnight=example();overnight.weekly[0].windows[0].end="02:00";
   assert.throws(()=>validateAvailability(overnight),/Invalid availability window/);
   const oversized=example();oversized.weekly[0].windows[0].capacityMinutes=500;
