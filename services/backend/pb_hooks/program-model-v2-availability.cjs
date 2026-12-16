@@ -53,12 +53,17 @@ const validateWindows=windows=>{
 const validateAvailability=spec=>{
   fields(spec,["timezone","weekly","exceptions","effectiveStart","effectiveEnd"]);
   if(typeof spec.timezone!=="string")throw Error("IANA timezone is required");
-  // PocketBase Goja does not guarantee ECMA-402 Intl. Require a named
-  // timezone shape here; authenticated persistence additionally requires an
-  // exact match with the program-owned authoritative scheduling anchor.
-  if(!(spec.timezone==="UTC"||
-    /^[A-Za-z_]+(?:\\/[A-Za-z0-9_+-]+)+$/.test(spec.timezone)))
-    throw Error("Invalid IANA timezone");
+  // Goja may lack ECMA-402 Intl; named zones must also match the
+  // authoritative anchor before they can be persisted.
+  const pieces=spec.timezone.split("/");
+  const nameValid=spec.timezone==="UTC"||
+    (pieces.length>=2 && /^[A-Za-z_]+$/.test(pieces[0]) &&
+      pieces.slice(1).every(x=>/^[A-Za-z0-9_+-]+$/.test(x)));
+  if(!nameValid)throw Error("Invalid IANA timezone");
+  if(typeof Intl!=="undefined" && typeof Intl.DateTimeFormat==="function"){
+    try{new Intl.DateTimeFormat("en-US",{timeZone:spec.timezone});}
+    catch{throw Error("Invalid IANA timezone");}
+  }
   if(spec.effectiveStart)dateMs(spec.effectiveStart);
   if(spec.effectiveEnd)dateMs(spec.effectiveEnd);
   if(spec.effectiveStart&&spec.effectiveEnd&&spec.effectiveStart>spec.effectiveEnd)
