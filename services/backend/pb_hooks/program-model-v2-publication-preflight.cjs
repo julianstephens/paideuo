@@ -11,6 +11,7 @@ const publicationPreflight = ({
   programStatus,
   existingCompositions = [],
   existingExecutionStaging = [],
+  existingExecutionReservations = [],
   existingSchedule = false,
 }) => {
   if (
@@ -19,7 +20,8 @@ const publicationPreflight = ({
     !Array.isArray(projection.prescriptionContributions) ||
     !Array.isArray(composition.workouts) ||
     !Array.isArray(existingCompositions) ||
-    !Array.isArray(existingExecutionStaging)
+    !Array.isArray(existingExecutionStaging) ||
+    !Array.isArray(existingExecutionReservations)
   )
     throw Error("Invalid publication preflight input");
   const conflicts = [],
@@ -33,6 +35,7 @@ const publicationPreflight = ({
   if (existingSchedule) block("existing_calendar_schedule_requires_cutover");
   if (existingCompositions.length) block("existing_v2_compositions_require_reconciliation");
   if (existingExecutionStaging.length) block("existing_execution_staging_requires_reconciliation");
+  if (existingExecutionReservations.length) block("execution_identities_already_reserved");
   if (!composition.revision || composition.status !== "configured")
     block("composition_revision_required");
   if (!composition.ready) block("composition_not_ready");
