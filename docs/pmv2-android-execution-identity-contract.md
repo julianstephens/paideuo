@@ -197,3 +197,34 @@ path is **not yet reachable or integration-tested**; enabling it requires a
 separately reviewed versioned activation contract, server/device watermark
 verification, and full integration tests before any Android submission is
 wired up. The Android V1 `WorkoutSync` remains untouched.
+
+## Device queue observations and permanent cutover block
+
+V2 now has an owner-scoped, append-only
+`paideuo_v2_device_sync_reports` collection. An authenticated device may
+submit a **self-reported**, monotonically numbered queue snapshot using
+`POST /api/paideuo/programs/{programId}/v2/device-sync/observations`.
+Each request identifies an installation-scoped `deviceKey`, `operationId`,
+positive `sequence`, authoritative `publicationHash`, sorted
+`pendingAttemptIds`, matching `pendingCount`, and a SHA-256 digest over the
+canonical JSON array of pending IDs. An ID is qualified as
+`<executionId>:<attemptId>`; the report is **not** a completion upload.
+The server saves the report in one transaction with an immutable receipt,
+returns the same receipt for identical retries, and rejects stale publication
+fingerprints, reused operation IDs, skipped sequences and removed pending IDs
+without a matching server result receipt.
+
+`GET /api/paideuo/programs/{programId}/v2/device-sync/preflight` shows
+the latest reported snapshot per known device. It **always** returns
+`ready:false`, `executionEnabled:false`, `completionEnabled:false`,
+`offlineSyncAuthority:"unverified"` and
+`enrolledDeviceSetVerified:false`. A report is a claim by one device:
+it proves neither that the device's queue is complete nor that every device
+is enrolled. Even zero pending attempts across all *reported* devices cannot
+authorize execution. The current Android implementation supplies parsing,
+canonical hashing and safety validation only; it is not yet wired to Room's
+offline queue or a reporting background worker.
+
+Activation requires independently verified device inventory, durable queue
+drain acknowledgements and result receipts, and a reviewed capability
+transition. **No activation endpoint exists.**
