@@ -119,7 +119,9 @@ const reserve=event=>{
 };
 const preview=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  const items=eligible(event.app,programId,owner);
+  let items;
+  try{items=eligible(event.app,programId,owner);}
+  catch(err){throw new ApiError(409,"DEBUG-RESERVATION:"+String(err.message||err));}
   const reservations=find(event.app,"paideuo_v2_execution_reservations",
     "program = {:programId} && owner = {:owner}",{programId,owner});
   return event.json(200,{kind:"v2_execution_identity_reservation_preview",
