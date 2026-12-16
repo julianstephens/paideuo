@@ -12,7 +12,6 @@ const publishedSnapshot=(row,reservation,stage,digest)=>{
   catch{throw Error("Malformed published execution snapshot");}
   validatePublishedExecution(snapshot);
   if(
-    row.getString("state")|| // publications do not have a mutable state column
     row.getString("reservation")!==reservation.id||
     reservation.getString("staging")!==stage.id||
     row.getString("program")!==reservation.getString("program")||
