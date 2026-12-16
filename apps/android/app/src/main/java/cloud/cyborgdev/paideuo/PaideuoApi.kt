@@ -30,6 +30,13 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Published programming only: never feed this into the V1 execution cache.
+    @GET("api/paideuo/programs/{programId}/v2/published-executions")
+    suspend fun v2PublishedExecutions(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2PublishedExecutionEnvelope
+
     // Read-only V2 staging. These records have no executable sessionId.
     @GET("api/paideuo/programs/{programId}/v2/execution-staging")
     suspend fun v2ExecutionStaging(
