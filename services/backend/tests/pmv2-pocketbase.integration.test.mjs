@@ -254,6 +254,15 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     assert.equal(anchoredPreview.status, 200,
       "Server-anchored projection failed: " + JSON.stringify(anchoredPreview.data));
     assert.equal(anchoredPreview.data.authoritativeAnchor, true);
+    assert.equal(anchoredPreview.data.availability.status,"configured");
+    assert.equal(anchoredPreview.data.availability.revision,2);
+    assert.ok(anchoredPreview.data.availability.unknown.some(x=>
+      x.code==="window_assignment_unverified"||
+      x.code==="availability_unverified"));
+    assert.equal(anchoredPreview.data.availability.days.some(x=>
+      x.windows.some(w=>w.capacityMinutes===150)),false,
+      "Unassigned calendar Saturdays are not silently attributed to a prescription");
+
     assert.equal(anchoredPreview.data.commitEnabled, false);
     assert.equal(anchoredPreview.data.range.start, anchorInput.startLocalDate);
     assert.equal((await http("POST", endpoint + "/preview", {program: {
