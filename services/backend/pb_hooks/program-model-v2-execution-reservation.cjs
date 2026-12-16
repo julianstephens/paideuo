@@ -79,10 +79,10 @@ const reserve=event=>{
         tx.findCollectionByNameOrId("paideuo_v2_execution_reservations"),{
           owner,program:programId,staging:item.id,
           logical_key:item.logicalKey,
-          execution_key:"pending",snapshot_hash:$security.sha256(serialize(item)),
+          execution_key:"reservation:"+item.id,
+          snapshot_hash:$security.sha256(serialize(item)),
           operation_id:input.operationId,state:"reserved",revision:1,
         });
-      record.set("execution_key","v2-exec:"+record.id);
       tx.save(record);
       reserved.push({executionId:record.id,executionKey:record.getString("execution_key"),
         stagingId:item.id,logicalKey:item.logicalKey});
