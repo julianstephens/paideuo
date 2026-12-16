@@ -23,3 +23,42 @@ The staging ID is **not** a `sessionId` or `scheduledSessionId`. Neither staging
 ## Consumer cutover prerequisites (#131/#135/#139)
 
 Before exposing V2 records in the live Android schedule: define a versioned executable V2 session DTO; preserve a durable 1:1 mapping from V2 host to execution ID and component/contribution IDs; version the offline sync requests and reconciliation responses; test completed and pending offline attempts across reschedules, cancellation, and recomposition; verify historical Health Connect and strength result references; and perform GPP dry-run parity/recovery checks. Any unsupported transition must be rejected, not flattened to a seven-day schedule.
+
+## Proposed published execution DTO (contract-only, not served)
+
+The pure backend `validatePublishedExecution` and Android `V2PublishedExecution`
+model establish a versioned shape for eventual **published** V2 workouts, but
+there is **no published execution endpoint**, and no V2 completion sync route.
+Neither model may currently be put into the executable Room cache.
+
+Each published item has `schemaVersion:2`, `kind:"v2_published_execution"`,
+`state:"published"`, an independent `executionId` (different from
+`stagingId`, `logicalKey`, and `hostIdentity`), its owning `programId`,
+scheduled local date/timezone, a monotonic revision, and ordered members.
+Members have stable `componentKey` and `contributionIdentity` fields,
+`trackKey`, `sourceRuleKey`, ordinal, immutable prescription snapshot/version,
+and required/optional status. Duplicate component/source identities or
+ambiguous ordering invalidate the record.
+
+While Android sync authority is unverified, this representation requires
+`executionEnabled:false`, `completionEnabled:false`, and
+`offlineSyncAuthority:"unverified"`. A future version with executable authority
+must have a separately reviewed, versioned capability handshake; simply
+flipping these fields is not supported by this contract.
+
+`reconcilePublishedExecution` (backend) and `reconcileV2Published` (Android)
+are **pure safety gates**, not sync operations. They reject a changed execution,
+staging, program, or logical host identity, or revision regression, and protect
+pending local results from silent overwrite. In the absence of verified
+offline authority they return observe-only even with no pending attempts.
+
+### Required before an executable cutover
+
+1. Persist 1:1 staging→published execution identity mapping atomically with
+   publication receipt, sourced from the server-authoritative preview.
+2. Define server-side V2 completion/result/health recording endpoints keyed
+   by published execution ID and ordered component identity (not V1 session ID).
+3. Implement an explicit offline watermark/acknowledgement handshake and
+   conflict responses that preserve local result snapshots and queue entries.
+4. Add Room schema migration, full end-to-end offline tests, and V1→V2 GPP
+   parity/rollback rehearsal. No parallel V1/V2 publication at any point.
