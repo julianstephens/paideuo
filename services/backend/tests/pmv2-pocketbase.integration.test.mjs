@@ -326,10 +326,10 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
       "Ordinary users must not create execution identities directly");
     const stage=await http("POST",stagingCollection,injectedStaging,adminToken);
     assert.equal(stage.status,200,JSON.stringify(stage.data));
-    const duplicate=await http("POST",stagingCollection,{
+    const duplicateStaging=await http("POST",stagingCollection,{
       ...injectedStaging,operation_id:"duplicate-staging",
     },adminToken);
-    assert.notEqual(duplicate.status,200,
+    assert.notEqual(duplicateStaging.status,200,
       "One V2 host must never have multiple execution identities");
     const afterStaging=await http("POST",endpoint+"/preview",{},ownerToken);
     assert.equal(afterStaging.status,200,JSON.stringify(afterStaging.data));
