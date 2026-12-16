@@ -296,7 +296,19 @@ const preview = (event) => {
       availability:availabilitySpec,storedBindings:compositionBindings,
       revision:compositionRow?.getInt("revision")??null,
     });
+    const schedules=event.app.findRecordsByFilter("paideuo_program_schedules",
+      "program = {:programId}","id",0,0,{programId});
+    const {publicationPreflight}=require(
+      __hooks+"/program-model-v2-publication-preflight.cjs");
+    const program=ownProgram(event.app,programId,owner);
+    const publication=publicationPreflight({
+      composition,projection:plan,anchor:anchored,
+      programStatus:program.getString("status"),
+      existingCompositions:source.compositions,
+      existingSchedule:schedules.length!==0,
+    });
     return event.json(200, {
+      publication,
       composition,
       availability,
       draft: true, authoritativeAnchor: Boolean(anchored),
@@ -314,6 +326,11 @@ const preview = (event) => {
           availabilityRow.getInt("revision"),availabilitySpec]:null,
         composition: compositionRow?[compositionRow.id,
           compositionRow.getInt("revision"),compositionBindings]:null,
+        publication: publication.candidates,
+        publicationConflicts: publication.conflicts,
+        publicationUnknown: publication.unknown,
+        existingScheduleIds: schedules.map(s=>s.id).sort(),
+        existingCompositionIds: source.compositions.map(c=>c.id).sort(),
         revisionReceipts: source.revisions.map(r=>[
           r.id,r.operation_id,r.request_hash,
         ]),

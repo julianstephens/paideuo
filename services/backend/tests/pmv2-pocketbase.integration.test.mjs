@@ -283,6 +283,18 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const composedPreview=await http("POST",endpoint+"/preview",{},ownerToken);
     assert.equal(composedPreview.status,200,JSON.stringify(composedPreview.data));
     assert.equal(composedPreview.data.composition.status,"configured");
+    assert.equal(composedPreview.data.publication.status,"preflight");
+    assert.equal(composedPreview.data.publication.commitEnabled,false);
+    assert.equal(composedPreview.data.publication.ready,false);
+    assert.ok(composedPreview.data.publication.conflicts.some(c=>
+      c.code==="existing_calendar_schedule_requires_cutover"),
+      "V1 calendar schedule must prevent parallel V2 publication");
+    assert.ok(composedPreview.data.publication.candidates.length===1);
+    assert.equal(composedPreview.data.publication.candidates[0].logicalKey,
+      "v2-host:primary:climb:1");
+    assert.ok(!Object.hasOwn(composedPreview.data.publication.candidates[0],
+      "executionId"));
+
     assert.equal(composedPreview.data.composition.revision,2);
     assert.equal(composedPreview.data.composition.publishEnabled,false);
     assert.equal(composedPreview.data.composition.workouts.length,1);
@@ -299,6 +311,13 @@ test("real PocketBase V2 draft persistence, ownership, uniqueness and historical
     const repeatedComposed=await http("POST",endpoint+"/preview",{},ownerToken);
     assert.equal(repeatedComposed.data.revisionHash,composedPreview.data.revisionHash);
     assert.deepEqual(repeatedComposed.data.composition,composedPreview.data.composition);
+    assert.deepEqual(repeatedComposed.data.publication,composedPreview.data.publication);
+    const protectedV1=await http("GET",
+      "/api/collections/paideuo_scheduled_sessions/records/"+original.data.id,
+      undefined,adminToken);
+    assert.equal(protectedV1.data.status,"completed");
+    assert.equal(protectedV1.data.scheduled_date,"2026-12-07");
+
     assert.equal((await http("POST",endpoint+"/preview",{},otherToken)).status,404);
 
     const compositionHistory=await http("GET",endpoint,undefined,ownerToken);
