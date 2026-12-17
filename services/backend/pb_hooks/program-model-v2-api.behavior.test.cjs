@@ -1097,3 +1097,48 @@ test("interchange export fails closed after draft revisions or foreign owner",()
   assert.throws(()=>exportDraft(makeEvent(app,"other-owner")),
     error=>error instanceof NotFoundError);
 });
+
+const v2Mcp=require("./mcp-v2-program.cjs");
+test("V2 MCP exports and imports an independent nine-day source graph",()=>{
+  const {app}=setup();
+  const input=graph();
+  assert.equal(draft(makeEvent(app,undefined,input,"v2-mcp-source")).status,201);
+  const principal={ownerId:"owner123456789"};
+  const args={programId};
+  const exported=v2Mcp.run(makeEvent(app),principal,
+    "export_v2_program_draft",args);
+  assert.equal(exported.status,200);
+  assert.deepEqual(exported.value.model,input);
+  assert.equal(exported.value.model.tracks[1].temporalBasis,"calendar_relative");
+  const target="target123456789";
+  const p=new Record({name:"paideuo_programs"},{
+    owner:principal.ownerId,status:"active",
+  });
+  p.id=target;app.save(p);
+  const request={
+    programId:target,operationId:"v2-mcp-import-one",document:exported.value,
+  };
+  const imported=v2Mcp.run(makeEvent(app),principal,
+    "import_v2_program_draft",request);
+  assert.equal(imported.status,201);
+  assert.equal(v2Mcp.run(makeEvent(app),principal,
+    "import_v2_program_draft",request).status,200);
+  const actual=v2Mcp.run({
+    ...makeEvent(app),
+  },principal,"get_v2_program_graph",{programId:target});
+  assert.equal(actual.status,200);
+  assert.equal(actual.value.cycles[0].duration_days,9);
+  assert.equal(actual.value.tracks.length,2);
+  assert.equal(actual.value.contributions.length,1);
+  assert.equal(actual.value.relative_days.find(d=>d.day_index===3).protected_rest,true);
+});
+test("V2 MCP rejects invalid program IDs, extra fields and cross-owner reads",()=>{
+  const {app}=setup();
+  const principal={ownerId:"owner123456789"};
+  assert.throws(()=>v2Mcp.run(makeEvent(app),principal,
+    "get_v2_program_graph",{programId:"../../program"}),/Invalid V2 MCP/);
+  assert.throws(()=>v2Mcp.run(makeEvent(app),principal,
+    "get_v2_program_graph",{programId,unexpected:1}),/Invalid V2 MCP/);
+  assert.throws(()=>v2Mcp.run(makeEvent(app),{ownerId:"other-owner"},
+    "get_v2_program_graph",{programId}),error=>error instanceof NotFoundError);
+});
