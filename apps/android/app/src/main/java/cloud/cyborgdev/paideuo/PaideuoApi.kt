@@ -30,6 +30,21 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Credential possession is observational, not physical-device attestation.
+    @POST("api/paideuo/programs/{programId}/v2/devices/credentials/enroll")
+    suspend fun enrollV2Credential(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body payload: V2CredentialEnrollment,
+    ): V2CredentialObservation
+
+    @POST("api/paideuo/programs/{programId}/v2/devices/credentials/prove")
+    suspend fun proveV2Credential(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body payload: V2CredentialProof,
+    ): V2CredentialObservation
+
     // Audited V2 draft plan only; never populate the V1 execution schedule cache.
     @GET("api/paideuo/programs/{programId}/v2/interchange/revision-state")
     suspend fun v2DraftPlanState(

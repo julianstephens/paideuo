@@ -379,3 +379,32 @@ legacy data inconsistencies.
 These properties still do **not** verify that all installations have been
 enrolled or that every offline attempt has reached the server. All V2
 execution and completion authority flags remain disabled.
+
+## Installation credential possession (non-authorizing)
+
+Each Android installation can now persist an independent 256-bit secret per
+account and program inside its backup-excluded app directory. The app submits
+only a SHA-256 digest during enrollment:
+
+- `POST /api/paideuo/programs/{programId}/v2/devices/credentials/enroll`
+- `POST /api/paideuo/programs/{programId}/v2/devices/credentials/prove`
+
+Both routes require owner authentication, a pre-existing device declaration,
+a published V2 execution inventory, and no lost/replaced lifecycle declaration
+for the device. The enrollment operation is idempotent for identical hashes;
+conflicting credential replacement is blocked. Raw secrets are never saved
+server-side or returned by the registration endpoint. Possession proof sends
+the credential over the authenticated TLS channel and compares its digest
+to the owner/program/device-scoped enrollment.
+
+**The response intentionally says `credentialObserved: true`, not
+`installationVerified: true`.** A bearer secret can be copied. Its presence
+does not prove hardware identity, that all devices were enrolled, or that
+their offline queues and completion receipts reconcile. The proof is not
+accepted by execution, completion, or cutover endpoints. All authority fields
+remain false and `offlineSyncAuthority` remains `unverified`.
+
+Android does not automatically enroll at login or after detecting a new
+installation: the caller must explicitly declare the installation and invoke
+the credential transport. A lost/corrupt credential cannot silently regenerate
+under the same identity; explicit reconciliation is required.
