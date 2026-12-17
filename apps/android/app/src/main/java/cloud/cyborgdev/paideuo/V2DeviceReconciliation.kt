@@ -107,6 +107,9 @@ internal fun reviewV2Reconciliation(
     require(diagnostics.unknownReportKeys.none { it in declaredKeys }) {
         "A known declaration cannot simultaneously be an unknown report."
     }
+    require(diagnostics.unknownReportKeys.toSet() == inventory.unknownReportKeys.toSet()) {
+        "Reconciliation diagnostics disagree with undeclared-device reports."
+    }
     require(diagnostics.staleDeviceKeys.all {
         it in reportedKeys || it in diagnostics.unknownReportKeys
     }) {
