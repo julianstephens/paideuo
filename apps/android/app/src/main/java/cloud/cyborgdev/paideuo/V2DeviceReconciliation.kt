@@ -157,7 +157,8 @@ internal fun reviewV2Reconciliation(
     }
     require(diagnostics.terminalDevices.all {
         it.disposition != "replaced" ||
-            it.replacementDeclared == (it.replacementDeviceKey in declaredKeys)
+            it.replacementDeclared ==
+                (it.replacementDeviceKey?.let { key -> key in declaredKeys } == true)
     }) {
         "Replacement declaration status disagrees with the provisional inventory."
     }
