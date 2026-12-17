@@ -5,7 +5,9 @@ const {serialize,validateModelGraph}=require(__hooks+"/program-model-v2-domain.c
 const {hydrateV2Graph}=require(__hooks+"/program-model-v2-hydrate.cjs");
 const v2=require(__hooks+"/program-model-v2.cjs");
 const rows=(db,table,programId,owner)=>db.findRecordsByFilter(table,
-  "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
+  table==="paideuo_program_schedules"?
+    "program = {:programId}":"program = {:programId} && owner = {:owner}",
+  "id",0,0,{programId,owner});
 const hash=x=>$security.sha256(serialize(x));
 const identity=(row,tracks)=>{
   const track=tracks.get(row.track);
