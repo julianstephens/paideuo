@@ -107,8 +107,10 @@ internal fun reviewV2Reconciliation(
     require(diagnostics.unknownReportKeys.none { it in declaredKeys }) {
         "A known declaration cannot simultaneously be an unknown report."
     }
-    require(diagnostics.staleDeviceKeys.all { it in reportedKeys }) {
-        "A stale report must belong to a reported declared device."
+    require(diagnostics.staleDeviceKeys.all {
+        it in reportedKeys || it in diagnostics.unknownReportKeys
+    }) {
+        "A stale report must belong to a server-reported device, declared or unknown."
     }
     require(diagnostics.reportedDeviceCount >= reportedKeys.size) {
         "The server report count cannot omit reported declarations."
