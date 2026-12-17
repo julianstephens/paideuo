@@ -2,6 +2,7 @@
 const credentials = require(__hooks + "/service-credentials.cjs");
 const imports = require(__hooks + "/imports.js");
 const programEdits = require(__hooks + "/mcp-program-edits.cjs");
+const v2Mcp = require(__hooks + "/mcp-v2-program.cjs");
 
 const { publishedMcpOperations } = require(__hooks + "/nutrition-adapters.cjs");
 const { metricsOutput, publishedToolScopes } = require(__hooks + "/nutrition-contracts.cjs");
@@ -12,6 +13,7 @@ const heartRateScope = "heart-rate:read";
 const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
   ...Array.from(programEdits.operations.values(), ({ tool }) => tool),
+  ...v2Mcp.tools,
   {
     name: "list_exercises",
     description: "List the owner's reusable exercise definitions.",
@@ -744,6 +746,13 @@ const callTool = (event, principal, name, args = {}) => {
   }
   const nutrition = publishedMcpOperations.get(name);
   if (nutrition) return nutrition.invoke(event.app, principal, args);
+  if (v2Mcp.names.has(name)) {
+    const scope=v2Mcp.readOnly.has(name)?"programs:read":"programs:write";
+    if (principal.oauthScopes && !principal.oauthScopes.has(scope))
+      throw rpcError(403,`Missing required scope: ${scope}.`);
+    requireScope(principal,scope);
+    return serviceResult(v2Mcp.run(event,principal,name,args));
+  }
   const operation = programEdits.operations.get(name);
   if (operation) {
     requireScope(principal, operation.readOnly ? "programs:read" : "programs:write");
@@ -848,7 +857,9 @@ const oauthScopesForTool = (oauthScope, name) => {
       : "programs:write"
     : null;
   const toolScope =
-    exerciseScope ?? (name === heartRateTool ? heartRateScope : publishedToolScopes.get(name));
+    exerciseScope ?? (v2Mcp.names.has(name) ?
+      (v2Mcp.readOnly.has(name) ? "programs:read" : "programs:write") :
+      (name === heartRateTool ? heartRateScope : publishedToolScopes.get(name)));
   return toolScope ? [oauthScope, toolScope] : [oauthScope];
 };
 
