@@ -1315,6 +1315,64 @@ test(
       },ownerToken);
       assert.ok([403,404].includes(injectedReport.status),
         "Client cannot bypass report transition checks");
+      // Explicit declarations inventory known installations but cannot prove
+      // that every offline device is enrolled or activate V2 execution.
+      const deviceUrl=stageEndpoint+"/devices";
+      const beforeDeclaration=await http("GET",deviceUrl+"/declared",undefined,ownerToken);
+      assert.equal(beforeDeclaration.status,200,JSON.stringify(beforeDeclaration.data));
+      assert.equal(beforeDeclaration.data.declaredDeviceCount,0);
+      assert.deepEqual(beforeDeclaration.data.unknownReportKeys,
+        ["android-install-1","android-install-2"]);
+      assert.equal(beforeDeclaration.data.enrolledDeviceSetVerified,false);
+      assert.equal(beforeDeclaration.data.ready,false);
+      assert.equal((await http("GET",endpoint+"/devices/declared",
+        undefined,ownerToken)).status,409,"V1 schedule must block V2 declarations");
+      assert.equal((await http("GET",deviceUrl+"/declared",
+        undefined,otherToken)).status,404);
+      const declaration={
+        schemaVersion:2,kind:"v2_device_declaration",
+        operationId:"declare-device-1",deviceKey:"android-install-1",
+        label:"Phone",
+      };
+      const declared=await http("POST",deviceUrl+"/declare",declaration,ownerToken);
+      assert.equal(declared.status,201,JSON.stringify(declared.data));
+      assert.equal(declared.data.canExecute,false);
+      assert.equal(declared.data.verified,false);
+      assert.equal(declared.data.offlineSyncAuthority,"unverified");
+      const declaredReplay=await http("POST",deviceUrl+"/declare",
+        declaration,ownerToken);
+      assert.equal(declaredReplay.status,200,JSON.stringify(declaredReplay.data));
+      assert.equal(declaredReplay.data.declarationId,declared.data.declarationId);
+      assert.equal(declaredReplay.data.replayed,true);
+      assert.equal((await http("POST",deviceUrl+"/declare",{
+        ...declaration,label:"Another device",
+      },ownerToken)).status,409,"Cannot reuse operation with changed metadata");
+      assert.equal((await http("POST",deviceUrl+"/declare",{
+        ...declaration,operationId:"declare-alias",
+      },ownerToken)).status,409,"Cannot claim the same device key under another operation");
+      assert.equal((await http("POST",deviceUrl+"/declare",
+        declaration,otherToken)).status,404);
+      const second=await http("POST",deviceUrl+"/declare",{
+        ...declaration,deviceKey:"android-install-2",
+        operationId:"declare-device-2",label:"Tablet",
+      },ownerToken);
+      assert.equal(second.status,201,JSON.stringify(second.data));
+      const inventory=await http("GET",deviceUrl+"/declared",undefined,ownerToken);
+      assert.equal(inventory.status,200);
+      assert.equal(inventory.data.declaredDeviceCount,2);
+      assert.equal(inventory.data.unreportedDeclaredDeviceCount,0);
+      assert.deepEqual(inventory.data.unknownReportKeys,[]);
+      assert.equal(inventory.data.ready,false);
+      assert.equal(inventory.data.enrolledDeviceSetVerified,false);
+      assert.equal(inventory.data.executionEnabled,false);
+      assert.ok(inventory.data.devices.every(x=>x.reported&&!x.verified&&!x.canExecute));
+      const directDeviceWrite=await http("POST",
+        "/api/collections/paideuo_v2_device_registry/records",{
+        owner:owner.data.id,program:stagingId,device_key:"forged",
+        operation_id:"forged",request_hash:"a".repeat(64),
+      },ownerToken);
+      assert.ok([403,404].includes(directDeviceWrite.status),
+        "Clients cannot bypass device declaration validation");
       const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
       assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
@@ -1990,6 +2048,7 @@ test(
         }
       };
       const appliedBefore = inspectHistory();
+      assert.ok(appliedBefore.includes("1760000067_v2_device_registry.js"));
       assert.ok(appliedBefore.includes("1760000066_v2_device_sync_reports.js"));
       assert.ok(appliedBefore.includes("1760000065_v2_execution_results.js"));
       assert.ok(appliedBefore.includes("1760000064_v2_published_execution_snapshots.js"));
@@ -2066,6 +2125,8 @@ test(
           "V2 result evidence survived rollback");
         assert.equal(exists("paideuo_v2_device_sync_reports"),false,
           "V2 device queue reports survived rollback");
+        assert.equal(exists("paideuo_v2_device_registry"),false,
+          "Provisional V2 device inventory survived rollback");
         const session = db
           .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
           .get(original.data.id);
