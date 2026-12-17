@@ -19,6 +19,7 @@ data class V2DeviceReconciliationDiagnostics(
     val staleDeviceKeys: List<String>,
     val pendingAttemptCount: Int,
     val unreceiptedEvidence: List<V2UnreceiptedEvidence>,
+    val terminalDevices: List<V2TerminalDeviceEvidence> = emptyList(),
     val issues: List<V2ReconciliationIssue>,
     val ready: Boolean,
     val executionEnabled: Boolean,
@@ -31,6 +32,19 @@ data class V2DeviceReconciliationDiagnostics(
 data class V2UnreceiptedEvidence(
     val deviceKey: String,
     val attemptIdentity: String,
+)
+
+@Serializable
+data class V2TerminalDeviceEvidence(
+    val deviceKey: String,
+    val disposition: String,
+    val replacementDeviceKey: String? = null,
+    val replacementDeclared: Boolean,
+    val lastQueueObserved: Boolean,
+    val lastReportedPendingAttemptCount: Int,
+    val pendingAttemptIds: List<String>,
+    val offlineEvidenceResolved: Boolean,
+    val safeToRetire: Boolean,
 )
 
 @Serializable
@@ -57,6 +71,20 @@ internal fun verifyV2DeviceReconciliation(
     require(diagnostics.missingDeviceKeys.distinct().size == diagnostics.missingDeviceKeys.size)
     require(diagnostics.unknownReportKeys.distinct().size == diagnostics.unknownReportKeys.size)
     require(diagnostics.staleDeviceKeys.distinct().size == diagnostics.staleDeviceKeys.size)
+    require(diagnostics.terminalDevices.map { it.deviceKey }.distinct().size ==
+        diagnostics.terminalDevices.size)
+    require(diagnostics.terminalDevices.all {
+        it.deviceKey.isNotBlank() &&
+            (it.disposition == "lost" || it.disposition == "replaced") &&
+            (if (it.disposition == "lost") it.replacementDeviceKey == null
+                else !it.replacementDeviceKey.isNullOrBlank()) &&
+            !it.offlineEvidenceResolved && !it.safeToRetire &&
+            it.lastReportedPendingAttemptCount == it.pendingAttemptIds.size &&
+            (!it.lastQueueObserved || it.lastReportedPendingAttemptCount >= 0) &&
+            it.pendingAttemptIds.all { id -> id.isNotBlank() }
+    }) {
+        "Terminal lifecycle declarations cannot assert offline evidence closure."
+    }
     require(diagnostics.issues.any {
         it.code == "complete_device_enrollment_cannot_be_inferred"
     }) {
@@ -78,6 +106,7 @@ data class V2ReconciliationReview(
     val unknownReportKeys: List<String>,
     val staleDeviceKeys: List<String>,
     val issueCodes: List<String>,
+    val terminalDevices: List<V2TerminalDeviceEvidence> = emptyList(),
     val safeToCutover: Boolean = false,
 )
 
@@ -123,6 +152,9 @@ internal fun reviewV2Reconciliation(
     }) {
         "Unreceipted evidence must retain its device and attempt identity."
     }
+    require(diagnostics.terminalDevices.all { it.deviceKey in declaredKeys }) {
+        "Terminal lifecycle evidence must refer to a declared device."
+    }
     require(localPending.all { it.programId == diagnostics.programId &&
         it.state == "pending" })
     val device = inventory.devices.find { it.deviceKey == currentDeviceKey }
@@ -140,6 +172,7 @@ internal fun reviewV2Reconciliation(
         unknownReportKeys = diagnostics.unknownReportKeys,
         staleDeviceKeys = diagnostics.staleDeviceKeys,
         issueCodes = diagnostics.issues.map { it.code },
+        terminalDevices = diagnostics.terminalDevices,
         safeToCutover = false,
     )
 }
