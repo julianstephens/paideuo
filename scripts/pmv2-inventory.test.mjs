@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { inspectV2MigrationSnapshot, parseArgs } from "./pmv2-inventory.mjs";
@@ -162,5 +162,64 @@ test("nutrition attribution fails closed when the expected JSON column is missin
     db.exec("CREATE TABLE paideuo_nutrition_planned (id TEXT PRIMARY KEY)");
     db.prepare("INSERT INTO paideuo_nutrition_planned VALUES (?)").run("planned1");
     assert.throws(()=>inspectV2MigrationSnapshot(database,target),/missing fields/);
+  });
+});
+
+test("schema-declared attachment fields match copied storage without emitting private names", () => {
+  fixture(({ db, database }) => {
+    const dir = mkdtempSync(join(tmpdir(), "pmv2-file-references-"));
+    try {
+      db.exec(`
+        CREATE TABLE _collections (id TEXT PRIMARY KEY, name TEXT, fields TEXT);
+        CREATE TABLE paideuo_attachment_test (id TEXT PRIMARY KEY, recording TEXT);
+      `);
+      const collectionId = "aaaaaaaaaaaaaaa", recordId = "bbbbbbbbbbbbbbb";
+      db.prepare("INSERT INTO _collections VALUES (?,?,?)")
+        .run(collectionId, "paideuo_attachment_test",
+          JSON.stringify([{name:"recording",type:"file"}]));
+      db.prepare("INSERT INTO paideuo_attachment_test VALUES (?,?)")
+        .run(recordId, JSON.stringify(["private-heart-rate.csv"]));
+      const storage = join(dir,collectionId,recordId);
+      mkdirSync(storage,{recursive:true});
+      writeFileSync(join(storage,"private-heart-rate.csv"),"samples");
+      const first = inspectV2MigrationSnapshot(database,target,dir);
+      assert.deepEqual(first.attachmentCopy.fileReferences, {
+        declared:1,matched:1,missing:0,unreferencedFiles:0,
+        unresolvedSchemaCount:0,
+      });
+      assert.equal(first.attachmentCopy.attachmentFileFieldsReconciled,true);
+      assert.ok(!JSON.stringify(first).includes("private-heart-rate.csv"));
+      writeFileSync(join(storage,"unexpected.bin"),"orphan");
+      const surplus = inspectV2MigrationSnapshot(database,target,dir);
+      assert.equal(surplus.attachmentCopy.fileReferences.unreferencedFiles,1);
+      assert.equal(surplus.attachmentCopy.attachmentFileFieldsReconciled,false);
+      db.prepare("UPDATE paideuo_attachment_test SET recording=? WHERE id=?")
+        .run(JSON.stringify(["missing.pdf"]),recordId);
+      const missing=inspectV2MigrationSnapshot(database,target,dir);
+      assert.equal(missing.attachmentCopy.fileReferences.missing,1);
+      assert.equal(missing.productionCutoverAllowed,false);
+    } finally {rmSync(dir,{recursive:true,force:true});}
+  });
+});
+
+test("malformed file references fail closed, and absent schema is not claimed verified", () => {
+  fixture(({db,database}) => {
+    const dir=mkdtempSync(join(tmpdir(),"pmv2-no-schema-"));
+    try {
+      const unknown=inspectV2MigrationSnapshot(database,target,dir);
+      assert.equal(unknown.attachmentCopy.attachmentFileFieldsReconciled,false);
+      assert.equal(unknown.attachmentCopy.fileReferences,null);
+      db.exec(`
+        CREATE TABLE _collections (id TEXT PRIMARY KEY,name TEXT,fields TEXT);
+        CREATE TABLE paideuo_attachment_test (id TEXT PRIMARY KEY,recording TEXT);
+      `);
+      db.prepare("INSERT INTO _collections VALUES (?,?,?)")
+        .run("aaaaaaaaaaaaaaa","paideuo_attachment_test",
+          JSON.stringify([{name:"recording",type:"file"}]));
+      db.prepare("INSERT INTO paideuo_attachment_test VALUES (?,?)")
+        .run("bbbbbbbbbbbbbbb", JSON.stringify(["../escape"]));
+      assert.throws(()=>inspectV2MigrationSnapshot(database,target,dir),
+        /Malformed or unsafe/);
+    } finally {rmSync(dir,{recursive:true,force:true});}
   });
 });
