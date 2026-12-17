@@ -19,6 +19,13 @@ const diagnostics=event=>{
     "program = {:programId} && owner = {:owner}",{programId,owner});
   const confirmed=receipts.map(row=>
     row.getString("execution")+":"+row.getString("attempt_id"));
-  return event.json(200,explain(inventory,observed,confirmed));
+  const lifecycle=select(event.app,"paideuo_v2_device_lifecycle",
+    "program = {:programId} && owner = {:owner}",{programId,owner})
+    .map(row=>({
+      deviceKey:row.getString("device_key"),
+      disposition:row.getString("disposition"),
+      replacementDeviceKey:row.getString("replacement_device_key")||null,
+    }));
+  return event.json(200,explain(inventory,observed,confirmed,lifecycle));
 };
 module.exports={diagnostics};
