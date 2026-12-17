@@ -110,3 +110,99 @@ test("credential enrollment refuses replacement and contradictory retry",()=>{
   );
   assert.throws(()=>prove(x.event(x.proof)),error=>error.status===409);
 });
+
+
+test("another declared device cannot reuse an enrolled credential digest",()=>{
+  const x=setup();
+  enroll(x.event(x.enrollment));
+  const second="android:two";
+  x.records.get("paideuo_v2_device_registry").push(new Record(
+    {name:"paideuo_v2_device_registry"},{owner:x.owner,program:x.programId,device_key:second}));
+  assert.throws(()=>enroll(x.event({...x.enrollment,deviceKey:second,operationId:"second"})),
+    error=>error.status===409);
+  // Legacy/corrupt duplicates must not yield a successful proof either.
+  x.records.get("paideuo_v2_device_credentials").push(new Record(
+    {name:"paideuo_v2_device_credentials"},{owner:x.owner,program:x.programId,
+      device_key:second,credential_hash:x.enrollment.credentialHash}));
+  assert.throws(()=>prove(x.event(x.proof)),error=>error.status===409);
+});
+
+const {preview,assertRoster}=require("./program-model-v2-device-roster.cjs");
+const assertion=(x,state=preview(x.event(null)).data)=>({
+  schemaVersion:2,kind:"v2_device_roster_assertion",operationId:"roster:one",
+  rosterHash:state.rosterHash,deviceKeys:state.deviceKeys,assertComplete:true,
+});
+test("explicit exact roster assertion is durable but grants no authority",()=>{
+  const x=setup();
+  const before=preview(x.event(null)).data;
+  assert.deepEqual(before.deviceKeys,[x.deviceKey]);
+  assert.equal(before.currentAssertionCount,0);
+  const input=assertion(x,before);
+  const saved=assertRoster(x.event(input));
+  assert.equal(saved.status,201);
+  assert.equal(saved.data.current,true);
+  assert.equal(saved.data.ownerAssertedComplete,true);
+  assert.equal(saved.data.enrolledDeviceSetVerified,false);
+  assert.equal(saved.data.executionEnabled,false);
+  assert.equal(saved.data.completionEnabled,false);
+  assert.equal(preview(x.event(null)).data.currentAssertionCount,1);
+  assert.equal(assertRoster(x.event(input)).status,200);
+  assert.throws(()=>assertRoster(x.event({...input,rosterHash:"a".repeat(64)})),
+    error=>error.status===409);
+  assert.throws(()=>assertRoster({...x.event(input),auth:{id:"intruder"}}),
+    error=>error.status===404);
+  assert.throws(()=>preview({...x.event(null),auth:{id:"intruder"}}),
+    error=>error.status===404);
+});
+
+test("new declaration and lifecycle evidence invalidate assertion without erasing it",()=>{
+  const x=setup();
+  const input=assertion(x);
+  assertRoster(x.event(input));
+  x.records.get("paideuo_v2_device_registry").push(new Record(
+    {name:"paideuo_v2_device_registry"},{owner:x.owner,program:x.programId,device_key:"android:two"}));
+  const changed=preview(x.event(null)).data;
+  assert.equal(changed.currentAssertionCount,0);
+  assert.equal(changed.historicalAssertionCount,1);
+  assert.equal(assertRoster(x.event(input)).data.current,false);
+  assert.throws(()=>assertRoster(x.event({...input,operationId:"new"})),e=>e.status===409);
+  const next={...assertion(x,changed),operationId:"new"};
+  assertRoster(x.event(next));
+  x.records.get("paideuo_v2_device_lifecycle").push(new Record(
+    {name:"paideuo_v2_device_lifecycle"},{owner:x.owner,program:x.programId,
+      device_key:x.deviceKey,disposition:"lost"}));
+  const after=preview(x.event(null)).data;
+  assert.equal(after.currentAssertionCount,0);
+  assert.deepEqual(after.deviceKeys,[x.deviceKey,"android:two"]);
+  assert.equal(after.historicalAssertionCount,2);
+  assert.throws(()=>assertRoster(x.event({...assertion(x,after),operationId:"third",
+    deviceKeys:["android:two"]})),e=>e.status===409);
+});
+
+test("unknown queue identity, empty roster and incomplete assertions fail closed",()=>{
+  const x=setup();
+  const input=assertion(x);
+  assert.throws(()=>assertRoster(x.event({...input,assertComplete:false})),e=>e.status===400);
+  assert.throws(()=>assertRoster(x.event({...input,deviceKeys:[]})),e=>e.status===400);
+  assert.throws(()=>assertRoster(x.event({...input,deviceKeys:[x.deviceKey,x.deviceKey]})),
+    e=>e.status===400);
+  x.records.get("paideuo_v2_device_sync_reports").push(new Record(
+    {name:"paideuo_v2_device_sync_reports"},{owner:x.owner,program:x.programId,
+      device_key:"android:unknown"}));
+  const state=preview(x.event(null)).data;
+  assert.deepEqual(state.unknownDeviceKeys,["android:unknown"]);
+  assert.throws(()=>assertRoster(x.event(assertion(x,state))),e=>e.status===409);
+  x.records.set("paideuo_v2_device_registry",[]);
+  assert.ok(preview(x.event(null)).data.blockers.includes("no_declared_devices"));
+});
+
+test("credential enrollment changes the roster fingerprint without exposing the digest",()=>{
+  const x=setup();
+  const input=assertion(x);
+  assertRoster(x.event(input));
+  enroll(x.event(x.enrollment));
+  const state=preview(x.event(null)).data;
+  assert.notEqual(state.rosterHash,input.rosterHash);
+  assert.equal(state.currentAssertionCount,0);
+  assert.ok(!JSON.stringify(state).includes(x.enrollment.credentialHash));
+});
