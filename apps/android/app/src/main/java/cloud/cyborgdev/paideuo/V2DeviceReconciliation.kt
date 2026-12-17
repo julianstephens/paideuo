@@ -80,7 +80,7 @@ internal fun verifyV2DeviceReconciliation(
                 else !it.replacementDeviceKey.isNullOrBlank()) &&
             !it.offlineEvidenceResolved && !it.safeToRetire &&
             it.lastReportedPendingAttemptCount == it.pendingAttemptIds.size &&
-            (!it.lastQueueObserved || it.lastReportedPendingAttemptCount >= 0) &&
+            (it.lastQueueObserved || it.lastReportedPendingAttemptCount == 0) &&
             it.pendingAttemptIds.all { id -> id.isNotBlank() }
     }) {
         "Terminal lifecycle declarations cannot assert offline evidence closure."
@@ -154,6 +154,12 @@ internal fun reviewV2Reconciliation(
     }
     require(diagnostics.terminalDevices.all { it.deviceKey in declaredKeys }) {
         "Terminal lifecycle evidence must refer to a declared device."
+    }
+    require(diagnostics.terminalDevices.all {
+        it.disposition != "replaced" ||
+            it.replacementDeclared == (it.replacementDeviceKey in declaredKeys)
+    }) {
+        "Replacement declaration status disagrees with the provisional inventory."
     }
     require(localPending.all { it.programId == diagnostics.programId &&
         it.state == "pending" })
