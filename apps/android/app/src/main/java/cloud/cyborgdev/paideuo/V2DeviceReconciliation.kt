@@ -1,0 +1,118 @@
+package cloud.cyborgdev.paideuo
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Reconciliation diagnostics never authorize V2 execution. They describe
+ * server-observed evidence, not a verified inventory of all installations.
+ */
+@Serializable
+data class V2DeviceReconciliationDiagnostics(
+    val schemaVersion: Int,
+    val kind: String,
+    val programId: String,
+    val publicationHash: String,
+    val declaredDeviceCount: Int,
+    val reportedDeviceCount: Int,
+    val missingDeviceKeys: List<String>,
+    val unknownReportKeys: List<String>,
+    val staleDeviceKeys: List<String>,
+    val pendingAttemptCount: Int,
+    val unreceiptedEvidence: List<V2UnreceiptedEvidence>,
+    val issues: List<V2ReconciliationIssue>,
+    val ready: Boolean,
+    val executionEnabled: Boolean,
+    val completionEnabled: Boolean,
+    val enrolledDeviceSetVerified: Boolean,
+    val offlineSyncAuthority: String,
+)
+
+@Serializable
+data class V2UnreceiptedEvidence(
+    val deviceKey: String,
+    val attemptIdentity: String,
+)
+
+@Serializable
+data class V2ReconciliationIssue(
+    val code: String,
+    val deviceKeys: List<String>? = null,
+    val attemptCount: Int? = null,
+)
+
+internal fun verifyV2DeviceReconciliation(
+    expectedProgramId: String,
+    diagnostics: V2DeviceReconciliationDiagnostics,
+) {
+    require(diagnostics.schemaVersion == 2 &&
+        diagnostics.kind == "v2_device_reconciliation_diagnostics")
+    require(diagnostics.programId == expectedProgramId)
+    require(diagnostics.publicationHash.matches(Regex("^[a-f0-9]{64}$")))
+    require(!diagnostics.ready && !diagnostics.executionEnabled &&
+        !diagnostics.completionEnabled && !diagnostics.enrolledDeviceSetVerified)
+    require(diagnostics.offlineSyncAuthority == "unverified")
+    require(diagnostics.declaredDeviceCount >= 0 &&
+        diagnostics.reportedDeviceCount >= 0 &&
+        diagnostics.pendingAttemptCount >= 0)
+    require(diagnostics.missingDeviceKeys.distinct().size == diagnostics.missingDeviceKeys.size)
+    require(diagnostics.unknownReportKeys.distinct().size == diagnostics.unknownReportKeys.size)
+    require(diagnostics.staleDeviceKeys.distinct().size == diagnostics.staleDeviceKeys.size)
+    require(diagnostics.issues.any {
+        it.code == "complete_device_enrollment_cannot_be_inferred"
+    }) {
+        "Server omitted the mandatory unknown-device enrollment blocker."
+    }
+    require(diagnostics.issues.all { !it.code.isBlank() &&
+        (it.attemptCount == null || it.attemptCount >= 0) })
+}
+
+data class V2ReconciliationReview(
+    val programId: String,
+    val currentDeviceKey: String,
+    val currentDeviceDeclared: Boolean,
+    val currentDeviceHasKnownReport: Boolean,
+    val locallyPendingAttemptIds: List<String>,
+    val serverPendingAttemptCount: Int,
+    val serverUnreceiptedAttemptIds: List<String>,
+    val missingDeviceKeys: List<String>,
+    val unknownReportKeys: List<String>,
+    val staleDeviceKeys: List<String>,
+    val issueCodes: List<String>,
+    val safeToCutover: Boolean = false,
+)
+
+/**
+ * Compares independent local Room evidence to server observations. A local
+ * attempt is never removed based on an empty server list or a receipt seen
+ * on another device; this object is intended for diagnostics only.
+ */
+internal fun reviewV2Reconciliation(
+    diagnostics: V2DeviceReconciliationDiagnostics,
+    inventory: V2ProvisionalDeviceInventory,
+    localPending: List<V2OfflineAttempt>,
+    currentDeviceKey: String,
+): V2ReconciliationReview {
+    verifyV2DeviceReconciliation(diagnostics.programId, diagnostics)
+    verifyV2ProvisionalInventory(diagnostics.programId, inventory)
+    require(currentDeviceKey.isNotBlank())
+    require(diagnostics.declaredDeviceCount == inventory.declaredDeviceCount)
+    require(localPending.all { it.programId == diagnostics.programId &&
+        it.state == "pending" })
+    val device = inventory.devices.find { it.deviceKey == currentDeviceKey }
+    val pending = localPending.map { "${it.executionId}:${it.attemptId}" }.distinct().sorted()
+    return V2ReconciliationReview(
+        programId = diagnostics.programId,
+        currentDeviceKey = currentDeviceKey,
+        currentDeviceDeclared = device != null,
+        currentDeviceHasKnownReport = device?.reported == true,
+        locallyPendingAttemptIds = pending,
+        serverPendingAttemptCount = diagnostics.pendingAttemptCount,
+        serverUnreceiptedAttemptIds = diagnostics.unreceiptedEvidence
+            .map { it.attemptIdentity }.distinct().sorted(),
+        missingDeviceKeys = diagnostics.missingDeviceKeys,
+        unknownReportKeys = diagnostics.unknownReportKeys,
+        staleDeviceKeys = diagnostics.staleDeviceKeys,
+        issueCodes = diagnostics.issues.map { it.code },
+        safeToCutover = false,
+    )
+}
