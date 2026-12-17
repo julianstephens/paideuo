@@ -57,9 +57,13 @@ The report contains only hashes/aggregates, not raw session or food records.
   exercise evidence have not been hashed or inventoried.
 - Android Room offline attempts and other device-only records are not
   included. Every known, lost or replaced installation needs reconciliation.
-- Nutrition program linkage may live inside JSON records; the initial
-  inventory counts all food rows, not their complete semantic attachments.
-- Indirect relations beyond program → schedule → session are not yet mapped.
+- Nutrition planned/consumed data.programId associations and explicit
+  program plan → target relations are now counted and hashed; malformed,
+  unlinked and other-program nutrition rows are reported separately. This
+  does not verify every JSON-embedded relation, recipe, or food reference.
+- Tables with an explicit single-session relation are now joined to the
+  GPP's scheduled-session identities; orphan session references are counted.
+  Relations using other column names or nested JSON remain unclassified.
 - A restored database rehearsal, identity mapping, historical field-level
   parity, result snapshot integrity and V2 shadow conversion are unperformed.
 - Counts alone cannot establish retention of prescription revisions,
@@ -70,3 +74,22 @@ The report contains only hashes/aggregates, not raw session or food records.
 mapping, attachment/offline inventory and source-versus-shadow field-level
 comparison before there can be any cutover decision. No GPP V1 data is
 deleted or rewritten by this utility.
+
+## Indirect evidence coverage (second inventory slice)
+
+The manifest now includes `gppSessionLinkedTables` for any `paideuo_%`
+record type with an explicit `session` field. This includes, when present,
+Google Health recordings and other measurement or result records. The tool
+uses the actual GPP schedule → session IDs and reports missing references
+under `orphanedSessionReferences`; it does not infer membership from dates.
+
+For nutrition, `nutritionProgramAttribution` separates planned and consumed
+entries into **linked to GPP, unlinked, linked to other programs, and
+malformed/invalid** categories, with stable ID and full-record hashes.
+`nutritionPlanTargets` separately traverses the database's explicit
+`program` and `plan` relations and counts orphaned targets. No personal
+food details or recording payloads are emitted into the JSON manifest.
+
+These counts are necessary for parity analysis, not proof of it. File-backed
+attachment inventory, Android Room offline queues, record-level identity
+mapping, and backup restoration remain mandatory independent gates.
