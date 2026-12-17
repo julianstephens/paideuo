@@ -6,6 +6,10 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -63,7 +67,15 @@ class V2DeviceReportTransportTest {
         withDatabase { journal ->
             MockWebServer().use { server ->
                 server.start()
-                val api = createPaideuoApi(server.url("/").toString())
+                // Disable transparent OkHttp POST retries for this test only:
+                // otherwise the next queued mock preflight can be consumed by an
+                // implicit replay before the explicit transport retry begins.
+                val api = Retrofit.Builder()
+                    .baseUrl(server.url("/"))
+                    .client(OkHttpClient.Builder().retryOnConnectionFailure(false).build())
+                    .addConverterFactory(apiJson.asConverterFactory("application/json".toMediaType()))
+                    .build()
+                    .create(PaideuoApi::class.java)
                 var operations = 0
                 val transport = V2DeviceReportTransport(api, journal) {
                     "operation-${++operations}"
