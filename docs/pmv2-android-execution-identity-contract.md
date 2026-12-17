@@ -364,3 +364,18 @@ declare/register devices, submit queue reports or completions, change
 Room state, or authorize V2 execution. Complete enrollment still cannot be
 inferred from a server inventory, and reinstalls with unreconciled previous
 keys remain a separate manual protocol problem.
+
+## Reconciliation consistency hardening
+
+The combined reconciliation endpoint and standalone diagnostics now load the
+device registry, published execution identity, queue reports, lifecycle events,
+and completion receipts inside **one backend read transaction**. Reports with
+duplicate sequence numbers for the same device or duplicate declarations for
+the same device key are errors requiring reconciliation; neither case is
+resolved by arbitrarily preferring a row. This protects the diagnostic
+inventory from misleading completeness claims during concurrent requests or
+legacy data inconsistencies.
+
+These properties still do **not** verify that all installations have been
+enrolled or that every offline attempt has reached the server. All V2
+execution and completion authority flags remain disabled.
