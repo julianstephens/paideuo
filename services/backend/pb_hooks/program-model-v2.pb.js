@@ -139,3 +139,16 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-device-sync-api.cjs").report(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/devices/declared",
+  (event) => require(__hooks+"/program-model-v2-device-registry.cjs").list(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/devices/declare",
+  (event) => require(__hooks+"/program-model-v2-device-registry.cjs").declare(event),
+  $apis.requireAuth("paideuo_users"),
+);
