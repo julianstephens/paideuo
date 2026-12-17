@@ -30,6 +30,13 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Audited V2 draft plan only; never populate the V1 execution schedule cache.
+    @GET("api/paideuo/programs/{programId}/v2/interchange/revision-state")
+    suspend fun v2DraftPlanState(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): JsonObject
+
     // One provisional inventory and reconciliation view from a single read.
     @GET("api/paideuo/programs/{programId}/v2/devices/reconciliation/snapshot")
     suspend fun v2ReconciliationSnapshot(
