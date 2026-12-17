@@ -41,6 +41,9 @@ const enroll=event=>{
   event.app.runInTransaction(tx=>{
     owned(tx,programId,owner,input.deviceKey);
     const credentials=select(tx,"paideuo_v2_device_credentials",programId,owner);
+    if(credentials.some(r=>r.getString("device_key")!==input.deviceKey&&
+      r.getString("credential_hash")===input.credentialHash))
+      throw new ApiError(409,"Credential digest already belongs to another declared device.");
     const op=credentials.find(r=>r.getString("operation_id")===input.operationId);
     if(op){
       if(op.getString("device_key")!==input.deviceKey||
@@ -68,13 +71,17 @@ const prove=event=>{
   let data;
   event.app.runInTransaction(tx=>{
     owned(tx,programId,owner,input.deviceKey);
-    const records=select(tx,"paideuo_v2_device_credentials",programId,owner)
-      .filter(r=>r.getString("device_key")===input.deviceKey);
+    const credentials=select(tx,"paideuo_v2_device_credentials",programId,owner);
+    const records=credentials.filter(r=>r.getString("device_key")===input.deviceKey);
     if(records.length!==1||
       records[0].getString("credential_hash")!==$security.sha256(input.credential))
       throw new ApiError(403,"Installation credential proof was not accepted.");
+    if(credentials.some(r=>r.getString("device_key")!==input.deviceKey&&
+      r.getString("credential_hash")===records[0].getString("credential_hash")))
+      throw new ApiError(409,"Shared credential digest requires reconciliation.");
     data=receipt(programId,input.deviceKey,true,false);
   });
   return event.json(200,data);
 };
 module.exports={enroll,prove};
+
