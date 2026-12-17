@@ -34,13 +34,15 @@ const fileDigest = (path) => {
  * This inventories bytes; it does not prove that every DB file-field is
  * present or that files can be assigned to a particular GPP session.
  */
-export const inspectAttachmentCopy = (directory) => {
+export const inspectAttachmentCopy = (directory, references = null) => {
   const root = resolve(directory);
   const rootStat = lstatSync(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink())
     throw Error("Attachment backup root must be a real directory.");
   const entries = [];
   let totalBytes = 0;
+  let matchedReferences = 0;
+  let unreferencedFiles = 0;
   const traverse = (relative) => {
     const current = relative ? relativeLabel(root, relative) : root;
     const names = readdirSync(current).sort();
@@ -65,7 +67,12 @@ export const inspectAttachmentCopy = (directory) => {
           after.ino !== stats.ino || after.nlink !== 1)
         throw Error("Attachment changed while inventory was running.");
       totalBytes += bytes;
-      entries.push([child.split(sep).join("/"), bytes, contentHash]);
+      const relativePath = child.split(sep).join("/");
+      entries.push([relativePath, bytes, contentHash]);
+      if (references?.available) {
+        if (references.paths.has(relativePath)) matchedReferences++;
+        else unreferencedFiles++;
+      }
     }
   };
   traverse("");
@@ -82,7 +89,17 @@ export const inspectAttachmentCopy = (directory) => {
     totalBytes,
     pathIdentityHash: identities.digest("hex"),
     contentHash: contents.digest("hex"),
-    attachmentFileFieldsReconciled: false,
+    attachmentFileFieldsReconciled: references?.available === true &&
+      references.unresolvedSchemas.length === 0 &&
+      matchedReferences === references.references &&
+      unreferencedFiles === 0,
+    fileReferences: references?.available ? {
+      declared: references.references,
+      matched: matchedReferences,
+      missing: references.references - matchedReferences,
+      unreferencedFiles,
+      unresolvedSchemaCount: references.unresolvedSchemas.length,
+    } : null,
     androidOfflineQueuesInspected: false,
     parityVerified: false,
     productionCutoverAllowed: false,
