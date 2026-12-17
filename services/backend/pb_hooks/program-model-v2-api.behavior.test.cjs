@@ -1142,3 +1142,56 @@ test("V2 MCP rejects invalid program IDs, extra fields and cross-owner reads",()
   assert.throws(()=>v2Mcp.run(makeEvent(app),{ownerId:"other-owner"},
     "get_v2_program_graph",{programId}),error=>error instanceof NotFoundError);
 });
+
+const {audit: auditV2RevisionState}=require("./program-model-v2-revision-export.cjs");
+test("revision-state audit preserves nine-day graph and is never importable",()=>{
+  const {app}=setup();
+  draft(makeEvent(app,undefined,graph(),"audit-source"));
+  const state=auditV2RevisionState(snapshot(app,programId,"owner123456789"),programId);
+  assert.equal(state.schemaVersion,2);
+  assert.equal(state.importable,false);
+  assert.equal(state.revisionCount,1);
+  assert.equal(state.model.cycles[0].durationDays,9);
+  assert.equal(state.model.tracks.length,2);
+  assert.equal(state.executionEnabled,false);
+  assert.match(state.stateHash,/^[a-f0-9]{64}$/);
+});
+test("revision-state audit tracks confirmed moves and rejects divergent rows",()=>{
+  const {app}=setup();
+  draft(makeEvent(app,undefined,graph(),"audit-move"));
+  const [row]=app.tables.get("paideuo_v2_contributions");
+  const key="primary:climb:1";
+  const before="2027-01-06",after="2027-01-08";
+  row.set("original_local_date",before);
+  row.set("planned_local_date",after);
+  const revision=new Record({name:"paideuo_v2_revisions"},{
+    owner:"owner123456789",program:programId,
+    operation_id:"confirmed-move",request_hash:"b".repeat(64),
+    kind:"reschedule",before_state:{
+      recordId:row.id,identity:key,plannedLocalDate:before,state:"draft",
+    },after_state:{
+      changes:[{identity:key,before:{plannedLocalDate:before},
+        after:{plannedLocalDate:after}}],
+      after:{recordId:row.id,identity:key,plannedLocalDate:after,state:"draft"},
+    },
+  });
+  app.save(revision);
+  const source=snapshot(app,programId,"owner123456789");
+  const state=auditV2RevisionState(source,programId);
+  assert.equal(state.revisionCount,2);
+  assert.equal(state.receipts[0].afterLocalDate,after);
+  assert.equal(state.model.contributions[0].plannedLocalDate,after);
+  row.set("planned_local_date","2027-01-09");
+  assert.throws(()=>auditV2RevisionState(
+    snapshot(app,programId,"owner123456789"),programId),error=>error.status===409);
+});
+test("revision-state audit refuses unsupported history and non-draft evidence",()=>{
+  const {app}=setup();
+  draft(makeEvent(app,undefined,graph(),"audit-block"));
+  const source=snapshot(app,programId,"owner123456789");
+  source.revisions.push({...source.revisions[0],kind:"publication"});
+  assert.throws(()=>auditV2RevisionState(source,programId),error=>error.status===409);
+  source.revisions.pop();
+  source.contributions[0].state="published";
+  assert.throws(()=>auditV2RevisionState(source,programId),error=>error.status===409);
+});
