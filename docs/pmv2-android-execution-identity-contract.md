@@ -408,3 +408,48 @@ Android does not automatically enroll at login or after detecting a new
 installation: the caller must explicitly declare the installation and invoke
 the credential transport. A lost/corrupt credential cannot silently regenerate
 under the same identity; explicit reconciliation is required.
+
+## Explicit roster assertions (non-authorizing)
+
+The owner can inspect a program-scoped roster using
+`GET /api/paideuo/programs/{programId}/v2/devices/roster/preview`.
+The response includes the declared identities (including terminal devices),
+unknown identities, blockers and an opaque roster fingerprint. It never
+returns credential digests. The preview is a single transaction covering
+the owner/program declarations, queue reports, credential enrollment,
+lifecycle and published identities.
+
+To explicitly assert that this is the complete device set known to the
+owner, submit:
+
+```json
+{
+  "schemaVersion": 2,
+  "kind": "v2_device_roster_assertion",
+  "operationId": "roster:review-1",
+  "rosterHash": "<fingerprint from preview>",
+  "deviceKeys": ["android:one"],
+  "assertComplete": true
+}
+```
+
+POST to `/api/paideuo/programs/{programId}/v2/devices/roster/assert`.
+The backend requires the exact nonempty declared set and current fingerprint.
+Unknown observed identities and ambiguous credential records block a new
+assertion. Retries with identical canonical input return the original receipt;
+contradictory retries fail. A changed fingerprint makes previous assertions
+historical, not current; no assertion or device evidence is silently removed.
+Lost/replaced devices remain in the asserted set until a separate evidence
+reconciliation protocol can resolve their outstanding records.
+
+Credentials cannot be enrolled for two different keys with the same digest
+within an owner/program scope; any existing ambiguous digest blocks proof.
+This is a consistency check, not hardware attestation. A copied credential
+under the same key is still indistinguishable from the original.
+
+A current assertion records an account owner's explicit statement; it
+does **not** independently verify completeness, credential possession,
+device hardware, offline evidence, or cross-program enrollment. No assertion
+can enable execution or completion, and no production data is changed.
+The next slice must address Android installation inventory and lifecycle
+reconciliation; this endpoint is not yet wired into a client UI.
