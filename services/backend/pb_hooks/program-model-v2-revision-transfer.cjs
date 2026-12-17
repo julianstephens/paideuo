@@ -106,41 +106,45 @@ const validate=(document,targetId)=>{
 };
 const exportTransfer=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  own(event.app,programId,owner);
-  // Reuse the existing export's publication/staging refusal, not only the
-  // graph audit; omission of executable evidence would be dangerous.
-  require(__hooks+"/program-model-v2-revision-export.cjs")
-    .read({...event,json:(_status,data)=>data});
-  for(const table of ["paideuo_v2_availability",
-    "paideuo_v2_composition_bindings","paideuo_v2_compositions"]){
-    if(rows(event.app,table,programId,owner).length)
-      throw new ApiError(409,"V2 availability or composition state requires separate interchange.");
-  }
-  const anchors=rows(event.app,"paideuo_v2_schedule_anchors",programId,owner);
-  if(anchors.length>1)
-    throw new ApiError(409,"Multiple V2 schedule anchors require reconciliation.");
-  const anchor=anchors.length?{
-    startLocalDate:anchors[0].getString("start_local_date"),
-    endLocalDate:anchors[0].getString("end_local_date"),
-    timezone:anchors[0].getString("timezone"),
-  }:null;
-  const source=v2.snapshot(event.app,programId,owner);
-  const initialModel=source.revisions[0]?.after_state?.sourceModel;
-  if(!initialModel||initialModel.programKey!==programId)
-    throw new ApiError(409,"Initial V2 revision source model is missing.");
-  try{validateModelGraph(initialModel);}
-  catch{throw new ApiError(409,"Invalid initial V2 revision source model.");}
-  const current=audit(source,programId);
-  const finalPlacements=placements(current.model);
-  const receipts=current.receipts;
-  validateAnchor(anchor,initialModel);
-  if(receipts.length&&!anchor)
-    throw new ApiError(409,"Confirmed moves require an authoritative schedule anchor.");
-  const manifest=portable(programId,initialModel,anchor,receipts,finalPlacements);
-  return event.json(200,{
-    schemaVersion:2,kind:"v2_program_revision_transfer",
-    ...manifest,transferHash:digest(manifest),
+  let result;
+  // The source graph, anchor, receipts and exclusions must be observed
+  // together; separate reads could silently export incompatible revisions.
+  event.app.runInTransaction(tx=>{
+    own(tx,programId,owner);
+    require(__hooks+"/program-model-v2-revision-export.cjs")
+      .read({...event,app:tx,json:(_status,data)=>data});
+    for(const table of ["paideuo_v2_availability",
+      "paideuo_v2_composition_bindings","paideuo_v2_compositions"]){
+      if(rows(tx,table,programId,owner).length)
+        throw new ApiError(409,"V2 availability or composition state requires separate interchange.");
+    }
+    const anchors=rows(tx,"paideuo_v2_schedule_anchors",programId,owner);
+    if(anchors.length>1)
+      throw new ApiError(409,"Multiple V2 schedule anchors require reconciliation.");
+    const anchor=anchors.length?{
+      startLocalDate:anchors[0].getString("start_local_date"),
+      endLocalDate:anchors[0].getString("end_local_date"),
+      timezone:anchors[0].getString("timezone"),
+    }:null;
+    const source=v2.snapshot(tx,programId,owner);
+    const initialModel=source.revisions[0]?.after_state?.sourceModel;
+    if(!initialModel||initialModel.programKey!==programId)
+      throw new ApiError(409,"Initial V2 revision source model is missing.");
+    try{validateModelGraph(initialModel);}
+    catch{throw new ApiError(409,"Invalid initial V2 revision source model.");}
+    const current=audit(source,programId);
+    const finalPlacements=placements(current.model);
+    const receipts=current.receipts;
+    validateAnchor(anchor,initialModel);
+    if(receipts.length&&!anchor)
+      throw new ApiError(409,"Confirmed moves require an authoritative schedule anchor.");
+    const manifest=portable(programId,initialModel,anchor,receipts,finalPlacements);
+    result={
+      schemaVersion:2,kind:"v2_program_revision_transfer",
+      ...manifest,transferHash:digest(manifest),
+    };
   });
+  return event.json(200,result);
 };
 const importTransfer=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
