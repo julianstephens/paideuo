@@ -1373,6 +1373,31 @@ test(
       },ownerToken);
       assert.ok([403,404].includes(directDeviceWrite.status),
         "Clients cannot bypass device declaration validation");
+      const reconciliation=await http("GET",deviceUrl+"/reconciliation",
+        undefined,ownerToken);
+      assert.equal(reconciliation.status,200,JSON.stringify(reconciliation.data));
+      assert.equal(reconciliation.data.schemaVersion,2);
+      assert.equal(reconciliation.data.kind,"v2_device_reconciliation_diagnostics");
+      assert.equal(reconciliation.data.ready,false);
+      assert.equal(reconciliation.data.executionEnabled,false);
+      assert.equal(reconciliation.data.completionEnabled,false);
+      assert.equal(reconciliation.data.enrolledDeviceSetVerified,false);
+      assert.equal(reconciliation.data.offlineSyncAuthority,"unverified");
+      assert.equal(reconciliation.data.declaredDeviceCount,2);
+      assert.equal(reconciliation.data.reportedDeviceCount,2);
+      assert.deepEqual(reconciliation.data.missingDeviceKeys,[]);
+      assert.deepEqual(reconciliation.data.unknownReportKeys,[]);
+      assert.equal(reconciliation.data.pendingAttemptCount,1);
+      assert.deepEqual(reconciliation.data.unreceiptedEvidence,[{
+        deviceKey:"android-install-1",attemptIdentity:pendingId,
+      }]);
+      assert.ok(reconciliation.data.issues.some(x=>
+        x.code==="complete_device_enrollment_cannot_be_inferred"));
+      assert.equal((await http("GET",deviceUrl+"/reconciliation",
+        undefined,otherToken)).status,404);
+      assert.equal((await http("GET",endpoint+"/devices/reconciliation",
+        undefined,ownerToken)).status,409,
+        "Existing V1 schedules must block V2 diagnostic inventory");
       const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
       assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
