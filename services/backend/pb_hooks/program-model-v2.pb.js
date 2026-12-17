@@ -225,3 +225,17 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-device-credentials.cjs").prove(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/devices/roster/preview",
+  (event) => require(__hooks+"/program-model-v2-device-roster.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/devices/roster/assert",
+  (event) => require(__hooks+"/program-model-v2-device-roster.cjs").assertRoster(event),
+  $apis.requireAuth("paideuo_users"),
+);
