@@ -1041,3 +1041,59 @@ test("confirmation does not mutate historical sessions, hosted contributions or 
   assert.equal(original.get("status"), "completed");
   assert.equal(app.tables.get("paideuo_v2_revisions").length, 1);
 });
+
+const {exportDraft,importDraft,normalize}=require(
+  "./program-model-v2-interchange.cjs");
+test("nine-day multi-track V2 model round-trips without weekly flattening",()=>{
+  const {app}=setup();
+  const model=graph();
+  assert.equal(draft(makeEvent(app,undefined,model,"draft-interchange")).status,201);
+  const exported=exportDraft(makeEvent(app));
+  assert.equal(exported.status,200);
+  assert.equal(exported.data.schemaVersion,2);
+  assert.deepEqual(exported.data.model,model);
+  assert.equal(exported.data.model.cycles[0].durationDays,9);
+  assert.equal(exported.data.model.tracks.length,2);
+  const destination="importtarget1234";
+  const program=new Record({name:"paideuo_programs"},{
+    owner:"owner123456789",status:"active",
+  });
+  program.id=destination;app.save(program);
+  const targetEvent={
+    ...makeEvent(app),
+    request:{pathValue:()=>destination},
+    requestInfo:()=>({body:{
+      operationId:"import-v2-first",document:exported.data,
+    }}),
+  };
+  assert.equal(importDraft(targetEvent).status,201);
+  assert.equal(importDraft(targetEvent).status,200);
+  const imported=read(targetEvent).data;
+  assert.equal(imported.cycles[0].duration_days,9);
+  assert.equal(imported.tracks.length,2);
+  assert.equal(imported.contributions.length,1);
+  assert.equal(imported.relative_days.find(d=>d.day_index===3).protected_rest,true);
+});
+test("interchange rejects content tampering, unknown fields and invalid source graph",()=>{
+  const {app}=setup();
+  draft(makeEvent(app,undefined,graph(),"draft-interchange-hash"));
+  const document=exportDraft(makeEvent(app)).data;
+  const changed=JSON.parse(JSON.stringify(document));
+  changed.model.cycles[0].durationDays=7;
+  assert.throws(()=>normalize(changed,"destination"),/hash/i);
+  const unknown={...document,unknown:true};
+  assert.throws(()=>normalize(unknown,"destination"),/envelope/i);
+  const wrong={...document,sourceProgramKey:"other"};
+  assert.throws(()=>normalize(wrong,"destination"),/envelope/i);
+});
+test("interchange export fails closed after draft revisions or foreign owner",()=>{
+  const {app}=setup();
+  draft(makeEvent(app,undefined,graph(),"draft-interchange-revision"));
+  const revision=new Record({name:"paideuo_v2_revisions"},{
+    owner:"owner123456789",program:programId,kind:"structure_edit",
+  });
+  app.save(revision);
+  assert.throws(()=>exportDraft(makeEvent(app)),error=>error.status===409);
+  assert.throws(()=>exportDraft(makeEvent(app,"other-owner")),
+    error=>error instanceof NotFoundError);
+});

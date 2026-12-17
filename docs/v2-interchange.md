@@ -1,0 +1,63 @@
+# V2 program graph interchange (initial drafts)
+
+The V2 interchange API is **separate** from the legacy V1 import protocol.
+It transfers a source **program graph**, not executable workouts, completed
+sessions, execution receipts, health history, or device enrollment evidence.
+
+## Export
+
+`GET /api/paideuo/programs/{programId}/v2/interchange`
+
+Requires an authenticated owner of the program. Returns:
+
+```json
+{
+  "schemaVersion": 2,
+  "kind": "v2_program_interchange",
+  "sourceProgramKey": "<source-program-id>",
+  "model": { "modelVersion": 2, "programKey": "<source-program-id>", "cycles": [], "tracks": [] },
+  "modelHash": "<sha256-of-canonical-source-model>"
+}
+```
+
+The model field is the original canonical V2 graph, including cycle lengths,
+relative days, independent tracks and recurrence, and contribution snapshots.
+The example above illustrates the envelope, not a complete importable graph.
+
+Exports deliberately fail with HTTP 409 when the source has more than one V2
+revision, is missing the original source model, or fails graph validation.
+This prevents presenting a stale original draft as a current revised program.
+
+## Import into a different program
+
+`POST /api/paideuo/programs/{targetProgramId}/v2/interchange/import`
+
+```json
+{
+  "operationId": "stable-unique-operation-id",
+  "document": { "schemaVersion": 2, "kind": "v2_program_interchange", "sourceProgramKey": "<source-program-id>", "model": {}, "modelHash": "<sha256>" }
+}
+```
+
+Supply the **complete** document returned by export. The target program must
+already exist and belong to the authenticated user. Its source model key is
+remapped to the target program ID; cycle, instance, track, rule, and prescription
+identities inside the graph are preserved. Import validates both the unchanged
+source model hash and the remapped V2 graph. The standard V2 initial-draft
+transaction enforces ownership, idempotent operation IDs, and refusal to overwrite
+an existing V2 draft. Identical operation retries are safe; changing payload
+under the same ID is a conflict.
+
+## Explicit exclusions
+
+- No automatic rescheduling or publishing.
+- No flattening of nine-day or other nonweekly cycles into V1 weeks.
+- No import/export of revision histories beyond the original draft, or later
+  availability and composition authoring state.
+- No transfer of historical completion/health data, publication identities,
+  offline attempts, or device credentials.
+- No V2 execution or completion authority.
+
+Later revision-aware interchange must reconstruct the authoritative current
+graph and independently reconcile each typed adjunct and evidence record before
+lifting these restrictions.
