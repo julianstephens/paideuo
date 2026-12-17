@@ -29,6 +29,10 @@ export const expectedAttachmentReferences = (db, tables, fieldsOf) => {
     return { available: false, paths: new Set(), references: 0,
       unresolvedSchemas: ["_collections_absent"] };
   }
+  // PocketBase system collections may own files, too; inspect the full namespace.
+  const availableTables = new Set(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+  ).all().map(row => row.name));
   const paths = new Set();
   const unresolvedSchemas = [];
   let references = 0;
@@ -44,7 +48,7 @@ export const expectedAttachmentReferences = (db, tables, fieldsOf) => {
     if (!Array.isArray(fields)) throw Error("Invalid PocketBase field schema.");
     const fileFields = fields.filter(f => f && f.type === "file");
     if (!fileFields.length) continue;
-    if (!tables.includes(collection.name)) {
+    if (!availableTables.has(collection.name)) {
       unresolvedSchemas.push("missing_collection_table");
       continue;
     }
