@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { inspectGppRelations } from "./pmv2-inventory-relations.mjs";
 import { inspectAttachmentCopy } from "./pmv2-attachment-inventory.mjs";
+import { expectedAttachmentReferences } from "./pmv2-attachment-references.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const identifier = (name) => '"' + name.replaceAll('"', '""') + '"';
@@ -122,8 +123,10 @@ export const inspectV2MigrationSnapshot = (dbFile, programId, attachmentDirector
     const relations = inspectGppRelations({
       db, tables, fieldsOf, programId, evidence,
     });
+    const expectedAttachments = attachmentDirectory ?
+      expectedAttachmentReferences(db, tables, fieldsOf) : null;
     const attachmentCopy = attachmentDirectory ?
-      inspectAttachmentCopy(attachmentDirectory) : null;
+      inspectAttachmentCopy(attachmentDirectory, expectedAttachments) : null;
     const manifest = {
       schemaVersion: 1,
       kind: "pmv2_migration_snapshot_inventory",
@@ -139,7 +142,9 @@ export const inspectV2MigrationSnapshot = (dbFile, programId, attachmentDirector
       },
       excludedEvidence: [
         ...(attachmentCopy ? [
-          "attachment_db_file_field_reconciliation_not_verified",
+          ...(attachmentCopy.attachmentFileFieldsReconciled ? [] : [
+            "attachment_db_file_field_reconciliation_not_verified",
+          ]),
         ] : ["attachment_file_bytes_not_scanned"]),
         "android_offline_queues_not_inspected",
         "non_session_indirect_relations_not_fully_mapped",
