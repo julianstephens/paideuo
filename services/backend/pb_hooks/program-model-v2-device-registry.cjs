@@ -67,9 +67,9 @@ const declare=event=>{
   });
   return event.json(status,receipt);
 };
-const list=event=>{
-  const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  const {declarations,reports}=context(event.app,programId,owner);
+// Share the same projection between standalone reads and the combined
+// reconciliation response so counts and device identities cannot drift.
+const projectInventory=(programId,declarations,reports)=>{
   const latest=new Map();
   for(const row of reports){
     const deviceKey=row.getString("device_key");
@@ -89,13 +89,18 @@ const list=event=>{
   }).sort((a,b)=>a.deviceKey.localeCompare(b.deviceKey));
   const declared=new Set(devices.map(x=>x.deviceKey));
   const unknownReportKeys=[...latest.keys()].filter(x=>!declared.has(x)).sort();
-  return event.json(200,{
+  return {
     schemaVersion:2,kind:"v2_provisional_device_inventory",programId,
     declaredDeviceCount:devices.length,
     unreportedDeclaredDeviceCount:devices.filter(x=>!x.reported).length,
     unknownReportKeys,devices,ready:false,
     enrolledDeviceSetVerified:false,executionEnabled:false,
     completionEnabled:false,offlineSyncAuthority:"unverified",
-  });
+  };
 };
-module.exports={declare,list,context};
+const list=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  const {declarations,reports}=context(event.app,programId,owner);
+  return event.json(200,projectInventory(programId,declarations,reports));
+};
+module.exports={declare,list,context,projectInventory};
