@@ -328,3 +328,22 @@ The transport is not invoked by app startup, the current workout UI,
 Health Connect or V1 `WorkoutSync`. A new installation declaration remains
 an informational observation. Production V2 completion and execution
 remain blocked.
+
+## Read-only device reconciliation diagnostics
+
+The authenticated `GET .../v2/devices/reconciliation` endpoint compares
+declared installation keys, the latest reported queue state for each device,
+the current published-workout inventory fingerprint, and durable V2 result
+receipts. It surfaces declared devices that have never reported, queue reports
+from undeclared keys, stale publication fingerprints, outstanding
+execution-qualified attempt IDs, and attempts without durable server results.
+It does not mutate records or clear conflicts.
+
+A completed result receipt does not itself prove that the device has removed
+the attempt from its local pending queue; that requires a later, correctly
+sequenced observation from the same installation. Likewise, the absence of
+any listed conflict cannot prove that all offline or reinstalled devices have
+been discovered. The response **always** includes the unsatisfied global
+enrollment condition and returns `ready:false`, `executionEnabled:false`,
+`completionEnabled:false`, `enrolledDeviceSetVerified:false`, and
+`offlineSyncAuthority:"unverified"`. No new activation route is introduced.
