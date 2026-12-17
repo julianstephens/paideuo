@@ -67,10 +67,12 @@ class V2ReconciliationConsistencyTest {
         }
     }
 
-    @Test fun staleDeviceRequiresKnownReportedDeclaration() {
+    @Test fun staleDeviceRequiresServerReportIncludingUnknownDevices() {
         assertThrows(IllegalArgumentException::class.java) {
             review(diagnostics(stale = listOf(otherKey)))
         }
+        assertFalse(review(diagnostics(stale = listOf(otherKey),
+            unknown = listOf(otherKey), reportedCount = 2)).safeToCutover)
         assertThrows(IllegalArgumentException::class.java) {
             review(diagnostics(stale = listOf(deviceKey), reportedCount = 0),
                 inventory(reported = false))
