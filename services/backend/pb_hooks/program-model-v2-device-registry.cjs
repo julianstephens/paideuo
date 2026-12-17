@@ -77,6 +77,9 @@ const projectInventory=(programId,declarations,reports)=>{
     if(!current||row.getInt("sequence")>current.getInt("sequence"))
       latest.set(deviceKey,row);
   }
+  const declaredKeys=declarations.map(row=>row.getString("device_key"));
+  if(new Set(declaredKeys).size!==declaredKeys.length)
+    throw new ApiError(409,"Duplicate device declarations require reconciliation.");
   const devices=declarations.map(row=>{
     const observed=latest.get(row.getString("device_key"));
     return {
