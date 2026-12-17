@@ -1,0 +1,72 @@
+# GPP V2 migration: read-only inventory preflight
+
+**Issue:** [#139](https://github.com/julianstephens/paideuo/issues/139)  
+**Status:** Baseline tooling only — no conversion, parity certification or production cutover.
+
+The one-time GPP migration requires an inventory of the **actual database at
+cutover time**, not the 2026-12-14 application observation (7 blocks, 15 weeks,
+229 dated sessions, 38 planned and 132 consumed GPP-linked food entries).
+These earlier counts are context and are **not** hardcoded acceptance values.
+
+## Read-only snapshot procedure
+
+1. Create and separately preserve a consistent backup of PocketBase
+   `data.db`, its associated attachments and any WAL state. Stop PocketBase
+   for the copy or use a supported SQLite/PocketBase backup mechanism;
+   copying only a live `data.db` while it is actively writing is **not**
+   a consistent snapshot.
+2. Verify the backup can open in a disposable environment. Never run a V2
+   schema migration against the only backup or the production database.
+3. On a copied, self-contained SQLite database, run from the repository root:
+
+   ```sh
+   node scripts/pmv2-inventory.mjs \
+     --snapshot /secure/backup-copy/data.db \
+     --program hy3s0l4xzxla4u4 > /secure/backup-copy/gpp-inventory.json
+   ```
+
+   The script opens SQLite with `readOnly: true`, reads the complete
+   `paideuo_%` table inventory in a single read transaction and prints
+   only aggregate record counts and SHA-256 row/identity hashes. It never
+   writes to the PocketBase database or mutates training evidence.
+
+4. Store this JSON privately with the backup. A manifest hash ties the
+   report to the observed table contents, but **does not prove** backup
+   consistency, authenticity, or completeness. Repeat the inventory after
+   any source changes; the report has no timestamp and is deterministic
+   for unchanged data.
+
+## What the first baseline covers
+
+- Counts and deterministic field-content and record-ID hashes for every
+  existing `paideuo_%` table, including current V1 and V2 records.
+- Counts/hashes for tables with an explicit `program` relation.
+- All sessions belonging to the GPP via the actual schedule relation,
+  with status counts for completed, planned, and skipped sessions.
+- Orphaned scheduled sessions and duplicate schedule/source-prescription
+  identity anomalies, including records **not** attributable to the GPP.
+
+A whole-database scan is intentional. Application-wide retirement could
+affect pre-GPP or unrelated sessions and unlinked food entries; these
+cannot be discarded merely because they are outside the active program.
+The report contains only hashes/aggregates, not raw session or food records.
+
+## Known blockers; never treat this as a passing migration report
+
+- Attachment bytes, heart-rate source files and any file-backed medical/
+  exercise evidence have not been hashed or inventoried.
+- Android Room offline attempts and other device-only records are not
+  included. Every known, lost or replaced installation needs reconciliation.
+- Nutrition program linkage may live inside JSON records; the initial
+  inventory counts all food rows, not their complete semantic attachments.
+- Indirect relations beyond program → schedule → session are not yet mapped.
+- A restored database rehearsal, identity mapping, historical field-level
+  parity, result snapshot integrity and V2 shadow conversion are unperformed.
+- Counts alone cannot establish retention of prescription revisions,
+  component sets, measurements or heart-rate samples.
+
+**Every output explicitly contains `parityVerified: false` and
+`productionCutoverAllowed: false`.** The next PRs must add provenance
+mapping, attachment/offline inventory and source-versus-shadow field-level
+comparison before there can be any cutover decision. No GPP V1 data is
+deleted or rewritten by this utility.
