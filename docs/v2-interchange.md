@@ -120,3 +120,18 @@ device registrations, offline pending attempts, and execution authority.
 Interchange does **not** imply that the imported plan is ready to publish
 or execute. Both programs still require independent validation for their
 respective scheduling and offline-device evidence.
+
+## Android V2 planning consumer
+
+Android `V2DraftPlanReader` now performs a read-only GET of the audited
+`v2_program_revision_state` representation. It exposes arbitrary-length
+cycles, independent track identities, protected relative rest days, and the
+**current persisted** contribution placement dates to a V2 planning review.
+
+This reader does not update `ScheduleDatabase`, the V1 calendar/session
+cache, workout execution state, or local offline attempt journals. It checks
+the expected program identity and that the server envelope explicitly denies
+importability, V2 execution, and completion. It is a consumer-side foundation,
+**not yet a navigable Train or Plan screen**. Published programs remain
+excluded by the draft-only revision-state endpoint, and a later consumer
+must use the distinct V2 published-execution contract.
