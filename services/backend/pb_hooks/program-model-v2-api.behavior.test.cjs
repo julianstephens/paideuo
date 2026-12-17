@@ -1298,3 +1298,10 @@ test("revision transfer refuses to export unmodeled availability and composition
   }));
   assert.throws(()=>exportTransfer(makeEvent(app)),error=>error.status===409);
 });
+
+test("V2 revision state returns not found for legacy programs with no V2 draft",()=>{
+  const {app}=setup();
+  const {read:readRevisionState}=require("./program-model-v2-revision-export.cjs");
+  assert.throws(()=>readRevisionState(makeEvent(app)),
+    error=>error instanceof NotFoundError);
+});
