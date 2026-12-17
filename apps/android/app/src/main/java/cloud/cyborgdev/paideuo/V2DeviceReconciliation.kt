@@ -29,6 +29,34 @@ data class V2DeviceReconciliationDiagnostics(
 )
 
 @Serializable
+data class V2ReconciliationSnapshot(
+    val schemaVersion: Int,
+    val kind: String,
+    val programId: String,
+    val inventory: V2ProvisionalDeviceInventory,
+    val diagnostics: V2DeviceReconciliationDiagnostics,
+    val ready: Boolean,
+    val executionEnabled: Boolean,
+    val completionEnabled: Boolean,
+    val enrolledDeviceSetVerified: Boolean,
+    val offlineSyncAuthority: String,
+)
+
+internal fun verifyV2ReconciliationSnapshot(
+    programId: String,
+    snapshot: V2ReconciliationSnapshot,
+) {
+    require(snapshot.schemaVersion == 2 &&
+        snapshot.kind == "v2_device_reconciliation_snapshot")
+    require(snapshot.programId == programId)
+    require(!snapshot.ready && !snapshot.executionEnabled &&
+        !snapshot.completionEnabled && !snapshot.enrolledDeviceSetVerified)
+    require(snapshot.offlineSyncAuthority == "unverified")
+    verifyV2DeviceReconciliation(programId, snapshot.diagnostics)
+    verifyV2ProvisionalInventory(programId, snapshot.inventory)
+}
+
+@Serializable
 data class V2UnreceiptedEvidence(
     val deviceKey: String,
     val attemptIdentity: String,

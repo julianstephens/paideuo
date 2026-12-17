@@ -30,6 +30,13 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // One provisional inventory and reconciliation view from a single read.
+    @GET("api/paideuo/programs/{programId}/v2/devices/reconciliation/snapshot")
+    suspend fun v2ReconciliationSnapshot(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2ReconciliationSnapshot
+
     // Reconciliation diagnostics cannot prove complete enrollment or enable V2.
     @GET("api/paideuo/programs/{programId}/v2/devices/reconciliation")
     suspend fun v2DeviceReconciliation(

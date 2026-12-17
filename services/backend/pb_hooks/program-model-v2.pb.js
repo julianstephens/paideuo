@@ -172,3 +172,10 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-device-lifecycle.cjs").declare(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/devices/reconciliation/snapshot",
+  (event) => require(__hooks+"/program-model-v2-device-reconciliation-api.cjs").snapshot(event),
+  $apis.requireAuth("paideuo_users"),
+);
