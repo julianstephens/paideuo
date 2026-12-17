@@ -1,0 +1,161 @@
+package cloud.cyborgdev.paideuo
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class V2DeviceReportTransportTest {
+    private val account = ExecutionAccount("https://paideuo.example", "owner-a")
+    private val programId = "program-1"
+    private val publishedHash = "a".repeat(64)
+
+    private fun preflight(hash: String = publishedHash, program: String = programId) =
+        MockResponse().setResponseCode(200).setBody("""
+        {
+          "schemaVersion":2,"kind":"v2_device_cutover_preflight",
+          "programId":"$program","publicationHash":"$hash",
+          "reportedDeviceCount":0,"devices":[],"ready":false,
+          "executionEnabled":false,"completionEnabled":false,
+          "offlineSyncAuthority":"unverified","enrolledDeviceSetVerified":false
+        }
+        """.trimIndent()).addHeader("Content-Type","application/json")
+
+    private fun receipt(
+        operation: String, sequence: Int, queueHash: String = v2QueueHash(emptyList()),
+        receiptId: String = "server-receipt-$sequence",
+    ) = MockResponse().setResponseCode(201).setBody("""
+        {
+          "schemaVersion":2,"kind":"v2_device_queue_receipt",
+          "programId":"$programId","deviceKey":"device-1","sequence":$sequence,
+          "operationId":"$operation","publicationHash":"$publishedHash",
+          "queueHash":"$queueHash","pendingCount":0,
+          "receiptId":"$receiptId","replayed":false,
+          "ready":false,"offlineSyncAuthority":"unverified"
+        }
+        """.trimIndent()).addHeader("Content-Type","application/json")
+
+    private suspend fun withDatabase(block: suspend (V2OfflineRepository) -> Unit) {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            ScheduleDatabase::class.java,
+        ).build()
+        try { block(V2OfflineRepository(db)) } finally { db.close() }
+    }
+
+    @Test
+    fun retriesExactStoredPostAfterNetworkDisconnectAndThenAdvancesSequence() = runBlocking {
+        withDatabase { journal ->
+            MockWebServer().use { server ->
+                server.start()
+                // Disable transparent OkHttp POST retries for this test only:
+                // otherwise the next queued mock preflight can be consumed by an
+                // implicit replay before the explicit transport retry begins.
+                val api = Retrofit.Builder()
+                    .baseUrl(server.url("/"))
+                    .client(OkHttpClient.Builder().retryOnConnectionFailure(false).build())
+                    .addConverterFactory(apiJson.asConverterFactory("application/json".toMediaType()))
+                    .build()
+                    .create(PaideuoApi::class.java)
+                var operations = 0
+                val transport = V2DeviceReportTransport(api, journal) {
+                    "operation-${++operations}"
+                }
+                server.enqueue(preflight())
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                val failure = runCatching {
+                    transport.report(account, programId, "device-1", "token")
+                }.exceptionOrNull()
+                assertNotNull(failure)
+                val firstGet = server.takeRequest(5,TimeUnit.SECONDS)
+                assertEquals("GET",firstGet?.method)
+                val firstPost = server.takeRequest(5,TimeUnit.SECONDS)
+                assertEquals("POST",firstPost?.method)
+                val firstBody = firstPost!!.body.readUtf8()
+                assertTrue(firstBody.contains("operation-1"))
+                assertTrue(firstBody.contains("\"sequence\":1"))
+                server.enqueue(preflight())
+                server.enqueue(receipt("operation-1",1))
+                val accepted = transport.report(account,programId,"device-1","token")
+                assertEquals("operation-1",accepted.operationId)
+                assertEquals(1,accepted.sequence)
+                server.takeRequest(5,TimeUnit.SECONDS) // Preflight
+                val secondPost = server.takeRequest(5,TimeUnit.SECONDS)
+                assertEquals(firstBody,secondPost?.body?.readUtf8())
+                server.enqueue(preflight())
+                server.enqueue(receipt("operation-3",2))
+                val next = transport.report(account,programId,"device-1","token")
+                assertEquals(2,next.sequence)
+                assertEquals("operation-3",next.operationId)
+                assertFalse(next.ready)
+                assertEquals("unverified",next.offlineSyncAuthority)
+            }
+        }
+    }
+
+    @Test
+    fun mismatchedServerReceiptDoesNotAdvanceLocalReport() = runBlocking {
+        withDatabase { journal ->
+            MockWebServer().use { server ->
+                server.start()
+                val transport = V2DeviceReportTransport(
+                    createPaideuoApi(server.url("/").toString()), journal,
+                ) { "operation-a" }
+                server.enqueue(preflight())
+                server.enqueue(receipt("foreign-operation",1))
+                assertTrue(runCatching {
+                    transport.report(account,programId,"device-1","token")
+                }.isFailure)
+                server.takeRequest(5,TimeUnit.SECONDS)
+                server.takeRequest(5,TimeUnit.SECONDS)
+                server.enqueue(preflight())
+                server.enqueue(receipt("operation-a",1))
+                assertEquals(1,transport.report(account,programId,"device-1","token").sequence)
+            }
+        }
+    }
+
+    @Test
+    fun changedPublicationDoesNotEraseInFlightQueueReport() = runBlocking {
+        withDatabase { journal ->
+            MockWebServer().use { server ->
+                server.start()
+                val transport = V2DeviceReportTransport(
+                    createPaideuoApi(server.url("/").toString()), journal,
+                ) { UUID.randomUUID().toString() }
+                server.enqueue(preflight())
+                server.enqueue(MockResponse().setResponseCode(503))
+                assertTrue(runCatching {
+                    transport.report(account,programId,"device-1","token")
+                }.isFailure)
+                server.takeRequest(5,TimeUnit.SECONDS)
+                server.takeRequest(5,TimeUnit.SECONDS)
+                server.enqueue(preflight(hash="b".repeat(64)))
+                assertTrue(runCatching {
+                    transport.report(account,programId,"device-1","token")
+                }.isFailure)
+                // No second POST: reconcile the original report explicitly.
+                assertEquals(3,server.requestCount)
+            }
+        }
+    }
+}

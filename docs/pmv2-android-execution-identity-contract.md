@@ -256,3 +256,27 @@ no Android screen/worker or Retrofit mutation calls these methods, and device
 observations remain insufficient to prove enrollment or authorize cutover.
 Full migration and network-interruption testing is still required before
 activation.
+
+## Explicit Android device-report transport
+
+Android now has a dedicated `V2DeviceReportTransport` which makes an
+authenticated, read-only cutover preflight request followed by an authenticated
+`POST .../v2/device-sync/observations`. The cutover preflight is validated
+as permanently non-executable. It supplies the current server publication
+fingerprint; Android builds its report from the separate V2 Room journal and
+persists that report **before** making the network request.
+
+A connection failure, HTTP conflict, malformed server response or mismatched
+receipt does not advance the local sequence or delete any attempt. A retry
+reuses the same durable operation ID, sequence, publication hash and queue
+contents even if the underlying local queue has changed. If a previously
+unacknowledged report refers to a now-stale publication, the transport refuses
+to overwrite it: manual reconciliation and an explicit protocol will be
+required before further report submission.
+
+The transport is currently **explicit and unconnected**: there is no
+background worker, automatic report scheduling, execution activation, or V2
+completion upload. It does not call `WorkoutSync` or modify V1 schedules,
+Health Connect recordings or completion evidence. Even a successfully
+acknowledged empty report is **not** proof that all devices are enrolled or
+that offline V2 execution may begin.
