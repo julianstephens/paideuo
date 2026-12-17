@@ -523,4 +523,4 @@ const preview = (event) => {
 };
 
 // oxlint-disable-next-line import/no-commonjs
-module.exports = { read, draft, preview, snapshot, assessPreview };
+module.exports = { read, draft, preview, snapshot, assessPreview, createDraft };
