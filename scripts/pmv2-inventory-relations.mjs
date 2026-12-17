@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto";
-
 const quote = (x) => '"' + x.replaceAll('"', '""') + '"';
-const sha = () => createHash("sha256");
 
 /**
  * Evidence associations only. This is NOT a general relation crawler:
