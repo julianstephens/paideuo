@@ -13,6 +13,9 @@ const tools=[
   contract("get_v2_program_graph",
     "Read the canonical V2 model graph for an owned program. Does not flatten cycles or tracks into V1 weeks.",
     {programId:id},["programId"],true),
+  contract("export_v2_program_revision_state",
+    "Read an audited current V2 draft graph plus confirmed revision evidence; intentionally not importable or executable.",
+    {programId:id},["programId"],true),
   contract("export_v2_program_draft",
     "Export an unchanged initial V2 draft as a versioned, hashed graph. Revised drafts and published programs are not exportable.",
     {programId:id},["programId"],true),
@@ -22,7 +25,7 @@ const tools=[
       document:{type:"object",additionalProperties:true}},
     ["programId","operationId","document"],false),
 ];
-const readOnly=new Set(["get_v2_program_graph","export_v2_program_draft"]);
+const readOnly=new Set(["get_v2_program_graph","export_v2_program_draft","export_v2_program_revision_state"]);
 const names=new Set(tools.map(t=>t.name));
 const validId=value=>typeof value==="string"&&/^[A-Za-z0-9]{15}$/.test(value);
 const validOperation=value=>typeof value==="string"&&
@@ -46,6 +49,8 @@ const run=(event,principal,name,args)=>{
     }}),
     json:(status,value)=>({status,value}),
   };
+  if(name==="export_v2_program_revision_state")
+    return require(__hooks+"/program-model-v2-revision-export.cjs").read(request);
   if(name==="get_v2_program_graph")
     return require(__hooks+"/program-model-v2.cjs").read(request);
   const interchange=require(__hooks+"/program-model-v2-interchange.cjs");
