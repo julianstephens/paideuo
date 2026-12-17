@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { inspectGppRelations } from "./pmv2-inventory-relations.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const identifier = (name) => '"' + name.replaceAll('"', '""') + '"';
@@ -117,6 +118,9 @@ export const inspectV2MigrationSnapshot = (dbFile, programId) => {
          HAVING COUNT(*) > 1
        )`,
     ).get().count;
+    const relations = inspectGppRelations({
+      db, tables, fieldsOf, programId, evidence,
+    });
     const manifest = {
       schemaVersion: 1,
       kind: "pmv2_migration_snapshot_inventory",
@@ -124,6 +128,7 @@ export const inspectV2MigrationSnapshot = (dbFile, programId) => {
       databaseTables: inventory,
       directlyProgramLinkedTables: programLinked,
       gppScheduledSessions: gppSessions,
+      ...relations,
       structuralAnomalies: {
         orphanedScheduleSessions: Number(orphanedScheduleSessions),
         duplicateScheduleSources: Number(duplicateScheduleSources),
@@ -131,8 +136,7 @@ export const inspectV2MigrationSnapshot = (dbFile, programId) => {
       excludedEvidence: [
         "attachment_file_bytes_not_scanned",
         "android_offline_queues_not_inspected",
-        "nutrition_json_program_linkage_not_verified",
-        "other_indirect_program_relations_not_mapped",
+        "non_session_indirect_relations_not_fully_mapped",
         "backup_restore_not_rehearsed",
         "v1_v2_identity_and_field_parity_not_verified",
       ],
