@@ -212,3 +212,16 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-revision-transfer.cjs").importTransfer(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/devices/credentials/enroll",
+  (event) => require(__hooks+"/program-model-v2-device-credentials.cjs").enroll(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/devices/credentials/prove",
+  (event) => require(__hooks+"/program-model-v2-device-credentials.cjs").prove(event),
+  $apis.requireAuth("paideuo_users"),
+);
