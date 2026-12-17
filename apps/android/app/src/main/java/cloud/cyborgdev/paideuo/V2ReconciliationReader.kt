@@ -16,11 +16,11 @@ internal class V2ReconciliationReader(
     ): V2ReconciliationReview {
         require(programId.isNotBlank())
         val deviceKey = identity.deviceKey()
-        val diagnostics = api.v2DeviceReconciliation(token, programId)
-        verifyV2DeviceReconciliation(programId, diagnostics)
-        val inventory = api.v2DeclaredDevices(token, programId)
-        verifyV2ProvisionalInventory(programId, inventory)
+        val snapshot = api.v2ReconciliationSnapshot(token, programId)
+        verifyV2ReconciliationSnapshot(programId, snapshot)
         val pending = journal.pending(account, programId)
-        return reviewV2Reconciliation(diagnostics, inventory, pending, deviceKey)
+        return reviewV2Reconciliation(
+            snapshot.diagnostics, snapshot.inventory, pending, deviceKey,
+        )
     }
 }
