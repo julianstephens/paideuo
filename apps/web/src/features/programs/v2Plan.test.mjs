@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { inspectV2PlanState } from "./v2Plan.ts";
+
+const sample = () => ({
+  schemaVersion: 2, kind: "v2_program_revision_state",
+  programId: "program-1", importable: false,
+  executionEnabled: false, completionEnabled: false,
+  offlineSyncAuthority: "unverified",
+  revisionCount: 2, receipts: [{ operationId: "move-one" }],
+  stateHash: "a".repeat(64),
+  model: {
+    modelVersion: 2, programKey: "program-1",
+    cycles: [{ key: "nine-day", kind: "micro", durationDays: 9, position: 1 }],
+    tracks: [{ key: "climb" }, { key: "strength" }],
+    relativeDays: [
+      { cycleKey: "nine-day", dayIndex: 3, kind: "rest", protectedRest: true },
+      { cycleKey: "nine-day", dayIndex: 6, kind: "training", protectedRest: false },
+    ],
+    contributions: [
+      { trackKey: "climb", ruleKey: "hard", ordinal: 1,
+        plannedLocalDate: "2027-01-08",
+        prescriptionSnapshot: { title: "Bouldering" } },
+      { trackKey: "strength", ruleKey: "squat", ordinal: 1,
+        plannedLocalDate: "2027-01-09",
+        prescriptionSnapshot: { title: "Strength" } },
+    ],
+  },
+});
+
+test("web V2 plan preserves nonweekly cycles, protected rest, independent tracks and moves", () => {
+  const result = inspectV2PlanState(sample(), "program-1");
+  assert.deepEqual(result.cycles.map(c => c.durationDays), [9]);
+  assert.deepEqual(result.tracks, ["climb", "strength"]);
+  assert.deepEqual(result.protectedDays, [{ cycleKey: "nine-day", dayIndex: 3 }]);
+  assert.equal(result.contributions[0].plannedLocalDate, "2027-01-08");
+  assert.equal(result.contributions[0].title, "Bouldering");
+  assert.equal(result.revisionCount, 2);
+  assert.equal(result.executable, false);
+});
+
+test("web V2 plan rejects forged authority, foreign identity and incomplete receipts", () => {
+  assert.throws(() => inspectV2PlanState(
+    { ...sample(), executionEnabled: true }, "program-1"), /authority/);
+  assert.throws(() => inspectV2PlanState(sample(), "foreign"), /authority/);
+  assert.throws(() => inspectV2PlanState(
+    { ...sample(), receipts: [] }, "program-1"), /revision/);
+  assert.throws(() => inspectV2PlanState(
+    { ...sample(), model: { ...sample().model, contributions: [
+      { ...sample().model.contributions[0], plannedLocalDate: "2027-02-30" },
+    ] } }, "program-1"), /civil date/);
+});
+
+test("web V2 plan rejects duplicate contributions and protected days outside cycle", () => {
+  const source = sample();
+  assert.throws(() => inspectV2PlanState({
+    ...source, model: {
+      ...source.model, contributions: [
+        source.model.contributions[0], source.model.contributions[0],
+      ],
+    },
+  }, "program-1"), /Duplicate V2 contribution/);
+  assert.throws(() => inspectV2PlanState({
+    ...source, model: {
+      ...source.model, relativeDays: [
+        { cycleKey: "nine-day", dayIndex: 10, kind: "rest", protectedRest: true },
+      ],
+    },
+  }, "program-1"), /Protected rest day/);
+});
