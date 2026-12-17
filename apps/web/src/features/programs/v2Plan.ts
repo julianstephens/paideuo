@@ -1,0 +1,125 @@
+import { apiRequest } from "../../lib/api/request";
+
+export type V2PlanCycle = {
+  key: string;
+  kind: string;
+  durationDays: number;
+  position?: number;
+  parentKey?: string;
+};
+
+export type V2PlanContribution = {
+  identity: string;
+  trackKey: string;
+  plannedLocalDate: string | null;
+  title: string;
+};
+
+export type V2PlanRead = {
+  programId: string;
+  revisionCount: number;
+  stateHash: string;
+  cycles: V2PlanCycle[];
+  tracks: string[];
+  protectedDays: { cycleKey: string; dayIndex: number }[];
+  contributions: V2PlanContribution[];
+  executable: false;
+};
+
+const object = (value: unknown): Record<string, unknown> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Malformed V2 planning response.");
+  }
+  return value as Record<string, unknown>;
+};
+const items = (value: unknown) => {
+  if (!Array.isArray(value)) throw new Error("Missing V2 planning collection.");
+  return value.map(object);
+};
+const string = (value: unknown) => {
+  if (typeof value !== "string" || !value) throw new Error("Invalid V2 planning field.");
+  return value;
+};
+const integer = (value: unknown) => {
+  if (!Number.isSafeInteger(value)) throw new Error("Invalid V2 planning integer.");
+  return value as number;
+};
+const date = (value: unknown) => {
+  if (value == null || value === "") return null;
+  const result = string(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) ||
+      !Number.isFinite(Date.parse(result + "T00:00:00Z")) ||
+      new Date(result + "T00:00:00Z").toISOString().slice(0, 10) !== result) {
+    throw new Error("Invalid V2 planned civil date.");
+  }
+  return result;
+};
+
+/** Only authoring data. This must never feed the V1 calendar execution cache. */
+export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRead => {
+  const data = object(value);
+  if (data.schemaVersion !== 2 || data.kind !== "v2_program_revision_state" ||
+      data.programId !== programId || data.importable !== false ||
+      data.executionEnabled !== false || data.completionEnabled !== false ||
+      data.offlineSyncAuthority !== "unverified") {
+    throw new Error("V2 planning response has unverified identity or authority.");
+  }
+  const stateHash = string(data.stateHash);
+  if (!/^[a-f0-9]{64}$/.test(stateHash)) throw new Error("Invalid V2 state hash.");
+  const revisionCount = integer(data.revisionCount);
+  if (revisionCount < 1 || items(data.receipts).length !== revisionCount - 1) {
+    throw new Error("Incomplete V2 revision history.");
+  }
+  const model = object(data.model);
+  if (model.modelVersion !== 2 || model.programKey !== programId) {
+    throw new Error("V2 source graph belongs to a different program.");
+  }
+  const cycles = items(model.cycles).map((cycle) => {
+    const durationDays = integer(cycle.durationDays);
+    if (durationDays < 1) throw new Error("Invalid V2 cycle length.");
+    return {
+      key: string(cycle.key), kind: string(cycle.kind), durationDays,
+      ...(cycle.position == null ? {} : { position: integer(cycle.position) }),
+      ...(cycle.parentKey == null ? {} : { parentKey: string(cycle.parentKey) }),
+    };
+  });
+  const cycleKeys = new Set(cycles.map((c) => c.key));
+  if (cycles.length !== cycleKeys.size) throw new Error("Duplicate V2 cycle.");
+  const tracks = items(model.tracks).map((t) => string(t.key));
+  if (tracks.length !== new Set(tracks).size) throw new Error("Duplicate V2 track.");
+  const protectedDays = items(model.relativeDays).filter((d) => d.protectedRest === true).map((d) => {
+    const cycleKey = string(d.cycleKey);
+    const dayIndex = integer(d.dayIndex);
+    const cycle = cycles.find((c) => c.key === cycleKey);
+    if (!cycle || dayIndex < 1 || dayIndex > cycle.durationDays || d.kind !== "rest") {
+      throw new Error("Protected rest day references an invalid cycle.");
+    }
+    return { cycleKey, dayIndex };
+  });
+  const contributions = items(model.contributions).map((c) => {
+    const trackKey = string(c.trackKey);
+    if (!tracks.includes(trackKey)) throw new Error("Contribution references an unknown track.");
+    const identity = `${trackKey}:${string(c.ruleKey)}:${integer(c.ordinal)}`;
+    const snapshot = c.prescriptionSnapshot == null ? {} : object(c.prescriptionSnapshot);
+    return {
+      identity, trackKey, plannedLocalDate: date(c.plannedLocalDate),
+      title: typeof snapshot.title === "string" ? snapshot.title : string(c.ruleKey),
+    };
+  });
+  if (contributions.length !== new Set(contributions.map((c) => c.identity)).size) {
+    throw new Error("Duplicate V2 contribution.");
+  }
+  return {
+    programId, revisionCount, stateHash, cycles, tracks, protectedDays,
+    contributions, executable: false,
+  };
+};
+
+export const getV2PlanState = async (programId: string, signal?: AbortSignal) =>
+  inspectV2PlanState(
+    await apiRequest<unknown>(
+      `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/interchange/revision-state`,
+      "GET", undefined, signal,
+    ),
+    programId,
+  );
