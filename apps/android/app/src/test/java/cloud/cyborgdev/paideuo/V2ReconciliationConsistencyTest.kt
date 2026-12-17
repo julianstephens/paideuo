@@ -10,11 +10,14 @@ class V2ReconciliationConsistencyTest {
     private val deviceKey = "android:11111111-1111-4111-8111-111111111111"
     private val otherKey = "android:22222222-2222-4222-8222-222222222222"
 
-    private fun inventory(reported: Boolean = true) = V2ProvisionalDeviceInventory(
+    private fun inventory(
+        reported: Boolean = true,
+        unknown: List<String> = emptyList(),
+    ) = V2ProvisionalDeviceInventory(
         schemaVersion = 2, kind = "v2_provisional_device_inventory",
         programId = "p", declaredDeviceCount = 1,
         unreportedDeclaredDeviceCount = if (reported) 0 else 1,
-        unknownReportKeys = emptyList(),
+        unknownReportKeys = unknown,
         devices = listOf(V2DeclaredDevice(deviceKey, "Phone", "declaration", reported,
             if (reported) 1 else null, false, false)),
         ready = false, enrolledDeviceSetVerified = false,
@@ -72,10 +75,17 @@ class V2ReconciliationConsistencyTest {
             review(diagnostics(stale = listOf(otherKey)))
         }
         assertFalse(review(diagnostics(stale = listOf(otherKey),
-            unknown = listOf(otherKey), reportedCount = 2)).safeToCutover)
+            unknown = listOf(otherKey), reportedCount = 2),
+            inventory(unknown = listOf(otherKey))).safeToCutover)
         assertThrows(IllegalArgumentException::class.java) {
             review(diagnostics(stale = listOf(deviceKey), reportedCount = 0),
                 inventory(reported = false))
+        }
+    }
+
+    @Test fun unknownReportsMustAgreeAcrossSnapshots() {
+        assertThrows(IllegalArgumentException::class.java) {
+            review(diagnostics(unknown = listOf(otherKey)))
         }
     }
 
