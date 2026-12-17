@@ -51,6 +51,28 @@ data class V2OfflineQueueReport(
 
 @Dao
 interface V2OfflineDao {
+    @Query("SELECT * FROM V2OfflineAttempt WHERE origin = :origin AND ownerId = :owner ORDER BY programId, executionId, attemptId")
+    suspend fun accountAttempts(origin: String, owner: String): List<V2OfflineAttempt>
+
+    @Query("SELECT * FROM V2OfflineQueueReport WHERE origin = :origin AND ownerId = :owner ORDER BY programId, deviceKey, sequence")
+    suspend fun accountReports(origin: String, owner: String): List<V2OfflineQueueReport>
+
+    @Query("SELECT * FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner ORDER BY id")
+    suspend fun accountLegacyWorkouts(origin: String, owner: String): List<WorkoutExecution>
+
+    @Query("""
+        SELECT COUNT(*) FROM PendingMeasurement JOIN WorkoutExecution
+        ON WorkoutExecution.id = PendingMeasurement.executionId
+        WHERE origin = :origin AND ownerId = :owner AND PendingMeasurement.pending = 1
+    """)
+    suspend fun pendingLegacyMeasurements(origin: String, owner: String): Int
+
+    @Query("SELECT COUNT(*) FROM PendingNutritionWrite WHERE origin = :origin AND ownerId = :owner AND acknowledged = 0")
+    suspend fun pendingNutritionWrites(origin: String, owner: String): Int
+
+    @Query("SELECT COUNT(*) FROM PendingLogWrite WHERE origin = :origin AND ownerId = :owner")
+    suspend fun retainedLogWrites(origin: String, owner: String): Int
+
     @Query("""
         SELECT * FROM V2OfflineAttempt
         WHERE origin = :origin AND ownerId = :owner AND programId = :program
@@ -230,3 +252,4 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
         dao.update(saved.copy(receiptId = receipt.receiptId))
     }
 }
+
