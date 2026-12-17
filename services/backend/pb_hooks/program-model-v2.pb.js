@@ -199,3 +199,16 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-revision-export.cjs").read(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer",
+  (event) => require(__hooks+"/program-model-v2-revision-transfer.cjs").exportTransfer(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer",
+  (event) => require(__hooks+"/program-model-v2-revision-transfer.cjs").importTransfer(event),
+  $apis.requireAuth("paideuo_users"),
+);

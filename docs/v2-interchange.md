@@ -85,3 +85,38 @@ silently dropping that evidence. It never enables execution or completion.
 **Do not** change the original `v2_program_interchange` import schema to
 accept revision-state exports. A subsequent revision-aware import needs its
 own replay and provenance-preservation design.
+
+## Transfer an audited draft with confirmed moves
+
+Two separate REST endpoints support a **portable** transfer document:
+
+- `GET /api/paideuo/programs/{programId}/v2/interchange/revision-transfer`
+- `POST /api/paideuo/programs/{targetProgramId}/v2/interchange/revision-transfer`
+
+Equivalent MCP operations are `export_v2_program_revision_transfer`
+(`programs:read`) and `import_v2_program_revision_transfer`
+(`programs:write`).
+
+The export is `kind: "v2_program_revision_transfer"` and contains the
+initial authored graph, server-owned date anchor (if present), confirmed
+rescheduling receipts, final placement manifest, and a canonical
+`transferHash`. Unlike the read-only `v2_program_revision_state` view, it
+contains no source database record IDs. Import accepts
+`{ "operationId": "<stable-id>", "document": <complete-export> }`.
+
+Import creates the target draft graph and schedule anchor with new database
+identities. Each rescheduling amendment is replayed in order in a single
+transaction. New revision receipt IDs and operation IDs are generated for
+the target while the original operation ID and request hash are retained as
+source provenance, **not** as permission to replay the source command.
+Target revision receipt chains and final placements remain inspectable.
+Operation-ID retries return the original target receipt; an existing draft,
+calendar schedule, or published execution inventory blocks import.
+
+This format deliberately excludes programs with availability overrides or
+explicit composition bindings; the server rejects export rather than losing
+that state. It also excludes all published/staged sessions, historic results,
+device registrations, offline pending attempts, and execution authority.
+Interchange does **not** imply that the imported plan is ready to publish
+or execute. Both programs still require independent validation for their
+respective scheduling and offline-device evidence.

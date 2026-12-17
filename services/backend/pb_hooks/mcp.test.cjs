@@ -191,6 +191,8 @@ test("MCP advertises ingestion and direct program editing tools", () => {
     "get_v2_program_graph",
     "export_v2_program_draft",
     "export_v2_program_revision_state",
+    "export_v2_program_revision_transfer",
+    "import_v2_program_revision_transfer",
     "import_v2_program_draft",
     "create_draft",
     "preview_import",
