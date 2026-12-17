@@ -94,6 +94,7 @@ source.require = (id) => {
   if (id === path.join(__hooks, "service-credentials.cjs")) return credentials;
   if (id === path.join(__hooks, "imports.js")) return imports;
   if (id === path.join(__hooks, "mcp-program-edits.cjs")) return require(id);
+  if (id === path.join(__hooks, "mcp-v2-program.cjs")) return require(id);
   if (id === path.join(__hooks, "calendar-dates.js")) {
     return {
       parse: (dateStr) => {
@@ -187,6 +188,9 @@ test("MCP advertises ingestion and direct program editing tools", () => {
   for (const name of [
     "list_programs",
     "get_program",
+    "get_v2_program_graph",
+    "export_v2_program_draft",
+    "import_v2_program_draft",
     "create_draft",
     "preview_import",
     "commit_import",
@@ -363,4 +367,28 @@ test("get_workout resolves program-scheduled sessions by schedule ownership", ()
   assert.equal(fetched.sessionRpe, 8);
   assert.equal(fetched.completionNotes, "Strong session.");
   assert.equal(fetched.completion.actualDurationMin, 74);
+});
+
+test("V2 MCP declares separate graph and interchange operations, not V1 week edits",()=>{
+  const get=tools.find(t=>t.name==="get_v2_program_graph");
+  const exportTool=tools.find(t=>t.name==="export_v2_program_draft");
+  const importTool=tools.find(t=>t.name==="import_v2_program_draft");
+  assert.equal(get.annotations.readOnlyHint,true);
+  assert.equal(exportTool.annotations.readOnlyHint,true);
+  assert.equal(importTool.annotations.readOnlyHint,false);
+  assert.equal(importTool.inputSchema.additionalProperties,false);
+  assert.deepEqual(importTool.inputSchema.required,
+    ["programId","operationId","document"]);
+  const principal=credentials.servicePrincipalFromEvent();
+  assert.throws(()=>callTool(event({}),principal,"import_v2_program_draft",{
+    programId:"aaaaaaaaaaaaaaa",operationId:"one",document:{},
+  }),/Missing required scope: programs:write/);
+  const scoped={...principal,oauthScopes:new Set(["programs:read"])};
+  assert.throws(()=>callTool(event({}),scoped,"import_v2_program_draft",{
+    programId:"aaaaaaaaaaaaaaa",operationId:"one",document:{},
+  }),/Missing required scope: programs:write/);
+  const writeOnly={...principal,scopes:new Set(["programs:write"])};
+  assert.throws(()=>callTool(event({}),writeOnly,"get_v2_program_graph",{
+    programId:"aaaaaaaaaaaaaaa",
+  }),/Missing required scope: programs:read/);
 });
