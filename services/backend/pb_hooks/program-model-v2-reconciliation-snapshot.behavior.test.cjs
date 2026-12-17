@@ -36,6 +36,7 @@ const setup=()=>{
     ["paideuo_v2_device_lifecycle",[]],
   ]);
   const app={
+    runInTransaction:fn=>fn(app),
     findRecordsByFilter:(name,_filter,_sort,_limit,_offset,params={})=>
       (tables.get(name)||[]).filter(r=>
         (!params.programId||
@@ -86,4 +87,34 @@ test("foreign user cannot read another owner's V2 reconciliation snapshot",()=>{
   const {event}=setup();
   event.auth.id="intruder";
   assert.throws(()=>snapshot(event),error=>error.status===404);
+});
+
+test("the combined reconciliation read uses one transaction",()=>{
+  const {event}=setup();
+  let transactions=0;
+  event.app.runInTransaction=fn=>{
+    transactions++;
+    return fn(event.app);
+  };
+  snapshot(event);
+  assert.equal(transactions,1);
+});
+test("duplicate device declarations fail closed rather than hide ambiguous inventory",()=>{
+  const {tables,event,owner,programId}=setup();
+  tables.get("paideuo_v2_device_registry").push(row("duplicate",{
+    owner,program:programId,device_key:"android:one",
+  }));
+  assert.throws(()=>snapshot(event),error=>error.status===409);
+});
+test("duplicate report sequences fail closed, including empty queues",()=>{
+  const {tables,event,owner,programId}=setup();
+  const pending=[];
+  for(const id of ["one","two"])
+    tables.get("paideuo_v2_device_sync_reports").push(row(id,{
+      owner,program:programId,device_key:"android:one",sequence:1,
+      pending_attempt_ids:pending,pending_count:0,
+      queue_hash:global.$security.sha256(serialize(pending)),
+      publication_hash:"a".repeat(64),
+    }));
+  assert.throws(()=>snapshot(event),error=>error.status===409);
 });

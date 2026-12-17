@@ -25,9 +25,19 @@ const build=(event)=>{
     }));
   return {inventory,diagnostics:explain(inventory,observed,confirmed,lifecycle)};
 };
-const diagnostics=event=>event.json(200,build(event).diagnostics);
+// A reconciliation response must represent one coherent transaction. Separate
+// reads can otherwise pair a declaration from one state with a report or
+// server receipt from another, incorrectly hiding an unknown/offline device.
+const consistent=event=>{
+  let result;
+  event.app.runInTransaction(tx=>{
+    result=build({...event,app:tx});
+  });
+  return result;
+};
+const diagnostics=event=>event.json(200,consistent(event).diagnostics);
 const snapshot=event=>{
-  const {inventory,diagnostics}=build(event);
+  const {inventory,diagnostics}=consistent(event);
   return event.json(200,{
     schemaVersion:2,kind:"v2_device_reconciliation_snapshot",
     programId:inventory.programId,inventory,diagnostics,
