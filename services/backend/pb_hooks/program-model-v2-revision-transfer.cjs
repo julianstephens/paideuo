@@ -33,7 +33,7 @@ const validateAnchor=(anchor,model)=>{
     typeof anchor.timezone!=="string"||
     anchor.timezone!==model.timezone||
     !(anchor.timezone==="UTC"||
-      /^[A-Za-z_]+(?:\\/[A-Za-z0-9_+-]+)+$/.test(anchor.timezone)))
+      new RegExp("^[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+$").test(anchor.timezone)))
     throw new BadRequestError("Invalid V2 revision transfer anchor.");
   const days=Math.floor((Date.parse(anchor.endLocalDate+"T00:00:00Z")-
     Date.parse(anchor.startLocalDate+"T00:00:00Z"))/86400000)+1;
@@ -109,7 +109,7 @@ const exportTransfer=event=>{
   own(event.app,programId,owner);
   // Reuse the existing export's publication/staging refusal, not only the
   // graph audit; omission of executable evidence would be dangerous.
-  const exported=require(__hooks+"/program-model-v2-revision-export.cjs")
+  require(__hooks+"/program-model-v2-revision-export.cjs")
     .read({...event,json:(_status,data)=>data});
   for(const table of ["paideuo_v2_availability",
     "paideuo_v2_composition_bindings","paideuo_v2_compositions"]){
