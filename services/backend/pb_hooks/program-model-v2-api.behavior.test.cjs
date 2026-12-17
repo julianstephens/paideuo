@@ -53,7 +53,7 @@ global.Record = class Record {
   }
 };
 
-const { read, draft, preview } = require("./program-model-v2.cjs");
+const { read, draft, preview, snapshot } = require("./program-model-v2.cjs");
 const { create: createAnchor, read: readAnchor } = require("./program-model-v2-anchor.cjs");
 const { readOnlyPreview } = require("./program-model-v2-revision-api.cjs");
 const { confirmDraft } = require("./program-model-v2-revision-confirm.cjs");
