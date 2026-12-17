@@ -22,7 +22,8 @@ These earlier counts are context and are **not** hardcoded acceptance values.
    ```sh
    node scripts/pmv2-inventory.mjs \
      --snapshot /secure/backup-copy/data.db \
-     --program hy3s0l4xzxla4u4 > /secure/backup-copy/gpp-inventory.json
+     --program hy3s0l4xzxla4u4 \\
+     --attachments /secure/backup-copy/storage > /secure/backup-copy/gpp-inventory.json
    ```
 
    The script opens SQLite with `readOnly: true`, reads the complete
@@ -93,3 +94,30 @@ food details or recording payloads are emitted into the JSON manifest.
 These counts are necessary for parity analysis, not proof of it. File-backed
 attachment inventory, Android Room offline queues, record-level identity
 mapping, and backup restoration remain mandatory independent gates.
+
+
+## Attachment backup manifest (third inventory slice)
+
+Pass `--attachments` with a **copied** PocketBase `pb_data/storage`
+directory to inventory file bytes alongside the SQLite snapshot. The scanner
+reads files in fixed-size chunks and computes deterministic SHA-256 hashes of
+file contents and relative path identities. It emits **only** aggregate file
+count, total byte size and combined digests; names, paths, raw contents and
+per-record attachment details are not exported. Empty storage is reported
+explicitly rather than silently treated as missing.
+
+The scanner rejects symbolic links, hard links and unsupported filesystem
+entries instead of following potentially unsafe paths. It also rejects
+files whose size, modification time or inode changes during scanning. These
+checks mitigate but cannot prove absence of concurrent writes; obtain a
+consistent backup before running the tool.
+
+When `--attachments` is omitted, the manifest sets
+`attachmentCopy: null` and explicitly retains
+`attachment_file_bytes_not_scanned`. When present it still sets
+`attachmentFileFieldsReconciled: false` and identifies the unresolved
+database-file-field reconciliation gate. This first byte-level inventory
+cannot establish that every file referenced in PocketBase's schema exists,
+that there are no unreferenced uploads, or that any particular recording
+belongs to the GPP. Those comparisons and Android offline journals remain
+separate tasks. No files are altered.

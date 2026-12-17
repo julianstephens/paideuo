@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { inspectGppRelations } from "./pmv2-inventory-relations.mjs";
+import { inspectAttachmentCopy } from "./pmv2-attachment-inventory.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const identifier = (name) => '"' + name.replaceAll('"', '""') + '"';
@@ -65,7 +66,7 @@ const evidence = (rows) => {
  * It deliberately does NOT claim that attachment files, offline Android
  * journals or completed-result provenance have been verified.
  */
-export const inspectV2MigrationSnapshot = (dbFile, programId) => {
+export const inspectV2MigrationSnapshot = (dbFile, programId, attachmentDirectory) => {
   assertIdentifier(programId);
   const db = new DatabaseSync(resolve(dbFile), { readOnly: true });
   try {
@@ -121,6 +122,8 @@ export const inspectV2MigrationSnapshot = (dbFile, programId) => {
     const relations = inspectGppRelations({
       db, tables, fieldsOf, programId, evidence,
     });
+    const attachmentCopy = attachmentDirectory ?
+      inspectAttachmentCopy(attachmentDirectory) : null;
     const manifest = {
       schemaVersion: 1,
       kind: "pmv2_migration_snapshot_inventory",
@@ -129,12 +132,15 @@ export const inspectV2MigrationSnapshot = (dbFile, programId) => {
       directlyProgramLinkedTables: programLinked,
       gppScheduledSessions: gppSessions,
       ...relations,
+      attachmentCopy,
       structuralAnomalies: {
         orphanedScheduleSessions: Number(orphanedScheduleSessions),
         duplicateScheduleSources: Number(duplicateScheduleSources),
       },
       excludedEvidence: [
-        "attachment_file_bytes_not_scanned",
+        ...(attachmentCopy ? [
+          "attachment_db_file_field_reconciliation_not_verified",
+        ] : ["attachment_file_bytes_not_scanned"]),
         "android_offline_queues_not_inspected",
         "non_session_indirect_relations_not_fully_mapped",
         "backup_restore_not_rehearsed",
@@ -154,10 +160,10 @@ export const parseArgs = (args) => {
   const options = {};
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
-    if (!["--snapshot", "--program"].includes(flag) || !args[i + 1] ||
+    if (!["--snapshot", "--program", "--attachments"].includes(flag) || !args[i + 1] ||
         options[flag] !== undefined) {
       throw Error(
-        "Usage: node scripts/pmv2-inventory.mjs --snapshot <copy-of-data.db> --program <15-char-id>",
+        "Usage: node scripts/pmv2-inventory.mjs --snapshot <copy-of-data.db> --program <15-char-id> [--attachments <copied-storage-dir>]",
       );
     }
     options[flag] = args[i + 1];
@@ -165,13 +171,14 @@ export const parseArgs = (args) => {
   if (!options["--snapshot"] || !options["--program"]) {
     throw Error("Both --snapshot and --program are required. Use a copied DB, never the live file.");
   }
-  return { snapshot: options["--snapshot"], programId: options["--program"] };
+  return { snapshot: options["--snapshot"], programId: options["--program"],
+    ...(options["--attachments"] ? { attachments: options["--attachments"] } : {}) };
 };
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const { snapshot, programId } = parseArgs(process.argv.slice(2));
+    const { snapshot, programId, attachments } = parseArgs(process.argv.slice(2));
     process.stdout.write(
-      JSON.stringify(inspectV2MigrationSnapshot(snapshot, programId), null, 2) + "\n",
+      JSON.stringify(inspectV2MigrationSnapshot(snapshot, programId, attachments), null, 2) + "\n",
     );
   } catch (error) {
     process.stderr.write(String(error.message) + "\n");
