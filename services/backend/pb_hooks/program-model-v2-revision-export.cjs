@@ -105,6 +105,8 @@ const read=event=>{
       throw new ApiError(409,"Published or staged V2 evidence cannot be omitted from export.");
   }
   const source=v2.snapshot(event.app,programId,owner);
+  if(source.revisions.length===0)
+    throw new NotFoundError("V2 draft has not been created.");
   return event.json(200,audit(source,programId));
 };
 module.exports={audit,read};

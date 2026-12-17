@@ -22,6 +22,7 @@ import { ProgramScheduling } from "../calendar/ProgramScheduling";
 import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
+import { V2ProgramPlan } from "./V2ProgramPlan";
 import { blockWeekSpans } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
@@ -118,6 +119,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
 
   return (
     <>
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
       <Panel gap="5" minW="0">
         <Stack gap="2" align="start">
           <Badge
@@ -142,7 +144,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         </Stack>
         <Flex justify="space-between" align="center" wrap="wrap" gap="3">
           <Heading as="h3" size="lg">
-            Training blocks
+            Legacy weekly training blocks
           </Heading>
           {editable && (
             <Button
