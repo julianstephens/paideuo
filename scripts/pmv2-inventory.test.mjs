@@ -103,3 +103,64 @@ test("inventory never creates missing files or accepts guessed program identitie
   ]), { snapshot: "/tmp/db-copy.db", programId: target });
   assert.throws(() => parseArgs(["--snapshot", "only"]), /Both/);
 });
+
+test("indirect session evidence and nutrition links are attributed without flattening unrelated data", () => {
+  fixture(({ db, database }) => {
+    db.exec(`
+      CREATE TABLE paideuo_google_health_recordings (
+        id TEXT PRIMARY KEY, owner TEXT, session TEXT, recording TEXT);
+      CREATE TABLE paideuo_nutrition_planned (
+        id TEXT PRIMARY KEY, owner TEXT, data TEXT);
+      CREATE TABLE paideuo_nutrition_plans (
+        id TEXT PRIMARY KEY, owner TEXT, program TEXT, data TEXT);
+      CREATE TABLE paideuo_nutrition_targets (
+        id TEXT PRIMARY KEY, owner TEXT, plan TEXT, data TEXT);
+    `);
+    const addRecording=db.prepare(
+      "INSERT INTO paideuo_google_health_recordings VALUES (?,?,?,?)");
+    addRecording.run("record1","owner","session1",'{"samples":[1,2]}');
+    addRecording.run("record2","owner","missing",'{"samples":[3]}');
+    const food=db.prepare(
+      "INSERT INTO paideuo_nutrition_planned VALUES (?,?,?)");
+    food.run("planned1","owner",JSON.stringify({programId:target,meal:"dinner"}));
+    food.run("planned2","owner",JSON.stringify({programId:"aaaaaaaaaaaaaaa"}));
+    food.run("planned3","owner",JSON.stringify({meal:"breakfast"}));
+    food.run("planned4","owner","{not-json");
+    db.prepare("INSERT INTO paideuo_nutrition_consumed VALUES (?,?,?)")
+      .run("food2","owner",JSON.stringify({programId:"aaaaaaaaaaaaaaa"}));
+    db.prepare("INSERT INTO paideuo_nutrition_plans VALUES (?,?,?,?)")
+      .run("plan1","owner",target,"{}");
+    const addTarget=db.prepare(
+      "INSERT INTO paideuo_nutrition_targets VALUES (?,?,?,?)");
+    addTarget.run("target1","owner","plan1","{}");
+    addTarget.run("target-orphan","owner","missing","{}");
+    const result=inspectV2MigrationSnapshot(database,target);
+    assert.equal(result.gppSessionLinkedTables.paideuo_google_health_recordings.count,1);
+    assert.equal(result.orphanedSessionReferences.paideuo_google_health_recordings,1);
+    assert.equal(result.nutritionProgramAttribution.paideuo_nutrition_consumed.linked.count,1);
+    assert.equal(result.nutritionProgramAttribution.paideuo_nutrition_consumed.otherPrograms.count,1);
+    const planned=result.nutritionProgramAttribution.paideuo_nutrition_planned;
+    assert.equal(planned.linked.count,1);
+    assert.equal(planned.otherPrograms.count,1);
+    assert.equal(planned.unlinked.count,1);
+    assert.equal(planned.malformedOrInvalid.count,1);
+    assert.equal(result.nutritionPlanTargets.gppPlans.count,1);
+    assert.equal(result.nutritionPlanTargets.gppTargets.count,1);
+    assert.equal(result.nutritionPlanTargets.orphanedTargets.count,1);
+    assert.equal(result.parityVerified,false);
+    assert.equal(result.productionCutoverAllowed,false);
+    assert.ok(!JSON.stringify(result).includes("dinner"));
+    const original=result.manifestHash;
+    db.prepare("UPDATE paideuo_google_health_recordings SET recording = ? WHERE id = ?")
+      .run('{"samples":[1,2,3]}',"record1");
+    assert.notEqual(inspectV2MigrationSnapshot(database,target).manifestHash,original);
+  });
+});
+
+test("nutrition attribution fails closed when the expected JSON column is missing",()=>{
+  fixture(({ db,database })=>{
+    db.exec("CREATE TABLE paideuo_nutrition_planned (id TEXT PRIMARY KEY)");
+    db.prepare("INSERT INTO paideuo_nutrition_planned VALUES (?)").run("planned1");
+    assert.throws(()=>inspectV2MigrationSnapshot(database,target),/missing fields/);
+  });
+});
