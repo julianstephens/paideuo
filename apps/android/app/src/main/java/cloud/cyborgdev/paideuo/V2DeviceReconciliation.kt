@@ -96,6 +96,28 @@ internal fun reviewV2Reconciliation(
     verifyV2ProvisionalInventory(diagnostics.programId, inventory)
     require(currentDeviceKey.isNotBlank())
     require(diagnostics.declaredDeviceCount == inventory.declaredDeviceCount)
+    // Both responses describe the same provisional declarations. Refuse
+    // contradictory snapshots rather than presenting a misleading review.
+    val declaredKeys = inventory.devices.map { it.deviceKey }.toSet()
+    val reportedKeys = inventory.devices.filter { it.reported }.map { it.deviceKey }.toSet()
+    require(diagnostics.missingDeviceKeys.toSet() ==
+        (declaredKeys - reportedKeys)) {
+        "Reconciliation diagnostics disagree with the declared-device inventory."
+    }
+    require(diagnostics.unknownReportKeys.none { it in declaredKeys }) {
+        "A known declaration cannot simultaneously be an unknown report."
+    }
+    require(diagnostics.staleDeviceKeys.all { it in reportedKeys }) {
+        "A stale report must belong to a reported declared device."
+    }
+    require(diagnostics.reportedDeviceCount >= reportedKeys.size) {
+        "The server report count cannot omit reported declarations."
+    }
+    require(diagnostics.unreceiptedEvidence.all {
+        it.deviceKey.isNotBlank() && it.attemptIdentity.isNotBlank()
+    }) {
+        "Unreceipted evidence must retain its device and attempt identity."
+    }
     require(localPending.all { it.programId == diagnostics.programId &&
         it.state == "pending" })
     val device = inventory.devices.find { it.deviceKey == currentDeviceKey }
