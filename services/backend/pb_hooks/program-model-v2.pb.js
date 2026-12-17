@@ -159,3 +159,16 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-device-reconciliation-api.cjs").diagnostics(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/devices/lifecycle",
+  (event) => require(__hooks+"/program-model-v2-device-lifecycle.cjs").list(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/devices/lifecycle",
+  (event) => require(__hooks+"/program-model-v2-device-lifecycle.cjs").declare(event),
+  $apis.requireAuth("paideuo_users"),
+);
