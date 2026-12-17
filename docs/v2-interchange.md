@@ -61,3 +61,27 @@ under the same ID is a conflict.
 Later revision-aware interchange must reconstruct the authoritative current
 graph and independently reconcile each typed adjunct and evidence record before
 lifting these restrictions.
+
+## Audited revision-state read (not importable)
+
+`GET /api/paideuo/programs/{programId}/v2/interchange/revision-state`
+
+Equivalent MCP tool: `export_v2_program_revision_state` with
+`programId` and `programs:read` scope.
+
+Returns `kind: "v2_program_revision_state"`, `importable: false`,
+the **current persisted V2 graph**, a confirmed draft-reschedule receipt
+summary, a revision count, and a deterministic `stateHash`. This is a
+provenance-bearing inspection artifact and includes persistence identifiers.
+It is deliberately incompatible with `import_v2_program_draft`.
+
+The endpoint verifies that each recorded reschedule refers to the same
+persisted contribution, that repeated changes chain correctly, and that
+the final persisted placement matches the latest amendment. Unsupported
+revision kinds, divergent receipt or contribution data, and any staging,
+reservation or published execution inventory return a conflict rather than
+silently dropping that evidence. It never enables execution or completion.
+
+**Do not** change the original `v2_program_interchange` import schema to
+accept revision-state exports. A subsequent revision-aware import needs its
+own replay and provenance-preservation design.
