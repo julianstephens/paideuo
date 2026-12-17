@@ -304,3 +304,27 @@ Both registration receipts and inventory responses always report
 Existing device reports remain usable while Android installation identity,
 cryptographic possession and consented device-lifecycle protocols are
 implemented separately. The V2 completion API remains blocked.
+
+## Android installation identity and provisional declaration
+
+`V2InstallationIdentity` persists an installation-specific random
+`android:<uuid>` in Android's `noBackupFilesDir`. It survives process
+restarts and app upgrades, but intentionally does not survive uninstall or
+restoration to another device. Existing malformed identities cause an error:
+the app must never silently rotate its key and thereby obscure previously
+reported offline attempts. Debug and production installations have separate
+application storage and identities.
+
+`V2DeviceDeclarationTransport` exposes explicit, authenticated declaration
+using a stable `operationId` derived from that installation identity, and a
+read-only provisional inventory fetch. Both responses are checked for the
+expected program/identity and explicit non-authority; no hardware
+attestation, trusted enrollment, device-removal authorization or Android
+automatic reporting has been implemented. A reinstall is treated as a
+new installation; outstanding reports on the old installation must be
+reconciled separately rather than considered drained.
+
+The transport is not invoked by app startup, the current workout UI,
+Health Connect or V1 `WorkoutSync`. A new installation declaration remains
+an informational observation. Production V2 completion and execution
+remain blocked.
