@@ -135,3 +135,19 @@ importability, V2 execution, and completion. It is a consumer-side foundation,
 **not yet a navigable Train or Plan screen**. Published programs remain
 excluded by the draft-only revision-state endpoint, and a later consumer
 must use the distinct V2 published-execution contract.
+
+## Web Plan presentation
+
+Program detail now requests the read-only V2 revision-state endpoint and,
+when an audited draft is present, displays its cycle lengths, independent
+tracks, protected relative rest days, and current contribution placements.
+The legacy block/week editor is explicitly labeled as legacy and continues
+to operate on its existing V1 structures; V2 records are never converted to
+V1 weeks, scheduled sessions, or executable calendar entries. A 404 from
+the V2 revision-state endpoint means there is no draft to show. Other
+unverifiable V2 responses display a diagnostic notice rather than silently
+falling back to a misrepresented weekly plan.
+
+This is a V2 **draft inspection** surface, not a V2 editing workflow or
+a replacement for annual planning. Published V2 execution remains a
+separate authoritative API and is not made executable by this view.
