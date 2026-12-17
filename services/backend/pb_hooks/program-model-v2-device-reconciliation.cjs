@@ -1,7 +1,7 @@
 /* oxlint-disable import/no-commonjs */
 // Read-only cutover diagnostics. All observations are untrusted and can never
 // certify complete device enrollment or permission to execute a V2 workout.
-const explain=(inventory,preflight,receiptedIds=[])=>{
+const explain=(inventory,preflight,receiptedIds=[],lifecycle=[])=>{
   const known=new Set(inventory.devices.map(d=>d.deviceKey));
   const latest=new Map(preflight.devices.map(d=>[d.deviceKey,d]));
   const confirmed=new Set(receiptedIds);
@@ -41,6 +41,35 @@ const explain=(inventory,preflight,receiptedIds=[])=>{
     code:"reported_pending_evidence_requires_device_reconciliation",
     attemptCount:pending.size,
   });
+  // A lifecycle declaration is evidence of user intent, not proof that the
+  // installation was wiped, that its queue is available, or that its attempts
+  // have been durably received. Preserve missing/stale/pending blockers.
+  const terminalDevices=lifecycle.map(event=>{
+    const report=latest.get(event.deviceKey);
+    const pendingIdentities=report?report.pendingAttemptIds.slice().sort():[];
+    return {
+      deviceKey:event.deviceKey,
+      disposition:event.disposition,
+      replacementDeviceKey:event.disposition==="replaced"?
+        event.replacementDeviceKey:null,
+      replacementDeclared:event.disposition==="replaced"&&
+        known.has(event.replacementDeviceKey),
+      lastQueueObserved:!!report,
+      lastReportedPendingAttemptCount:pendingIdentities.length,
+      pendingAttemptIds:pendingIdentities,
+      offlineEvidenceResolved:false,
+      safeToRetire:false,
+    };
+  }).sort((a,b)=>a.deviceKey.localeCompare(b.deviceKey));
+  for(const device of terminalDevices){
+    issues.push({code:device.disposition==="lost"?
+      "lost_device_offline_evidence_unresolved":
+      "replaced_device_offline_evidence_unresolved",
+      deviceKeys:[device.deviceKey]});
+    if(device.disposition==="replaced"&&!device.replacementDeclared)
+      issues.push({code:"replacement_device_declaration_missing",
+        deviceKeys:[device.replacementDeviceKey]});
+  }
   issues.push({code:"complete_device_enrollment_cannot_be_inferred"});
   return {
     schemaVersion:2,kind:"v2_device_reconciliation_diagnostics",
@@ -53,6 +82,7 @@ const explain=(inventory,preflight,receiptedIds=[])=>{
     staleDeviceKeys:stale,
     pendingAttemptCount:pending.size,
     unreceiptedEvidence:evidenceWithoutReceipt,
+    terminalDevices,
     issues,ready:false,executionEnabled:false,
     completionEnabled:false,enrolledDeviceSetVerified:false,
     offlineSyncAuthority:"unverified",
