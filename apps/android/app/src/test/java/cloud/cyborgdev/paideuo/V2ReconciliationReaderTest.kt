@@ -80,6 +80,14 @@ class V2ReconciliationReaderTest {
       }
     """.trimIndent()
 
+    private fun snapshot(key: String, ready: Boolean = false) = """
+      {"schemaVersion":2,"kind":"v2_device_reconciliation_snapshot",
+       "programId":"program-1","inventory":${inventory(key)},
+       "diagnostics":${diagnostics(ready)},
+       "ready":false,"executionEnabled":false,"completionEnabled":false,
+       "enrolledDeviceSetVerified":false,"offlineSyncAuthority":"unverified"}
+    """.trimIndent()
+
     @Test
     fun locallyPendingEvidenceRemainsVisibleWhenServerReportsZero() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -93,8 +101,7 @@ class V2ReconciliationReaderTest {
             val identity = V2InstallationIdentity(dir)
             MockWebServer().use { server ->
                 server.start()
-                server.enqueue(response(diagnostics()))
-                server.enqueue(response(inventory(identity.deviceKey())))
+                server.enqueue(response(snapshot(identity.deviceKey())))
                 val reader = V2ReconciliationReader(
                     createPaideuoApi(server.url("/").toString()),
                     journal,identity,
@@ -107,9 +114,8 @@ class V2ReconciliationReaderTest {
                 assertFalse(review.safeToCutover)
                 assertEquals(1,journal.pending(account,program).size)
                 val first = server.takeRequest(5,TimeUnit.SECONDS)!!
-                val second = server.takeRequest(5,TimeUnit.SECONDS)!!
-                assertTrue(first.path!!.endsWith("/program-1/v2/devices/reconciliation"))
-                assertTrue(second.path!!.endsWith("/program-1/v2/devices/declared"))
+                assertTrue(first.path!!.endsWith("/program-1/v2/devices/reconciliation/snapshot"))
+                assertEquals(1, server.requestCount)
                 assertEquals("token",first.getHeader("Authorization"))
             }
         } finally {
@@ -130,7 +136,7 @@ class V2ReconciliationReaderTest {
             journal.stage(account,published,attempt,100L)
             MockWebServer().use { server ->
                 server.start()
-                server.enqueue(response(diagnostics(ready=true)))
+                server.enqueue(response(snapshot(V2InstallationIdentity(dir).deviceKey(), ready=true)))
                 val reader = V2ReconciliationReader(
                     createPaideuoApi(server.url("/").toString()),
                     journal,V2InstallationIdentity(dir),
