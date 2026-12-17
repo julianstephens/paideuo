@@ -44,6 +44,9 @@ const summary=(fingerprint,reports)=>{
   for(const report of reports){
     const item=hydrate(report);
     const current=latest.get(item.deviceKey);
+    if(current&&item.sequence===current.sequence)
+      throw new ApiError(409,
+        "Duplicate device sequence requires evidence reconciliation.");
     if(!current||item.sequence>current.sequence)latest.set(item.deviceKey,item);
   }
   const devices=[...latest.values()].sort((a,b)=>a.deviceKey.localeCompare(b.deviceKey))
