@@ -30,6 +30,20 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Self-declared V2 installation keys are informational, never executable.
+    @POST("api/paideuo/programs/{programId}/v2/devices/declare")
+    suspend fun declareV2Device(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body declaration: V2DeviceDeclaration,
+    ): V2DeviceDeclarationReceipt
+
+    @GET("api/paideuo/programs/{programId}/v2/devices/declared")
+    suspend fun v2DeclaredDevices(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2ProvisionalDeviceInventory
+
     // V2 device observations only. Neither endpoint enables completion or workout execution.
     @GET("api/paideuo/programs/{programId}/v2/device-sync/preflight")
     suspend fun v2DeviceCutoverPreflight(
