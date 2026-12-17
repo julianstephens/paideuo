@@ -7,8 +7,9 @@ const select=(db,table,filter,params)=>db.findRecordsByFilter(
 const build=(event)=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
   const registered=registry.context(event.app,programId,owner);
-  const {fingerprint,reports}=sync.context(event.app,programId,owner);
-  const observed=sync.summary(fingerprint,reports);
+  const {fingerprint}=sync.context(event.app,programId,owner);
+  // Use precisely the same retrieved reports for both projections.
+  const observed=sync.summary(fingerprint,registered.reports);
   const inventory=registry.projectInventory(
     programId,registered.declarations,registered.reports);
   const receipts=select(event.app,"paideuo_v2_execution_results",
