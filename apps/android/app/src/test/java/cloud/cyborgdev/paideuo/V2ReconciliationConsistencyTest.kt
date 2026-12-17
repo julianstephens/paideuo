@@ -31,13 +31,14 @@ class V2ReconciliationConsistencyTest {
         stale: List<String> = emptyList(),
         reportedCount: Int = 1,
         evidence: List<V2UnreceiptedEvidence> = emptyList(),
+        terminal: List<V2TerminalDeviceEvidence> = emptyList(),
     ) = V2DeviceReconciliationDiagnostics(
         schemaVersion = 2, kind = "v2_device_reconciliation_diagnostics",
         programId = "p", publicationHash = "a".repeat(64),
         declaredDeviceCount = 1, reportedDeviceCount = reportedCount,
         missingDeviceKeys = missing, unknownReportKeys = unknown,
         staleDeviceKeys = stale, pendingAttemptCount = evidence.size,
-        unreceiptedEvidence = evidence,
+        unreceiptedEvidence = evidence, terminalDevices = terminal,
         issues = listOf(V2ReconciliationIssue("complete_device_enrollment_cannot_be_inferred")),
         ready = false, executionEnabled = false, completionEnabled = false,
         enrolledDeviceSetVerified = false, offlineSyncAuthority = "unverified",
@@ -92,6 +93,60 @@ class V2ReconciliationConsistencyTest {
     @Test fun reportCountCannotExcludeKnownReports() {
         assertThrows(IllegalArgumentException::class.java) {
             review(diagnostics(reportedCount = 0))
+        }
+    }
+
+    private fun terminal(
+        disposition: String = "lost",
+        replacement: String? = null,
+        replacementDeclared: Boolean = false,
+        pending: List<String> = emptyList(),
+        observed: Boolean = true,
+        resolved: Boolean = false,
+    ) = V2TerminalDeviceEvidence(
+        deviceKey = deviceKey,
+        disposition = disposition,
+        replacementDeviceKey = replacement,
+        replacementDeclared = replacementDeclared,
+        lastQueueObserved = observed,
+        lastReportedPendingAttemptCount = pending.size,
+        pendingAttemptIds = pending,
+        offlineEvidenceResolved = resolved,
+        safeToRetire = false,
+    )
+
+    @Test fun lostDeviceEvidenceSurvivesReviewWithoutGrantingCutover() {
+        val item = terminal(pending = listOf("exec:attempt"))
+        val result = review(diagnostics(terminal = listOf(item)))
+        assertEquals(listOf(item), result.terminalDevices)
+        assertFalse(result.safeToCutover)
+    }
+
+    @Test fun forgedLifecycleClosureIsRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            review(diagnostics(terminal = listOf(terminal(resolved = true))))
+        }
+    }
+
+    @Test fun replacementMustAgreeWithDeclaredInventory() {
+        assertThrows(IllegalArgumentException::class.java) {
+            review(diagnostics(terminal = listOf(terminal(
+                disposition = "replaced", replacement = otherKey,
+                replacementDeclared = true,
+            ))))
+        }
+        val result = review(diagnostics(terminal = listOf(terminal(
+            disposition = "replaced", replacement = otherKey,
+            replacementDeclared = false,
+        ))))
+        assertFalse(result.safeToCutover)
+    }
+
+    @Test fun queueClaimWithoutObservationIsRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            review(diagnostics(terminal = listOf(terminal(
+                pending = listOf("exec:attempt"), observed = false,
+            ))))
         }
     }
 
