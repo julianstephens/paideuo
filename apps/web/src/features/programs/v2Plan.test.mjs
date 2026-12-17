@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectV2PlanState } from "./v2Plan.ts";
+import { inspectV2PlanState } from "./v2PlanModel.ts";
 
 const sample = () => ({
   schemaVersion: 2, kind: "v2_program_revision_state",
