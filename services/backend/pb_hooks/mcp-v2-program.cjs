@@ -1,0 +1,55 @@
+/* oxlint-disable import/no-commonjs */
+// Explicit V2 MCP operations. Never route a V2 graph through V1 block/week tools.
+const id={type:"string",pattern:"^[A-Za-z0-9]{15}$"};
+const operationId={type:"string",minLength:1,maxLength:120,
+  pattern:"^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$"};
+const contract=(name,description,properties,required,readOnly)=>({
+  name,description,
+  annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly,
+    openWorldHint:false},
+  inputSchema:{type:"object",properties,required,additionalProperties:false},
+});
+const tools=[
+  contract("get_v2_program_graph",
+    "Read the canonical V2 model graph for an owned program. Does not flatten cycles or tracks into V1 weeks.",
+    {programId:id},["programId"],true),
+  contract("export_v2_program_draft",
+    "Export an unchanged initial V2 draft as a versioned, hashed graph. Revised drafts and published programs are not exportable.",
+    {programId:id},["programId"],true),
+  contract("import_v2_program_draft",
+    "Import a versioned V2 source graph into an owned program as its first V2 draft. Does not publish workouts or overwrite existing V2 edits.",
+    {programId:id,operationId,
+      document:{type:"object",additionalProperties:true}},
+    ["programId","operationId","document"],false),
+];
+const readOnly=new Set(["get_v2_program_graph","export_v2_program_draft"]);
+const names=new Set(tools.map(t=>t.name));
+const validId=value=>typeof value==="string"&&/^[A-Za-z0-9]{15}$/.test(value);
+const validOperation=value=>typeof value==="string"&&
+  /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value);
+const run=(event,principal,name,args)=>{
+  if(!names.has(name))throw new BadRequestError("Unknown V2 MCP operation.");
+  const expected=name==="import_v2_program_draft"?
+    ["programId","operationId","document"]:["programId"];
+  if(!args||typeof args!=="object"||Array.isArray(args)||
+    Object.keys(args).some(key=>!expected.includes(key))||
+    !validId(args.programId)||
+    (name==="import_v2_program_draft"&&
+      (!validOperation(args.operationId)||!args.document||
+        typeof args.document!=="object"||Array.isArray(args.document))))
+    throw new BadRequestError("Invalid V2 MCP program arguments.");
+  const request={
+    app:event.app,auth:{id:principal.ownerId},
+    request:{pathValue:()=>args.programId},
+    requestInfo:()=>({body:{
+      operationId:args.operationId,document:args.document,
+    }}),
+    json:(status,value)=>({status,value}),
+  };
+  if(name==="get_v2_program_graph")
+    return require(__hooks+"/program-model-v2.cjs").read(request);
+  const interchange=require(__hooks+"/program-model-v2-interchange.cjs");
+  return name==="export_v2_program_draft"?
+    interchange.exportDraft(request):interchange.importDraft(request);
+};
+module.exports={tools,readOnly,names,run};
