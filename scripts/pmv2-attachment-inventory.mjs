@@ -67,10 +67,10 @@ export const inspectAttachmentCopy = (directory, references = null) => {
           after.ino !== stats.ino || after.nlink !== 1)
         throw Error("Attachment changed while inventory was running.");
       totalBytes += bytes;
-      const relative = child.split(sep).join("/");
-      entries.push([relative, bytes, contentHash]);
+      const relativePath = child.split(sep).join("/");
+      entries.push([relativePath, bytes, contentHash]);
       if (references?.available) {
-        if (references.paths.has(relative)) matchedReferences++;
+        if (references.paths.has(relativePath)) matchedReferences++;
         else unreferencedFiles++;
       }
     }
