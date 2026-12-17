@@ -121,3 +121,23 @@ cannot establish that every file referenced in PocketBase's schema exists,
 that there are no unreferenced uploads, or that any particular recording
 belongs to the GPP. Those comparisons and Android offline journals remain
 separate tasks. No files are altered.
+
+## Declared file-reference parity (fourth inventory slice)
+
+When a copied PocketBase `_collections` schema is available, the inventory
+now reads its explicit `file` fields and enumerates expected storage paths
+(`<collection-id>/<record-id>/<filename>`) from the copied SQLite records.
+It compares them against scanned backup files, reporting counts of declared,
+matched, missing, and unreferenced files, plus unresolved schema definitions.
+
+The manifest never discloses filenames or record IDs. Malformed file values
+and unsafe relative paths fail closed. Missing `_collections` metadata means
+the result is **unverified**, not an empty successful inventory. An unreferenced
+file may be a thumbnail or another legitimate PocketBase artifact: it must be
+investigated, never removed automatically.
+
+`attachmentFileFieldsReconciled` can be true only when the schema is present,
+its file fields are inspectable, and the copied storage tree contains exactly
+those references. Even a successful result does not prove backup consistency,
+metadata outside the scanner's known file-field schema, Android offline
+evidence, historical field-level parity, or authorization for cutover.
