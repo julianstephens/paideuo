@@ -27,6 +27,12 @@ internal class V2InstallationIdentity(private val directory: File) {
         private val format = Regex("^android:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     }
 
+    // Diagnostics must not create an identity after reinstall or loss.
+    fun existingDeviceKey(): String? = synchronized(lock) {
+        val saved = File(directory, FILE_NAME)
+        if (saved.exists()) read(saved) else null
+    }
+
     fun deviceKey(): String = synchronized(lock) {
         val saved = File(directory, FILE_NAME)
         if (saved.exists()) return@synchronized read(saved)
@@ -60,3 +66,4 @@ internal class V2InstallationIdentity(private val directory: File) {
         return value
     }
 }
+

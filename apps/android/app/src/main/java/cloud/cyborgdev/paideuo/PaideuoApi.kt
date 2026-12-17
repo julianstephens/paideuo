@@ -30,6 +30,11 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    @GET("api/paideuo/v2/devices/account-inventory")
+    suspend fun v2AccountDeviceInventory(
+        @Header("Authorization") token: String,
+    ): V2AccountDeviceInventory
+
     // Credential possession is observational, not physical-device attestation.
     @POST("api/paideuo/programs/{programId}/v2/devices/credentials/enroll")
     suspend fun enrollV2Credential(
@@ -245,3 +250,4 @@ fun createPaideuoApi(origin: String): PaideuoApi =
 internal fun HttpException.paideuoMessage(): String? = runCatching {
     response()?.errorBody()?.string()?.let { apiJson.decodeFromString<JsonObject>(it).string("message") }
 }.getOrNull()?.takeIf(String::isNotBlank)
+

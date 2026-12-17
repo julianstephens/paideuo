@@ -2,6 +2,7 @@
 // This protocol observes possession of a copyable high-entropy credential.
 // It cannot attest physical hardware or completeness of the enrolled device set.
 const registry=require(__hooks+"/program-model-v2-device-registry.cjs");
+const {accountRows}=require(__hooks+"/program-model-v2-device-account.cjs");
 const select=(db,table,programId,owner)=>db.findRecordsByFilter(table,
   "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
 const key=value=>typeof value==="string"&&
@@ -26,7 +27,7 @@ const owned=(db,programId,owner,deviceKey)=>{
   const {declarations}=registry.context(db,programId,owner);
   if(!declarations.some(r=>r.getString("device_key")===deviceKey))
     throw new ApiError(409,"Device must be declared before credential enrollment.");
-  const lifecycle=select(db,"paideuo_v2_device_lifecycle",programId,owner);
+  const lifecycle=accountRows(db,"paideuo_v2_device_lifecycle",owner);
   if(lifecycle.some(r=>r.getString("device_key")===deviceKey))
     throw new ApiError(409,"Lost or replaced device credential cannot be activated.");
 };
@@ -41,7 +42,8 @@ const enroll=event=>{
   event.app.runInTransaction(tx=>{
     owned(tx,programId,owner,input.deviceKey);
     const credentials=select(tx,"paideuo_v2_device_credentials",programId,owner);
-    if(credentials.some(r=>r.getString("device_key")!==input.deviceKey&&
+    if(accountRows(tx,"paideuo_v2_device_credentials",owner).some(r=>
+      r.getString("device_key")!==input.deviceKey&&
       r.getString("credential_hash")===input.credentialHash))
       throw new ApiError(409,"Credential digest already belongs to another declared device.");
     const op=credentials.find(r=>r.getString("operation_id")===input.operationId);
@@ -76,7 +78,8 @@ const prove=event=>{
     if(records.length!==1||
       records[0].getString("credential_hash")!==$security.sha256(input.credential))
       throw new ApiError(403,"Installation credential proof was not accepted.");
-    if(credentials.some(r=>r.getString("device_key")!==input.deviceKey&&
+    if(accountRows(tx,"paideuo_v2_device_credentials",owner).some(r=>
+      r.getString("device_key")!==input.deviceKey&&
       r.getString("credential_hash")===records[0].getString("credential_hash")))
       throw new ApiError(409,"Shared credential digest requires reconciliation.");
     data=receipt(programId,input.deviceKey,true,false);

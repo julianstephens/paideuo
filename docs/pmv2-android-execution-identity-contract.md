@@ -453,3 +453,38 @@ device hardware, offline evidence, or cross-program enrollment. No assertion
 can enable execution or completion, and no production data is changed.
 The next slice must address Android installation inventory and lifecycle
 reconciliation; this endpoint is not yet wired into a client UI.
+
+## Account-wide installation inventory and loss/replacement containment
+
+`GET /api/paideuo/v2/devices/account-inventory` reads declarations,
+credential enrollment counts, queue-report counts and lifecycle edges from
+**all owned programs** in one backend transaction. The projection retains
+every observed program/device pair, including unknown report keys,
+replacement references and terminal devices. Orphaned/invalid records
+produce an unresolved count; foreign-owner rows and credential digests
+are not returned. Same-key correlation across programs is observational,
+not verified hardware identity or an account-wide completeness claim.
+
+A lost/replaced key in any program blocks further credential enrollment
+and proof for that key throughout the account. Digest reuse under a
+different key is likewise refused across programs. This is conservative
+containment, not retirement: previous queue reports and historical
+workout evidence stay in place. It is not permission to drain or drop
+the old installation's attempts.
+
+Android's manual account installation reader compares the server inventory
+against a single read transaction on the local Room database. It includes
+all V2 attempts (including acknowledged records and receipt IDs), all report
+sequences (including older installation keys and unacknowledged reports),
+outstanding legacy workout IDs, pending measurements, unacknowledged
+nutrition writes and retained log writes. It scopes every query to exact
+server origin and owner. Attempt rows have no installation-key column:
+they remain explicitly unattributed, even when the current key exists.
+A missing identity is reported, never regenerated during inspection.
+No raw workout or nutrition payload is submitted by this reader.
+
+This is a diagnostic service, not a navigable Android screen or remote
+collection of every installation's local database. It does not prove
+queue parity or receipt correctness; those require the next reconciliation
+slices and actual per-installation evidence. No execution, completion,
+offline-sync authority or safe retirement is enabled.

@@ -206,3 +206,46 @@ test("credential enrollment changes the roster fingerprint without exposing the 
   assert.equal(state.currentAssertionCount,0);
   assert.ok(!JSON.stringify(state).includes(x.enrollment.credentialHash));
 });
+
+test("account-wide terminal lifecycle and cross-program digest reuse block credentials",()=>{
+  const x=setup();
+  enroll(x.event(x.enrollment));
+  x.records.get("paideuo_v2_device_credentials").push(new Record(
+    {name:"paideuo_v2_device_credentials"},{owner:x.owner,program:"other-program",
+      device_key:"android:other",credential_hash:x.enrollment.credentialHash}));
+  assert.throws(()=>prove(x.event(x.proof)),e=>e.status===409);
+  x.records.get("paideuo_v2_device_credentials").pop();
+  x.records.get("paideuo_v2_device_lifecycle").push(new Record(
+    {name:"paideuo_v2_device_lifecycle"},{owner:x.owner,program:"other-program",
+      device_key:x.deviceKey,disposition:"lost"}));
+  assert.throws(()=>prove(x.event(x.proof)),e=>e.status===409);
+  assert.throws(()=>enroll(x.event(x.enrollment)),e=>e.status===409);
+});
+
+test("account inventory retains terminal, replacement, and undeclared evidence across programs",()=>{
+  const x=setup();
+  const {read}=require("./program-model-v2-device-account.cjs");
+  x.records.get("paideuo_programs").push({id:"other-program",getString:k=>k==="owner"?x.owner:""});
+  const add=(table,values)=>x.records.get(table).push(new Record({name:table},
+    {owner:x.owner,program:"other-program",...values}));
+  add("paideuo_v2_device_registry",{device_key:x.deviceKey});
+  add("paideuo_v2_device_lifecycle",{device_key:x.deviceKey,disposition:"replaced",
+    replacement_device_key:"android:replacement"});
+  add("paideuo_v2_device_sync_reports",{device_key:"android:unknown"});
+  add("paideuo_v2_device_credentials",{device_key:x.deviceKey,credential_hash:"f".repeat(64)});
+  add("paideuo_v2_device_registry",{owner:"intruder",device_key:"android:foreign"});
+  add("paideuo_v2_device_sync_reports",{program:"unowned-program",device_key:"android:unowned"});
+  const data=read(x.event(null)).data;
+  assert.equal(data.ownerId,x.owner);
+  assert.equal(data.unresolvedRecordCount,1);
+  assert.equal(data.devices.filter(d=>d.deviceKey===x.deviceKey).length,2);
+  assert.ok(data.devices.filter(d=>d.deviceKey===x.deviceKey).every(d=>d.terminalAnywhere));
+  assert.ok(data.devices.some(d=>d.deviceKey==="android:replacement"&&d.replacementReferenceCount===1));
+  assert.ok(data.devices.some(d=>d.deviceKey==="android:unknown"&&d.declarationCount===0));
+  assert.ok(!JSON.stringify(data).includes("android:foreign"));
+  assert.ok(!JSON.stringify(data).includes("android:unowned"));
+  assert.ok(!JSON.stringify(data).includes("f".repeat(64)));
+  assert.equal(data.enrolledDeviceSetVerified,false);
+  assert.equal(data.executionEnabled,false);
+  assert.ok(data.devices.every(d=>!d.offlineEvidenceResolved&&!d.safeToRetire));
+});
