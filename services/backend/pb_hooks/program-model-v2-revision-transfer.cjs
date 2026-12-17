@@ -1,0 +1,205 @@
+/* oxlint-disable import/no-commonjs */
+// Portable draft revision transfer. Preserves source provenance while creating
+// new target record identities; never copies executable or offline evidence.
+const {serialize,validateModelGraph}=require(__hooks+"/program-model-v2-domain.cjs");
+const {audit}=require(__hooks+"/program-model-v2-revision-export.cjs");
+const v2=require(__hooks+"/program-model-v2.cjs");
+const digest=x=>$security.sha256(serialize(x));
+const operationKey=x=>typeof x==="string"&&
+  /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(x);
+const own=(db,programId,owner)=>{
+  const programs=db.findRecordsByFilter("paideuo_programs",
+    "id = {:programId} && owner = {:owner}","id",0,0,{programId,owner});
+  if(!programs.length)throw new NotFoundError("Program not found.");
+  if(!["active","draft"].includes(programs[0].getString("status")))
+    throw new ApiError(409,"Target program is not editable.");
+};
+const rows=(db,table,programId,owner)=>db.findRecordsByFilter(table,
+  "program = {:programId} && owner = {:owner}","created,id",0,0,
+  {programId,owner});
+const identity=c=>c.trackKey+":"+c.ruleKey+":"+c.ordinal;
+const placements=model=>(model.contributions||[]).map(c=>({
+  contributionIdentity:identity(c),plannedLocalDate:c.plannedLocalDate||null,
+})).sort((a,b)=>a.contributionIdentity.localeCompare(b.contributionIdentity));
+const portable=(sourceProgramKey,initialModel,receipts,finalPlacements)=>({
+  sourceProgramKey,initialModel,receipts,finalPlacements,
+});
+const maxBytes=2*1024*1024;
+const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&
+  Number.isFinite(Date.parse(x+"T00:00:00Z"))&&
+  new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
+const validate=(document,targetId)=>{
+  if(!document||typeof document!=="object"||Array.isArray(document)||
+    Object.keys(document).some(k=>![
+      "schemaVersion","kind","sourceProgramKey","initialModel",
+      "receipts","finalPlacements","transferHash",
+    ].includes(k))||
+    document.schemaVersion!==2||document.kind!=="v2_program_revision_transfer"||
+    !operationKey(document.sourceProgramKey)||!Array.isArray(document.receipts)||
+    !Array.isArray(document.finalPlacements)||
+    typeof document.transferHash!=="string"||
+    !/^[a-f0-9]{64}$/.test(document.transferHash))
+    throw new BadRequestError("Invalid V2 revision transfer envelope.");
+  if(JSON.stringify(document).length>maxBytes)
+    throw new ApiError(413,"V2 revision transfer exceeds the 2 MB limit.");
+  const {sourceProgramKey,initialModel,receipts,finalPlacements}=document;
+  if(!initialModel||initialModel.programKey!==sourceProgramKey)
+    throw new BadRequestError("Transfer source model identity is invalid.");
+  if(digest(portable(sourceProgramKey,initialModel,receipts,finalPlacements))!==
+    document.transferHash)
+    throw new BadRequestError("V2 revision transfer hash mismatch.");
+  const model={...initialModel,programKey:targetId};
+  try{validateModelGraph(model);}
+  catch(error){throw new BadRequestError(error.message);}
+  const current=new Map(placements(initialModel).map(x=>
+    [x.contributionIdentity,x.plannedLocalDate]));
+  if(current.size!==(initialModel.contributions||[]).length)
+    throw new BadRequestError("Duplicate contribution identity.");
+  const seen=new Set();
+  for(const r of receipts){
+    if(!r||typeof r!=="object"||Array.isArray(r)||
+      Object.keys(r).some(k=>![
+        "operationId","requestHash","kind","contributionIdentity",
+        "beforeLocalDate","afterLocalDate","undoOf",
+      ].includes(k))||
+      !operationKey(r.operationId)||seen.has(r.operationId)||
+      typeof r.requestHash!=="string"||!/^[a-f0-9]{64}$/.test(r.requestHash)||
+      r.kind!=="reschedule"||
+      typeof r.contributionIdentity!=="string"||
+      !current.has(r.contributionIdentity)||
+      !date(r.beforeLocalDate)||!date(r.afterLocalDate)||
+      (r.undoOf!==null&&r.undoOf!==undefined&&!operationKey(r.undoOf)))
+      throw new BadRequestError("Invalid V2 revision receipt.");
+    seen.add(r.operationId);
+    const previous=current.get(r.contributionIdentity);
+    if(previous!==null&&previous!==r.beforeLocalDate)
+      throw new BadRequestError("V2 revision dates do not form a continuous chain.");
+    current.set(r.contributionIdentity,r.afterLocalDate);
+  }
+  if(finalPlacements.length!==current.size||new Set(
+    finalPlacements.map(x=>x.contributionIdentity)).size!==current.size||
+    finalPlacements.some(x=>!x||Object.keys(x).some(k=>![
+      "contributionIdentity","plannedLocalDate"].includes(k))||
+      !current.has(x.contributionIdentity)||
+      current.get(x.contributionIdentity)!==x.plannedLocalDate))
+    throw new BadRequestError("Final placement manifest disagrees with revisions.");
+  return {model,receipts,sourceProgramKey,transferHash:document.transferHash};
+};
+const exportTransfer=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  own(event.app,programId,owner);
+  // Reuse the existing export's publication/staging refusal, not only the
+  // graph audit; omission of executable evidence would be dangerous.
+  const exported=require(__hooks+"/program-model-v2-revision-export.cjs")
+    .read({...event,json:(_status,data)=>data});
+  const source=v2.snapshot(event.app,programId,owner);
+  const initialModel=source.revisions[0]?.after_state?.sourceModel;
+  if(!initialModel||initialModel.programKey!==programId)
+    throw new ApiError(409,"Initial V2 revision source model is missing.");
+  try{validateModelGraph(initialModel);}
+  catch{throw new ApiError(409,"Invalid initial V2 revision source model.");}
+  const current=audit(source,programId);
+  const finalPlacements=placements(current.model);
+  const receipts=current.receipts;
+  const manifest=portable(programId,initialModel,receipts,finalPlacements);
+  return event.json(200,{
+    schemaVersion:2,kind:"v2_program_revision_transfer",
+    ...manifest,transferHash:digest(manifest),
+  });
+};
+const importTransfer=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  const input=event.requestInfo().body;
+  if(!input||typeof input!=="object"||Array.isArray(input)||
+    Object.keys(input).some(k=>!["operationId","document"].includes(k))||
+    !operationKey(input.operationId))
+    throw new BadRequestError("Stable V2 transfer operation ID is required.");
+  const transfer=validate(input.document,programId);
+  const requestHash=digest({operationId:input.operationId,
+    transferHash:transfer.transferHash});
+  let result,status=201;
+  event.app.runInTransaction(tx=>{
+    own(tx,programId,owner);
+    const previous=rows(tx,"paideuo_v2_revisions",programId,owner);
+    const existing=previous.find(r=>r.getString("operation_id")===input.operationId);
+    if(existing){
+      const state=JSON.parse(existing.getString("after_state")||"null");
+      if(existing.getString("kind")!=="structure_edit"||
+        state?.transfer?.requestHash!==requestHash)
+        throw new ApiError(409,"Transfer operation reused with different evidence.");
+      result={...state.transfer.result,replayed:true};status=200;return;
+    }
+    if(previous.length||["cycles","tracks","contributions"].some(type=>
+      rows(tx,"paideuo_v2_"+type,programId,owner).length))
+      throw new ApiError(409,"Target already has V2 draft or revision evidence.");
+    for(const table of ["paideuo_program_schedules",
+      "paideuo_v2_execution_staging","paideuo_v2_execution_reservations",
+      "paideuo_v2_published_executions"]){
+      const filter=table==="paideuo_program_schedules"?
+        "program = {:programId}":"program = {:programId} && owner = {:owner}";
+      if(tx.findRecordsByFilter(table,filter,"id",0,0,{programId,owner}).length)
+        throw new ApiError(409,"Target has scheduled or published evidence.");
+    }
+    const initial=v2.createDraft(tx,programId,owner,transfer.model,
+      input.operationId,digest({model:transfer.model,operationId:input.operationId}));
+    const first=rows(tx,"paideuo_v2_revisions",programId,owner)
+      .find(r=>r.getString("operation_id")===input.operationId);
+    const tracks=new Map(rows(tx,"paideuo_v2_tracks",programId,owner)
+      .map(r=>[r.id,r.getString("track_key")]));
+    const contributions=new Map(rows(tx,"paideuo_v2_contributions",programId,owner)
+      .map(r=>[tracks.get(r.getString("track"))+":"+
+        r.getString("source_rule_key")+":"+r.getInt("recurrence_ordinal"),r]));
+    for(const [index,receipt] of transfer.receipts.entries()){
+      const row=contributions.get(receipt.contributionIdentity);
+      if(!row)throw new ApiError(409,"Import contribution identity unavailable.");
+      if(row.getString("planned_local_date")&&
+        row.getString("planned_local_date")!==receipt.beforeLocalDate)
+        throw new ApiError(409,"Target contribution conflicts with source revision chain.");
+      const before={
+        recordId:row.id,identity:receipt.contributionIdentity,
+        originalLocalDate:row.getString("original_local_date")||receipt.beforeLocalDate,
+        plannedLocalDate:receipt.beforeLocalDate,
+        state:"draft",prescriptionVersion:row.getInt("prescription_version"),
+        prescriptionSnapshot:row.get("prescription_snapshot"),
+      };
+      const after={...before,plannedLocalDate:receipt.afterLocalDate};
+      if(!row.getString("original_local_date"))
+        row.set("original_local_date",receipt.beforeLocalDate);
+      row.set("planned_local_date",receipt.afterLocalDate);
+      tx.save(row);
+      // Imported receipts receive distinct target operation IDs. Source
+      // operation IDs and request hashes are provenance, not replay authority.
+      const targetOperation="transfer:"+digest([input.operationId,index,
+        receipt.operationId]).slice(0,64);
+      tx.save(new Record(tx.findCollectionByNameOrId("paideuo_v2_revisions"),{
+        owner,program:programId,operation_id:targetOperation,
+        request_hash:digest({requestHash,receipt,index}),
+        kind:"reschedule",before_state:before,
+        after_state:{
+          changes:[{identity:receipt.contributionIdentity,
+            before:{plannedLocalDate:receipt.beforeLocalDate},
+            after:{plannedLocalDate:receipt.afterLocalDate}}],
+          after,sourceProvenance:{
+            sourceProgramKey:transfer.sourceProgramKey,
+            operationId:receipt.operationId,
+            requestHash:receipt.requestHash,
+            undoOf:receipt.undoOf||null,
+          },
+        },affected_ids:[row.id],reason:"Imported V2 draft revision",
+      }));
+    }
+    result={programId,revisionCount:1+transfer.receipts.length,
+      importedContributionCount:contributions.size,
+      transferHash:transfer.transferHash,
+      executionEnabled:false,completionEnabled:false,
+      offlineSyncAuthority:"unverified",replayed:false};
+    first.set("after_state",{
+      result:initial,sourceModel:transfer.model,
+      transfer:{requestHash,result,
+        sourceProgramKey:transfer.sourceProgramKey},
+    });
+    tx.save(first);
+  });
+  return event.json(status,result);
+};
+module.exports={placements,validate,exportTransfer,importTransfer};
