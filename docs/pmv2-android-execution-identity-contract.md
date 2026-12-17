@@ -280,3 +280,27 @@ completion upload. It does not call `WorkoutSync` or modify V1 schedules,
 Health Connect recordings or completion evidence. Even a successfully
 acknowledged empty report is **not** proof that all devices are enrolled or
 that offline V2 execution may begin.
+
+## Provisional device declarations — not verified enrollment
+
+The owner-scoped `paideuo_v2_device_registry` records explicitly declared
+installation keys via authenticated
+`POST /api/paideuo/programs/{programId}/v2/devices/declare`. Declarations
+are atomic, immutable, idempotent by `operationId`, unique by device key,
+and allowed only for a program with published V2 snapshots and no V1 schedule.
+Direct record mutations are forbidden.
+
+`GET .../v2/devices/declared` compares the explicitly declared keys with
+the latest existing device queue reports to surface *unreported declared
+devices* and *unrecognized reporting keys*. This is operational visibility,
+not independent proof of completeness. A user-authenticated declaration is
+not a hardware identity, proof of possession, device enrollment approval,
+or a guarantee that all previously used/offline devices are represented.
+
+Both registration receipts and inventory responses always report
+`verified:false`, `canExecute:false` (per device where applicable),
+`enrolledDeviceSetVerified:false`,
+`offlineSyncAuthority:"unverified"` and no execution or cutover authority.
+Existing device reports remain usable while Android installation identity,
+cryptographic possession and consented device-lifecycle protocols are
+implemented separately. The V2 completion API remains blocked.
