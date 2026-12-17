@@ -21,9 +21,25 @@ const identity=c=>c.trackKey+":"+c.ruleKey+":"+c.ordinal;
 const placements=model=>(model.contributions||[]).map(c=>({
   contributionIdentity:identity(c),plannedLocalDate:c.plannedLocalDate||null,
 })).sort((a,b)=>a.contributionIdentity.localeCompare(b.contributionIdentity));
-const portable=(sourceProgramKey,initialModel,receipts,finalPlacements)=>({
-  sourceProgramKey,initialModel,receipts,finalPlacements,
+const portable=(sourceProgramKey,initialModel,anchor,receipts,finalPlacements)=>({
+  sourceProgramKey,initialModel,anchor,receipts,finalPlacements,
 });
+const validateAnchor=(anchor,model)=>{
+  if(anchor===null)return;
+  if(!anchor||typeof anchor!=="object"||Array.isArray(anchor)||
+    Object.keys(anchor).some(k=>!["startLocalDate","endLocalDate","timezone"].includes(k))||
+    !date(anchor.startLocalDate)||!date(anchor.endLocalDate)||
+    anchor.startLocalDate>anchor.endLocalDate||
+    typeof anchor.timezone!=="string"||
+    anchor.timezone!==model.timezone||
+    !(anchor.timezone==="UTC"||
+      /^[A-Za-z_]+(?:\\/[A-Za-z0-9_+-]+)+$/.test(anchor.timezone)))
+    throw new BadRequestError("Invalid V2 revision transfer anchor.");
+  const days=Math.floor((Date.parse(anchor.endLocalDate+"T00:00:00Z")-
+    Date.parse(anchor.startLocalDate+"T00:00:00Z"))/86400000)+1;
+  if((model.instances||[]).some(i=>i.endRelativeDayExclusive-1>days))
+    throw new BadRequestError("V2 revision transfer anchor does not contain cycle instances.");
+};
 const maxBytes=2*1024*1024;
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&
   Number.isFinite(Date.parse(x+"T00:00:00Z"))&&
@@ -32,7 +48,7 @@ const validate=(document,targetId)=>{
   if(!document||typeof document!=="object"||Array.isArray(document)||
     Object.keys(document).some(k=>![
       "schemaVersion","kind","sourceProgramKey","initialModel",
-      "receipts","finalPlacements","transferHash",
+      "anchor","receipts","finalPlacements","transferHash",
     ].includes(k))||
     document.schemaVersion!==2||document.kind!=="v2_program_revision_transfer"||
     !operationKey(document.sourceProgramKey)||!Array.isArray(document.receipts)||
@@ -42,15 +58,18 @@ const validate=(document,targetId)=>{
     throw new BadRequestError("Invalid V2 revision transfer envelope.");
   if(JSON.stringify(document).length>maxBytes)
     throw new ApiError(413,"V2 revision transfer exceeds the 2 MB limit.");
-  const {sourceProgramKey,initialModel,receipts,finalPlacements}=document;
+  const {sourceProgramKey,initialModel,anchor,receipts,finalPlacements}=document;
   if(!initialModel||initialModel.programKey!==sourceProgramKey)
     throw new BadRequestError("Transfer source model identity is invalid.");
-  if(digest(portable(sourceProgramKey,initialModel,receipts,finalPlacements))!==
+  if(digest(portable(sourceProgramKey,initialModel,anchor,receipts,finalPlacements))!==
     document.transferHash)
     throw new BadRequestError("V2 revision transfer hash mismatch.");
   const model={...initialModel,programKey:targetId};
   try{validateModelGraph(model);}
   catch(error){throw new BadRequestError(error.message);}
+  validateAnchor(anchor,initialModel);
+  if(receipts.length&&!anchor)
+    throw new BadRequestError("Rescheduled V2 drafts require their schedule anchor.");
   const current=new Map(placements(initialModel).map(x=>
     [x.contributionIdentity,x.plannedLocalDate]));
   if(current.size!==(initialModel.contributions||[]).length)
@@ -83,7 +102,7 @@ const validate=(document,targetId)=>{
       !current.has(x.contributionIdentity)||
       current.get(x.contributionIdentity)!==x.plannedLocalDate))
     throw new BadRequestError("Final placement manifest disagrees with revisions.");
-  return {model,receipts,sourceProgramKey,transferHash:document.transferHash};
+  return {model,anchor,receipts,sourceProgramKey,transferHash:document.transferHash};
 };
 const exportTransfer=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
@@ -92,6 +111,19 @@ const exportTransfer=event=>{
   // graph audit; omission of executable evidence would be dangerous.
   const exported=require(__hooks+"/program-model-v2-revision-export.cjs")
     .read({...event,json:(_status,data)=>data});
+  for(const table of ["paideuo_v2_availability",
+    "paideuo_v2_composition_bindings","paideuo_v2_compositions"]){
+    if(rows(event.app,table,programId,owner).length)
+      throw new ApiError(409,"V2 availability or composition state requires separate interchange.");
+  }
+  const anchors=rows(event.app,"paideuo_v2_schedule_anchors",programId,owner);
+  if(anchors.length>1)
+    throw new ApiError(409,"Multiple V2 schedule anchors require reconciliation.");
+  const anchor=anchors.length?{
+    startLocalDate:anchors[0].getString("start_local_date"),
+    endLocalDate:anchors[0].getString("end_local_date"),
+    timezone:anchors[0].getString("timezone"),
+  }:null;
   const source=v2.snapshot(event.app,programId,owner);
   const initialModel=source.revisions[0]?.after_state?.sourceModel;
   if(!initialModel||initialModel.programKey!==programId)
@@ -101,7 +133,10 @@ const exportTransfer=event=>{
   const current=audit(source,programId);
   const finalPlacements=placements(current.model);
   const receipts=current.receipts;
-  const manifest=portable(programId,initialModel,receipts,finalPlacements);
+  validateAnchor(anchor,initialModel);
+  if(receipts.length&&!anchor)
+    throw new ApiError(409,"Confirmed moves require an authoritative schedule anchor.");
+  const manifest=portable(programId,initialModel,anchor,receipts,finalPlacements);
   return event.json(200,{
     schemaVersion:2,kind:"v2_program_revision_transfer",
     ...manifest,transferHash:digest(manifest),
@@ -140,10 +175,22 @@ const importTransfer=event=>{
       if(tx.findRecordsByFilter(table,filter,"id",0,0,{programId,owner}).length)
         throw new ApiError(409,"Target has scheduled or published evidence.");
     }
+    if(rows(tx,"paideuo_v2_schedule_anchors",programId,owner).length)
+      throw new ApiError(409,"Target already has schedule anchor evidence.");
     const initial=v2.createDraft(tx,programId,owner,transfer.model,
       input.operationId,digest({model:transfer.model,operationId:input.operationId}));
     const first=rows(tx,"paideuo_v2_revisions",programId,owner)
       .find(r=>r.getString("operation_id")===input.operationId);
+    if(transfer.anchor){
+      const a=transfer.anchor;
+      tx.save(new Record(tx.findCollectionByNameOrId(
+        "paideuo_v2_schedule_anchors"),{
+        owner,program:programId,start_local_date:a.startLocalDate,
+        end_local_date:a.endLocalDate,timezone:a.timezone,revision:1,
+        operation_id:"transfer:"+digest([input.operationId,"anchor"]).slice(0,64),
+        request_hash:digest(a),
+      }));
+    }
     const tracks=new Map(rows(tx,"paideuo_v2_tracks",programId,owner)
       .map(r=>[r.id,r.getString("track_key")]));
     const contributions=new Map(rows(tx,"paideuo_v2_contributions",programId,owner)
