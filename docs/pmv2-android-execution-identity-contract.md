@@ -347,3 +347,20 @@ been discovered. The response **always** includes the unsatisfied global
 enrollment condition and returns `ready:false`, `executionEnabled:false`,
 `completionEnabled:false`, `enrolledDeviceSetVerified:false`, and
 `offlineSyncAuthority:"unverified"`. No new activation route is introduced.
+
+## Android read-only reconciliation review
+
+Android's `V2ReconciliationReader` makes authenticated GET requests to
+`.../v2/devices/reconciliation` and `.../v2/devices/declared`,
+validates both responses as explicitly non-authoritative, then compares them
+to the current installation's own Room-backed pending attempts. In
+particular, an apparently empty server queue **cannot** erase or override a
+locally pending attempt. The review retains local execution-qualified
+attempt IDs, server-reported pending/receipt gaps, missing or unknown
+installation keys, and stale publication observations as distinct facts.
+
+The reader is a diagnostic API, not a UI or sync worker; it does not
+declare/register devices, submit queue reports or completions, change
+Room state, or authorize V2 execution. Complete enrollment still cannot be
+inferred from a server inventory, and reinstalls with unreconciled previous
+keys remain a separate manual protocol problem.

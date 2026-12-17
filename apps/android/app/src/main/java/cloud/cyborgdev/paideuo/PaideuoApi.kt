@@ -30,6 +30,13 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Reconciliation diagnostics cannot prove complete enrollment or enable V2.
+    @GET("api/paideuo/programs/{programId}/v2/devices/reconciliation")
+    suspend fun v2DeviceReconciliation(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2DeviceReconciliationDiagnostics
+
     // Self-declared V2 installation keys are informational, never executable.
     @POST("api/paideuo/programs/{programId}/v2/devices/declare")
     suspend fun declareV2Device(
