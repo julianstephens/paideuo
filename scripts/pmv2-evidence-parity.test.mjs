@@ -747,3 +747,51 @@ test("semantic audit failures identify the stage without exposing dependency err
     }
   });
 });
+
+test("semantic graph resolves scheduleless V1 workouts by direct owner without assigning them to the selected program",async()=>{
+  const {inspectSessionEvidenceGraph}=await import("./pmv2-semantic-evidence.mjs");
+  setup(opts=>{
+    const seed=path=>{
+      const db=new DatabaseSync(path);
+      try{
+        db.exec("ALTER TABLE paideuo_scheduled_sessions ADD COLUMN owner TEXT DEFAULT ''");
+        const declaration=db.prepare("SELECT fields FROM _collections WHERE name='paideuo_scheduled_sessions'").get();
+        const fields=JSON.parse(declaration.fields);
+        fields[0].required=false;
+        fields.push({name:"owner",type:"relation",collectionId:"collection_paideuo_users",maxSelect:1,required:false});
+        db.prepare("UPDATE _collections SET fields=? WHERE name='paideuo_scheduled_sessions'").run(JSON.stringify(fields));
+        const fieldsOfSession=db.prepare("PRAGMA table_info(paideuo_scheduled_sessions)").all().map(c=>c.name);
+        const old=db.prepare("SELECT * FROM paideuo_scheduled_sessions WHERE id=?").get(id(11));
+        const insert=db.prepare("INSERT INTO paideuo_scheduled_sessions ("+fieldsOfSession.join(",")+") VALUES ("+fieldsOfSession.map(()=>"?").join(",")+")");
+        insert.run(...fieldsOfSession.map(k=>({...old,id:id(70),schedule:"",owner:id(2)})[k]));
+        db.prepare("INSERT INTO paideuo_workout_completions VALUES (?,?,?)").run(id(71),id(70),'{}');
+        db.exec("CREATE TABLE paideuo_manual_evidence_children (id TEXT PRIMARY KEY,parent TEXT)");
+        db.prepare("INSERT INTO _collections VALUES (?,?,?)").run("manual_child","paideuo_manual_evidence_children",
+          JSON.stringify([{name:"parent",type:"relation",collectionId:"collection_paideuo_workout_completions",maxSelect:1,required:true}]));
+        db.prepare("INSERT INTO paideuo_manual_evidence_children VALUES (?,?)").run(id(72),id(71));
+      }finally{db.close();}
+    };
+    seed(opts.sourcePath);seed(opts.candidatePath);
+    const source=inspectSessionEvidenceGraph(opts.sourcePath,opts.programId);
+    assert.deepEqual(source,inspectSessionEvidenceGraph(opts.candidatePath,opts.programId));
+    assert.equal(source.inventory.targetSessions,4);
+    assert.equal(source.inventory.targetDirectLinks,2);
+    assert.equal(source.inventory.otherSessions,1);
+    assert.equal(source.inventory.standaloneSessions,1);
+    assert.equal(source.inventory.standaloneSessionEvidenceRows,2);
+    assert.deepEqual(source.diagnostics,{});
+    // No fallback to direct ownership for an invalid nonempty schedule.
+    update(opts.candidatePath,"UPDATE paideuo_scheduled_sessions SET schedule=? WHERE id=?",id(99),id(70));
+    assert.throws(()=>inspectSessionEvidenceGraph(opts.candidatePath,opts.programId),/Unresolved legacy graph relation/);
+    update(opts.candidatePath,"UPDATE paideuo_scheduled_sessions SET schedule='',owner='' WHERE id=?",id(70));
+    assert.throws(()=>inspectSessionEvidenceGraph(opts.candidatePath,opts.programId),/Unresolved session graph ownership/);
+    update(opts.candidatePath,"UPDATE paideuo_scheduled_sessions SET owner=? WHERE id=?",id(99),id(70));
+    assert.throws(()=>inspectSessionEvidenceGraph(opts.candidatePath,opts.programId),/Unresolved legacy graph relation/);
+    // Standalone ownership cannot override the selected program's owner.
+    update(opts.candidatePath,"UPDATE paideuo_scheduled_sessions SET owner=? WHERE id=?",id(2),id(70));
+    update(opts.candidatePath,"UPDATE paideuo_scheduled_sessions SET schedule=? WHERE id=?",id(3),id(70));
+    const reassigned=inspectSessionEvidenceGraph(opts.candidatePath,opts.programId);
+    assert.equal(reassigned.inventory.targetSessions,5);
+    assert.notEqual(reassigned.graphHash,source.graphHash);
+  });
+});

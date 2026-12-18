@@ -2208,6 +2208,12 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         scheduled_date:"2026-12-01",slot_position:1,status:"completed",manually_moved:true,
         prescription_snapshot:{title:"Historical strength",sessionType:"strength",components:[]}});
       save("session_completions",{id:"${id(9)}",session:"${id(8)}",completed_date:"2026-12-01",actual_duration_min:55,notes:"Historical fixture"});
+      // One-off V1 workout: owned directly, no schedule or program date.
+      save("scheduled_sessions",{id:"${id(13)}",owner:user.id,timezone:"America/New_York",
+        operation_id:"2f946a91-409c-4646-b62f-010c5adbcd05",request_hash:"a".repeat(64),
+        original_date:"2026-11-29",scheduled_date:"2026-11-29",slot_position:1,status:"completed",
+        prescription_snapshot:{title:"One-off strength",sessionType:"strength",components:[]}});
+      save("session_completions",{id:"${id(14)}",session:"${id(13)}",completed_date:"2026-11-29",actual_duration_min:35});
       ${restored?`save("session_slots",{id:"${id(10)}",block:"${id(3)}",weekday:2,position:1,label:"Mobility"});
       save("session_prescriptions",{id:"${id(11)}",program_week:"${id(4)}",slot:"${id(10)}",title:"Mobility",session_type:"mobility"});
       save("scheduled_sessions",{id:"${id(12)}",schedule:"${id(7)}",source_prescription_id:"${id(11)}",
@@ -2422,6 +2428,8 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(audit.datedPartitionCount,2);
       assert.equal(audit.evidenceGraph.inventory.targetDirectLinks,1);
       assert.equal(audit.evidenceGraph.inventory.targetSessions,2);
+      assert.equal(audit.evidenceGraph.inventory.standaloneSessions,1);
+      assert.equal(audit.evidenceGraph.inventory.standaloneSessionEvidenceRows,1);
       assert.equal(audit.productionCutoverAllowed,false);
       assert.deepEqual(inspectCandidateSemanticParity(auditOpts),audit);
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
