@@ -34,7 +34,7 @@ const cell=value=>{
   if(value instanceof Uint8Array)return ["blob",Buffer.from(value).toString("hex")];
   throw Error("Unsupported SQLite evidence storage class.");
 };
-const encoded=row=>Object.fromEntries(Object.keys(row).sort().map(k=>[k,cell(row[k])]));
+export const encodeEvidenceRow=row=>Object.fromEntries(Object.keys(row).sort().map(k=>[k,cell(row[k])]));
 const iterator=(db,table)=>{
   const stmt=db.prepare(`SELECT * FROM ${quote(table)} ORDER BY id COLLATE BINARY`);
   stmt.setReadBigInts(true);
@@ -71,11 +71,11 @@ const compareTable=(source,candidate,table,sourceExists,candidateExists)=>{
   const ah=createHash("sha256"),bh=createHash("sha256");
   let ar=take(a,null),br=take(b,null),sourceCount=0,candidateCount=0,addedV2Count=0;
   const nextA=()=>{
-    const identity=ar.id;ah.update(serialize(encoded(ar))+"\n");sourceCount++;
+    const identity=ar.id;ah.update(serialize(encodeEvidenceRow(ar))+"\n");sourceCount++;
     ar=take(a,identity);
   };
   const nextB=()=>{
-    const identity=br.id;bh.update(serialize(encoded(br))+"\n");candidateCount++;
+    const identity=br.id;bh.update(serialize(encodeEvidenceRow(br))+"\n");candidateCount++;
     br=take(b,identity);
   };
   while(ar||br){
@@ -86,7 +86,7 @@ const compareTable=(source,candidate,table,sourceExists,candidateExists)=>{
       else differences.push({code:"unexpected_legacy_row",identity:br.id});
       nextB();continue;
     }
-    const ea=encoded(ar),eb=encoded(br);
+    const ea=encodeEvidenceRow(ar),eb=encodeEvidenceRow(br);
     const fields=[...new Set([...Object.keys(ea),...Object.keys(eb)])].sort()
       .filter(k=>serialize(ea[k])!==serialize(eb[k]));
     if(fields.length)differences.push({code:"changed_source_row",identity:ar.id,fields});
