@@ -2,6 +2,7 @@
 const registry=require(__hooks+"/program-model-v2-device-registry.cjs");
 const sync=require(__hooks+"/program-model-v2-device-sync-api.cjs");
 const {explain}=require(__hooks+"/program-model-v2-device-reconciliation.cjs");
+const {verifiedQueueAttemptIds}=require(__hooks+"/program-model-v2-receipt-parity.cjs");
 const select=(db,table,filter,params)=>db.findRecordsByFilter(
   table,filter,"id",0,0,params);
 const build=(event)=>{
@@ -12,10 +13,7 @@ const build=(event)=>{
   const observed=sync.summary(fingerprint,registered.reports);
   const inventory=registry.projectInventory(
     programId,registered.declarations,registered.reports);
-  const receipts=select(event.app,"paideuo_v2_execution_results",
-    "program = {:programId} && owner = {:owner}",{programId,owner});
-  const confirmed=receipts.map(row=>
-    row.getString("execution")+":"+row.getString("attempt_id"));
+  const confirmed=[...verifiedQueueAttemptIds(event.app,programId,owner)];
   const lifecycle=select(event.app,"paideuo_v2_device_lifecycle",
     "program = {:programId} && owner = {:owner}",{programId,owner})
     .map(row=>({
@@ -46,3 +44,4 @@ const snapshot=event=>{
   });
 };
 module.exports={diagnostics,snapshot};
+
