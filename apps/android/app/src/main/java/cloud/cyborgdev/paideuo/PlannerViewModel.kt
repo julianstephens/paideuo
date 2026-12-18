@@ -58,6 +58,7 @@ internal class PlannerViewModel(
     nutrition: NutritionRepository,
     journal: LogWriteJournal,
     private val isOffline: () -> Boolean = { false },
+    private val publishedDatabase: ScheduleDatabase? = null,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
@@ -149,6 +150,21 @@ internal class PlannerViewModel(
         onWorkoutAccountChanged(account)
         load(train.date)
         if (active == saved) mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
+    }
+
+    suspend fun publishedPrograms(ownerId: String): V2PublishedProgramIndex {
+        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
+        val result = api.v2PublishedPrograms(auth.token)
+        check(active == auth)
+        return result.requireOwner(ownerId)
+    }
+
+    suspend fun publishedPlan(ownerId: String, programId: String): V2PublishedReview {
+        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
+        val envelope = api.v2PublishedExecutions(auth.token, programId)
+        val attempts = checkNotNull(publishedDatabase).v2Offline().attempts(origin, ownerId, programId)
+        check(active == auth)
+        return inspectV2PublishedPlan(programId, envelope, attempts)
     }
 
     fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
@@ -420,3 +436,4 @@ internal class PlannerViewModel(
 }
 
 private const val draftError = "Could not save the set draft. Try again."
+
