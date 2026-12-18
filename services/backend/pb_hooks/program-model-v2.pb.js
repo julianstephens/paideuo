@@ -254,3 +254,10 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-receipt-parity.cjs").compare(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/v2/published-programs",
+  (event) => require(__hooks+"/program-model-v2-published-consumer.cjs").index(event),
+  $apis.requireAuth("paideuo_users"),
+);
