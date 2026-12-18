@@ -141,3 +141,62 @@ its file fields are inspectable, and the copied storage tree contains exactly
 those references. Even a successful result does not prove backup consistency,
 metadata outside the scanner's known file-field schema, Android offline
 evidence, historical field-level parity, or authorization for cutover.
+
+
+## Disposable shadow conversion (dated identity slice)
+
+After the read-only inventory, generate a **private** shadow artifact from the
+same copied database:
+
+```sh
+umask 077
+node scripts/pmv2-shadow.mjs \
+  --snapshot /secure/backup-copy/data.db \
+  --program hy3s0l4xzxla4u4 > /secure/backup-copy/gpp-shadow.json
+```
+
+Unlike the aggregate inventory, this file contains **raw target-program source
+rows and prescription snapshots**. Treat it as private training data, keep it
+with the restricted backup, and do not commit, upload, or share it. The copied
+SQLite database is opened read-only in one transaction; there is no production
+API call or database write. Exit 0 means the conversion completed without
+reported source conflicts (not that migration passed); exit 2 emits a shadow
+with unresolved conflicts; exit 1 means conversion failed, for example because
+the schema or canonical graph is invalid. Never import a partial output.
+
+The shadow builds a validated V2 macro/meso/micro hierarchy from the actual
+program, ordered blocks, and defined weeks, preserving fixed boundaries and
+gaps rather than inferring rest days. Source IDs, original source rows and
+per-row content hashes include the program, schedule, blocks, weeks, slots,
+prescriptions, components and every scheduled session in that program.
+The complete shadow and source each have deterministic hashes.
+
+Each scheduled row retains its exact legacy ID **as the proposed execution
+identity**; this is not yet an allocated V2 execution record. The ledger
+retains original, program and scheduled dates separately, along with raw
+snapshots, status, manual overrides, source removal and soft-deletion fields.
+Deleted and skipped occurrences are retained in the ledger but excluded from
+the draft projection. Completed occurrences are historical snapshots, not new
+workouts or fabricated completion attempts. Source attribution is read from
+explicit historical fields, not inferred from dates or current definitions.
+
+The canonical graph uses an absolute-date archival track per retained dated
+session, so a later insertion cannot renumber prior contribution identities.
+It deliberately does **not** turn this into reusable contemporary authoring
+rules; the raw slot, prescription and component definitions are retained for
+the separate authoring/reconciliation slice. Version 1 identifies the
+migration-local snapshot, not a claim that the legacy prescription never
+changed. The artifact is not compatible with the normal import contract and
+must not be passed to draft creation/staging; doing so would lose historical
+state because those paths create draft contributions.
+
+This slice is a deterministic source-to-shadow mapping, not application-wide
+parity. It has not converted the live GPP, allocated V2 records, reconciled
+actual-date/completion, nutrition, health or Android journals, or rehearsed a
+restore. Missing historical attribution, unacknowledged missing prescriptions
+and invalid dated rows are explicit conflicts. No session is replaced,
+created, retired or synced. Every shadow reports `importable: false`,
+`parityVerified: false`, `productionCutoverAllowed: false`, and disabled
+execution and completion. The next slice must reconcile the shadow against
+the copied source and design the separate authoring/identity persistence
+path before field-level parity or activation is considered.
