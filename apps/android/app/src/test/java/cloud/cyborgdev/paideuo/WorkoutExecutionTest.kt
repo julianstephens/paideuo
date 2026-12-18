@@ -33,6 +33,29 @@ class WorkoutExecutionTest {
     private val day = ScheduleDay(account.origin, account.ownerId, "2026-12-07")
 
     @Test
+    fun outboundSectionTimingFitsWallIntervalsAndWorkoutActiveDuration() {
+        fun section(id: String, start: Long, end: Long, active: Long?) =
+            TimerSection("execution", id, SectionTarget.Component("warmup"), "Warm up",
+                start, end, closedElapsedMs = active)
+
+        // Monotonic durations can exceed wall-clock intervals after a clock adjustment.
+        val sections = listOf(
+            section("a", 1_000, 11_000, 12_000),
+            section("b", 11_000, 21_000, 8_000),
+            section("c", 21_000, 31_000, null),
+        )
+        assertEquals(listOf(10_000L, 5_000L, null),
+            normalizedSectionActiveDurations(sections, 15_000))
+        // Normal recordings retain their exact durations.
+        assertEquals(listOf(6_000L, 4_000L),
+            normalizedSectionActiveDurations(sections.take(2).mapIndexed { i, item ->
+                item.copy(closedElapsedMs = if (i == 0) 6_000L else 4_000L)
+            }, 20_000))
+        assertEquals(listOf(0L), normalizedSectionActiveDurations(
+            listOf(section("skew", 31_000, 30_000, 2_000)), 10_000))
+    }
+
+    @Test
     fun upgradesVersionOneAndPreservesTheCachedSchedule() = runBlocking {
         val name = UUID.randomUUID().toString()
         try {

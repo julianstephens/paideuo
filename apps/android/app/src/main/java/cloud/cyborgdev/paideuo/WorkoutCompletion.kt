@@ -22,6 +22,24 @@ internal fun List<TimerSection>.recordedMinutes(execution: WorkoutExecution, now
 private fun <T : Any> List<StrengthSet>.uniform(value: (StrengthSet) -> T?): T? =
     firstOrNull()?.let(value)?.takeIf { first -> all { value(it) == first } }
 
+// Active time uses a monotonic clock, whereas the API's interval boundaries use wall time.
+// Normalize only the outbound representation: keep the original local timer data intact
+// for review, and ensure retries satisfy both server duration invariants.
+internal fun normalizedSectionActiveDurations(
+    sections: List<TimerSection>,
+    workoutActiveMs: Long,
+): List<Long?> {
+    var remaining = workoutActiveMs.coerceAtLeast(0)
+    return sections.map { section ->
+        section.closedElapsedMs?.let { recorded ->
+            val wallDuration = (checkNotNull(section.stoppedAtMs) - section.startedAtMs).coerceAtLeast(0)
+            val normalized = recorded.coerceIn(0, minOf(wallDuration, remaining))
+            remaining -= normalized
+            normalized
+        }
+    }
+}
+
 internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonObject {
     val components = prescription.components
     val progress = progress
@@ -125,8 +143,10 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
     val stopped = checkNotNull(finishedAtMs)
     val sections = data.sections.sortedBy { it.startedAtMs }
     check(started > 0 && stopped >= started && sections.size <= 1000) { "Check the workout timing before syncing." }
+    val activeDuration = elapsedMs.coerceIn(0, stopped - started)
+    val sectionActiveDurations = normalizedSectionActiveDurations(sections, activeDuration)
     var previousEnd = started
-    val timed = sections.map { section ->
+    val timed = sections.mapIndexed { index, section ->
         val end = checkNotNull(section.stoppedAtMs)
         check(section.startedAtMs >= previousEnd && end >= section.startedAtMs && end <= stopped) {
             "The recorded sections fall outside the workout timer."
@@ -135,7 +155,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
         buildJsonObject {
             put("startedAt", section.startedAtMs)
             put("stoppedAt", end)
-            section.closedElapsedMs?.let { put("activeDurationMs", it) }
+            sectionActiveDurations[index]?.let { put("activeDurationMs", it) }
             put("target", buildJsonObject {
                 when (val target = section.target) {
                     is SectionTarget.Component -> {
@@ -165,7 +185,7 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
             put("timing", buildJsonObject {
                 put("startedAt", started)
                 put("stoppedAt", stopped)
-                put("activeDurationMs", elapsedMs.coerceIn(0, stopped - started))
+                put("activeDurationMs", activeDuration)
                 put("sections", JsonArray(timed))
             })
         })
