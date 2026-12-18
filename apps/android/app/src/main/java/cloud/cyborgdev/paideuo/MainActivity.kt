@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
                     origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
                     app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
                     LogWriteJournal(app.database.logWrites(), origin),
+                    publishedDatabase = app.database,
                     isOffline = {
                         val connectivity = app.getSystemService(ConnectivityManager::class.java)
                         val network = connectivity.activeNetwork
@@ -253,7 +254,15 @@ private fun Train(
             }
             composable(SETTINGS_ROUTE) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-                    PaideuoSettingsScreen(ownerId) { nav.popBackStack() }
+                    PaideuoSettingsScreen(ownerId, onPublishedPlans = { nav.navigate("v2-published-plans") }) { nav.popBackStack() }
+                }
+            }
+            composable("v2-published-plans") {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+                    V2PublishedPlansScreen(ownerId,
+                        loadIndex = { planner.publishedPrograms(ownerId) },
+                        loadPlan = { planner.publishedPlan(ownerId, it) },
+                        onBack = { nav.popBackStack() })
                 }
             }
             composable(TrainTab.Meals.route) {
@@ -608,3 +617,4 @@ internal fun CachedWorkout.prescriptionOrNull() = prescriptionJson?.let {
     runCatching { apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(it) }
         .getOrNull()
 }
+

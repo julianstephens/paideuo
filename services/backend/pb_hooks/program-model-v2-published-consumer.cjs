@@ -33,9 +33,7 @@ const publishedSnapshot=(row,reservation,stage,digest)=>{
   ) throw Error("Published V2 snapshot identity or checksum mismatch");
   return snapshot;
 };
-const read=event=>{
-  const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  const db=event.app;
+const inventory=(db,programId,owner)=>{
   const query=(table,filter,params)=>db.findRecordsByFilter(
     table,filter,"id",0,0,params);
   const params={programId,owner};
@@ -52,7 +50,10 @@ const read=event=>{
     "program = {:programId} && owner = {:owner}",params);
   const reservationById=new Map(reservations.map(r=>[r.id,r]));
   const stageById=new Map(stages.map(s=>[s.id,s]));
-  const unique=new Set();
+  const unique=new Set(),logical=new Set(),contributions=new Set();
+  const publishReceipts=revisions.filter(r=>r.getString("kind")==="publish");
+  if(publishReceipts.length>1||(!publishReceipts.length&&publications.length))
+    throw new ApiError(409,"Published V2 history requires reconciliation.");
   const items=publications.map(row=>{
     const reservation=reservationById.get(row.getString("reservation"));
     const stage=reservation&&stageById.get(reservation.getString("staging"));
@@ -67,14 +68,74 @@ const read=event=>{
     if(!record?.publicationResult?.published?.some(p=>
       p.publicationId===row.id&&p.executionId===reservation.id))
       throw new ApiError(409,"Published execution lacks authoritative publication receipt.");
-    try{return publishedSnapshot(row,reservation,stage,value=>$security.sha256(value));}
+    let snapshot;
+    try{snapshot=publishedSnapshot(row,reservation,stage,value=>$security.sha256(value));}
     catch{throw new ApiError(409,"Published V2 snapshot requires reconciliation.");}
+    if(logical.has(snapshot.logicalKey)||snapshot.members.some(m=>contributions.has(m.contributionIdentity)))
+      throw new ApiError(409,"Published V2 logical or contribution identity is duplicated.");
+    logical.add(snapshot.logicalKey);
+    for(const m of snapshot.members)contributions.add(m.contributionIdentity);
+    return snapshot;
   }).sort((a,b)=>a.plannedLocalDate.localeCompare(b.plannedLocalDate)||
     a.logicalKey.localeCompare(b.logicalKey));
-  return event.json(200,{
+  // The commit receipt sealed the complete ordered publication set, not just
+  // individual row hashes. Missing rows or resealed modified snapshots fail.
+  if(publishReceipts.length){
+    let result;
+    try{result=JSON.parse(publishReceipts[0].getString("after_state")||"null")?.publicationResult;}
+    catch{result=null;}
+    const byExecution=new Map(publications.map(r=>[r.getString("reservation"),r]));
+    const expected=items.map(snapshot=>({reservationId:snapshot.executionId,
+      executionKey:byExecution.get(snapshot.executionId).getString("execution_key"),snapshot}))
+      .sort((a,b)=>a.snapshot.logicalKey.localeCompare(b.snapshot.logicalKey));
+    if(!result||result.programId!==programId||result.publishedCount!==items.length||
+      !items.length||!Array.isArray(result.published)||result.published.length!==items.length||
+      result.publicationFingerprint!==$security.sha256(serialize(expected)))
+      throw new ApiError(409,"Published V2 collection does not match its original receipt.");
+  }
+  return {
     schemaVersion:2,kind:"v2_published_execution_collection",programId,
     executionEnabled:false,completionEnabled:false,
     offlineSyncAuthority:"unverified",items,
-  });
+    seals:publications.map(r=>({executionId:r.getString("reservation"),
+      snapshotHash:r.getString("snapshot_hash")})),
+  };
 };
-module.exports={read,publishedSnapshot};
+const read=event=>{
+  let result;
+  event.app.runInTransaction(tx=>{
+    result=inventory(tx,event.request.pathValue("programId"),event.auth.id);
+  });
+  return event.json(200,result);
+};
+// Discovery exposes only owner-scoped program identities, never executable
+// sessions. A program with a publish receipt but missing rows remains visible.
+const index=event=>{
+  const owner=event.auth.id;
+  let result;
+  event.app.runInTransaction(tx=>{
+    const query=table=>tx.findRecordsByFilter(table,"owner = {:owner}","id",0,0,{owner});
+    const programs=new Map(query("paideuo_programs").map(r=>[r.id,r]));
+    const counts=new Map();
+    let unresolvedRecordCount=0;
+    for(const row of query("paideuo_v2_published_executions")){
+      const id=row.getString("program");
+      if(!programs.has(id)){unresolvedRecordCount++;continue;}
+      counts.set(id,(counts.get(id)||0)+1);
+    }
+    for(const row of query("paideuo_v2_revisions").filter(r=>r.getString("kind")==="publish")){
+      const id=row.getString("program");
+      if(!programs.has(id)){unresolvedRecordCount++;continue;}
+      if(!counts.has(id))counts.set(id,0);
+    }
+    result={schemaVersion:2,kind:"v2_published_program_index",ownerId:owner,
+      programs:[...counts.entries()].map(([programId,publishedCount])=>({
+        programId,name:programs.get(programId).getString("name")||programId,publishedCount,
+      })).sort((a,b)=>a.name.localeCompare(b.name)||a.programId.localeCompare(b.programId)),
+      unresolvedRecordCount,executionEnabled:false,completionEnabled:false,
+      offlineSyncAuthority:"unverified"};
+  });
+  return event.json(200,result);
+};
+module.exports={read,index,publishedSnapshot,inventory};
+

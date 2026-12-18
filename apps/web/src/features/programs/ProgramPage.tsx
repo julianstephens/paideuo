@@ -23,6 +23,7 @@ import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
 import { V2ProgramPlan } from "./V2ProgramPlan";
+import { V2PublishedPlan } from "./V2PublishedPlan";
 import { blockWeekSpans } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
@@ -119,6 +120,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
 
   return (
     <>
+      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
       <V2ProgramPlan programId={program.id} ownerId={ownerId} />
       <Panel gap="5" minW="0">
         <Stack gap="2" align="start">
@@ -440,3 +442,4 @@ const BlockForm = ({ ownerId, pending, error, onSave }: BlockFormProps) => {
     </form>
   );
 };
+

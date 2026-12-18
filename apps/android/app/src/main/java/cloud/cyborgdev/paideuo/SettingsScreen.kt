@@ -24,7 +24,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun PaideuoSettingsScreen(ownerId: String, onBack: () -> Unit) {
+internal fun PaideuoSettingsScreen(ownerId: String, onPublishedPlans: (() -> Unit)? = null, onBack: () -> Unit) {
     val context = LocalContext.current
     val workoutPrefs = context.getSharedPreferences(WORKOUT_SETTINGS, android.content.Context.MODE_PRIVATE)
     var sound by remember(ownerId) { mutableStateOf(workoutPrefs.getBoolean("$ownerId:cue-sound", true)) }
@@ -118,6 +118,13 @@ internal fun PaideuoSettingsScreen(ownerId: String, onBack: () -> Unit) {
                 }
             }
         }
+        if (onPublishedPlans != null) {
+            PaideuoPanel {
+                Text("Published V2 plans", style = MaterialTheme.typography.titleLarge)
+                Text("Review published prescriptions without changing your training calendar.")
+                WorkoutSecondaryButton("View published plans") { onPublishedPlans() }
+            }
+        }
         PaideuoPanel {
             Text("About reminders", style = MaterialTheme.typography.titleMedium)
             Text("This preference is saved on this device for your account. It follows your device's local time, including timezone changes. A reminder opens the Check-in screen; it does not submit a check-in automatically.",
@@ -125,3 +132,4 @@ internal fun PaideuoSettingsScreen(ownerId: String, onBack: () -> Unit) {
         }
     }
 }
+
