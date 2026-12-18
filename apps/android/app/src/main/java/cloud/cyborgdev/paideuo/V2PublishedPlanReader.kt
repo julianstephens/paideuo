@@ -81,7 +81,11 @@ internal fun V2PublishedMember.reviewActivity(): String? =
         "workout" -> "Training"
         "rest" -> "Rest"
         "recovery" -> "Recovery"
-        else -> null
+        else -> if ("type" in prescriptionSnapshot) null else when (prescriptionSnapshot.explicitString("sessionType")) {
+            "rest" -> "Rest"
+            "climbing", "strength", "conditioning", "mobility", "other" -> "Training"
+            else -> null
+        }
     }
 
 internal fun V2PublishedMember.reviewRecoveryAssignment(): String? =

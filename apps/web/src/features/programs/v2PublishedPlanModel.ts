@@ -65,8 +65,13 @@ export function inspectV2PublishedPlan(value: unknown, programId: string): Publi
       const prescriptionSnapshot = object(m.prescriptionSnapshot);
       // No inference from title, day, or absence of work. Preserve explicit
       // recovery/rest metadata only; unknown snapshots stay unclassified.
+      const legacyType = prescriptionSnapshot.sessionType;
       const activity = prescriptionSnapshot.type === "recovery" || prescriptionSnapshot.type === "rest" ||
-        prescriptionSnapshot.type === "workout" ? prescriptionSnapshot.type : "unclassified";
+        prescriptionSnapshot.type === "workout" ? prescriptionSnapshot.type :
+        "type" in prescriptionSnapshot ? "unclassified" :
+        legacyType === "rest" ? "rest" :
+        typeof legacyType === "string" && ["climbing", "strength", "conditioning", "mobility", "other"].includes(legacyType)
+          ? "workout" : "unclassified";
       const assignment = prescriptionSnapshot.recoveryAssignment;
       const kind = assignment && typeof assignment === "object" && !Array.isArray(assignment)
         ? (assignment as Record<string, unknown>).kind : null;

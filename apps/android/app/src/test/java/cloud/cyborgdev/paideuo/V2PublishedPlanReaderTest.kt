@@ -57,4 +57,24 @@ class V2PublishedPlanReaderTest {
         assertEquals("Recovery", recovery.reviewActivity())
         assertEquals("One-off recovery assignment", recovery.reviewRecoveryAssignment())
     }
+    @Test fun migratedSessionTypeIsExplicitActivityEvidence() {
+        for (type in listOf("climbing", "strength", "conditioning", "mobility", "other", "rest", "unknown")) {
+            val snapshot = JsonObject(mapOf("sessionType" to JsonPrimitive(type)))
+            val migrated = member.copy(prescriptionSnapshot = snapshot)
+            val read = inspectV2PublishedPlan("p", envelope.copy(items = listOf(item.copy(members = listOf(migrated)))), emptyList())
+                .items.single().members.single()
+            assertEquals(snapshot, read.prescriptionSnapshot)
+            assertEquals(when (type) {
+                "rest" -> "Rest"
+                "unknown" -> null
+                else -> "Training"
+            }, read.reviewActivity())
+            assertNull(read.reviewRecoveryAssignment())
+        }
+        val native = member.copy(prescriptionSnapshot = JsonObject(mapOf(
+            "sessionType" to JsonPrimitive("mobility"), "type" to JsonPrimitive("recovery"))))
+        assertEquals("Recovery", native.reviewActivity())
+        assertNull(native.copy(prescriptionSnapshot = JsonObject(mapOf(
+            "sessionType" to JsonPrimitive("strength"), "type" to JsonPrimitive("unknown")))).reviewActivity())
+    }
 }

@@ -542,6 +542,24 @@ test("disposable publication seals the exact matched materialization and is read
     assert.deepEqual(envelope.items,[published.snapshot]);
     assert.deepEqual(envelope.seals,[{executionId:id(11),snapshotHash:published.snapshot_hash}]);
     assert.equal(envelope.executionEnabled,false);
+    const {compareRuntimeProjection,parseArgs:runtimeArgs}=await import("./pmv2-candidate-runtime-parity.mjs");
+    const input={programId:payload.programId,timezone:data.schedule.timezone,sourceRows:data.sessions,envelope};
+    const runtime=compareRuntimeProjection(input);
+    assert.equal(runtime.publishedExecutionCount,1);
+    assert.equal(runtime.excludedLegacyIdentityCount,3);
+    assert.equal(runtime.projectedComponentCount,1);
+    assert.equal(runtime.unknownActivityCount,0);
+    assert.throws(()=>compareRuntimeProjection({...input,envelope:{...envelope,items:[],seals:[]}}),/count mismatch/);
+    assert.throws(()=>compareRuntimeProjection({...input,envelope:{...envelope,executionEnabled:true}}),/authority/);
+    const badSeal=structuredClone(envelope);
+    badSeal.seals[0].snapshotHash="0".repeat(64);
+    assert.throws(()=>compareRuntimeProjection({...input,envelope:badSeal}),/identity mismatch/);
+    const changed=structuredClone(envelope);
+    changed.items[0].members[0].prescriptionSnapshot.title="changed";
+    changed.seals[0].snapshotHash=hash(changed.items[0]);
+    assert.throws(()=>compareRuntimeProjection({...input,envelope:changed}),/prescription semantics mismatch/);
+    assert.throws(()=>runtimeArgs([]),/semantic parity hash required/);
+
     tables.paideuo_v2_execution_reservations=[wrap({...materialized.reservations[0],snapshot_hash:"0".repeat(64)})];
     assert.throws(read,/Migration publication requires reconciliation/);
     tables.paideuo_v2_execution_reservations=materialized.reservations.map(wrap);

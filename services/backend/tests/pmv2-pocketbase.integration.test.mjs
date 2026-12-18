@@ -2432,6 +2432,16 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(audit.evidenceGraph.inventory.standaloneSessionEvidenceRows,1);
       assert.equal(audit.productionCutoverAllowed,false);
       assert.deepEqual(inspectCandidateSemanticParity(auditOpts),audit);
+      const {inspectRuntimeConsumerParity}=await import("../../../scripts/pmv2-candidate-runtime-parity.mjs");
+      const runtime=inspectRuntimeConsumerParity(auditOpts,audit.semanticParityHash);
+      assert.equal(runtime.candidateRuntimeReadModelParityVerified,true);
+      assert.equal(runtime.publishedExecutionCount,1);
+      assert.equal(runtime.excludedLegacyIdentityCount,1);
+      assert.equal(runtime.unknownActivityCount,0);
+      assert.equal(runtime.productionCutoverAllowed,false);
+      assert.deepEqual(inspectRuntimeConsumerParity(auditOpts,audit.semanticParityHash),runtime);
+      assert.throws(()=>inspectRuntimeConsumerParity(auditOpts,"0".repeat(64)),/Reviewed semantic parity mismatch/);
+
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
       // Test the runtime observation guard with real PocketBase records on
       // another stopped copy, never against the reviewed source/candidate.

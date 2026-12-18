@@ -28,7 +28,7 @@ const disabled={importable:false,executionEnabled:false,completionEnabled:false,
 
 // Hash the actual stopped database, including additive V2 contents that the
 // retention comparison deliberately counts rather than fingerprints.
-const fingerprint=path=>{
+export const fingerprint=path=>{
   const info=lstatSync(path);
   assert(info.isFile()&&!info.isSymbolicLink()&&info.nlink===1,"Independent standalone database required.");
   // Read-only SQLite opens may leave an empty WAL and a bookkeeping SHM.
