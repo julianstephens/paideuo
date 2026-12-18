@@ -664,3 +664,51 @@ the records are **published snapshots in a disposable database only**.
 Execution, completion, import, sync and production cutover remain disabled.
 Never deploy or serve this output; historical result integration and actual
 authority transition remain separate gates.
+
+## Disposable legacy history integration
+
+After the publication rehearsal passes, rebuild from the **original** V1
+inputs, using a new output directory and the additional reviewed
+`migrationPublicationHash`:
+
+```sh
+node scripts/pmv2-candidate-migrate.mjs \
+  --snapshot data/data.db \
+  --candidate data/candidate.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/candidate-storage \
+  --output-dir data/gpp-v2-rehearsal-history \
+  --adopt-identities \
+  --prepare-publication REVIEWED_RECONCILIATION_PLAN_HASH \
+  --materialize-executions REVIEWED_PUBLICATION_PREPARATION_HASH \
+  --seal-publication REVIEWED_EXECUTION_IDENTITY_MATERIALIZATION_HASH \
+  --integrate-history REVIEWED_MIGRATION_PUBLICATION_HASH
+```
+
+The private `paideuo_v2_legacy_history` index partitions the remaining
+identities from published workouts. Completed, rest, skipped and deleted
+occurrences keep their original identity, claim, disposition, dates, archived
+prescription hash and nested component keys. Each declared direct evidence
+relation carries the original table/field/row identity and a hash of the
+complete SQLite record with exact storage classes. Private local
+`readHistoryEvidence` can resolve original values, including JSON text,
+64-bit integers and blobs, without creating synthetic V2 attempts or duplicating
+raw health records in the index. No unknown component assignment is inferred.
+The candidate verifier rederives the links and hashes from the restored rows
+and verifies the complete persisted index against the source-derived payload.
+
+Expect `legacyHistoryReadbackVerified: true`, `legacyHistoryCount: 68`,
+`legacyHistoryDispositions: {preserve_completed: 42, preserve_rest: 26}`,
+`publishedExecutionCount: 154`, and unchanged preceding seals. The
+`legacyHistoryEvidenceLinkCount` is the count of direct links in these
+historical claims; `legacyHistoryHash` binds the entire history index to the
+reviewed publication. Evidence values never appear in the aggregate rehearsal
+report. The global row, declared relation and attachment retention checks must
+still pass, including pre-program and unrelated records. Transitive and
+independent evidence remains in the original collections, not newly attributed
+to this program; end-to-end semantic parity and app read integration remain
+separate work. Nothing grants normal publication, execution, completion,
+import, offline sync or production cutover authority. Do not serve the output.
