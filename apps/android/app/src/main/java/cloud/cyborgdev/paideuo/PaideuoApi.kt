@@ -30,6 +30,13 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    @POST("api/paideuo/programs/{programId}/v2/receipt-parity/preview")
+    suspend fun v2ReceiptParity(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body request: V2ReceiptParityRequest,
+    ): V2ReceiptParityPreview
+
     @GET("api/paideuo/v2/devices/account-inventory")
     suspend fun v2AccountDeviceInventory(
         @Header("Authorization") token: String,
@@ -250,4 +257,5 @@ fun createPaideuoApi(origin: String): PaideuoApi =
 internal fun HttpException.paideuoMessage(): String? = runCatching {
     response()?.errorBody()?.string()?.let { apiJson.decodeFromString<JsonObject>(it).string("message") }
 }.getOrNull()?.takeIf(String::isNotBlank)
+
 

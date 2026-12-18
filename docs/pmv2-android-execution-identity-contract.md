@@ -488,3 +488,44 @@ collection of every installation's local database. It does not prove
 queue parity or receipt correctness; those require the next reconciliation
 slices and actual per-installation evidence. No execution, completion,
 offline-sync authority or safe retirement is enabled.
+
+
+## Offline journal / server receipt parity preview
+
+`POST /api/paideuo/programs/{programId}/v2/receipt-parity/preview` is an
+authenticated, owner-scoped **read-only** comparison. It takes
+`schemaVersion: 2`, `kind: "v2_receipt_parity_request"`, `entries` (up to
+100 completion attempt journal entries) and `reports` (up to 1000 local queue
+report journal entries). Each carries its durable local identity,
+operation ID, local receipt ID (nullable), and original JSON payload.
+Completion entries additionally carry their local state. Android includes
+pending and acknowledged records; corrupt/unparseable payloads are sent as
+null, not omitted. The known protocol defaults on older serialized queue
+reports are restored only when absent.
+
+The server reads stored completion results, original publication links,
+reservations and queue report receipts in one transaction. For a completion
+match it verifies stored evidence and snapshot hashes, linked reservation,
+execution/revision identity, component result contents and a complete
+positive acknowledgement whose receipt ID is the durable record ID.
+For a queue report match it reconstructs the stored request and validates
+its queue hash and canonical request hash. It compares the exact canonical
+payload against the local evidence; identity alone or a syntactically valid
+digest is insufficient. An unavailable/changed historical publication makes
+the receipt unverifiable rather than attaching it to the current revision.
+
+Results distinguish matched pending, matched acknowledged, missing receipt,
+invalid local evidence, conflicting identity/payload/local receipt and
+unverifiable stored receipt. Unrepresented server row counts and unverifiable
+counts remain visible: an empty local journal cannot certify that the server
+has no evidence or that other installations are reconciled. The reader refuses
+oversized journals rather than silently truncating them. These previews send
+the selected owner's journal payload to their own authenticated backend for
+canonical comparison; they do not write anything.
+
+The Android reader checks the owner/program, exact echoed identities,
+counts, receipt IDs and disabled authority flags. It never calls the Room
+acknowledgement methods, changes the local report sequence or submits a
+completion. **Matched pending is not synced.** Per-installation completeness,
+historical snapshot recovery, durable drain and revision/recomposition
+reconciliation remain separate; the existing cutover gate is unchanged.
