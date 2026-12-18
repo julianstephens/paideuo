@@ -110,5 +110,6 @@ const verifyMigrationPublication=({stages,reservations,revisions,publications,pu
   },marker.executionIdentityMaterializationHash,hash);
   assert(eq(expected.publications,publications.map(r=>recordFields(r,"publications")).sort(byId))&&
     eq(expected.receipt,recordFields(publishReceipt,"receipt")),"Migration publication seal mismatch.");
+  return expected.report;
 };
 module.exports={publicationRecords,sealMaterialization,verifyMigrationPublication};
