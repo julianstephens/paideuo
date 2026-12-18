@@ -11,6 +11,8 @@ import {buildIdentityLedger,verifyIdentityLedger} from "./pmv2-shadow-reconcile.
 import {buildAuthoringShadow} from "./pmv2-shadow-authoring.mjs";
 import {inspectEvidenceParity} from "./pmv2-evidence-parity.mjs";
 import {buildLegacyIdentityClaims} from "./pmv2-legacy-identity-claims.mjs";
+import {buildPublicationReconciliation} from "./pmv2-publication-plan.mjs";
+import preparation from "../services/backend/pb_hooks/program-model-v2-legacy-publication-preparation.cjs";
 
 const {serialize}=domain;
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
@@ -101,8 +103,10 @@ export const verifyCandidateDraft=(path,p)=>{
         revision:t.revision??1})),r=>r.key);
     const operationId="pmv2-rehearsal-"+p.ledgerHash;
     const receipts=scoped("revisions");
-    assert(receipts.length===1&&receipts[0].operation_id===operationId&&receipts[0].request_hash===hash({model:m,operationId})&&
-      eq(json(receipts[0],"after_state").sourceModel,m),"Draft receipt mismatch.");
+    const initial=receipts.find(r=>r.operation_id===operationId);
+    assert(receipts.length===(p.publicationPlan?2:1)&&initial?.kind==="structure_edit"&&
+      initial.request_hash===hash({model:m,operationId})&&
+      eq(json(initial,"after_state").sourceModel,m),"Draft receipt mismatch.");
     const occurrences=scoped(archive);
     compare(occurrences.map(r=>({id:r.legacy_session_id,ledger:r.ledger_hash,payload:json(r,"payload")})),
       p.occurrences.map(o=>({id:o.mapping.sourceId,ledger:p.ledgerHash,payload:o})),r=>r.id);
@@ -117,9 +121,26 @@ export const verifyCandidateDraft=(path,p)=>{
       return body;
     }),expectedClaims,r=>r.id);
     if(p.identityClaims)assert(eq(buildLegacyIdentityClaims(path,p),expectedClaims),"Persisted legacy evidence links changed.");
-    for(const kind of ["contributions","compositions","schedule_anchors","execution_staging","execution_reservations",
+    let publicationReadback={};
+    const anchors=scoped("schedule_anchors"),bindings=scoped("composition_bindings");
+    if(p.publicationPlan){
+      const schedule=db.prepare("SELECT start_date,timezone FROM paideuo_program_schedules WHERE program=?").all(p.programId);
+      const program=db.prepare("SELECT status FROM paideuo_programs WHERE id=? AND owner=?").get(p.programId,p.owner);
+      assert(schedule.length===1&&program,"Missing verified source schedule.");
+      const expected=preparation.preparationRecords(p,schedule[0],program.status,hash);
+      const pick=(record,fields,jsonFields=[])=>Object.fromEntries(Object.keys(fields)
+        .map(k=>[k,jsonFields.includes(k)?json(record,k):record[k]]));
+      assert(anchors.length===1&&eq(pick(anchors[0],expected.anchor),expected.anchor),"Schedule anchor readback mismatch.");
+      assert(bindings.length===1&&eq(pick(bindings[0],expected.bindings,["bindings"]),expected.bindings),
+        "Composition bindings readback mismatch.");
+      const receipt=receipts.find(r=>r.operation_id===expected.receipt.operation_id);
+      assert(receipt&&eq(pick(receipt,expected.receipt,["before_state","after_state","affected_ids"]),expected.receipt),
+        "Migration composition receipt readback mismatch.");
+      publicationReadback={...expected.report,publicationPreparationReadbackVerified:true};
+    }else assert(!anchors.length&&!bindings.length,"Unexpected anchor or composition binding state.");
+    for(const kind of ["contributions","compositions","availability","execution_staging","execution_reservations",
       "published_executions","execution_results"])assert(scoped(kind).length===0,"Unexpected executable or anchor state.");
-    return {currentAuthoringReadbackVerified:true,datedEvidenceReadbackVerified:true,
+    return {...publicationReadback,currentAuthoringReadbackVerified:true,datedEvidenceReadbackVerified:true,
       legacyOccurrenceCount:occurrences.length,identityClaimsPersisted:p.identityClaims!=null,
       identityClaimCount:claims.length,identityClaimHash:p.identityClaims?hash(expectedClaims):null,
       legacyEvidenceLinkCount:expectedClaims.reduce((total,c)=>total+c.links.length,0),
@@ -205,7 +226,8 @@ export const schemaMigrationPlan=(path,available)=>{
 // Check the complete DB-wide additive inventory, not only program-scoped readback.
 export const assertCandidateAdditions=(retained,readback)=>{
   const expectedAdds={cycles:readback.cycles,cycle_instances:readback.instances,relative_days:readback.relativeDays,
-    tracks:readback.tracks,revisions:1,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
+    tracks:readback.tracks,revisions:readback.publicationPreparationReadbackVerified?2:1,
+    schedule_anchors:readback.scheduleAnchorPersisted?1:0,composition_bindings:readback.compositionBindingsPersisted?1:0,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
   for(const row of retained.tables){
     if(row.table.startsWith("paideuo_v2_"))
       assert(row.addedV2Count===(expectedAdds[row.table.slice("paideuo_v2_".length)]??0),"Unexpected V2 additions.");
@@ -223,6 +245,13 @@ export const rehearseCandidate=opts=>{
   const verified=verifyIdentityLedger(ledgerPath,buildIdentityLedger(fresh,shadow));
   const payload=buildCandidatePayload(fresh,verified);
   if(opts.adoptIdentities)payload.identityClaims=buildLegacyIdentityClaims(sourcePath,payload);
+  if(opts.preparePublication!=null){
+    assert(opts.adoptIdentities,"Publication preparation requires --adopt-identities.");
+    payload.publicationPlan=buildPublicationReconciliation(fresh,payload);
+    payload.publicationPlanHash=opts.preparePublication;
+    // Fail before copying any database if the reviewed plan is stale or unresolved.
+    preparation.preparationRecords(payload,fresh.source.schedule[0].row,fresh.source.program[0].row.status,hash);
+  }
   // Exclusive destination, never mutate or serve either input. Deliberately
   // retain failed output for diagnosis; it must not be reused as a candidate.
   mkdirSync(output,{mode:0o700});
@@ -269,10 +298,13 @@ export const parseArgs=args=>{
       assert(!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
       o[key]=true;continue;
     }
-    assert(keys.includes(key)&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
+    assert((keys.includes(key)||key==="--prepare-publication")&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
     o[key]=args[i++];
   }
   assert(keys.every(k=>Object.hasOwn(o,k)),"All candidate migration arguments are required, including both storage roots and a new output directory.");
+  if(Object.hasOwn(o,"--prepare-publication"))
+    assert(o["--adopt-identities"]===true&&/^[a-f0-9]{64}$/.test(o["--prepare-publication"]),
+      "Publication preparation requires --adopt-identities and a reconciliation plan SHA-256.");
   return o;
 };
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
@@ -280,7 +312,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const o=parseArgs(process.argv.slice(2));
     const report=rehearseCandidate({sourcePath:o["--snapshot"],candidatePath:o["--candidate"],programId:o["--program"],
       shadow:JSON.parse(readFileSync(o["--shadow"],"utf8")),ledgerPath:o["--ledger"],
-      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true});
+      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true,preparePublication:o["--prepare-publication"]});
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }

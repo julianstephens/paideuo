@@ -365,3 +365,56 @@ test("private publication plan is exclusive and never written inside input stora
     assert.throws(()=>parseArgs(["--candidate","candidate.db"]),/required/);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("publication preparation persists only exact matched planned bindings, with no availability or authority invented",async()=>{
+  const {createHash}=await import("node:crypto");
+  const {default:domain}=await import("../services/backend/pb_hooks/program-model-v2-domain.cjs");
+  const {default:preparation}=await import("../services/backend/pb_hooks/program-model-v2-legacy-publication-preparation.cjs");
+  const {buildShadow}=await import("./pmv2-shadow.mjs");
+  const {currentPrescriptionSnapshot}=await import("./pmv2-shadow-authoring.mjs");
+  const {buildCandidatePayload,parseArgs}=await import("./pmv2-candidate-migrate.mjs");
+  const {buildPublicationReconciliation}=await import("./pmv2-publication-reconcile.mjs");
+  const hash=x=>createHash("sha256").update(domain.serialize(x)).digest("hex");
+  const data=fixture(),row=data.sessions[0];
+  data.program.status="active";
+  Object.assign(row,{status:"planned",manually_moved:0,scheduled_date:row.original_date,
+    prescription_snapshot:JSON.stringify(currentPrescriptionSnapshot(data.prescriptions[0],data.components))});
+  const fresh=buildShadow(data),payload=buildCandidatePayload(fresh,{ledgerHash:"a".repeat(64)});
+  payload.identityClaims=payload.occurrences.map(({mapping:m})=>({id:m.sourceId,sourceHash:m.sourceHash,
+    disposition:m.deleted?"deleted":m.state,plannedLocalDate:m.plannedLocalDate,links:[]}));
+  payload.publicationPlan=buildPublicationReconciliation(fresh,payload);
+  payload.publicationPlanHash=hash(payload.publicationPlan);
+  const prepare=p=>preparation.preparationRecords(p,data.schedule,"active",hash);
+  const records=prepare(payload);
+  assert.deepEqual(records,prepare(payload));
+  assert.equal(records.anchor.start_local_date,"2026-11-30");
+  assert.equal(records.anchor.end_local_date,"2026-12-06");
+  assert.equal(records.anchor.timezone,"America/New_York");
+  assert.equal(records.bindings.bindings.length,1);
+  const candidate=payload.publicationPlan.candidates[0];
+  assert.deepEqual(records.bindings.bindings,[{contributionIdentity:candidate.hostIdentity,
+    mode:"standalone",required:true,order:0}]);
+  assert.equal(records.receipt.kind,"composition_edit");
+  assert.equal(records.receipt.after_state.migrationEvidence.candidates[0].legacyExecutionId,id(11));
+  assert.equal(records.receipt.after_state.migrationEvidence.dispositions.length,4);
+  assert.deepEqual(records.report.migrationCompositionDiagnostics,{conflicts:{},unknown:{availability_unconfigured:1}});
+  assert.equal(records.report.preflightDiagnostics.conflicts.authoritative_anchor_required,undefined);
+  assert.equal(records.report.preflightDiagnostics.conflicts.composition_revision_required,undefined);
+  assert.equal(records.report.preflightDiagnostics.conflicts.existing_calendar_schedule_requires_cutover,1);
+  assert.equal(records.report.preflightDiagnostics.conflicts.legacy_identity_claims_require_reconciliation,1);
+  assert.equal(records.report.publicationReady,false);
+  assert.throws(()=>prepare({...payload,publicationPlanHash:"0".repeat(64)}),/hash mismatch/);
+  const changed=structuredClone(payload);
+  changed.publicationPlan.rows[0].disposition="review_planned_workout";
+  changed.publicationPlanHash=hash(changed.publicationPlan);
+  assert.throws(()=>prepare(changed),/Unresolved legacy identity/);
+  const wrong=structuredClone(payload);
+  wrong.publicationPlan.candidates[0].legacyExecutionId=id(12);
+  wrong.publicationPlanHash=hash(wrong.publicationPlan);
+  assert.throws(()=>prepare(wrong),/candidate mismatch/);
+  const args=["--snapshot","a","--candidate","b","--program","c","--shadow","d","--ledger","e",
+    "--source-attachments","f","--candidate-attachments","g","--output-dir","h"];
+  assert.throws(()=>parseArgs([...args,"--prepare-publication",payload.publicationPlanHash]),/requires/);
+  assert.throws(()=>parseArgs([...args,"--adopt-identities","--prepare-publication","wrong"]),/SHA-256/);
+  assert.equal(parseArgs([...args,"--adopt-identities","--prepare-publication",payload.publicationPlanHash])["--prepare-publication"],payload.publicationPlanHash);
+});

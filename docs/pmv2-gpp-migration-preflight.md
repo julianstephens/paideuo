@@ -505,3 +505,56 @@ dated component keys as preparation for result mapping without converting result
 disabled, including in normal publication preflight if legacy claims exist.
 Successful reconciliation means the plan is reproducible, not that review
 items or publication blockers have been resolved.
+
+## Disposable legacy publication preparation
+
+After the read-only reconciliation gives zero unmatched projections, no
+unresolved component inventory, and only matched/preserved/suppressed
+dispositions, and at least one matched planned workout, rerun conversion from the **original independent V1 inputs**
+in a new output directory. Pass the exact `reconciliationPlanHash` from the
+reviewed report; do not pass the private JSON plan or use an adopted output as
+the candidate input.
+
+```sh
+node scripts/pmv2-candidate-migrate.mjs \
+  --snapshot data/data.db \
+  --candidate data/candidate.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/candidate-storage \
+  --output-dir data/gpp-v2-rehearsal-prepared \
+  --adopt-identities \
+  --prepare-publication REVIEWED_RECONCILIATION_PLAN_HASH
+```
+
+Replace the placeholder with the 64-character hash and reuse the original
+input paths from the successful identity adoption. The plan is regenerated
+from current source and ledger evidence; any mismatch or unresolved
+disposition fails before the copy is created. The offline migration persists
+the exact source start date/timezone and cycle horizon as revision-one
+schedule anchor, and version-one standalone composition bindings only for
+matched planned workouts. The composition-edit receipt records the ledger,
+claim and reconciliation hashes and exact legacy-to-projection mappings.
+Completed, rest, skipped and deleted occurrences remain archived and claimed;
+they are not newly composed. No window, capacity, equipment or availability
+is fabricated. Ordinary full-model composition remains incomplete when
+historical projected contributions are unbound.
+
+Readback rederives and verifies both records, the receipt and its evidence
+against the source, alongside the original draft, identity and retention
+checks. The aggregate `migrationCompositionDiagnostics` and
+`preflightDiagnostics` are for the reconciled matched subset only, not a
+claim of readiness for the full program. For the GPP report with 154 matched
+planned workouts, expect `scheduleAnchorPersisted`,
+`compositionBindingsPersisted`, `publicationPreparationReadbackVerified`
+and `retentionEvidenceVerified` true, `compositionBindingCount: 154`,
+the same reconciliation/identity claim hashes, and no
+`authoritative_anchor_required` or `composition_revision_required` blocker.
+`availability_unconfigured` is still reported; existing calendar schedule
+and legacy identity claims independently block ordinary publication.
+All permission and cutover flags remain disabled, including
+`publicationReady`. The report's retention hash can change because more
+V2 rows are present. The prepared output is for offline inspection only:
+do not deploy, serve, or feed it back into the conversion.
