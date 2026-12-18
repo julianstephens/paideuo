@@ -38,8 +38,22 @@ export const inspectSessionEvidenceGraph=(path,programId)=>{
       }
     }
     assert(edges.every(e=>nodes.has(e.to)),"Unresolved legacy graph relation.");
-    const roots=db.prepare("SELECT s.id,p.id AS program,p.owner FROM paideuo_scheduled_sessions s "+
-      "JOIN paideuo_program_schedules sc ON s.schedule=sc.id JOIN paideuo_programs p ON sc.program=p.id ORDER BY s.id").all();
+    // V1 owns scheduled workouts through schedule.program.owner, but
+    // one-off workouts have no schedule and belong directly to session.owner
+    // (see calendar-sessions.js ownerFilter). Never assign a one-off to the
+    // selected program just because the same athlete owns it.
+    const roots=db.prepare("SELECT s.id,s.schedule,p.id AS program,p.owner FROM paideuo_scheduled_sessions s "+
+      "LEFT JOIN paideuo_program_schedules sc ON s.schedule=sc.id LEFT JOIN paideuo_programs p ON sc.program=p.id ORDER BY s.id").all()
+      .map(row=>{
+        const node=nodes.get(nodeKey(sessionTable,row.id));
+        const standalone=row.schedule===""||row.schedule===null;
+        const owner=standalone?node?.owner:row.owner;
+        assert(node&&((standalone&&row.program===null)||(!standalone&&typeof row.program==="string"&&row.program.length>0))&&
+          typeof owner==="string"&&owner.length>0&&nodes.has(nodeKey("paideuo_users",owner)),
+          "Unresolved session graph ownership.");
+        return {id:row.id,program:standalone?null:row.program,owner,
+          scope:standalone?"standalone":row.program===programId?"target":"other_program"};
+      });
     assert(roots.length===[...nodes.values()].filter(n=>n.table===sessionTable).length,"Unresolved session graph ownership.");
     const distances=new Map(),diagnostics={};
     const count=code=>diagnostics[code]=(diagnostics[code]??0)+1;
@@ -56,28 +70,37 @@ export const inspectSessionEvidenceGraph=(path,programId)=>{
           if(root.program===programId&&node.owner!==null&&node.owner!==root.owner)
             count("cross_owner_session_evidence");
           if(!distances.has(edge.from))distances.set(edge.from,[]);
-          distances.get(edge.from).push({sessionId:root.id,depth:depth+1,inProgram:root.program===programId});
+          distances.get(edge.from).push({sessionId:root.id,depth:depth+1,inProgram:root.scope==="target",scope:root.scope});
         }
       }
     }
-    const inventory={targetSessions:0,otherSessions:0,targetDirectRows:0,targetTransitiveRows:0,
-      otherSessionEvidenceRows:0,independentLegacyRows:0,sharedTargetEvidenceRows:0,targetDirectLinks:0};
+    const inventory={targetSessions:0,otherSessions:0,standaloneSessions:0,targetDirectRows:0,targetTransitiveRows:0,
+      otherSessionEvidenceRows:0,standaloneSessionEvidenceRows:0,independentLegacyRows:0,
+      sharedTargetEvidenceRows:0,sharedNonTargetEvidenceRows:0,targetDirectLinks:0};
     const byTable={};
     const bump=(table,category)=>{
       inventory[category]++;
       const counts=byTable[table]??(byTable[table]={});
       counts[category]=(counts[category]??0)+1;
     };
-    const targetRoots=new Set(roots.filter(r=>r.program===programId).map(r=>nodeKey(sessionTable,r.id)));
+    const rootScopes=new Map(roots.map(r=>[nodeKey(sessionTable,r.id),r.scope]));
+    const targetRoots=new Set(roots.filter(r=>r.scope==="target").map(r=>nodeKey(sessionTable,r.id)));
     const ownership=[];
     for(const [key,node] of nodes){
       const paths=(distances.get(key)??[]).sort(sort);
       let category;
-      if(node.table===sessionTable)category=targetRoots.has(key)?"targetSessions":"otherSessions";
+      if(node.table===sessionTable)category=targetRoots.has(key)?"targetSessions":
+        rootScopes.get(key)==="standalone"?"standaloneSessions":"otherSessions";
       else if(paths.some(p=>p.inProgram)){
         category=paths.some(p=>p.inProgram&&p.depth===1)?"targetDirectRows":"targetTransitiveRows";
         if(paths.length>1)bump(node.table,"sharedTargetEvidenceRows");
-      }else category=paths.length?"otherSessionEvidenceRows":"independentLegacyRows";
+      }else{
+        // Shared non-target descendants remain counted once. Prefer the
+        // scheduled-other category if reached from both other and standalone.
+        category=paths.some(p=>p.scope==="other_program")?"otherSessionEvidenceRows":
+          paths.length?"standaloneSessionEvidenceRows":"independentLegacyRows";
+        if(paths.length>1)bump(node.table,"sharedNonTargetEvidenceRows");
+      }
       bump(node.table,category);
       ownership.push({key,category,paths});
     }
