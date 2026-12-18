@@ -189,33 +189,40 @@ export const buildShadow = ({program,schedule,blocks,weeks,slots,prescriptions,c
   return {...body,shadowHash:hash(body)};
 };
 
+// Caller controls the read transaction; this lets the evidence comparison
+// regenerate the ledger against the same SQLite snapshot it compares.
+export const inspectShadowDatabase = (db, programId) => {
+  assert(isId(programId),"An exact 15-character PocketBase program ID is required.");
+  for(const [table,required] of Object.entries(columns)){
+    const present=new Set(db.prepare(`PRAGMA table_info("${table}")`).all().map(r=>r.name));
+    assert(required.every(k=>present.has(k)),`Snapshot missing required fields in ${table}.`);
+  }
+  const all=(sql,...args)=>db.prepare(sql).all(...args);
+  const programs=all("SELECT * FROM paideuo_programs WHERE id=?",programId);
+  const schedules=all("SELECT * FROM paideuo_program_schedules WHERE program=?",programId);
+  assert(programs.length===1&&schedules.length===1,"Expected exactly one owned program and schedule.");
+  const blocks=all("SELECT * FROM paideuo_blocks WHERE program=? ORDER BY id",programId);
+  const weeks=all(`SELECT w.* FROM paideuo_program_weeks w JOIN paideuo_blocks b
+    ON b.id=w.block WHERE b.program=? ORDER BY w.id`,programId);
+  const slots=all(`SELECT s.* FROM paideuo_session_slots s JOIN paideuo_blocks b
+    ON b.id=s.block WHERE b.program=? ORDER BY s.id`,programId);
+  const prescriptions=all(`SELECT p.* FROM paideuo_session_prescriptions p
+    JOIN paideuo_program_weeks w ON w.id=p.program_week JOIN paideuo_blocks b
+    ON b.id=w.block WHERE b.program=? ORDER BY p.id`,programId);
+  const components=all(`SELECT c.* FROM paideuo_training_components c
+    JOIN paideuo_session_prescriptions p ON p.id=c.prescription
+    JOIN paideuo_program_weeks w ON w.id=p.program_week JOIN paideuo_blocks b
+    ON b.id=w.block WHERE b.program=? ORDER BY c.id`,programId);
+  const sessions=all("SELECT * FROM paideuo_scheduled_sessions WHERE schedule=? ORDER BY id",schedules[0].id);
+  return buildShadow({program:programs[0],schedule:schedules[0],blocks,weeks,slots,prescriptions,components,sessions});
+};
+
 export const inspectShadow = (dbFile, programId) => {
   assert(isId(programId),"An exact 15-character PocketBase program ID is required.");
   const db=new DatabaseSync(resolve(dbFile),{readOnly:true});
   try{
     db.exec("BEGIN");
-    for(const [table,required] of Object.entries(columns)){
-      const present=new Set(db.prepare(`PRAGMA table_info("${table}")`).all().map(r=>r.name));
-      assert(required.every(k=>present.has(k)),`Snapshot missing required fields in ${table}.`);
-    }
-    const all=(sql,...args)=>db.prepare(sql).all(...args);
-    const programs=all("SELECT * FROM paideuo_programs WHERE id=?",programId);
-    const schedules=all("SELECT * FROM paideuo_program_schedules WHERE program=?",programId);
-    assert(programs.length===1&&schedules.length===1,"Expected exactly one owned program and schedule.");
-    const blocks=all("SELECT * FROM paideuo_blocks WHERE program=? ORDER BY id",programId);
-    const weeks=all(`SELECT w.* FROM paideuo_program_weeks w JOIN paideuo_blocks b
-      ON b.id=w.block WHERE b.program=? ORDER BY w.id`,programId);
-    const slots=all(`SELECT s.* FROM paideuo_session_slots s JOIN paideuo_blocks b
-      ON b.id=s.block WHERE b.program=? ORDER BY s.id`,programId);
-    const prescriptions=all(`SELECT p.* FROM paideuo_session_prescriptions p
-      JOIN paideuo_program_weeks w ON w.id=p.program_week JOIN paideuo_blocks b
-      ON b.id=w.block WHERE b.program=? ORDER BY p.id`,programId);
-    const components=all(`SELECT c.* FROM paideuo_training_components c
-      JOIN paideuo_session_prescriptions p ON p.id=c.prescription
-      JOIN paideuo_program_weeks w ON w.id=p.program_week JOIN paideuo_blocks b
-      ON b.id=w.block WHERE b.program=? ORDER BY c.id`,programId);
-    const sessions=all("SELECT * FROM paideuo_scheduled_sessions WHERE schedule=? ORDER BY id",schedules[0].id);
-    const result=buildShadow({program:programs[0],schedule:schedules[0],blocks,weeks,slots,prescriptions,components,sessions});
+    const result=inspectShadowDatabase(db,programId);
     db.exec("ROLLBACK");
     return result;
   }finally{db.close();}
@@ -239,3 +246,4 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     if(shadow.conflicts.length)process.exitCode=2;
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }
+
