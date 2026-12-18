@@ -202,6 +202,16 @@ export const schemaMigrationPlan=(path,available)=>{
   }finally{db.close();}
 };
 
+// Check the complete DB-wide additive inventory, not only program-scoped readback.
+export const assertCandidateAdditions=(retained,readback)=>{
+  const expectedAdds={cycles:readback.cycles,cycle_instances:readback.instances,relative_days:readback.relativeDays,
+    tracks:readback.tracks,revisions:1,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
+  for(const row of retained.tables){
+    if(row.table.startsWith("paideuo_v2_"))
+      assert(row.addedV2Count===(expectedAdds[row.table.slice("paideuo_v2_".length)]??0),"Unexpected V2 additions.");
+  }
+};
+
 export const rehearseCandidate=opts=>{
   const {sourcePath,candidatePath,programId,shadow,ledgerPath,sourceStorage,candidateStorage}=opts;
   assert(sourceStorage&&candidateStorage,"Both independent storage copies are mandatory.");
@@ -243,12 +253,7 @@ export const rehearseCandidate=opts=>{
       candidatePath:outputDb,candidateStorage:outputStorage});
     assert(retained.retentionEvidenceVerified&&copiedCandidateRetained.retentionEvidenceVerified,
       "Post-conversion retention failed; discard output.");
-    const expectedAdds={cycles:readback.cycles,cycle_instances:readback.instances,relative_days:readback.relativeDays,
-      tracks:readback.tracks,revisions:1,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
-    for(const row of copiedCandidateRetained.tables){
-      if(row.table.startsWith("paideuo_v2_"))
-        assert(row.addedV2Count===(expectedAdds[row.table.slice("paideuo_v2_".length)]??0),"Unexpected V2 additions.");
-    }
+    assertCandidateAdditions(copiedCandidateRetained,readback);
     return {schemaVersion:1,kind:"pmv2_disposable_candidate_rehearsal",programId,ledgerHash:verified.ledgerHash,
       schemaMigrationMode:schemaPlan.mode,...readback,draftPersisted:true,retentionEvidenceVerified:true,retentionReportHash:retained.reportHash,
       ...disabled};

@@ -463,3 +463,45 @@ creates no claims. An existing output is still rejected, not updated in place.
 No staging, reservation, publication, completion/result authority or offline
 sync rights are created. Adoption into authoritative publication and actual
 result protocol/consumer parity remain separate gates.
+
+## Read-only legacy publication reconciliation
+
+After a successful `--adopt-identities` rehearsal, use the **adopted output** as
+the candidate in this new read-only command (never as input to the conversion
+runner). Stop any local instance using either database. No migration, schema
+change, publication, or result write runs here.
+
+```sh
+node scripts/pmv2-publication-reconcile.mjs \
+  --snapshot data/data.db \
+  --candidate data/gpp-v2-rehearsal-05/data.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/gpp-v2-rehearsal-05/storage \
+  --write-plan data/gpp-v2-publication-plan.json
+```
+
+Use the original standalone source path if different. The optional plan is a
+private, exclusively created JSON file outside both attachment roots (mode 0600
+on POSIX); it contains source identifiers and prescription snapshots. Do not
+share or commit it. The stdout report contains counts, hashes and diagnostic
+codes, not raw plan contents.
+
+The command re-verifies the ledger, exact adopted identity and archive readback,
+authoring graph, direct evidence links, whole-database additions and storage
+retention. It runs the real V2 projection over the original program span and
+matches only exact source track/rule coordinates. Completed histories, explicit
+rest and skipped/deleted entries are never proposed for ordinary publication.
+Planned entries with moved/edited snapshots, different dates, missing sources,
+rest-type changes or existing evidence require review; unmatched projections are
+reported rather than generated. The exact matched planned workouts are passed
+through real composition/publication preflight as hypothetical standalone
+bindings (V1 sessions were independent). No authoritative anchor, availability,
+composition revision, staging ID or receipt is fabricated. It also inventories
+dated component keys as preparation for result mapping without converting results.
+`publicationReady`, execution/completion/cutover and all authority flags stay
+disabled, including in normal publication preflight if legacy claims exist.
+Successful reconciliation means the plan is reproducible, not that review
+items or publication blockers have been resolved.

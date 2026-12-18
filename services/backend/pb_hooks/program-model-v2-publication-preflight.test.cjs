@@ -144,3 +144,10 @@ test("published immutable V2 execution evidence blocks a second publication",()=
   assert.equal(result.commitEnabled,false);
   assert.ok(result.conflicts.some(x=>x.code==="already_published"));
 });
+
+test("legacy execution claims independently block ordinary publication",()=>{
+  const result=run({existingLegacyIdentityClaims:[{id:"legacy"}]});
+  assert.equal(result.ready,false);
+  assert.equal(result.commitEnabled,false);
+  assert.ok(result.conflicts.some(x=>x.code==="legacy_identity_claims_require_reconciliation"));
+});

@@ -302,3 +302,66 @@ test("legacy identities retain original IDs, state, and declared direct evidence
     assert.throws(()=>buildLegacyIdentityClaims(opts.candidatePath,p),/Cross-owner/);
   });
 });
+
+test("publication reconciliation preserves completed, rest, skipped and deleted claims without regenerating them",async()=>{
+  const {buildLegacyIdentityClaims}=await import("./pmv2-legacy-identity-claims.mjs");
+  const {buildCandidatePayload}=await import("./pmv2-candidate-migrate.mjs");
+  const {buildPublicationReconciliation}=await import("./pmv2-publication-reconcile.mjs");
+  setup(opts=>{
+    const payload=buildCandidatePayload(opts.shadow,{ledgerHash:buildIdentityLedger(opts.shadow,opts.shadow).manifest.recordHash});
+    payload.identityClaims=buildLegacyIdentityClaims(opts.sourcePath,payload);
+    const plan=buildPublicationReconciliation(opts.shadow,payload);
+    assert.deepEqual(plan,buildPublicationReconciliation(opts.shadow,payload));
+    assert.deepEqual(plan.rows.map(r=>r.disposition),["preserve_completed","preserve_rest","suppress_skipped","suppress_deleted"]);
+    assert.equal(plan.rows.find(r=>r.identity===id(11)).snapshotEqual,false);
+    assert.equal(plan.rows.find(r=>r.identity===id(16)).projectedIdentity!=null,true);
+    assert.equal(plan.candidates.length,0);
+    assert.equal(plan.unmatched.length,0);
+    assert.equal(plan.publicationReady,false);
+    assert.equal(plan.preflightDiagnostics.conflicts.legacy_identity_claims_require_reconciliation,1);
+  });
+});
+
+test("publication reconciliation uses projected rule identity and keeps overrides and linked evidence out of hypothetical candidates",async()=>{
+  const {buildShadow}=await import("./pmv2-shadow.mjs");
+  const {currentPrescriptionSnapshot}=await import("./pmv2-shadow-authoring.mjs");
+  const {buildCandidatePayload}=await import("./pmv2-candidate-migrate.mjs");
+  const {buildPublicationReconciliation}=await import("./pmv2-publication-reconcile.mjs");
+  const data=fixture(),row=data.sessions[0];
+  Object.assign(row,{status:"planned",manually_moved:0,scheduled_date:row.original_date,
+    prescription_snapshot:JSON.stringify(currentPrescriptionSnapshot(data.prescriptions[0],data.components))});
+  const fresh=buildShadow(data),payload=buildCandidatePayload(fresh,{ledgerHash:"a".repeat(64)});
+  payload.identityClaims=payload.occurrences.map(({mapping:m})=>({id:m.sourceId,sourceHash:m.sourceHash,
+    disposition:m.deleted?"deleted":m.state,plannedLocalDate:m.plannedLocalDate,links:[]}));
+  const first=buildPublicationReconciliation(fresh,payload);
+  assert.equal(first.candidates.length,1);
+  const c=first.candidates[0];
+  assert.equal(c.legacyExecutionId,id(11));
+  assert.equal(c.logicalKey,"v2-host:"+c.hostIdentity);
+  assert.equal(c.memberKey,"v2-member:"+c.member.contributionIdentity);
+  assert.equal(c.member.prescriptionSnapshot.title,"Strength");
+  assert.ok(!Object.hasOwn(c,"stagingId")&&!Object.hasOwn(c,"publicationId"));
+  payload.identityClaims.find(x=>x.id===id(11)).links.push({table:"paideuo_session_completions",field:"session",recordId:id(44)});
+  const linked=buildPublicationReconciliation(fresh,payload);
+  assert.equal(linked.candidates.length,0);
+  assert.ok(linked.rows.find(r=>r.identity===id(11)).reasons.includes("existing_legacy_evidence"));
+  payload.identityClaims.find(x=>x.id===id(11)).links=[];
+  payload.occurrences.find(x=>x.mapping.sourceId===id(11)).source.row.manually_edited=1;
+  const manual=buildPublicationReconciliation(fresh,payload);
+  assert.equal(manual.candidates.length,0);
+  assert.ok(manual.rows.find(r=>r.identity===id(11)).reasons.includes("legacy_manual_override"));
+});
+
+test("private publication plan is exclusive and never written inside input storage",async()=>{
+  const {writePrivatePlan,parseArgs}=await import("./pmv2-publication-reconcile.mjs");
+  const dir=mkdtempSync(join(tmpdir(),"pmv2-plan-")),storage=join(dir,"storage"),path=join(dir,"plan.json");
+  try{
+    mkdirSync(storage);
+    assert.throws(()=>writePrivatePlan(join(storage,"plan.json"),{},[storage]),/inside input storage/);
+    writePrivatePlan(path,{test:true},[storage]);
+    assert.deepEqual(JSON.parse(readFileSync(path,"utf8")),{test:true});
+    if(process.platform!=="win32")assert.equal(statSync(path).mode&0o777,0o600);
+    assert.throws(()=>writePrivatePlan(path,{},[storage]),/EEXIST/);
+    assert.throws(()=>parseArgs(["--candidate","candidate.db"]),/required/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
