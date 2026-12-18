@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.decodeFromString
 import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import retrofit2.Retrofit
@@ -92,6 +93,8 @@ class V2DeviceReportTransportTest {
                 assertEquals("POST",firstPost?.method)
                 val firstBody = firstPost!!.body.readUtf8()
                 assertTrue(firstBody.contains("operation-1"))
+                assertTrue(firstBody.contains("\"schemaVersion\":2"))
+                assertTrue(firstBody.contains("\"kind\":\"v2_device_queue_observation\""))
                 assertTrue(firstBody.contains("\"sequence\":1"))
                 server.enqueue(preflight())
                 server.enqueue(receipt("operation-1",1))
@@ -148,14 +151,25 @@ class V2DeviceReportTransportTest {
                     transport.report(account,programId,"device-1","token")
                 }.isFailure)
                 server.takeRequest(5,TimeUnit.SECONDS)
-                server.takeRequest(5,TimeUnit.SECONDS)
+                val original=server.takeRequest(5,TimeUnit.SECONDS)!!.body.readUtf8()
+                val sent=apiJson.decodeFromString<V2DeviceQueueObservation>(original)
                 server.enqueue(preflight(hash="b".repeat(64)))
+                server.enqueue(MockResponse().setResponseCode(409))
                 assertTrue(runCatching {
                     transport.report(account,programId,"device-1","token")
                 }.isFailure)
-                // No second POST: reconcile the original report explicitly.
-                assertEquals(3,server.requestCount)
+                server.takeRequest(5,TimeUnit.SECONDS)
+                assertEquals(original,server.takeRequest(5,TimeUnit.SECONDS)!!.body.readUtf8())
+                // The old observation may only be recovered as an exact durable replay.
+                server.enqueue(preflight(hash="b".repeat(64)))
+                server.enqueue(receipt(sent.operationId,1))
+                val recovered=transport.report(account,programId,"device-1","token")
+                assertEquals(sent.operationId,recovered.operationId)
+                assertEquals(publishedHash,recovered.publicationHash)
+                assertEquals(1,recovered.sequence)
+                assertEquals(6,server.requestCount)
             }
         }
     }
 }
+
