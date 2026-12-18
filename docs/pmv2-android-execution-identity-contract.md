@@ -529,3 +529,43 @@ acknowledgement methods, changes the local report sequence or submits a
 completion. **Matched pending is not synced.** Per-installation completeness,
 historical snapshot recovery, durable drain and revision/recomposition
 reconciliation remain separate; the existing cutover gate is unchanged.
+
+
+## Explicit receipt-only reconciliation and queue replay
+
+The Android `V2ReceiptDrainer.reconcile` method is an explicit manual operation,
+separate from read-only inspection. It reads an immutable in-memory snapshot
+of the whole selected account/program journal, requests a fresh authenticated
+parity comparison, verifies that response, and opens one Room transaction.
+Before writing anything it re-reads the entire local journal and requires
+exact equality with the original snapshot (including raw payloads, states,
+receipt IDs and metadata). A concurrent insert or edit aborts the entire
+commit; retry with a fresh comparison. Only `matched_pending` entries receive
+the verified server receipt ID and, for attempts, the acknowledged state.
+Unmatched, conflicting, incomplete and previously acknowledged rows remain
+unchanged; no payload, identity, sequence, or historical row is deleted.
+An identical subsequent reconciliation performs zero new acknowledgements.
+
+The queue-observation endpoint now uses the same verified completion receipt
+inventory as parity and reconciliation diagnostics. Invalid, ambiguous,
+missing or stale-publication result records do not authorize removing an
+attempt identity from a subsequent queue report. The previous report's
+canonical fingerprint must also agree with its stored request, and duplicate
+sequences block transitions. This preserves old evidence rather than
+pretending a result row alone is a complete receipt.
+
+An exact already-recorded queue observation can be replayed after the
+publication fingerprint changes. The server checks its stored request hash,
+device/operation/sequence, publication hash and complete queue identities
+before returning the original receipt. New observations must still match
+the current publication fingerprint. Android replays the exact original
+pending report (including older publication hash), never rewrites it with a
+new fingerprint, and explicitly serializes the observation protocol defaults.
+A stale unreceipted report is not retried as a different operation: it is
+preserved as an unresolved blocker.
+
+No missing completion is submitted by the drainer; published V2 mutation,
+revision/recomposition of historical snapshots, actual recovery of
+unavailable historical publication rows, complete-device verification,
+and client activation remain gated. Acknowledging a receipt locally does
+not prove that other installations have reconciled or permit cutover.
