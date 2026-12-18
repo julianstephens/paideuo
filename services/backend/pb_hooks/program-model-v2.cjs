@@ -1,5 +1,5 @@
 /* oxlint-disable import/no-commonjs */
-const { validateModelGraph, serialize } = require(__hooks + "/program-model-v2-domain.cjs");
+const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
 
 const find = (db, table, filter, params, sort = "") =>
   db.findRecordsByFilter(table, filter, sort, 0, 0, params);
@@ -524,3 +524,4 @@ const preview = (event) => {
 
 // oxlint-disable-next-line import/no-commonjs
 module.exports = { read, draft, preview, snapshot, assessPreview, createDraft };
+
