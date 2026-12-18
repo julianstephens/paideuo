@@ -339,3 +339,65 @@ This script does not implement that conversion, actual server-level V2
 identity/receipt linkage, arbitrary embedded reference validation, offline
 Android closure, end-to-end consumer acceptance, or rollback after activation.
 Do not infer full migration parity from identical copies or new V2 row counts.
+
+
+## Offline candidate draft conversion rehearsal
+
+This is a **disposable** conversion, not activation or an in-place import.
+Use a stopped, standalone SQLite backup and an independent restored
+candidate (no SQLite WAL, SHM, or journal sidecars). If production storage
+was empty, create two distinct empty directories; this still verifies
+that the database contains no unresolved declared file references. If any
+attachments are referenced, obtain their actual copies instead.
+
+Run from repository root with the same PocketBase binary as CI/production:
+
+```sh
+umask 077
+mkdir -p data/source-storage data/candidate-storage
+node scripts/pmv2-candidate-migrate.mjs \
+  --snapshot data/data.db \
+  --candidate data/candidate.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/candidate-storage \
+  --output-dir data/gpp-v2-rehearsal
+```
+
+The last directory must not exist. The script checks the ledger and whole
+database/storage retention baseline and copies the candidate to the new
+private directory. It invokes PocketBase's offline migration command
+against this output only, using a transient private migration file and
+no HTTP routes or scheduled hooks. Normal schema migrations are applied
+first. The final transactional migration uses the existing V2 draft writer,
+and writes one locked legacy occurrence evidence record for every V1
+scheduled identity (including skipped and deleted occurrences).
+The legacy session ID in that archive is **not** a reservation or an
+execution ID with authority. No anchor, composition, staged execution,
+reservation, publication, result or completion is created. V1 rows still
+exist and are authoritative; no archived snapshot is added as an executable
+authoring rule.
+
+The runner reopens the actual output database, checks the complete authoring
+graph, its revision receipt and dated archive payloads against the verified
+ledger, and compares both original input databases and storage against the
+output. All unrelated V1 and existing V2 evidence must be preserved.
+Normal migrations that modify source schemas or existing evidence intentionally
+fail these checks; review such drift rather than forcing a pass.
+
+Look for `draftPersisted`, `currentAuthoringReadbackVerified`,
+`datedEvidenceReadbackVerified`, and `retentionEvidenceVerified` all true,
+and `legacyOccurrenceCount` equal to the source session count (222 for the
+specific GPP backup previously tested). All cutover flags remain disabled.
+The output directory contains private data, is never reusable as an input
+to the same rehearsal, and must not be deployed or served. Discard it and
+use a new directory if any step fails. Error output suppresses raw
+PocketBase logs to avoid exposing source data. Never use live database
+or storage paths. This is not a backup of PocketBase auxiliary/system
+databases or external storage configuration.
+
+Remaining gates include actual execution identity adoption and history/result
+linkage, application consumer parity, offline Android queue reconciliation,
+and a cutover/rollback rehearsal. No cutover is authorized by this script.
