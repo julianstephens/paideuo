@@ -2427,15 +2427,18 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedHistoryHash:"0".repeat(64)}),/history hash mismatch/);
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedRetentionHash:"0".repeat(64)}),/retention evidence mismatch/);
-      // Retention counts additive V2 rows rather than their content. This
-      // audit must reject a changed additive snapshot even with the same count.
+      // Reject a changed additive history seal at either audit gate. Verify
+      // the downstream readback independently so an earlier retention
+      // rejection cannot conceal a missing record-level check.
       const v2Tamper=new DatabaseSync(historyPath);
       let originalHistoryHash;
       try{
         originalHistoryHash=v2Tamper.prepare("SELECT payload_hash FROM paideuo_v2_legacy_history WHERE id=?").get(id(8)).payload_hash;
         v2Tamper.prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?").run("0".repeat(64),id(8));
       }finally{v2Tamper.close();}
-      assert.throws(()=>inspectCandidateSemanticParity(auditOpts),/Materialized legacy_history readback mismatch/);
+      assert.throws(()=>verifyCandidateDraft(historyPath,payload),/Materialized legacy_history readback mismatch/);
+      assert.throws(()=>inspectCandidateSemanticParity(auditOpts),
+        /Reviewed retention evidence mismatch|Materialized legacy_history readback mismatch/);
       const restoreHistory=new DatabaseSync(historyPath);
       try{restoreHistory.prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?").run(originalHistoryHash,id(8));}
       finally{restoreHistory.close();}
