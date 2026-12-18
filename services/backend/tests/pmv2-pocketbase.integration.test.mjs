@@ -2214,6 +2214,13 @@ test("disposable candidate migration preserves real PocketBase V1 rows and never
     const sourcePath=join(sourceDir,"data.db"),candidatePath=join(candidateDir,"data.db");
     const sourceStorage=join(sourceDir,"storage"),candidateStorage=join(candidateDir,"storage");
     mkdirSync(sourceStorage,{recursive:true});mkdirSync(candidateStorage);
+    // PocketBase creates WAL-mode databases. A read-only shadow scan can
+    // create a WAL/SHM pair even after the server has stopped. Normalize
+    // this private synthetic fixture before making independent copies.
+    const fixtureDb=new DatabaseSync(sourcePath);
+    try{
+      assert.equal(fixtureDb.prepare("PRAGMA journal_mode=DELETE").get().journal_mode,"delete");
+    }finally{fixtureDb.close();}
     copyFileSync(sourcePath,candidatePath);
     const shadow=inspectShadow(sourcePath,id(2)),ledgerPath=join(home,"ledger.db");
     persistIdentityLedger(ledgerPath,buildIdentityLedger(shadow,shadow));
