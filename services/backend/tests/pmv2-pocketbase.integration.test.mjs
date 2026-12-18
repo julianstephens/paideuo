@@ -2173,3 +2173,77 @@ test(
     }
   },
 );
+
+
+// Real, isolated conversion from a V1 schedule to a draft and dated evidence.
+// Unlike the API draft test above, this invokes the offline candidate CLI.
+test("disposable candidate migration preserves real PocketBase V1 rows and never allocates execution", {
+  timeout:120_000, skip:process.env.PMV2_SKIP_POCKETBASE==="1",
+}, async()=>{
+  const {copyFileSync,cpSync,mkdirSync,writeFileSync,readFileSync}=await import("node:fs");
+  const {inspectShadow}=await import("../../../scripts/pmv2-shadow.mjs");
+  const {persistIdentityLedger,buildIdentityLedger}=await import("../../../scripts/pmv2-shadow-reconcile.mjs");
+  const {rehearseCandidate}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
+  const home=mkdtempSync(join(tmpdir(),"pmv2-real-conversion-"));
+  try{
+    const seedMigrations=join(home,"seed-migrations"),sourceDir=join(home,"source"),candidateDir=join(home,"candidate");
+    const emptyHooks=join(home,"hooks");
+    mkdirSync(emptyHooks);mkdirSync(sourceDir);mkdirSync(candidateDir);
+    cpSync(migrations,seedMigrations,{recursive:true});
+    const id=n=>String(n).padStart(15,"0");
+    // Legitimate PB records, including a historical snapshot differing from current authoring.
+    const seed=`migrate((app)=>{
+      const save=(table,fields)=>{const r=new Record(app.findCollectionByNameOrId("paideuo_"+table),fields);app.save(r);return r;};
+      const user=new Record(app.findCollectionByNameOrId("paideuo_users"),{id:"${id(1)}",email:"candidate@example.test"});
+      user.setPassword("PocketBase-test-password-2027!");app.save(user);
+      save("programs",{id:"${id(2)}",owner:user.id,name:"Candidate test",status:"active"});
+      save("blocks",{id:"${id(3)}",program:"${id(2)}",name:"Block",position:1,duration_weeks:1});
+      save("program_weeks",{id:"${id(4)}",block:"${id(3)}",position:1,week_type:"normal"});
+      save("session_slots",{id:"${id(5)}",block:"${id(3)}",weekday:1,position:1,label:"Strength"});
+      save("session_prescriptions",{id:"${id(6)}",program_week:"${id(4)}",slot:"${id(5)}",title:"Current strength",session_type:"strength"});
+      save("program_schedules",{id:"${id(7)}",program:"${id(2)}",start_date:"2026-11-30",timezone:"America/New_York",source_revision:"fixture",status:"active"});
+      save("scheduled_sessions",{id:"${id(8)}",schedule:"${id(7)}",source_prescription_id:"${id(6)}",
+        source_attribution:{blockId:"${id(3)}",weekId:"${id(4)}"},original_date:"2026-11-30",program_date:"2026-11-30",
+        scheduled_date:"2026-12-01",slot_position:1,status:"completed",manually_moved:true,
+        prescription_snapshot:{title:"Historical strength",sessionType:"strength",components:[]}});
+    });`;
+    writeFileSync(join(seedMigrations,"9999999998_test_seed.js"),seed);
+    const created=spawnSync("pocketbase",["migrate","up","--dir="+sourceDir,"--migrationsDir="+seedMigrations,
+      "--hooksDir="+emptyHooks],{cwd:root,encoding:"utf8",timeout:30000});
+    assert.equal(created.status,0,created.stdout+created.stderr);
+    const sourcePath=join(sourceDir,"data.db"),candidatePath=join(candidateDir,"data.db");
+    const sourceStorage=join(sourceDir,"storage"),candidateStorage=join(candidateDir,"storage");
+    mkdirSync(sourceStorage,{recursive:true});mkdirSync(candidateStorage);
+    // PocketBase creates WAL-mode databases. A read-only shadow scan can
+    // create a WAL/SHM pair even after the server has stopped. Normalize
+    // this private synthetic fixture before making independent copies.
+    const fixtureDb=new DatabaseSync(sourcePath);
+    try{
+      assert.equal(fixtureDb.prepare("PRAGMA journal_mode=DELETE").get().journal_mode,"delete");
+    }finally{fixtureDb.close();}
+    copyFileSync(sourcePath,candidatePath);
+    const shadow=inspectShadow(sourcePath,id(2)),ledgerPath=join(home,"ledger.db");
+    persistIdentityLedger(ledgerPath,buildIdentityLedger(shadow,shadow));
+    const before=readFileSync(sourcePath),candidateBefore=readFileSync(candidatePath);
+    const outputDir=join(home,"rehearsed");
+    const options={sourcePath,candidatePath,programId:id(2),shadow,ledgerPath,sourceStorage,candidateStorage,outputDir};
+    const report=rehearseCandidate(options);
+    assert.equal(report.draftPersisted,true);
+    assert.equal(report.legacyOccurrenceCount,1);
+    assert.equal(report.currentAuthoringReadbackVerified,true);
+    assert.equal(report.retentionEvidenceVerified,true);
+    assert.equal(report.executionEnabled,false);
+    assert.equal(report.productionCutoverAllowed,false);
+    assert.deepEqual(readFileSync(sourcePath),before);
+    assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+    assert.throws(()=>rehearseCandidate(options),/must not exist/);
+    const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
+    try{
+      assert.equal(db.prepare("SELECT status FROM paideuo_scheduled_sessions WHERE id=?").get(id(8)).status,"completed");
+      const archive=db.prepare("SELECT legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence").get();
+      assert.equal(archive.legacy_session_id,id(8));
+      assert.equal(JSON.parse(JSON.parse(archive.payload).source.row.prescription_snapshot).title,"Historical strength");
+      assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,0);
+    }finally{db.close();}
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
