@@ -250,3 +250,25 @@ test("private failure log is an optional explicit switch, never a required value
   assert.throws(()=>parseArgs([...args,"--private-log","--private-log"]),/Invalid/);
   assert.throws(()=>parseArgs([...args.slice(0,-1),"--private-log"]),/Invalid/);
 });
+
+test("restored prefixed schemas use only the reviewed V2 migration set without inventing history",async()=>{
+  const {schemaMigrationPlan,restoredV2Migrations}=await import("./pmv2-candidate-migrate.mjs");
+  const dir=mkdtempSync(join(tmpdir(),"pmv2-schema-plan-")),path=join(dir,"fixture.db");
+  const db=new DatabaseSync(path);
+  try{
+    db.exec("CREATE TABLE _collections (name TEXT); CREATE TABLE _migrations (file TEXT)");
+    const v1=["1760000000_program_management.js","1760000001_prefix_collections.js","1760000062_google_health_recovery.js"];
+    const available=[...v1,...restoredV2Migrations,"1760000099_unreviewed.js"];
+    assert.equal(schemaMigrationPlan(path,available).mode,"repository_history");
+    db.exec("INSERT INTO _collections VALUES ('paideuo_users')");
+    const plan=schemaMigrationPlan(path,available);
+    assert.equal(plan.mode,"restored_schema_v2_only");
+    assert.deepEqual(plan.files,[...restoredV2Migrations]);
+    assert.ok(!plan.files.some(f=>v1.includes(f)));
+    assert.ok(!plan.files.includes("1760000099_unreviewed.js"));
+    assert.throws(()=>schemaMigrationPlan(path,v1),/incomplete/);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations").get().n,0);
+    db.exec("INSERT INTO _migrations VALUES ('1760000001_prefix_collections.js')");
+    assert.deepEqual(schemaMigrationPlan(path,available),{mode:"repository_history",files:[...available].sort()});
+  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
