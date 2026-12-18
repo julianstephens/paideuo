@@ -116,6 +116,41 @@ export const generatedMigration=(payload,helperPath)=>
   "migrate((app)=>{require("+JSON.stringify(helperPath.replaceAll("\\","/"))+
   ").applyDisposableDraft(app,JSON.parse("+JSON.stringify(JSON.stringify(payload))+"));},()=>{throw Error('Discard the disposable rehearsal copy instead.');});\n";
 
+// PocketBase logs may contain training or account data. Never interpolate them
+// into stderr or expose arbitrary OS error messages.
+const migrationTimeoutMs=180000;
+const migrationBufferBytes=16*1024*1024;
+export const describeMigrationFailure=(run,phase)=>{
+  const knownPhase=phase==="schema"?"schema":"draft";
+  const code=run.error?.code;
+  const reason=code==="ENOENT"?"executable_not_found":code==="EACCES"||code==="EPERM"?"executable_access_denied":
+    code==="ETIMEDOUT"?"timeout":code==="ENOBUFS"?"output_buffer_exceeded":run.error?"spawn_error":
+    run.signal?"terminated": "migration_exit";
+  const status=Number.isInteger(run.status)?run.status:null;
+  const signal=["SIGTERM","SIGKILL","SIGINT","SIGABRT","SIGSEGV"].includes(run.signal)?run.signal:null;
+  return {phase:knownPhase,reason,exitStatus:status,signal};
+};
+const runMigration=(output,migrations,hooks,phase,privateLog)=>{
+  const run=spawnSync("pocketbase",["migrate","up","--dir="+output,"--migrationsDir="+migrations,
+    "--hooksDir="+hooks,"--automigrate=false"],{cwd:root,timeout:migrationTimeoutMs,
+    maxBuffer:migrationBufferBytes,encoding:"utf8",stdio:["ignore","pipe","pipe"]});
+  if(!run.error&&run.status===0&&!run.signal)return;
+  throw migrationFailure(run,phase,output,privateLog);
+};
+export const migrationFailure=(run,phase,output,privateLog=false)=>{
+  const diagnostic=describeMigrationFailure(run,phase);
+  let logStatus="";
+  if(privateLog){
+    try{
+      writeFileSync(join(output,"pocketbase-failure.private.log"),
+        "STDOUT:\n"+(run.stdout??"")+"\nSTDERR:\n"+(run.stderr??""),{mode:0o600,flag:"wx"});
+      logStatus=" Private log saved in failed output; inspect locally only, never share or commit it.";
+    }catch{logStatus=" Private log could not be saved.";}
+  }
+  return Error("PocketBase rehearsal migration failed; discard output. "+JSON.stringify(diagnostic)+
+    " (raw private logs suppressed)."+logStatus);
+};
+
 export const rehearseCandidate=opts=>{
   const {sourcePath,candidatePath,programId,shadow,ledgerPath,sourceStorage,candidateStorage}=opts;
   assert(sourceStorage&&candidateStorage,"Both independent storage copies are mandatory.");
@@ -143,11 +178,10 @@ export const rehearseCandidate=opts=>{
     const hookSource=join(root,"services/backend/pb_hooks");
     for(const file of readdirSync(hookSource).filter(f=>f.endsWith(".cjs")&&!f.endsWith(".test.cjs")))
       copyFileSync(join(hookSource,file),join(hooks,file));
+    runMigration(output,migrations,hooks,"schema",opts.privateLog);
     const generated=join(migrations,"9999999999_pmv2_disposable_rehearsal.js");
     writeFileSync(generated,generatedMigration(payload,join(hooks,"program-model-v2-disposable-import.cjs")),{mode:0o600,flag:"wx"});
-    const run=spawnSync("pocketbase",["migrate","up","--dir="+output,"--migrationsDir="+migrations,
-      "--hooksDir="+hooks,"--automigrate=false"],{cwd:root,timeout:180000,encoding:"utf8",stdio:["ignore","pipe","pipe"]});
-    assert(run.status===0,"PocketBase rehearsal migration failed; discard output. Check local PocketBase installation/version (raw private logs suppressed).");
+    runMigration(output,migrations,hooks,"draft",opts.privateLog);
     const readback=verifyCandidateDraft(outputDb,payload);
     const retained=inspectEvidenceParity({...opts,candidatePath:outputDb,candidateStorage:outputStorage});
     const copiedCandidateRetained=inspectEvidenceParity({...opts,sourcePath:candidatePath,sourceStorage:candidateStorage,
@@ -169,9 +203,14 @@ export const rehearseCandidate=opts=>{
 export const parseArgs=args=>{
   const keys=["--snapshot","--candidate","--program","--shadow","--ledger","--source-attachments","--candidate-attachments","--output-dir"];
   const o={};
-  for(let i=0;i<args.length;i+=2){
-    assert(keys.includes(args[i])&&args[i+1]&&!Object.hasOwn(o,args[i]),"Invalid candidate migration arguments.");
-    o[args[i]]=args[i+1];
+  for(let i=0;i<args.length;){
+    const key=args[i++];
+    if(key==="--private-log"){
+      assert(!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
+      o[key]=true;continue;
+    }
+    assert(keys.includes(key)&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
+    o[key]=args[i++];
   }
   assert(keys.every(k=>Object.hasOwn(o,k)),"All candidate migration arguments are required, including both storage roots and a new output directory.");
   return o;
@@ -181,7 +220,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const o=parseArgs(process.argv.slice(2));
     const report=rehearseCandidate({sourcePath:o["--snapshot"],candidatePath:o["--candidate"],programId:o["--program"],
       shadow:JSON.parse(readFileSync(o["--shadow"],"utf8")),ledgerPath:o["--ledger"],
-      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"]});
+      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true});
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }

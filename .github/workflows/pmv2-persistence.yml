@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/pmv2-persistence.yml"
       - "services/backend/pb_hooks/program-model-v2*"
+      - "scripts/pmv2-*.mjs"
       - "services/backend/pb_migrations/1760000056_program_model_v2.js"
       - "services/backend/tests/pmv2-*"
   workflow_dispatch:
@@ -30,5 +31,7 @@ jobs:
           echo "$pocketbase_dir" >> "$GITHUB_PATH"
       - name: V2 unit and mock API tests
         run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs
+      - name: Candidate diagnostics and evidence tests
+        run: node --test scripts/pmv2-evidence-parity.test.mjs
       - name: Real PocketBase V2 persistence and migration rollback
         run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs

@@ -388,7 +388,7 @@ database/storage retention baseline and copies the candidate to the new
 private directory. It invokes PocketBase's offline migration command
 against this output only, using a transient private migration file and
 no HTTP routes or scheduled hooks. Normal schema migrations are applied
-first. The final transactional migration uses the existing V2 draft writer,
+in a separate offline invocation first. The final transactional migration uses the existing V2 draft writer,
 and writes one locked legacy occurrence evidence record for every V1
 scheduled identity (including skipped and deleted occurrences).
 The legacy session ID in that archive is **not** a reservation or an
@@ -411,8 +411,17 @@ specific GPP backup previously tested). All cutover flags remain disabled.
 The output directory contains private data, is never reusable as an input
 to the same rehearsal, and must not be deployed or served. Discard it and
 use a new directory if any step fails. Error output suppresses raw
-PocketBase logs to avoid exposing source data. Never use live database
-or storage paths. This is not a backup of PocketBase auxiliary/system
+PocketBase logs to avoid exposing source data. The error includes a safe JSON
+object with the phase (`schema` or `draft`), failure reason, exit status and
+signal. A matching binary version does not rule out schema migration failures.
+Check `pocketbase --version` (CI pins 0.40.1) and use a fresh output directory.
+If more detail is needed, append `--private-log` to the rehearsal command.
+Only on a child-process failure this writes `pocketbase-failure.private.log`
+inside the failed output directory (exclusive creation, mode 0600 on POSIX).
+It may contain private data: inspect it locally, share only a manually sanitized
+error category, and never upload, commit, or serve it. Delete it with the failed
+output after diagnosis. The default does not save or print raw subprocess logs.
+Never use live database or storage paths. This is not a backup of PocketBase auxiliary/system
 databases or external storage configuration.
 
 Remaining gates include actual execution identity adoption and history/result
