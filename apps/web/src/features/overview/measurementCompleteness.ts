@@ -93,6 +93,7 @@ function collectMissing(
       sameMeasurement(item.measurement, measurement),
     );
   for (const field of new Set(prescription.requiredMeasurements ?? [])) {
+    if (field !== "duration" && field !== "rpe") continue;
     const measurement = { scope: "session" as const, field };
     if (
       (field === "duration"
@@ -144,7 +145,7 @@ function collectMissing(
       if (unavailable(measurement)) continue;
       missing.push({ measurement, component: component.name, field, label: labels[field] });
     }
-    if (!protocol?.requiredCueMeasurements?.length) continue;
+    if (!protocol?.requiredCueMeasurements?.length || protocol.kind === "run_walk") continue;
     const sections = (session.completion?.timing?.sections ?? []).filter(
       (s) => s.target.kind === "component" && s.target.key === component.key,
     );
