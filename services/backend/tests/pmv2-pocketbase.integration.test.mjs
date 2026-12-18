@@ -2412,10 +2412,38 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       payload.historyEvidence=readHistoryEvidence(sourcePath,payload);
       const privateRows=readHistoryEvidence(historyPath,payload,{includeRows:true});
       assert.deepEqual(privateRows[0].links[0].values.notes,["text","Historical fixture"]);
+      const {inspectCandidateSemanticParity}=await import("../../../scripts/pmv2-candidate-semantic-parity.mjs");
+      const auditOpts={...historyOpts,candidatePath:historyPath,candidateStorage:join(historyDir,"storage"),
+        reviewedHistoryHash:integrated.legacyHistoryHash,reviewedRetentionHash:integrated.retentionReportHash};
+      const beforeAudit=readFileSync(historyPath);
+      const audit=inspectCandidateSemanticParity(auditOpts);
+      assert.equal(audit.candidateSemanticParityVerified,true);
+      assert.equal(audit.parityVerified,false);
+      assert.equal(audit.datedPartitionCount,2);
+      assert.equal(audit.evidenceGraph.inventory.targetDirectLinks,1);
+      assert.equal(audit.evidenceGraph.inventory.targetSessions,2);
+      assert.equal(audit.productionCutoverAllowed,false);
+      assert.deepEqual(inspectCandidateSemanticParity(auditOpts),audit);
+      assert.deepEqual(readFileSync(historyPath),beforeAudit);
+      assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedHistoryHash:"0".repeat(64)}),/history hash mismatch/);
+      assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedRetentionHash:"0".repeat(64)}),/retention evidence mismatch/);
+      // Retention counts additive V2 rows rather than their content. This
+      // audit must reject a changed additive snapshot even with the same count.
+      const v2Tamper=new DatabaseSync(historyPath);
+      let originalHistoryHash;
+      try{
+        originalHistoryHash=v2Tamper.prepare("SELECT payload_hash FROM paideuo_v2_legacy_history WHERE id=?").get(id(8)).payload_hash;
+        v2Tamper.prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?").run("0".repeat(64),id(8));
+      }finally{v2Tamper.close();}
+      assert.throws(()=>inspectCandidateSemanticParity(auditOpts),/Materialized legacy_history readback mismatch/);
+      const restoreHistory=new DatabaseSync(historyPath);
+      try{restoreHistory.prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?").run(originalHistoryHash,id(8));}
+      finally{restoreHistory.close();}
       const historyTamper=new DatabaseSync(historyPath);
       try{historyTamper.prepare("UPDATE paideuo_session_completions SET notes=? WHERE id=?").run("Changed",id(9));}
       finally{historyTamper.close();}
       assert.throws(()=>verifyCandidateDraft(historyPath,payload),/Historical source evidence hash mismatch/);
+      assert.throws(()=>inspectCandidateSemanticParity(auditOpts),/retention evidence mismatch|standalone database required/);
       delete payload.historyPublicationHash;
       delete payload.historyEvidence;
       assert.deepEqual(readFileSync(sourcePath),before);
