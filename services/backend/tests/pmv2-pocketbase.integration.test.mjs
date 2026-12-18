@@ -2207,6 +2207,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         source_attribution:{blockId:"${id(3)}",weekId:"${id(4)}"},original_date:"2026-11-30",program_date:"2026-11-30",
         scheduled_date:"2026-12-01",slot_position:1,status:"completed",manually_moved:true,
         prescription_snapshot:{title:"Historical strength",sessionType:"strength",components:[]}});
+      save("session_completions",{id:"${id(9)}",session:"${id(8)}",completed_date:"2026-12-01",actual_duration_min:55,notes:"Historical fixture"});
     });`;
     writeFileSync(join(seedMigrations,"9999999998_test_seed.js"),seed);
     const created=spawnSync("pocketbase",["migrate","up","--dir="+sourceDir,"--migrationsDir="+seedMigrations,
@@ -2233,11 +2234,15 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
     persistIdentityLedger(ledgerPath,buildIdentityLedger(shadow,shadow));
     const before=readFileSync(sourcePath),candidateBefore=readFileSync(candidatePath);
     const outputDir=join(home,"rehearsed");
-    const options={sourcePath,candidatePath,programId:id(2),shadow,ledgerPath,sourceStorage,candidateStorage,outputDir};
+    const options={sourcePath,candidatePath,programId:id(2),shadow,ledgerPath,sourceStorage,candidateStorage,outputDir,adoptIdentities:restored};
     const report=rehearseCandidate(options);
     assert.equal(report.draftPersisted,true);
     assert.equal(report.schemaMigrationMode,restored?"restored_schema_v2_only":"repository_history");
     assert.equal(report.legacyOccurrenceCount,1);
+    assert.equal(report.identityClaimsPersisted,restored);
+    assert.equal(report.identityClaimCount,restored?1:0);
+    assert.equal(report.legacyEvidenceLinkCount,restored?1:0);
+    assert.equal(report.legacyEvidenceLinkReadbackVerified,restored);
     assert.equal(report.currentAuthoringReadbackVerified,true);
     assert.equal(report.retentionEvidenceVerified,true);
     assert.equal(report.executionEnabled,false);
@@ -2253,7 +2258,14 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(db.prepare("SELECT count(*) AS n FROM _collections WHERE name='planner_users'").get().n,0);
         assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000071_v2_legacy_occurrence_evidence.js").n,1);
       }
-      const archive=db.prepare("SELECT legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence").get();
+      const archive=db.prepare("SELECT id,legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence").get();
+      if(restored){
+        const claim=db.prepare("SELECT * FROM paideuo_v2_legacy_execution_identities").get();
+        assert.equal(claim.id,id(8));assert.equal(claim.legacy_session,id(8));assert.equal(claim.archive,archive.id);
+        assert.equal(claim.disposition,"completed");
+        assert.deepEqual(JSON.parse(claim.payload).links,[{table:"paideuo_session_completions",field:"session",recordId:id(9)}]);
+        assert.equal(db.prepare("SELECT notes FROM paideuo_session_completions WHERE id=?").get(id(9)).notes,"Historical fixture");
+      }
       assert.equal(archive.legacy_session_id,id(8));
       assert.equal(JSON.parse(JSON.parse(archive.payload).source.row.prescription_snapshot).title,"Historical strength");
       assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,0);

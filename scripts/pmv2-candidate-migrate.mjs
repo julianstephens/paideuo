@@ -10,6 +10,7 @@ import {inspectShadow} from "./pmv2-shadow.mjs";
 import {buildIdentityLedger,verifyIdentityLedger} from "./pmv2-shadow-reconcile.mjs";
 import {buildAuthoringShadow} from "./pmv2-shadow-authoring.mjs";
 import {inspectEvidenceParity} from "./pmv2-evidence-parity.mjs";
+import {buildLegacyIdentityClaims} from "./pmv2-legacy-identity-claims.mjs";
 
 const {serialize}=domain;
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
@@ -17,6 +18,7 @@ const eq=(a,b)=>serialize(a)===serialize(b);
 const hash=x=>createHash("sha256").update(serialize(x)).digest("hex");
 const root=resolve(import.meta.dirname,"..");
 const archive="legacy_occurrence_evidence";
+const identityClaims="legacy_execution_identities";
 const disabled={importable:false,executionEnabled:false,completionEnabled:false,
   offlineSyncAuthority:"unverified",parityVerified:false,productionCutoverAllowed:false};
 
@@ -104,10 +106,24 @@ export const verifyCandidateDraft=(path,p)=>{
     const occurrences=scoped(archive);
     compare(occurrences.map(r=>({id:r.legacy_session_id,ledger:r.ledger_hash,payload:json(r,"payload")})),
       p.occurrences.map(o=>({id:o.mapping.sourceId,ledger:p.ledgerHash,payload:o})),r=>r.id);
+    const claims=scoped(identityClaims);
+    const expectedClaims=p.identityClaims??[];
+    const archiveById=new Map(occurrences.map(r=>[r.id,r.legacy_session_id]));
+    compare(claims.map(r=>{
+      assert(r.id===r.legacy_session&&archiveById.get(r.archive)===r.id&&r.ledger_hash===p.ledgerHash,
+        "Legacy identity claim relation mismatch.");
+      const body=json(r,"payload");
+      assert(body.id===r.id&&r.disposition===body.disposition&&r.source_hash===body.sourceHash,"Legacy identity claim state mismatch.");
+      return body;
+    }),expectedClaims,r=>r.id);
+    if(p.identityClaims)assert(eq(buildLegacyIdentityClaims(path,p),expectedClaims),"Persisted legacy evidence links changed.");
     for(const kind of ["contributions","compositions","schedule_anchors","execution_staging","execution_reservations",
       "published_executions","execution_results"])assert(scoped(kind).length===0,"Unexpected executable or anchor state.");
     return {currentAuthoringReadbackVerified:true,datedEvidenceReadbackVerified:true,
-      legacyOccurrenceCount:occurrences.length,cycles:cycles.length,instances:instances.length,
+      legacyOccurrenceCount:occurrences.length,identityClaimsPersisted:p.identityClaims!=null,
+      identityClaimCount:claims.length,identityClaimHash:p.identityClaims?hash(expectedClaims):null,
+      legacyEvidenceLinkCount:expectedClaims.reduce((total,c)=>total+c.links.length,0),
+      legacyEvidenceLinkReadbackVerified:p.identityClaims!=null,cycles:cycles.length,instances:instances.length,
       relativeDays:m.relativeDays.length,tracks:m.tracks.length};
   }finally{db.close();}
 };
@@ -172,6 +188,7 @@ export const restoredV2Migrations=Object.freeze([
   "1760000069_v2_device_credentials.js",
   "1760000070_v2_device_roster_assertions.js",
   "1760000071_v2_legacy_occurrence_evidence.js",
+  "1760000072_v2_legacy_execution_identities.js",
 ]);
 export const schemaMigrationPlan=(path,available)=>{
   const db=new DatabaseSync(path,{readOnly:true});
@@ -195,6 +212,7 @@ export const rehearseCandidate=opts=>{
   const fresh=inspectShadow(sourcePath,programId);
   const verified=verifyIdentityLedger(ledgerPath,buildIdentityLedger(fresh,shadow));
   const payload=buildCandidatePayload(fresh,verified);
+  if(opts.adoptIdentities)payload.identityClaims=buildLegacyIdentityClaims(sourcePath,payload);
   // Exclusive destination, never mutate or serve either input. Deliberately
   // retain failed output for diagnosis; it must not be reused as a candidate.
   mkdirSync(output,{mode:0o700});
@@ -226,7 +244,7 @@ export const rehearseCandidate=opts=>{
     assert(retained.retentionEvidenceVerified&&copiedCandidateRetained.retentionEvidenceVerified,
       "Post-conversion retention failed; discard output.");
     const expectedAdds={cycles:readback.cycles,cycle_instances:readback.instances,relative_days:readback.relativeDays,
-      tracks:readback.tracks,revisions:1,[archive]:readback.legacyOccurrenceCount};
+      tracks:readback.tracks,revisions:1,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
     for(const row of copiedCandidateRetained.tables){
       if(row.table.startsWith("paideuo_v2_"))
         assert(row.addedV2Count===(expectedAdds[row.table.slice("paideuo_v2_".length)]??0),"Unexpected V2 additions.");
@@ -242,7 +260,7 @@ export const parseArgs=args=>{
   const o={};
   for(let i=0;i<args.length;){
     const key=args[i++];
-    if(key==="--private-log"){
+    if(key==="--private-log"||key==="--adopt-identities"){
       assert(!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
       o[key]=true;continue;
     }
@@ -257,7 +275,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const o=parseArgs(process.argv.slice(2));
     const report=rehearseCandidate({sourcePath:o["--snapshot"],candidatePath:o["--candidate"],programId:o["--program"],
       shadow:JSON.parse(readFileSync(o["--shadow"],"utf8")),ledgerPath:o["--ledger"],
-      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true});
+      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true});
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }

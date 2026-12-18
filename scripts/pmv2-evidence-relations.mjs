@@ -4,7 +4,7 @@
 const quote=name=>'"'+name.replaceAll('"','""')+'"';
 const key=value=>typeof value==="string"&&value.length>0;
 
-const idsFor=(raw,field)=>{
+export const relationIds=(raw,field)=>{
   if(raw==null||raw==="")return [];
   if(typeof raw!=="string")throw Error("invalid_relation_storage");
   if(raw.startsWith("[")){
@@ -72,7 +72,7 @@ export const inspectEvidenceRelations=(db,tables,fieldsOf)=>{
       const records=db.prepare(`SELECT id,${quote(field.name)} AS relation_value FROM ${quote(table)} ORDER BY id`);
       for(const row of records.iterate()){
         let ids;
-        try{ids=idsFor(row.relation_value,field);}
+        try{ids=relationIds(row.relation_value,field);}
         catch{issue("invalid_declared_relation_value",table,field.name,row.id);continue;}
         if(field.required===true&&!ids.length)
           issue("required_relation_missing",table,field.name,row.id);

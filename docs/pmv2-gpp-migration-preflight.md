@@ -436,3 +436,30 @@ databases or external storage configuration.
 Remaining gates include actual execution identity adoption and history/result
 linkage, application consumer parity, offline Android queue reconciliation,
 and a cutover/rollback rehearsal. No cutover is authorized by this script.
+
+## Offline legacy identity claim rehearsal
+
+After the draft-only rehearsal passes, preserve that output privately and rerun the
+original command against the original independent V1 input copies and ledger, with
+an unused output directory and `--adopt-identities`. Do not use the previous V2
+output as either input. The opt-in creates one server-only identity claim whose
+primary key is the original legacy session ID, linked to its dated archive and
+original session. Completed, skipped, deleted and planned states are distinct;
+a planned occurrence is not assumed to be in the future. The claim includes a
+deterministically sorted index of direct schema-declared V1 relations to that
+session (completion, workout result, health references, etc.). Original evidence
+rows remain authoritative and unchanged; no guessed or transitive joins are made.
+Cross-owner evidence, duplicate claims or reservation collisions fail closed.
+The existing reservation allocator rejects IDs already claimed, in its transaction,
+and blocks ordinary reservations for a program with legacy claims until explicit
+execution reconciliation exists.
+
+Look for `identityClaimsPersisted: true`, `identityClaimCount` equal to the
+legacy occurrence count, `legacyEvidenceLinkReadbackVerified: true`, and a
+stable `identityClaimHash` on fresh repeat runs over the same originals. The
+links are rederived from the actual output database and checked; the count is
+not expected to equal the number of occurrences. Default draft-only mode
+creates no claims. An existing output is still rejected, not updated in place.
+No staging, reservation, publication, completion/result authority or offline
+sync rights are created. Adoption into authoritative publication and actual
+result protocol/consumer parity remain separate gates.

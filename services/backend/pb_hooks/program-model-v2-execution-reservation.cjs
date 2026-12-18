@@ -22,6 +22,8 @@ const eligible=(tx,programId,owner)=>{
     "program = {:programId}",{programId});
   if(schedules.length)
     throw new ApiError(409,"V1 schedule blocks V2 execution identity reservation.");
+  if(find(tx,"paideuo_v2_legacy_execution_identities","program = {:programId}",{programId}).length)
+    throw new ApiError(409,"Legacy identity claims require explicit execution reconciliation.");
   if(find(tx,"paideuo_v2_compositions",
     "program = {:programId} && owner = {:owner}",{programId,owner}).length)
     throw new ApiError(409,"Existing compositions require reconciliation.");
@@ -99,6 +101,10 @@ const reserve=event=>{
           operation_id:input.operationId,state:"reserved",revision:1,
         });
       tx.save(record);
+      // The generated identity is assigned by PocketBase at save time. A
+      // collision with an adopted legacy ID must roll back the whole transaction.
+      if(find(tx,"paideuo_v2_legacy_execution_identities","id = {:id}",{id:record.id}).length)
+        throw new ApiError(409,"Execution identity collides with a legacy claim.");
       reserved.push({executionId:record.id,executionKey:record.getString("execution_key"),
         stagingId:item.id,logicalKey:item.logicalKey});
     }
