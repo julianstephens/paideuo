@@ -13,6 +13,7 @@ data class V2PublishedExecutionEnvelope(
     val completionEnabled: Boolean,
     val offlineSyncAuthority: String,
     val items: List<V2PublishedExecution>,
+    val seals: List<V2PublicationSeal> = emptyList(),
 ) {
     fun requireReadOnlyContract(): V2PublishedExecutionEnvelope {
         require(schemaVersion == 2 && kind == "v2_published_execution_collection")
@@ -27,3 +28,4 @@ data class V2PublishedExecutionEnvelope(
         return this
     }
 }
+
