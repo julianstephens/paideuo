@@ -2348,6 +2348,44 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       try{materializedTamper.prepare("UPDATE paideuo_v2_execution_reservations SET snapshot_hash=? WHERE id=?").run("0".repeat(64),id(12));}
       finally{materializedTamper.close();}
       assert.throws(()=>verifyCandidateDraft(materializedPath,payload),/Materialized execution_reservations readback mismatch/);
+      const sealedDir=join(home,"sealed");
+      const reviewed={...options,outputDir:sealedDir,preparePublication:result.report.reconciliationPlanHash,
+        materializeExecutions:prepared.publicationPreparationHash};
+      assert.throws(()=>rehearseCandidate({...reviewed,sealPublication:"0".repeat(64)}),/materialization hash mismatch/);
+      const sealed=rehearseCandidate({...reviewed,sealPublication:materialized.executionIdentityMaterializationHash});
+      assert.equal(sealed.migrationPublicationReadbackVerified,true);
+      assert.equal(sealed.publishedExecutionCount,1);
+      assert.equal(sealed.materializedExecutionIdentityCount,1);
+      assert.equal(sealed.identityClaimCount,2);
+      assert.equal(sealed.executionIdentityMaterializationHash,materialized.executionIdentityMaterializationHash);
+      assert.equal(sealed.retentionEvidenceVerified,true);
+      assert.equal(sealed.publicationReady,false);
+      assert.equal(sealed.executionEnabled,false);
+      assert.equal(sealed.completionEnabled,false);
+      assert.equal(sealed.productionCutoverAllowed,false);
+      const sealedPath=join(sealedDir,"data.db");
+      const sealedDb=new DatabaseSync(sealedPath,{readOnly:true});
+      try{
+        const pub=sealedDb.prepare("SELECT * FROM paideuo_v2_published_executions").get();
+        assert.equal(pub.reservation,id(12));
+        const snapshot=JSON.parse(pub.snapshot);
+        assert.equal(snapshot.executionId,id(12));
+        assert.equal(snapshot.executionEnabled,false);
+        assert.equal(snapshot.completionEnabled,false);
+        assert.equal(sealedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
+        const receipt=JSON.parse(sealedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='publish'").get().after_state);
+        assert.equal(receipt.migrationPublication.executionIdentityMaterializationHash,materialized.executionIdentityMaterializationHash);
+        assert.equal(receipt.publicationResult.published[0].executionId,id(12));
+        assert.equal(receipt.publicationResult.publicationFingerprint,sealed.migrationPublicationFingerprint);
+      }finally{sealedDb.close();}
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      payload.publicationMaterializationHash=materialized.executionIdentityMaterializationHash;
+      const sealTamper=new DatabaseSync(sealedPath);
+      try{sealTamper.prepare("UPDATE paideuo_v2_published_executions SET snapshot_hash=? WHERE reservation=?").run("0".repeat(64),id(12));}
+      finally{sealTamper.close();}
+      assert.throws(()=>verifyCandidateDraft(sealedPath,payload),/Materialized published_executions readback mismatch/);
     }
     const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
     try{

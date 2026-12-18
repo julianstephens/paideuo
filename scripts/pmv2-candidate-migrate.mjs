@@ -14,6 +14,7 @@ import {buildLegacyIdentityClaims} from "./pmv2-legacy-identity-claims.mjs";
 import {buildPublicationReconciliation} from "./pmv2-publication-plan.mjs";
 import preparation from "../services/backend/pb_hooks/program-model-v2-legacy-publication-preparation.cjs";
 import materialization from "../services/backend/pb_hooks/program-model-v2-legacy-execution-materialization.cjs";
+import publication from "../services/backend/pb_hooks/program-model-v2-legacy-publication-seal.cjs";
 
 const {serialize}=domain;
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
@@ -58,6 +59,7 @@ const requireNewOutput=(output,storageRoots)=>{
 // keys before comparing every persisted graph field and dated evidence payload.
 export const verifyCandidateDraft=(path,p)=>{
   assert(p.materializationPreparationHash==null||p.publicationPlan,"Materialization requires a verified publication plan.");
+  assert(p.publicationMaterializationHash==null||p.materializationPreparationHash!=null,"Publication requires verified materialization.");
   const db=new DatabaseSync(path,{readOnly:true});
   try{
     const read=kind=>db.prepare("SELECT * FROM paideuo_v2_"+kind+" WHERE program=? ORDER BY id").all(p.programId);
@@ -106,7 +108,7 @@ export const verifyCandidateDraft=(path,p)=>{
     const operationId="pmv2-rehearsal-"+p.ledgerHash;
     const receipts=scoped("revisions");
     const initial=receipts.find(r=>r.operation_id===operationId);
-    assert(receipts.length===(p.materializationPreparationHash!=null?3:p.publicationPlan?2:1)&&initial?.kind==="structure_edit"&&
+    assert(receipts.length===(p.publicationMaterializationHash!=null?4:p.materializationPreparationHash!=null?3:p.publicationPlan?2:1)&&initial?.kind==="structure_edit"&&
       initial.request_hash===hash({model:m,operationId})&&
       eq(json(initial,"after_state").sourceModel,m),"Draft receipt mismatch.");
     const occurrences=scoped(archive);
@@ -153,12 +155,22 @@ export const verifyCandidateDraft=(path,p)=>{
         assert(materializedReceipt&&eq(pick(materializedReceipt,records.receipt,["before_state","after_state","affected_ids"]),
           records.receipt),"Migration materialization receipt readback mismatch.");
         publicationReadback={...publicationReadback,...records.report,executionIdentityMaterializationReadbackVerified:true};
+        if(p.publicationMaterializationHash!=null){
+          const sealed=publication.publicationRecords(p,schedule[0],program.status,hash);
+          compareRecords("published_executions",sealed.publications,["snapshot"]);
+          const receipt=receipts.find(r=>r.operation_id===sealed.receipt.operation_id);
+          assert(receipt&&eq(pick(receipt,sealed.receipt,["before_state","after_state","affected_ids"]),sealed.receipt),
+            "Migration publication receipt readback mismatch.");
+          publicationReadback={...publicationReadback,...sealed.report,migrationPublicationReadbackVerified:true};
+        }
       }
     }else assert(!anchors.length&&!bindings.length,"Unexpected anchor or composition binding state.");
     if(p.materializationPreparationHash==null)
       for(const kind of ["execution_staging","execution_reservations"])
         assert(scoped(kind).length===0,"Unexpected execution identity state.");
-    for(const kind of ["contributions","compositions","availability","published_executions","execution_results"])assert(scoped(kind).length===0,"Unexpected executable or anchor state.");
+    if(p.publicationMaterializationHash==null)
+      assert(scoped("published_executions").length===0,"Unexpected published execution state.");
+    for(const kind of ["contributions","compositions","availability","execution_results"])assert(scoped(kind).length===0,"Unexpected executable or anchor state.");
     return {...publicationReadback,currentAuthoringReadbackVerified:true,datedEvidenceReadbackVerified:true,
       legacyOccurrenceCount:occurrences.length,identityClaimsPersisted:p.identityClaims!=null,
       identityClaimCount:claims.length,identityClaimHash:p.identityClaims?hash(expectedClaims):null,
@@ -245,7 +257,8 @@ export const schemaMigrationPlan=(path,available)=>{
 // Check the complete DB-wide additive inventory, not only program-scoped readback.
 export const assertCandidateAdditions=(retained,readback)=>{
   const expectedAdds={cycles:readback.cycles,cycle_instances:readback.instances,relative_days:readback.relativeDays,
-    tracks:readback.tracks,revisions:readback.executionIdentityMaterializationReadbackVerified?3:readback.publicationPreparationReadbackVerified?2:1,
+    tracks:readback.tracks,revisions:readback.migrationPublicationReadbackVerified?4:readback.executionIdentityMaterializationReadbackVerified?3:readback.publicationPreparationReadbackVerified?2:1,
+    published_executions:readback.publishedExecutionCount??0,
     execution_staging:readback.materializedStagingCount??0,execution_reservations:readback.materializedExecutionIdentityCount??0,
     schedule_anchors:readback.scheduleAnchorPersisted?1:0,composition_bindings:readback.compositionBindingsPersisted?1:0,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
   for(const row of retained.tables){
@@ -277,6 +290,12 @@ export const rehearseCandidate=opts=>{
       "Execution materialization requires --adopt-identities and --prepare-publication.");
     payload.materializationPreparationHash=opts.materializeExecutions;
     materialization.materializationRecords(payload,fresh.source.schedule[0].row,fresh.source.program[0].row.status,hash);
+  }
+  if(opts.sealPublication!=null){
+    assert(opts.adoptIdentities&&opts.preparePublication!=null&&opts.materializeExecutions!=null,
+      "Publication sealing requires --adopt-identities, --prepare-publication and --materialize-executions.");
+    payload.publicationMaterializationHash=opts.sealPublication;
+    publication.publicationRecords(payload,fresh.source.schedule[0].row,fresh.source.program[0].row.status,hash);
   }
   // Exclusive destination, never mutate or serve either input. Deliberately
   // retain failed output for diagnosis; it must not be reused as a candidate.
@@ -326,7 +345,7 @@ export const parseArgs=args=>{
       assert(!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
       o[key]=true;continue;
     }
-    assert((keys.includes(key)||key==="--prepare-publication"||key==="--materialize-executions")&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
+    assert((keys.includes(key)||key==="--prepare-publication"||key==="--materialize-executions"||key==="--seal-publication")&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
     o[key]=args[i++];
   }
   assert(keys.every(k=>Object.hasOwn(o,k)),"All candidate migration arguments are required, including both storage roots and a new output directory.");
@@ -336,6 +355,10 @@ export const parseArgs=args=>{
   if(Object.hasOwn(o,"--materialize-executions"))
     assert(o["--adopt-identities"]===true&&Object.hasOwn(o,"--prepare-publication")&&/^[a-f0-9]{64}$/.test(o["--materialize-executions"]),
       "Execution materialization requires --adopt-identities, --prepare-publication and a preparation SHA-256.");
+  if(Object.hasOwn(o,"--seal-publication"))
+    assert(o["--adopt-identities"]===true&&Object.hasOwn(o,"--prepare-publication")&&
+      Object.hasOwn(o,"--materialize-executions")&&/^[a-f0-9]{64}$/.test(o["--seal-publication"]),
+      "Publication sealing requires all previous options and a materialization SHA-256.");
   return o;
 };
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
@@ -343,7 +366,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const o=parseArgs(process.argv.slice(2));
     const report=rehearseCandidate({sourcePath:o["--snapshot"],candidatePath:o["--candidate"],programId:o["--program"],
       shadow:JSON.parse(readFileSync(o["--shadow"],"utf8")),ledgerPath:o["--ledger"],
-      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true,preparePublication:o["--prepare-publication"],materializeExecutions:o["--materialize-executions"]});
+      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true,preparePublication:o["--prepare-publication"],materializeExecutions:o["--materialize-executions"],sealPublication:o["--seal-publication"]});
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }
