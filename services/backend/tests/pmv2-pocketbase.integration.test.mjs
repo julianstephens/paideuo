@@ -2307,6 +2307,47 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       try{tamper.prepare("UPDATE paideuo_v2_revisions SET request_hash=? WHERE kind='composition_edit'").run("0".repeat(64));}
       finally{tamper.close();}
       assert.throws(()=>verifyCandidateDraft(preparedPath,payload),/receipt readback mismatch/);
+      const materializedDir=join(home,"materialized");
+      assert.throws(()=>rehearseCandidate({...options,outputDir:materializedDir,
+        preparePublication:result.report.reconciliationPlanHash,materializeExecutions:"0".repeat(64)}),
+        /preparation hash mismatch/);
+      const materialized=rehearseCandidate({...options,outputDir:materializedDir,
+        preparePublication:result.report.reconciliationPlanHash,materializeExecutions:prepared.publicationPreparationHash});
+      assert.equal(materialized.executionIdentityMaterializationReadbackVerified,true);
+      assert.equal(materialized.materializedStagingCount,1);
+      assert.equal(materialized.materializedExecutionIdentityCount,1);
+      assert.equal(materialized.preservedUnmaterializedLegacyIdentityCount,1);
+      assert.equal(materialized.identityClaimCount,2);
+      assert.equal(materialized.identityClaimHash,prepared.identityClaimHash);
+      assert.equal(materialized.publicationPreparationHash,prepared.publicationPreparationHash);
+      assert.equal(materialized.retentionEvidenceVerified,true);
+      assert.equal(materialized.publicationReady,false);
+      assert.equal(materialized.executionEnabled,false);
+      assert.equal(materialized.completionEnabled,false);
+      assert.equal(materialized.productionCutoverAllowed,false);
+      const materializedPath=join(materializedDir,"data.db");
+      const materializedDb=new DatabaseSync(materializedPath,{readOnly:true});
+      try{
+        const reservation=materializedDb.prepare("SELECT * FROM paideuo_v2_execution_reservations").get();
+        assert.equal(reservation.id,id(12));
+        const stage=materializedDb.prepare("SELECT * FROM paideuo_v2_execution_staging").get();
+        assert.equal(reservation.staging,stage.id);
+        assert.notEqual(stage.id,id(12));
+        assert.equal(materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get().n,0);
+        assert.equal(materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
+        const state=JSON.parse(materializedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='stage'").get().after_state);
+        assert.equal(state.migrationMaterialization.mappings[0].executionId,id(12));
+        assert.equal(state.result,undefined);
+        assert.equal(state.reservationResult,undefined);
+      }finally{materializedDb.close();}
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      payload.materializationPreparationHash=prepared.publicationPreparationHash;
+      const materializedTamper=new DatabaseSync(materializedPath);
+      try{materializedTamper.prepare("UPDATE paideuo_v2_execution_reservations SET snapshot_hash=? WHERE id=?").run("0".repeat(64),id(12));}
+      finally{materializedTamper.close();}
+      assert.throws(()=>verifyCandidateDraft(materializedPath,payload),/Materialized execution_reservations readback mismatch/);
     }
     const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
     try{

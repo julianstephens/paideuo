@@ -3,11 +3,13 @@
 const {createDraft}=require("./program-model-v2.cjs");
 const {validateModelGraph,serialize}=require("./program-model-v2-domain.cjs");
 const {preparationRecords}=require("./program-model-v2-legacy-publication-preparation.cjs");
+const {materializationRecords}=require("./program-model-v2-legacy-execution-materialization.cjs");
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const table="paideuo_v2_legacy_occurrence_evidence";
 
 const applyDisposableDraft=(db,payload)=>{
   const {programId,owner,model,occurrences,ledgerHash}=payload;
+  assert(payload.materializationPreparationHash==null||payload.publicationPlan,"Materialization requires a verified publication plan.");
   validateModelGraph(model);
   assert(model.programKey===programId && model.contributions.length===0,"Expected current authoring draft only.");
   const program=db.findRecordById("paideuo_programs",programId);
@@ -69,6 +71,30 @@ const applyDisposableDraft=(db,payload)=>{
     for(const [kind,fields] of [["schedule_anchors",records.anchor],
       ["composition_bindings",records.bindings],["revisions",records.receipt]])
       db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_"+kind),fields));
+  }
+  if(payload.materializationPreparationHash!=null){
+    const records=materializationRecords(payload,{start_date:schedules[0].getString("start_date"),
+      timezone:schedules[0].getString("timezone")},program.getString("status"),
+      value=>$security.sha256(serialize(value)));
+    const stages="paideuo_v2_execution_staging",reservations="paideuo_v2_execution_reservations";
+    const staged=db.findCollectionByNameOrId(stages),reserved=db.findCollectionByNameOrId(reservations);
+    // Global collision checks, including other programs. Only the exact
+    // matched claim can be intentionally reused as a reservation identity.
+    for(const fields of records.stages){
+      assert(!db.findRecordsByFilter(stages,"id = {:id}","",1,0,{id:fields.id}).length&&
+        !db.findRecordsByFilter("paideuo_v2_legacy_execution_identities","id = {:id}","",1,0,{id:fields.id}).length,
+        "Legacy staging identity already occupied.");
+      db.save(new Record(staged,fields));
+    }
+    for(const fields of records.reservations){
+      const claim=db.findRecordById("paideuo_v2_legacy_execution_identities",fields.id);
+      assert(claim.getString("owner")===owner&&claim.getString("program")===programId&&
+        claim.getString("legacy_session")===fields.id&&claim.getString("disposition")==="planned"&&
+        !db.findRecordsByFilter(reservations,"id = {:id} || execution_key = {:key}","",1,0,
+          {id:fields.id,key:fields.execution_key}).length,"Legacy reservation identity already occupied or invalid.");
+      db.save(new Record(reserved,fields));
+    }
+    db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_revisions"),records.receipt));
   }
   return result;
 };
