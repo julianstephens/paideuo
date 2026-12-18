@@ -41,3 +41,22 @@ test("published plans reject missing seals, forged authority and duplicate ident
     {...data.items[0], members: [data.items[0].members[0], data.items[0].members[0]]},
   ]}, "p"));
 });
+
+test("migrated sessionType is explicit activity evidence without changing the sealed snapshot", () => {
+  const cases = [
+    ...["climbing", "strength", "conditioning", "mobility", "other"].map(sessionType => [{sessionType}, "workout"]),
+    [{sessionType: "rest"}, "rest"],
+    [{sessionType: "unknown"}, "unclassified"],
+    [{title: "Rest day"}, "unclassified"],
+    [{sessionType: "mobility", type: "recovery"}, "recovery"],
+    [{sessionType: "strength", type: "unknown"}, "unclassified"],
+  ];
+  for (const [snapshot, activity] of cases) {
+    const data = sample();
+    data.items[0].members[0].prescriptionSnapshot = snapshot;
+    const member = inspectV2PublishedPlan(data, "p")[0].members.find(m => m.componentKey === "m2");
+    assert.equal(member.activity, activity);
+    assert.deepEqual(member.prescriptionSnapshot, snapshot);
+    assert.equal(member.recoveryAssignment, null);
+  }
+});
