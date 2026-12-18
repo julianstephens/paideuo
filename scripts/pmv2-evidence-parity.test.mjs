@@ -722,3 +722,28 @@ test("dated partition independently rejects a changed original prescription or h
     assert.throws(()=>verifyDatedPartition(opts.candidatePath,p),/Historical dated prescription semantics mismatch/);
   });
 });
+
+test("semantic audit failures identify the stage without exposing dependency errors or paths",async()=>{
+  const {describeSemanticAuditFailure,inspectCandidateSemanticParity}=await import("./pmv2-candidate-semantic-parity.mjs");
+  const secret="private training data /secret/path";
+  const error=Object.assign(new Error(secret),{code:"ERR_SQLITE_ERROR",
+    stack:"Error: "+secret+"\n    at scan (file:///secret/path/scripts/pmv2-semantic-evidence.mjs:25:31)"});
+  const diagnostic=describeSemanticAuditFailure(error,"source_evidence_graph");
+  assert.deepEqual(diagnostic,{stage:"source_evidence_graph",reason:"sqlite_error",location:"pmv2-semantic-evidence.mjs:25:31"});
+  assert.ok(!JSON.stringify(diagnostic).includes(secret));
+  assert.equal(describeSemanticAuditFailure(new Error("Unresolved session graph ownership."),"source_evidence_graph").reason,
+    "unresolved_session_graph_ownership");
+  assert.equal(describeSemanticAuditFailure(new Error(secret),secret).stage,"unknown");
+  assert.equal(describeSemanticAuditFailure(new SyntaxError(secret),"source_shadow").reason,"invalid_json");
+  setup(opts=>{
+    let stage;
+    try{
+      inspectCandidateSemanticParity({...opts,reviewedHistoryHash:"a".repeat(64),
+        reviewedRetentionHash:"b".repeat(64)},{onStage:value=>{stage=value;}});
+      assert.fail("Expected stale retention hash rejection");
+    }catch(error){
+      assert.equal(stage,"retention");
+      assert.equal(describeSemanticAuditFailure(error,stage).reason,"audit_assertion");
+    }
+  });
+});

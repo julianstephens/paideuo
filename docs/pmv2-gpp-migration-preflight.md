@@ -770,3 +770,18 @@ failure. The global `parityVerified` flag intentionally stays false:
 arbitrary JSON/cue semantics, application consumer parity, Android offline
 evidence, authority transition and cutover/rollback remain separate gates.
 Do not deploy or serve this output.
+
+### Diagnostic failures
+
+If the independent semantic audit exits 1, retain the existing stopped
+candidate. The safe error diagnostic contains a fixed stage, reason and
+(optional) repository-relative source filename and line. For example:
+
+```text
+Candidate semantic parity audit failed. {"stage":"source_evidence_graph","reason":"sqlite_error","location":"pmv2-semantic-evidence.mjs:25:31"} Private details suppressed.
+```
+
+Share the aggregate diagnostic, not raw stack traces, private data, or the
+database itself. A reported stage is not a certification of any later phase;
+it identifies where verification stopped. No validation or authority flags
+are changed by this diagnostic.
