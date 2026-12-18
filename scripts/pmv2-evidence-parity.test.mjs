@@ -188,3 +188,29 @@ test("existing reservation collision is a blocker even if copied rows match",()=
     assert.equal(result.productionCutoverAllowed,false);
   });
 });
+
+test("candidate rehearsal payload separates current authoring from immutable dated rows",async()=>{
+  const {buildCandidatePayload,generatedMigration,parseArgs:parseCandidate}=await import("./pmv2-candidate-migrate.mjs");
+  setup(opts=>{
+    const ledger=buildIdentityLedger(opts.shadow,opts.shadow);
+    const p=buildCandidatePayload(opts.shadow,{ledgerHash:ledger.manifest.recordHash});
+    assert.equal(p.model.contributions.length,0);
+    assert.equal(p.occurrences.length,4);
+    assert.equal(p.occurrences.find(o=>o.mapping.sourceId===id(11)).source.row.status,"completed");
+    assert.equal(p.occurrences.find(o=>o.mapping.sourceId===id(16)).mapping.deleted,true);
+    assert.equal(p.occurrences.find(o=>o.mapping.sourceId===id(13)).current,null);
+    assert.ok(generatedMigration(p,"/tmp/helper.cjs").includes("applyDisposableDraft(app,"));
+    assert.throws(()=>parseCandidate(["--snapshot",opts.sourcePath]),/required/);
+  });
+});
+
+test("rehearsal refuses missing storage, overlapping output and unverified inputs",async()=>{
+  const {rehearseCandidate}=await import("./pmv2-candidate-migrate.mjs");
+  setup(opts=>{
+    assert.throws(()=>rehearseCandidate({...opts,sourceStorage:null}),/mandatory/);
+    assert.throws(()=>rehearseCandidate({...opts,outputDir:join(opts.candidateStorage,"nested")}),/inside/);
+    update(opts.candidatePath,"UPDATE paideuo_programs SET name=? WHERE id=?","Changed",id(1));
+    const outputDir=join(opts.candidatePath,"..","output");
+    assert.throws(()=>rehearseCandidate({...opts,outputDir}),/retention is blocked/);
+  });
+});
