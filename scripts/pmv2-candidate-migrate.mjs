@@ -151,6 +151,40 @@ export const migrationFailure=(run,phase,output,privateLog=false)=>{
     " (raw private logs suppressed)."+logStatus);
 };
 
+// The production schema is synchronized through PocketBase's collection import,
+// not necessarily through the repository migration journal. Match dev-backend's
+// restored-schema detection, but run only this reviewed V2 migration set in that
+// case. Never fabricate legacy migration records or replay historical V1 DDL.
+export const restoredV2Migrations=Object.freeze([
+  "1760000056_program_model_v2.js",
+  "1760000057_v2_cycle_policy_overrides.js",
+  "1760000058_v2_authoritative_schedule_anchor.js",
+  "1760000059_v2_availability.js",
+  "1760000060_v2_composition_bindings.js",
+  "1760000061_v2_execution_staging.js",
+  "1760000062_v2_stage_revision_kind.js",
+  "1760000063_v2_execution_reservations.js",
+  "1760000064_v2_published_execution_snapshots.js",
+  "1760000065_v2_execution_results.js",
+  "1760000066_v2_device_sync_reports.js",
+  "1760000067_v2_device_registry.js",
+  "1760000068_v2_device_lifecycle.js",
+  "1760000069_v2_device_credentials.js",
+  "1760000070_v2_device_roster_assertions.js",
+  "1760000071_v2_legacy_occurrence_evidence.js",
+]);
+export const schemaMigrationPlan=(path,available)=>{
+  const db=new DatabaseSync(path,{readOnly:true});
+  try{
+    const prefixed=db.prepare("SELECT 1 FROM _collections WHERE name='paideuo_users'").get();
+    const appliedPrefix=db.prepare("SELECT 1 FROM _migrations WHERE file='1760000001_prefix_collections.js'").get();
+    if(!prefixed||appliedPrefix)return {mode:"repository_history",files:[...available].sort()};
+    assert(restoredV2Migrations.every(file=>available.includes(file)),
+      "Reviewed V2 schema migration set is incomplete.");
+    return {mode:"restored_schema_v2_only",files:[...restoredV2Migrations]};
+  }finally{db.close();}
+};
+
 export const rehearseCandidate=opts=>{
   const {sourcePath,candidatePath,programId,shadow,ledgerPath,sourceStorage,candidateStorage}=opts;
   assert(sourceStorage&&candidateStorage,"Both independent storage copies are mandatory.");
@@ -172,7 +206,10 @@ export const rehearseCandidate=opts=>{
   const temp=mkdtempSync(join(tmpdir(),"pmv2-private-migration-"));
   try{
     const migrations=join(temp,"migrations"),hooks=join(temp,"hooks");
-    cpSync(join(root,"services/backend/pb_migrations"),migrations,{recursive:true});
+    const schemaSource=join(root,"services/backend/pb_migrations");
+    const schemaPlan=schemaMigrationPlan(outputDb,readdirSync(schemaSource).filter(file=>file.endsWith(".js")));
+    mkdirSync(migrations);
+    for(const file of schemaPlan.files)copyFileSync(join(schemaSource,file),join(migrations,file));
     mkdirSync(hooks);
     // No router or scheduled hooks are loaded during this offline conversion.
     const hookSource=join(root,"services/backend/pb_hooks");
@@ -195,7 +232,7 @@ export const rehearseCandidate=opts=>{
         assert(row.addedV2Count===(expectedAdds[row.table.slice("paideuo_v2_".length)]??0),"Unexpected V2 additions.");
     }
     return {schemaVersion:1,kind:"pmv2_disposable_candidate_rehearsal",programId,ledgerHash:verified.ledgerHash,
-      ...readback,draftPersisted:true,retentionEvidenceVerified:true,retentionReportHash:retained.reportHash,
+      schemaMigrationMode:schemaPlan.mode,...readback,draftPersisted:true,retentionEvidenceVerified:true,retentionReportHash:retained.reportHash,
       ...disabled};
   }finally{rmSync(temp,{recursive:true,force:true});}
 };

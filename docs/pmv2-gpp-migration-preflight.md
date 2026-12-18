@@ -388,7 +388,16 @@ database/storage retention baseline and copies the candidate to the new
 private directory. It invokes PocketBase's offline migration command
 against this output only, using a transient private migration file and
 no HTTP routes or scheduled hooks. Normal schema migrations are applied
-in a separate offline invocation first. The final transactional migration uses the existing V2 draft writer,
+in a separate offline invocation first. For a database with `paideuo_users` but
+without `1760000001_prefix_collections.js` in its `_migrations` journal (as
+with production collection-import deployments), the runner preserves the restored
+V1 schema and applies only the explicitly reviewed V2 migrations. Replaying
+legacy renames on that schema would collide with existing collections. It never
+inserts synthetic migration history or changes either input. A successful report
+identifies `schemaMigrationMode` as `restored_schema_v2_only` or
+`repository_history`. This is not certification that unrelated V1 schema changes
+are deployed; the normal retention and V2 readback gates still apply.
+The final transactional migration uses the existing V2 draft writer,
 and writes one locked legacy occurrence evidence record for every V1
 scheduled identity (including skipped and deleted occurrences).
 The legacy session ID in that archive is **not** a reservation or an

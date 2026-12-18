@@ -2177,19 +2177,20 @@ test(
 
 // Real, isolated conversion from a V1 schedule to a draft and dated evidence.
 // Unlike the API draft test above, this invokes the offline candidate CLI.
-test("disposable candidate migration preserves real PocketBase V1 rows and never allocates execution", {
+for(const restored of [false,true]) test("disposable candidate migration preserves real PocketBase V1 rows and never allocates execution ("+(restored?"restored schema":"migration history")+")", {
   timeout:120_000, skip:process.env.PMV2_SKIP_POCKETBASE==="1",
 }, async()=>{
   const {copyFileSync,cpSync,mkdirSync,writeFileSync,readFileSync}=await import("node:fs");
   const {inspectShadow}=await import("../../../scripts/pmv2-shadow.mjs");
   const {persistIdentityLedger,buildIdentityLedger}=await import("../../../scripts/pmv2-shadow-reconcile.mjs");
-  const {rehearseCandidate}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
+  const {rehearseCandidate,restoredV2Migrations}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
   const home=mkdtempSync(join(tmpdir(),"pmv2-real-conversion-"));
   try{
     const seedMigrations=join(home,"seed-migrations"),sourceDir=join(home,"source"),candidateDir=join(home,"candidate");
     const emptyHooks=join(home,"hooks");
     mkdirSync(emptyHooks);mkdirSync(sourceDir);mkdirSync(candidateDir);
     cpSync(migrations,seedMigrations,{recursive:true});
+    if(restored)for(const file of restoredV2Migrations)rmSync(join(seedMigrations,file));
     const id=n=>String(n).padStart(15,"0");
     // Legitimate PB records, including a historical snapshot differing from current authoring.
     const seed=`migrate((app)=>{
@@ -2220,6 +2221,12 @@ test("disposable candidate migration preserves real PocketBase V1 rows and never
     const fixtureDb=new DatabaseSync(sourcePath);
     try{
       assert.equal(fixtureDb.prepare("PRAGMA journal_mode=DELETE").get().journal_mode,"delete");
+      if(restored){
+        // Simulate collection-import deployment: the V1 schema exists, but the
+        // historical repository migration journal does not. Only in this fixture.
+        fixtureDb.exec("DELETE FROM _migrations WHERE file LIKE '176000%'");
+        assert.equal(fixtureDb.prepare("SELECT count(*) AS n FROM _collections WHERE name LIKE 'paideuo_v2_%'").get().n,0);
+      }
     }finally{fixtureDb.close();}
     copyFileSync(sourcePath,candidatePath);
     const shadow=inspectShadow(sourcePath,id(2)),ledgerPath=join(home,"ledger.db");
@@ -2229,6 +2236,7 @@ test("disposable candidate migration preserves real PocketBase V1 rows and never
     const options={sourcePath,candidatePath,programId:id(2),shadow,ledgerPath,sourceStorage,candidateStorage,outputDir};
     const report=rehearseCandidate(options);
     assert.equal(report.draftPersisted,true);
+    assert.equal(report.schemaMigrationMode,restored?"restored_schema_v2_only":"repository_history");
     assert.equal(report.legacyOccurrenceCount,1);
     assert.equal(report.currentAuthoringReadbackVerified,true);
     assert.equal(report.retentionEvidenceVerified,true);
@@ -2240,6 +2248,11 @@ test("disposable candidate migration preserves real PocketBase V1 rows and never
     const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
     try{
       assert.equal(db.prepare("SELECT status FROM paideuo_scheduled_sessions WHERE id=?").get(id(8)).status,"completed");
+      if(restored){
+        assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000001_prefix_collections.js").n,0);
+        assert.equal(db.prepare("SELECT count(*) AS n FROM _collections WHERE name='planner_users'").get().n,0);
+        assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000071_v2_legacy_occurrence_evidence.js").n,1);
+      }
       const archive=db.prepare("SELECT legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence").get();
       assert.equal(archive.legacy_session_id,id(8));
       assert.equal(JSON.parse(JSON.parse(archive.payload).source.row.prescription_snapshot).title,"Historical strength");
