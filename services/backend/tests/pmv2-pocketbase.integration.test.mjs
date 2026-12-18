@@ -2250,6 +2250,18 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
     assert.deepEqual(readFileSync(sourcePath),before);
     assert.deepEqual(readFileSync(candidatePath),candidateBefore);
     assert.throws(()=>rehearseCandidate(options),/must not exist/);
+    if(restored){
+      const {reconcileCandidatePublication}=await import("../../../scripts/pmv2-publication-reconcile.mjs");
+      const adoptedPath=join(outputDir,"data.db"),adoptedBefore=readFileSync(adoptedPath);
+      const result=reconcileCandidatePublication({...options,candidatePath:adoptedPath,candidateStorage:join(outputDir,"storage")});
+      assert.equal(result.report.identityClaimCount,1);
+      assert.equal(result.report.dispositions.preserve_completed,1);
+      assert.equal(result.report.hypotheticalCandidateCount,0);
+      assert.equal(result.report.publicationReady,false);
+      assert.equal(result.report.identityClaimHash,report.identityClaimHash);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      assert.deepEqual(readFileSync(sourcePath),before);
+    }
     const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
     try{
       assert.equal(db.prepare("SELECT status FROM paideuo_scheduled_sessions WHERE id=?").get(id(8)).status,"completed");
