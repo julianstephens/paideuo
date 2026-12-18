@@ -18,6 +18,8 @@ const entries=(db,programId,owner)=>{
   if(find(db,"paideuo_program_schedules",
     "program = {:programId}",{programId}).length)
     throw new ApiError(409,"A V1 schedule blocks V2 publication.");
+  if(find(db,"paideuo_v2_legacy_execution_identities","program = {:programId}",{programId}).length)
+    throw new ApiError(409,"Legacy identity claims require explicit publication reconciliation.");
   if(find(db,"paideuo_v2_compositions",
     "program = {:programId} && owner = {:owner}",{programId,owner}).length)
     throw new ApiError(409,"Existing compositions require impact review.");
@@ -127,6 +129,8 @@ const publish=event=>{
          receipt.getString("request_hash")!==hash)
         throw new ApiError(409,"Operation ID reused with different content.");
       const previous=JSON.parse(receipt.getString("after_state")||"null");
+      if(previous?.migrationPublication!=null)
+        throw new ApiError(409,"Migration publication cannot be replayed through ordinary publication.");
       if(!previous?.publicationResult)
         throw new ApiError(409,"Publication receipt is incomplete.");
       result=previous.publicationResult;replayed=true;return;

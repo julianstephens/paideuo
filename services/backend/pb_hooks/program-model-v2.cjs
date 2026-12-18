@@ -1,5 +1,5 @@
 /* oxlint-disable import/no-commonjs */
-const { validateModelGraph, serialize } = require(__hooks + "/program-model-v2-domain.cjs");
+const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
 
 const find = (db, table, filter, params, sort = "") =>
   db.findRecordsByFilter(table, filter, sort, 0, 0, params);
@@ -455,6 +455,9 @@ const assessPreview = (db, programId, owner, body = {}) => {
       "paideuo_v2_published_executions",
       "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner},
     );
+    const legacyIdentityClaims = db.findRecordsByFilter(
+      "paideuo_v2_legacy_execution_identities","program = {:programId}","id",1,0,{programId},
+    );
     const publication = publicationPreflight({
       composition,
       projection: plan,
@@ -464,6 +467,7 @@ const assessPreview = (db, programId, owner, body = {}) => {
       existingExecutionStaging: executionStaging.map((row) => ({ id: row.id })),
       existingExecutionReservations: executionReservations.map((row) => ({ id: row.id })),
       existingPublishedExecutions: publishedExecutions.map((row) => ({ id: row.id })),
+      existingLegacyIdentityClaims: legacyIdentityClaims.map((row) => ({ id: row.id })),
       existingSchedule: schedules.length !== 0,
     });
     return {
@@ -524,3 +528,4 @@ const preview = (event) => {
 
 // oxlint-disable-next-line import/no-commonjs
 module.exports = { read, draft, preview, snapshot, assessPreview, createDraft };
+

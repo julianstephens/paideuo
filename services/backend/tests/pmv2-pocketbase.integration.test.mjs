@@ -2173,3 +2173,239 @@ test(
     }
   },
 );
+
+
+// Real, isolated conversion from a V1 schedule to a draft and dated evidence.
+// Unlike the API draft test above, this invokes the offline candidate CLI.
+for(const restored of [false,true]) test("disposable candidate migration preserves real PocketBase V1 rows and never allocates execution ("+(restored?"restored schema":"migration history")+")", {
+  timeout:120_000, skip:process.env.PMV2_SKIP_POCKETBASE==="1",
+}, async()=>{
+  const {copyFileSync,cpSync,mkdirSync,writeFileSync,readFileSync}=await import("node:fs");
+  const {inspectShadow}=await import("../../../scripts/pmv2-shadow.mjs");
+  const {persistIdentityLedger,buildIdentityLedger}=await import("../../../scripts/pmv2-shadow-reconcile.mjs");
+  const {rehearseCandidate,restoredV2Migrations,buildCandidatePayload,verifyCandidateDraft}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
+  const home=mkdtempSync(join(tmpdir(),"pmv2-real-conversion-"));
+  try{
+    const seedMigrations=join(home,"seed-migrations"),sourceDir=join(home,"source"),candidateDir=join(home,"candidate");
+    const emptyHooks=join(home,"hooks");
+    mkdirSync(emptyHooks);mkdirSync(sourceDir);mkdirSync(candidateDir);
+    cpSync(migrations,seedMigrations,{recursive:true});
+    if(restored)for(const file of restoredV2Migrations)rmSync(join(seedMigrations,file));
+    const id=n=>String(n).padStart(15,"0");
+    // Legitimate PB records, including a historical snapshot differing from current authoring.
+    const seed=`migrate((app)=>{
+      const save=(table,fields)=>{const r=new Record(app.findCollectionByNameOrId("paideuo_"+table),fields);app.save(r);return r;};
+      const user=new Record(app.findCollectionByNameOrId("paideuo_users"),{id:"${id(1)}",email:"candidate@example.test"});
+      user.setPassword("PocketBase-test-password-2027!");app.save(user);
+      save("programs",{id:"${id(2)}",owner:user.id,name:"Candidate test",status:"active"});
+      save("blocks",{id:"${id(3)}",program:"${id(2)}",name:"Block",position:1,duration_weeks:1});
+      save("program_weeks",{id:"${id(4)}",block:"${id(3)}",position:1,week_type:"normal"});
+      save("session_slots",{id:"${id(5)}",block:"${id(3)}",weekday:1,position:1,label:"Strength"});
+      save("session_prescriptions",{id:"${id(6)}",program_week:"${id(4)}",slot:"${id(5)}",title:"Current strength",session_type:"strength"});
+      save("program_schedules",{id:"${id(7)}",program:"${id(2)}",start_date:"2026-11-30",timezone:"America/New_York",source_revision:"fixture",status:"active"});
+      save("scheduled_sessions",{id:"${id(8)}",schedule:"${id(7)}",source_prescription_id:"${id(6)}",
+        source_attribution:{blockId:"${id(3)}",weekId:"${id(4)}"},original_date:"2026-11-30",program_date:"2026-11-30",
+        scheduled_date:"2026-12-01",slot_position:1,status:"completed",manually_moved:true,
+        prescription_snapshot:{title:"Historical strength",sessionType:"strength",components:[]}});
+      save("session_completions",{id:"${id(9)}",session:"${id(8)}",completed_date:"2026-12-01",actual_duration_min:55,notes:"Historical fixture"});
+      ${restored?`save("session_slots",{id:"${id(10)}",block:"${id(3)}",weekday:2,position:1,label:"Mobility"});
+      save("session_prescriptions",{id:"${id(11)}",program_week:"${id(4)}",slot:"${id(10)}",title:"Mobility",session_type:"mobility"});
+      save("scheduled_sessions",{id:"${id(12)}",schedule:"${id(7)}",source_prescription_id:"${id(11)}",
+        source_attribution:{blockId:"${id(3)}",weekId:"${id(4)}"},original_date:"2026-12-01",program_date:"2026-12-01",
+        scheduled_date:"2026-12-01",slot_position:1,status:"planned",
+        prescription_snapshot:{title:"Mobility",sessionType:"mobility",components:[]}});`:""}
+    });`;
+    writeFileSync(join(seedMigrations,"9999999998_test_seed.js"),seed);
+    const created=spawnSync("pocketbase",["migrate","up","--dir="+sourceDir,"--migrationsDir="+seedMigrations,
+      "--hooksDir="+emptyHooks],{cwd:root,encoding:"utf8",timeout:30000});
+    assert.equal(created.status,0,created.stdout+created.stderr);
+    const sourcePath=join(sourceDir,"data.db"),candidatePath=join(candidateDir,"data.db");
+    const sourceStorage=join(sourceDir,"storage"),candidateStorage=join(candidateDir,"storage");
+    mkdirSync(sourceStorage,{recursive:true});mkdirSync(candidateStorage);
+    // PocketBase creates WAL-mode databases. A read-only shadow scan can
+    // create a WAL/SHM pair even after the server has stopped. Normalize
+    // this private synthetic fixture before making independent copies.
+    const fixtureDb=new DatabaseSync(sourcePath);
+    try{
+      assert.equal(fixtureDb.prepare("PRAGMA journal_mode=DELETE").get().journal_mode,"delete");
+      if(restored){
+        // Simulate collection-import deployment: the V1 schema exists, but the
+        // historical repository migration journal does not. Only in this fixture.
+        fixtureDb.exec("DELETE FROM _migrations WHERE file LIKE '176000%'");
+        assert.equal(fixtureDb.prepare("SELECT count(*) AS n FROM _collections WHERE name LIKE 'paideuo_v2_%'").get().n,0);
+        const {currentPrescriptionSnapshot}=await import("../../../scripts/pmv2-shadow-authoring.mjs");
+        const prescription=fixtureDb.prepare("SELECT * FROM paideuo_session_prescriptions WHERE id=?").get(id(11));
+        fixtureDb.prepare("UPDATE paideuo_scheduled_sessions SET prescription_snapshot=? WHERE id=?")
+          .run(JSON.stringify(currentPrescriptionSnapshot(prescription,[])),id(12));
+      }
+    }finally{fixtureDb.close();}
+    copyFileSync(sourcePath,candidatePath);
+    const shadow=inspectShadow(sourcePath,id(2)),ledgerPath=join(home,"ledger.db");
+    persistIdentityLedger(ledgerPath,buildIdentityLedger(shadow,shadow));
+    const before=readFileSync(sourcePath),candidateBefore=readFileSync(candidatePath);
+    const outputDir=join(home,"rehearsed");
+    const options={sourcePath,candidatePath,programId:id(2),shadow,ledgerPath,sourceStorage,candidateStorage,outputDir,adoptIdentities:restored};
+    const report=rehearseCandidate(options);
+    assert.equal(report.draftPersisted,true);
+    assert.equal(report.schemaMigrationMode,restored?"restored_schema_v2_only":"repository_history");
+    assert.equal(report.legacyOccurrenceCount,restored?2:1);
+    assert.equal(report.identityClaimsPersisted,restored);
+    assert.equal(report.identityClaimCount,restored?2:0);
+    assert.equal(report.legacyEvidenceLinkCount,restored?1:0);
+    assert.equal(report.legacyEvidenceLinkReadbackVerified,restored);
+    assert.equal(report.currentAuthoringReadbackVerified,true);
+    assert.equal(report.retentionEvidenceVerified,true);
+    assert.equal(report.executionEnabled,false);
+    assert.equal(report.productionCutoverAllowed,false);
+    assert.deepEqual(readFileSync(sourcePath),before);
+    assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+    assert.throws(()=>rehearseCandidate(options),/must not exist/);
+    if(restored){
+      const {reconcileCandidatePublication}=await import("../../../scripts/pmv2-publication-reconcile.mjs");
+      const adoptedPath=join(outputDir,"data.db"),adoptedBefore=readFileSync(adoptedPath);
+      const result=reconcileCandidatePublication({...options,candidatePath:adoptedPath,candidateStorage:join(outputDir,"storage")});
+      assert.equal(result.report.identityClaimCount,2);
+      assert.equal(result.report.dispositions.preserve_completed,1);
+      assert.equal(result.report.hypotheticalCandidateCount,1);
+      assert.equal(result.report.publicationReady,false);
+      assert.equal(result.report.identityClaimHash,report.identityClaimHash);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      assert.deepEqual(readFileSync(sourcePath),before);
+      const preparedDir=join(home,"prepared");
+      assert.throws(()=>rehearseCandidate({...options,outputDir:preparedDir,preparePublication:"0".repeat(64)}),
+        /hash mismatch/);
+      const prepared=rehearseCandidate({...options,outputDir:preparedDir,
+        preparePublication:result.report.reconciliationPlanHash});
+      assert.equal(prepared.publicationPreparationReadbackVerified,true);
+      assert.equal(prepared.scheduleAnchorPersisted,true);
+      assert.equal(prepared.compositionBindingCount,1);
+      assert.equal(prepared.identityClaimCount,2);
+      assert.equal(prepared.preflightDiagnostics.conflicts.authoritative_anchor_required,undefined);
+      assert.equal(prepared.preflightDiagnostics.conflicts.composition_revision_required,undefined);
+      assert.equal(prepared.preflightDiagnostics.conflicts.legacy_identity_claims_require_reconciliation,1);
+      assert.equal(prepared.migrationCompositionDiagnostics.unknown.availability_unconfigured,1);
+      assert.equal(prepared.publicationReady,false);
+      assert.equal(prepared.executionEnabled,false);
+      assert.equal(prepared.productionCutoverAllowed,false);
+      const preparedDb=new DatabaseSync(join(preparedDir,"data.db"),{readOnly:true});
+      try{
+        assert.equal(preparedDb.prepare("SELECT start_local_date FROM paideuo_v2_schedule_anchors").get().start_local_date,"2026-11-30");
+        assert.equal(preparedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get().n,0);
+        const receipt=preparedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='composition_edit'").get();
+        assert.equal(JSON.parse(receipt.after_state).migrationEvidence.candidates[0].legacyExecutionId,id(12));
+      }finally{preparedDb.close();}
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      const {buildLegacyIdentityClaims}=await import("../../../scripts/pmv2-legacy-identity-claims.mjs");
+      const payload=buildCandidatePayload(shadow,{ledgerHash:report.ledgerHash});
+      payload.identityClaims=buildLegacyIdentityClaims(sourcePath,payload);
+      payload.publicationPlan=result.plan;
+      payload.publicationPlanHash=result.report.reconciliationPlanHash;
+      const preparedPath=join(preparedDir,"data.db");
+      const tamper=new DatabaseSync(preparedPath);
+      try{tamper.prepare("UPDATE paideuo_v2_revisions SET request_hash=? WHERE kind='composition_edit'").run("0".repeat(64));}
+      finally{tamper.close();}
+      assert.throws(()=>verifyCandidateDraft(preparedPath,payload),/receipt readback mismatch/);
+      const materializedDir=join(home,"materialized");
+      assert.throws(()=>rehearseCandidate({...options,outputDir:materializedDir,
+        preparePublication:result.report.reconciliationPlanHash,materializeExecutions:"0".repeat(64)}),
+        /preparation hash mismatch/);
+      const materialized=rehearseCandidate({...options,outputDir:materializedDir,
+        preparePublication:result.report.reconciliationPlanHash,materializeExecutions:prepared.publicationPreparationHash});
+      assert.equal(materialized.executionIdentityMaterializationReadbackVerified,true);
+      assert.equal(materialized.materializedStagingCount,1);
+      assert.equal(materialized.materializedExecutionIdentityCount,1);
+      assert.equal(materialized.preservedUnmaterializedLegacyIdentityCount,1);
+      assert.equal(materialized.identityClaimCount,2);
+      assert.equal(materialized.identityClaimHash,prepared.identityClaimHash);
+      assert.equal(materialized.publicationPreparationHash,prepared.publicationPreparationHash);
+      assert.equal(materialized.retentionEvidenceVerified,true);
+      assert.equal(materialized.publicationReady,false);
+      assert.equal(materialized.executionEnabled,false);
+      assert.equal(materialized.completionEnabled,false);
+      assert.equal(materialized.productionCutoverAllowed,false);
+      const materializedPath=join(materializedDir,"data.db");
+      const materializedDb=new DatabaseSync(materializedPath,{readOnly:true});
+      try{
+        const reservation=materializedDb.prepare("SELECT * FROM paideuo_v2_execution_reservations").get();
+        assert.equal(reservation.id,id(12));
+        const stage=materializedDb.prepare("SELECT * FROM paideuo_v2_execution_staging").get();
+        assert.equal(reservation.staging,stage.id);
+        assert.notEqual(stage.id,id(12));
+        assert.equal(materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get().n,0);
+        assert.equal(materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
+        const state=JSON.parse(materializedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='stage'").get().after_state);
+        assert.equal(state.migrationMaterialization.mappings[0].executionId,id(12));
+        assert.equal(state.result,undefined);
+        assert.equal(state.reservationResult,undefined);
+      }finally{materializedDb.close();}
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      payload.materializationPreparationHash=prepared.publicationPreparationHash;
+      const materializedTamper=new DatabaseSync(materializedPath);
+      try{materializedTamper.prepare("UPDATE paideuo_v2_execution_reservations SET snapshot_hash=? WHERE id=?").run("0".repeat(64),id(12));}
+      finally{materializedTamper.close();}
+      assert.throws(()=>verifyCandidateDraft(materializedPath,payload),/Materialized execution_reservations readback mismatch/);
+      const sealedDir=join(home,"sealed");
+      const reviewed={...options,outputDir:sealedDir,preparePublication:result.report.reconciliationPlanHash,
+        materializeExecutions:prepared.publicationPreparationHash};
+      assert.throws(()=>rehearseCandidate({...reviewed,sealPublication:"0".repeat(64)}),/materialization hash mismatch/);
+      const sealed=rehearseCandidate({...reviewed,sealPublication:materialized.executionIdentityMaterializationHash});
+      assert.equal(sealed.migrationPublicationReadbackVerified,true);
+      assert.equal(sealed.publishedExecutionCount,1);
+      assert.equal(sealed.materializedExecutionIdentityCount,1);
+      assert.equal(sealed.identityClaimCount,2);
+      assert.equal(sealed.executionIdentityMaterializationHash,materialized.executionIdentityMaterializationHash);
+      assert.equal(sealed.retentionEvidenceVerified,true);
+      assert.equal(sealed.publicationReady,false);
+      assert.equal(sealed.executionEnabled,false);
+      assert.equal(sealed.completionEnabled,false);
+      assert.equal(sealed.productionCutoverAllowed,false);
+      const sealedPath=join(sealedDir,"data.db");
+      const sealedDb=new DatabaseSync(sealedPath,{readOnly:true});
+      try{
+        const pub=sealedDb.prepare("SELECT * FROM paideuo_v2_published_executions").get();
+        assert.equal(pub.reservation,id(12));
+        const snapshot=JSON.parse(pub.snapshot);
+        assert.equal(snapshot.executionId,id(12));
+        assert.equal(snapshot.executionEnabled,false);
+        assert.equal(snapshot.completionEnabled,false);
+        assert.equal(sealedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
+        const receipt=JSON.parse(sealedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='publish'").get().after_state);
+        assert.equal(receipt.migrationPublication.executionIdentityMaterializationHash,materialized.executionIdentityMaterializationHash);
+        assert.equal(receipt.publicationResult.published[0].executionId,id(12));
+        assert.equal(receipt.publicationResult.publicationFingerprint,sealed.migrationPublicationFingerprint);
+      }finally{sealedDb.close();}
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      payload.publicationMaterializationHash=materialized.executionIdentityMaterializationHash;
+      const sealTamper=new DatabaseSync(sealedPath);
+      try{sealTamper.prepare("UPDATE paideuo_v2_published_executions SET snapshot_hash=? WHERE reservation=?").run("0".repeat(64),id(12));}
+      finally{sealTamper.close();}
+      assert.throws(()=>verifyCandidateDraft(sealedPath,payload),/Materialized published_executions readback mismatch/);
+    }
+    const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
+    try{
+      assert.equal(db.prepare("SELECT status FROM paideuo_scheduled_sessions WHERE id=?").get(id(8)).status,"completed");
+      if(restored){
+        assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000001_prefix_collections.js").n,0);
+        assert.equal(db.prepare("SELECT count(*) AS n FROM _collections WHERE name='planner_users'").get().n,0);
+        assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000071_v2_legacy_occurrence_evidence.js").n,1);
+      }
+      const archive=db.prepare("SELECT id,legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence WHERE legacy_session_id=?").get(id(8));
+      if(restored){
+        const claim=db.prepare("SELECT * FROM paideuo_v2_legacy_execution_identities WHERE id=?").get(id(8));
+        assert.equal(claim.id,id(8));assert.equal(claim.legacy_session,id(8));assert.equal(claim.archive,archive.id);
+        assert.equal(claim.disposition,"completed");
+        assert.deepEqual(JSON.parse(claim.payload).links,[{table:"paideuo_session_completions",field:"session",recordId:id(9)}]);
+        assert.equal(db.prepare("SELECT notes FROM paideuo_session_completions WHERE id=?").get(id(9)).notes,"Historical fixture");
+      }
+      assert.equal(archive.legacy_session_id,id(8));
+      assert.equal(JSON.parse(JSON.parse(archive.payload).source.row.prescription_snapshot).title,"Historical strength");
+      assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,0);
+    }finally{db.close();}
+  }finally{rmSync(home,{recursive:true,force:true});}
+});
