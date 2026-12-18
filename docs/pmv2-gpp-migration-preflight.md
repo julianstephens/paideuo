@@ -746,8 +746,16 @@ Actual database file content and retention seals are checked before and
 after the audit; inputs must stay stopped throughout.
 
 The declared V1 inbound relation graph classifies direct and transitive
-session evidence, other-program sessions/evidence, and unanchored legacy
-rows (including shared library and authoring records). Shared descendants
+session evidence, other-program sessions/evidence, standalone V1 workouts
+and their evidence, and unanchored legacy rows (including shared library
+and authoring records). The V1 calendar resolves scheduled workout ownership
+through schedule.program.owner, and one-off workout ownership directly
+through session.owner when the schedule is empty. A nonempty unresolved
+schedule or missing owner still fails closed. Standalone roots and their
+descendants stay outside the selected program even when owned by the
+same athlete; no history is reassigned. Shared non-target descendants
+are counted once in the other-program category if also reachable from
+an unrelated program, and their shared count is reported separately. Shared descendants
 are counted explicitly; they are not reassigned by date, title or exercise.
 Known V1 component-result positions/keys, aerobic-log component keys,
 timed component/routine targets, and unavailable component/cue measurement
