@@ -2433,6 +2433,27 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(audit.productionCutoverAllowed,false);
       assert.deepEqual(inspectCandidateSemanticParity(auditOpts),audit);
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
+      // Test the runtime observation guard with real PocketBase records on
+      // another stopped copy, never against the reviewed source/candidate.
+      const observationDir=join(home,"observation"),observationMigrations=join(home,"observation-migrations");
+      mkdirSync(observationDir);mkdirSync(observationMigrations);
+      cpSync(historyDir,observationDir,{recursive:true});
+      const observationHelper=join(hooks,"program-model-v2-migration-observation.cjs");
+      writeFileSync(join(observationMigrations,"1999999999_observation_probe.js"),`migrate((app)=>{
+        const programId="${id(2)}",owner="${id(1)}";
+        const schedules=app.findRecordsByFilter("paideuo_program_schedules","program = {:programId}","id",0,0,{programId});
+        require(${JSON.stringify(observationHelper.replaceAll("\\\\","/"))}).requireMigrationObservation(
+          app,programId,owner,schedules,"V1 blocked");
+      },()=>{});`);
+      const observationProbe=spawnSync("pocketbase",["migrate","up","--dir="+observationDir,
+        "--migrationsDir="+observationMigrations,"--hooksDir="+emptyHooks,"--automigrate=false"],{
+        encoding:"utf8",timeout:30_000,env:{...process.env,
+          PAIDEUO_PMV2_OBSERVATION_PUBLICATION_HASH:sealed.migrationPublicationHash,
+          PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH:integrated.legacyHistoryHash},
+      });
+      assert.equal(observationProbe.status,0,observationProbe.stdout+"\\n"+observationProbe.stderr);
+      assert.deepEqual(readFileSync(historyPath),beforeAudit);
+
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedHistoryHash:"0".repeat(64)}),/history hash mismatch/);
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedRetentionHash:"0".repeat(64)}),/retention evidence mismatch/);
       // Reject a changed additive history seal at either audit gate. Verify
