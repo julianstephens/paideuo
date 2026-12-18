@@ -558,3 +558,55 @@ All permission and cutover flags remain disabled, including
 `publicationReady`. The report's retention hash can change because more
 V2 rows are present. The prepared output is for offline inspection only:
 do not deploy, serve, or feed it back into the conversion.
+
+## Disposable legacy execution identity materialization
+
+Once publication preparation readback passes, supply both reviewed hashes
+and rerun conversion from the original independent V1 database/storage
+copies, with another unused output directory:
+
+```sh
+node scripts/pmv2-candidate-migrate.mjs \
+  --snapshot data/data.db \
+  --candidate data/candidate.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/candidate-storage \
+  --output-dir data/gpp-v2-rehearsal-materialized \
+  --adopt-identities \
+  --prepare-publication REVIEWED_RECONCILIATION_PLAN_HASH \
+  --materialize-executions REVIEWED_PUBLICATION_PREPARATION_HASH
+```
+
+Use the `reconciliationPlanHash` and `publicationPreparationHash` from the
+successful report, not its retention hash. Both are recomputed before
+copying, and the preparation, staging, reservation and receipt fields are
+independently rederived and verified after migration. Every exact matched
+planned workout obtains a deterministic non-executable staging row and a
+reservation with the original V1 scheduled-session ID. The claim is retained,
+not removed or replaced; global identity and reservation-key collisions
+fail closed. Completed, rest, skipped and deleted IDs stay claimed/archived
+without staging or reservation. The receipt records the exact logical/member
+mapping, snapshot hashes and nested prescription component keys (unchanged,
+scoped by execution and member). The rehearsal validates the eventual
+published snapshot contract without writing a publication or result.
+
+The migration-only `stage` revision contains `migrationMaterialization`,
+not the standard authoritative staging or reservation receipt payload.
+Existing V1 calendar and legacy claims still independently block ordinary
+publication/reservation. The ordinary API allocator and commit paths are
+unchanged. The preparation diagnostics are unchanged and availability remains
+unverified. Do not serve or deploy this disposable output. No execution,
+completion, import or offline-sync authority is granted.
+
+For the reported GPP data, expect `executionIdentityMaterializationReadbackVerified`
+true, `materializedStagingCount: 154`, `materializedExecutionIdentityCount: 154`,
+`preservedUnmaterializedLegacyIdentityCount: 68`, and unchanged claim,
+reconciliation and preparation hashes. `materializedComponentMappingCount`
+counts nested component keys across the matched workouts. All 222 original
+identities and original V1 evidence must survive. The new
+`executionIdentityMaterializationHash` fingerprints the materialized records
+and migration receipt (not authority); retention evidence must still pass,
+with a new retention hash due to additive V2 rows.

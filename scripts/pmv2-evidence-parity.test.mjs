@@ -418,3 +418,64 @@ test("publication preparation persists only exact matched planned bindings, with
   assert.throws(()=>parseArgs([...args,"--adopt-identities","--prepare-publication","wrong"]),/SHA-256/);
   assert.equal(parseArgs([...args,"--adopt-identities","--prepare-publication",payload.publicationPlanHash])["--prepare-publication"],payload.publicationPlanHash);
 });
+
+test("disposable execution materialization reserves original planned IDs but never authorizes publication",async()=>{
+  const {createHash}=await import("node:crypto");
+  const {default:domain}=await import("../services/backend/pb_hooks/program-model-v2-domain.cjs");
+  const {default:preparation}=await import("../services/backend/pb_hooks/program-model-v2-legacy-publication-preparation.cjs");
+  const {default:materialization}=await import("../services/backend/pb_hooks/program-model-v2-legacy-execution-materialization.cjs");
+  const {buildShadow}=await import("./pmv2-shadow.mjs");
+  const {currentPrescriptionSnapshot}=await import("./pmv2-shadow-authoring.mjs");
+  const {buildCandidatePayload,parseArgs,assertCandidateAdditions}=await import("./pmv2-candidate-migrate.mjs");
+  const {buildPublicationReconciliation}=await import("./pmv2-publication-reconcile.mjs");
+  const hash=x=>createHash("sha256").update(domain.serialize(x)).digest("hex");
+  const data=fixture(),row=data.sessions[0];
+  data.program.status="active";
+  Object.assign(row,{status:"planned",manually_moved:0,scheduled_date:row.original_date,
+    prescription_snapshot:JSON.stringify(currentPrescriptionSnapshot(data.prescriptions[0],data.components))});
+  const fresh=buildShadow(data),payload=buildCandidatePayload(fresh,{ledgerHash:"a".repeat(64)});
+  payload.identityClaims=payload.occurrences.map(({mapping:m})=>({id:m.sourceId,sourceHash:m.sourceHash,
+    disposition:m.deleted?"deleted":m.state,plannedLocalDate:m.plannedLocalDate,links:[]}));
+  payload.publicationPlan=buildPublicationReconciliation(fresh,payload);
+  payload.publicationPlanHash=hash(payload.publicationPlan);
+  payload.materializationPreparationHash=preparation.preparationRecords(payload,data.schedule,"active",hash).report.publicationPreparationHash;
+  const derive=p=>materialization.materializationRecords(p,data.schedule,"active",hash);
+  const actual=derive(payload);
+  assert.deepEqual(actual,derive(payload));
+  const [stage]=actual.stages,[reservation]=actual.reservations;
+  assert.equal(actual.stages.length,1);
+  assert.equal(actual.reservations.length,1);
+  assert.equal(reservation.id,id(11));
+  assert.notEqual(stage.id,reservation.id);
+  assert.equal(reservation.staging,stage.id);
+  assert.equal(reservation.execution_key,"reservation:"+stage.id);
+  assert.equal(reservation.snapshot_hash,hash({id:stage.id,program:stage.program,owner:stage.owner,
+    logicalKey:stage.logical_key,hostIdentity:stage.host_identity,plannedLocalDate:stage.planned_local_date,
+    timezone:stage.timezone,state:"staged",revision:1,preflightHash:stage.preflight_hash,members:stage.member_snapshots}));
+  const evidence=actual.receipt.after_state.migrationMaterialization;
+  assert.equal(evidence.executionEnabled,false);
+  assert.equal(evidence.completionEnabled,false);
+  assert.equal(evidence.publicationReady,false);
+  assert.equal(evidence.offlineSyncAuthority,"unverified");
+  assert.equal(actual.receipt.after_state.result,undefined);
+  assert.equal(actual.receipt.after_state.reservationResult,undefined);
+  assert.deepEqual(evidence.mappings[0].componentMappings,[{legacyComponentKey:data.components[0].external_key||data.components[0].id,
+    prescriptionComponentKey:data.components[0].external_key||data.components[0].id}]);
+  assert.equal(actual.report.preservedUnmaterializedLegacyIdentityCount,3);
+  assert.equal(actual.report.materializedComponentMappingCount,1);
+  assert.throws(()=>derive({...payload,materializationPreparationHash:"0".repeat(64)}),/preparation hash mismatch/);
+  const changed=structuredClone(payload);
+  changed.occurrences.find(o=>o.mapping.sourceId===id(11)).source.row.prescription_snapshot=JSON.stringify({...JSON.parse(row.prescription_snapshot),title:"tampered"});
+  assert.throws(()=>derive(changed),/prescription snapshot mismatch/);
+  const inventory={tables:[{table:"paideuo_v2_execution_staging",addedV2Count:1},
+    {table:"paideuo_v2_execution_reservations",addedV2Count:1},{table:"paideuo_v2_revisions",addedV2Count:3}]};
+  const readback={...actual.report,publicationPreparationReadbackVerified:true,executionIdentityMaterializationReadbackVerified:true};
+  assert.doesNotThrow(()=>assertCandidateAdditions(inventory,readback));
+  assert.throws(()=>assertCandidateAdditions({...inventory,tables:[...inventory.tables,
+    {table:"paideuo_v2_published_executions",addedV2Count:1}]},readback),/Unexpected V2 additions/);
+  const args=["--snapshot","a","--candidate","b","--program","c","--shadow","d","--ledger","e",
+    "--source-attachments","f","--candidate-attachments","g","--output-dir","h"];
+  assert.throws(()=>parseArgs([...args,"--materialize-executions",payload.materializationPreparationHash]),/requires/);
+  assert.equal(parseArgs([...args,"--adopt-identities","--prepare-publication",payload.publicationPlanHash,
+    "--materialize-executions",payload.materializationPreparationHash])["--materialize-executions"],payload.materializationPreparationHash);
+});
