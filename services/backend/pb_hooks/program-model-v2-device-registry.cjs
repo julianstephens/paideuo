@@ -8,9 +8,9 @@ const context=(db,programId,owner)=>{
   if(!select(db,"paideuo_programs",
      "id = {:programId} && owner = {:owner}",params).length)
     throw new NotFoundError("Program not found.");
-  if(select(db,"paideuo_program_schedules",
-     "program = {:programId}",{programId}).length)
-    throw new ApiError(409,"V1 schedule blocks V2 device declarations.");
+  const schedules=select(db,"paideuo_program_schedules","program = {:programId}",{programId});
+  if(schedules.length)require(__hooks+"/program-model-v2-migration-observation.cjs")
+    .requireMigrationObservation(db,programId,owner,schedules,"V1 schedule blocks V2 device declarations.");
   if(!select(db,"paideuo_v2_published_executions",
       "program = {:programId} && owner = {:owner}",params).length)
     throw new ApiError(409,"V2 publication is required before declaring devices.");
