@@ -1,0 +1,190 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync, copyFileSync, readFileSync, mkdirSync, writeFileSync, cpSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { id, fixture } from "./pmv2-shadow-test-fixture.mjs";
+import { inspectShadow } from "./pmv2-shadow.mjs";
+import { buildIdentityLedger, persistIdentityLedger } from "./pmv2-shadow-reconcile.mjs";
+import { inspectEvidenceParity, parseArgs } from "./pmv2-evidence-parity.mjs";
+
+const setup=fn=>{
+  const dir=mkdtempSync(join(tmpdir(),"pmv2-evidence-"));
+  const sourcePath=join(dir,"source.db"),candidatePath=join(dir,"candidate.db"),
+    ledgerPath=join(dir,"ledger.db"),sourceStorage=join(dir,"source-storage"),
+    candidateStorage=join(dir,"candidate-storage");
+  const data=fixture(),db=new DatabaseSync(sourcePath);
+  try{
+    db.exec("CREATE TABLE _collections (id TEXT PRIMARY KEY,name TEXT,fields TEXT)");
+    const collection=(table,fields=[])=>db.prepare("INSERT INTO _collections VALUES (?,?,?)")
+      .run("collection_"+table,table,JSON.stringify(fields));
+    const relation=(name,table)=>({name,type:"relation",collectionId:"collection_"+table,maxSelect:1,required:true});
+    const tables={
+      paideuo_users:{rows:[{id:id(2),name:"Owner"}]},
+      paideuo_programs:{rows:[data.program,{...data.program,id:id(30),name:"Pre-GPP"}],
+        fields:[relation("owner","paideuo_users")]},
+      paideuo_program_schedules:{rows:[data.schedule,{...data.schedule,id:id(31),program:id(30)}],
+        fields:[relation("program","paideuo_programs")]},
+      paideuo_blocks:{rows:data.blocks,fields:[relation("program","paideuo_programs")]},
+      paideuo_program_weeks:{rows:data.weeks,fields:[relation("block","paideuo_blocks")]},
+      paideuo_session_slots:{rows:data.slots,fields:[relation("block","paideuo_blocks")]},
+      paideuo_session_prescriptions:{rows:data.prescriptions,
+        fields:[relation("program_week","paideuo_program_weeks"),relation("slot","paideuo_session_slots")]},
+      paideuo_training_components:{rows:data.components,fields:[relation("prescription","paideuo_session_prescriptions")]},
+      paideuo_scheduled_sessions:{rows:[...data.sessions,{...data.sessions[0],id:id(32),schedule:id(31)}],
+        fields:[relation("schedule","paideuo_program_schedules")]},
+      paideuo_workout_completions:{rows:[{id:id(33),session:id(11),data:'{"actualDurationMin":68}'},
+        {id:id(34),session:id(32),data:'{"actualDurationMin":73}'}],
+        fields:[relation("session","paideuo_scheduled_sessions")]},
+      paideuo_set_results:{rows:[{id:id(35),session:id(32),load:75,reps:5}],
+        fields:[relation("session","paideuo_scheduled_sessions")]},
+      paideuo_google_health_recordings:{rows:[{id:id(36),session:id(11),source_file:"hr.json",
+        raw:Buffer.from([1,2,3]),sequence:9007199254740993n}],
+        fields:[relation("session","paideuo_scheduled_sessions"),{name:"source_file",type:"file"}]},
+      paideuo_nutrition_consumed:{rows:[{id:id(37),owner:id(2),data:JSON.stringify({programId:id(1),kcal:100})},
+        {id:id(38),owner:id(2),data:'{"kcal":200}'}],fields:[relation("owner","paideuo_users")]},
+      paideuo_v2_revisions:{rows:[{id:id(39),program:id(1),payload:"existing receipt"}],
+        fields:[relation("program","paideuo_programs")]},
+    };
+    for(const [table,{rows,fields}] of Object.entries(tables)){
+      const keys=Object.keys(rows[0]);
+      db.exec(`CREATE TABLE ${table} (${keys.map(k=>k==="id"?"id TEXT PRIMARY KEY":k).join(",")})`);
+      const insert=db.prepare(`INSERT INTO ${table} VALUES (${keys.map(()=>"?").join(",")})`);
+      for(const row of rows)insert.run(...keys.map(k=>row[k]));
+      collection(table,fields);
+    }
+    db.close();
+    const shadow=inspectShadow(sourcePath,data.program.id);
+    persistIdentityLedger(ledgerPath,buildIdentityLedger(shadow,shadow));
+    copyFileSync(sourcePath,candidatePath);
+    const storagePath=join(sourceStorage,"collection_paideuo_google_health_recordings",id(36));
+    mkdirSync(storagePath,{recursive:true});writeFileSync(join(storagePath,"hr.json"),'{"hr":[100,120]}');
+    cpSync(sourceStorage,candidateStorage,{recursive:true});
+    fn({sourcePath,candidatePath,programId:data.program.id,shadow,ledgerPath,sourceStorage,candidateStorage});
+  }finally{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true});}
+};
+const update=(path,sql,...args)=>{
+  const db=new DatabaseSync(path);
+  try{db.prepare(sql).run(...args);}finally{db.close();}
+};
+const table=(report,name)=>report.tables.find(t=>t.table===name);
+
+test("compare independent restored copies including pre-GPP, binary and 64-bit evidence without writes",()=>{
+  setup(opts=>{
+    const before=readFileSync(opts.sourcePath),targetBefore=readFileSync(opts.candidatePath);
+    const result=inspectEvidenceParity(opts);
+    assert.equal(result.ledgerVerified,true);
+    assert.equal(result.rowParity,true);
+    assert.equal(result.relationParity,true);
+    assert.equal(result.attachments.matches,true);
+    assert.equal(result.attachments.fileFieldsVerified,true);
+    assert.equal(result.retentionEvidenceVerified,true);
+    assert.equal(result.parityVerified,false);
+    assert.equal(result.productionCutoverAllowed,false);
+    assert.equal(table(result,"paideuo_workout_completions").sourceCount,2);
+    assert.equal(result.sourceSessionCount,4);
+    assert.deepEqual(readFileSync(opts.sourcePath),before);
+    assert.deepEqual(readFileSync(opts.candidatePath),targetBefore);
+    assert.equal(inspectEvidenceParity(opts).reportHash,result.reportHash);
+    assert.throws(()=>inspectEvidenceParity({...opts,candidatePath:opts.sourcePath}),/independent/);
+  });
+});
+
+test("exact field-level changes and missing pre-GPP results or existing V2 receipts block retention",()=>{
+  setup(opts=>{
+    update(opts.candidatePath,"UPDATE paideuo_google_health_recordings SET sequence=?,raw=? WHERE id=?",
+      9007199254740992n,Buffer.from([1,2,4]),id(36));
+    update(opts.candidatePath,"DELETE FROM paideuo_set_results WHERE id=?",id(35));
+    update(opts.candidatePath,"UPDATE paideuo_v2_revisions SET payload=? WHERE id=?","resealed",id(39));
+    const result=inspectEvidenceParity(opts);
+    assert.equal(result.rowParity,false);
+    assert.equal(result.retentionEvidenceVerified,false);
+    assert.deepEqual(table(result,"paideuo_google_health_recordings").differences,
+      [{code:"changed_source_row",identity:id(36),fields:["raw","sequence"]}]);
+    assert.equal(table(result,"paideuo_set_results").differences[0].code,"missing_source_row");
+    assert.equal(table(result,"paideuo_v2_revisions").differences[0].code,"changed_source_row");
+    assert.equal(JSON.stringify(result).includes("existing receipt"),false);
+  });
+});
+
+test("new V2 rows are counted but do not authorize allocation; undeclared legacy additions fail",()=>{
+  setup(opts=>{
+    update(opts.candidatePath,"INSERT INTO paideuo_v2_revisions VALUES (?,?,?)",id(40),id(1),"new receipt");
+    const result=inspectEvidenceParity(opts);
+    assert.equal(result.rowParity,true);
+    assert.equal(table(result,"paideuo_v2_revisions").addedV2Count,1);
+    assert.equal(result.parityVerified,false);
+    assert.ok(result.remainingGates.includes("server_v2_identity_and_content_allocation_not_verified"));
+    update(opts.candidatePath,"INSERT INTO paideuo_set_results VALUES (?,?,?,?)",id(41),id(32),75,5);
+    assert.equal(inspectEvidenceParity(opts).rowParity,false);
+  });
+});
+
+test("orphaned declared and known JSON relations and altered attachment bytes are distinct blockers",()=>{
+  setup(opts=>{
+    update(opts.candidatePath,"UPDATE paideuo_set_results SET session=? WHERE id=?",id(99),id(35));
+    update(opts.candidatePath,"UPDATE paideuo_nutrition_consumed SET data=? WHERE id=?",
+      JSON.stringify({programId:id(99),kcal:100}),id(37));
+    writeFileSync(join(opts.candidateStorage,"collection_paideuo_google_health_recordings",id(36),"hr.json"),
+      '{"hr":[100,121]}');
+    const result=inspectEvidenceParity(opts);
+    assert.equal(result.relationParity,false);
+    assert.ok(result.candidateRelations.issues.some(x=>x.code==="orphaned_declared_relation"));
+    assert.ok(result.candidateRelations.issues.some(x=>x.code==="orphaned_nutrition_program_reference"));
+    assert.equal(result.attachments.matches,false);
+    assert.ok(result.blockers.includes("attachment_parity_unverified"));
+  });
+});
+
+test("no storage copies or missing collection metadata cannot pass retention",()=>{
+  setup(opts=>{
+    const {sourceStorage:_,candidateStorage:__,...without}=opts;
+    const first=inspectEvidenceParity(without);
+    assert.equal(first.rowParity,true);
+    assert.equal(first.retentionEvidenceVerified,false);
+    assert.ok(first.blockers.includes("attachment_copies_not_compared"));
+    update(opts.candidatePath,"DELETE FROM _collections WHERE name=?","paideuo_set_results");
+    const second=inspectEvidenceParity(opts);
+    assert.ok(second.candidateRelations.issues.some(x=>x.code==="application_collection_schema_missing"));
+    assert.throws(()=>parseArgs(["--snapshot",opts.sourcePath]),/Usage/);
+  });
+});
+
+test("ledger and source snapshots must still match before evidence comparison",()=>{
+  setup(opts=>{
+    update(opts.sourcePath,"UPDATE paideuo_scheduled_sessions SET scheduled_date=? WHERE id=?","2026-12-04",id(11));
+    assert.throws(()=>inspectEvidenceParity(opts),/Reconciliation conflicts/);
+  });
+});
+
+test("removing schema-declared relations cannot conceal evidence associations",()=>{
+  setup(opts=>{
+    update(opts.candidatePath,"UPDATE _collections SET fields=? WHERE name=?","[]","paideuo_set_results");
+    const result=inspectEvidenceParity(opts);
+    assert.equal(result.rowParity,true);
+    assert.equal(result.collectionSchemas.verified,false);
+    assert.ok(result.collectionSchemas.differences.some(x=>x.table==="paideuo_set_results"));
+    assert.equal(result.retentionEvidenceVerified,false);
+  });
+});
+
+test("existing reservation collision is a blocker even if copied rows match",()=>{
+  setup(opts=>{
+    for(const path of [opts.sourcePath,opts.candidatePath]){
+      const db=new DatabaseSync(path);
+      try{
+        db.exec("CREATE TABLE paideuo_v2_execution_reservations (id TEXT PRIMARY KEY,program TEXT)");
+        db.prepare("INSERT INTO paideuo_v2_execution_reservations VALUES (?,?)").run(id(11),id(1));
+        db.prepare("INSERT INTO _collections VALUES (?,?,?)").run(
+          "reservation_collection","paideuo_v2_execution_reservations",
+          JSON.stringify([{name:"program",type:"relation",collectionId:"collection_paideuo_programs",maxSelect:1,required:true}]));
+      }finally{db.close();}
+    }
+    const result=inspectEvidenceParity(opts);
+    assert.equal(result.rowParity,true);
+    assert.deepEqual(result.sourceReservationCollisions,[id(11)]);
+    assert.ok(result.blockers.includes("proposed_execution_id_already_reserved"));
+    assert.equal(result.productionCutoverAllowed,false);
+  });
+});

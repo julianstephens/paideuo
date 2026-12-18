@@ -58,8 +58,11 @@ export const expectedAttachmentReferences = (db, tables, fieldsOf) => {
       unresolvedSchemas.push("missing_file_column");
       continue;
     }
+    // File reference scanning only needs the identity and file fields.
+    // Avoid reading unrelated 64-bit integers or binary evidence.
+    const projection = ["id", ...fileFields.map(f => f.name)].map(quote).join(",");
     for (const row of db.prepare(
-      `SELECT * FROM ${quote(collection.name)} ORDER BY id`,
+      `SELECT ${projection} FROM ${quote(collection.name)} ORDER BY id`,
     ).iterate()) {
       if (!segment(row.id)) throw Error("Unsafe file-owning record ID.");
       for (const field of fileFields) {
@@ -76,3 +79,4 @@ export const expectedAttachmentReferences = (db, tables, fieldsOf) => {
   }
   return { available: true, paths, references, unresolvedSchemas };
 };
+

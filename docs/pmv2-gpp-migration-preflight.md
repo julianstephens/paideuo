@@ -264,3 +264,78 @@ disposable fixture only. The actual GPP backup, complete historical and
 pre-GPP evidence, nutrition, health/attachments, Android offline queues,
 server-side V2 identity allocation/collision checks, restoration and activation
 remain separate mandatory gates.
+
+
+## Whole-database historical evidence retention comparison
+
+On the actual GPP backup, the user verified 222 of 222 scheduled sessions and
+a reopened 2,270-record identity ledger with no conflicts. The optional
+maximum-duration and RPE fields needed V1-compatible handling of absent
+legacy values; regression tests now cover sparse session/component rows,
+explicitly specified zero, and invalid flags/values. These are observed
+snapshot counts, not fixed migration expectations.
+
+With the source, shadow and verified ledger from that same immutable
+backup, compare an **independent restored copy** of the database and storage.
+Stop the disposable PocketBase instance before comparing; do not use
+production paths or a live database. For example (run from repository root):
+
+```sh
+umask 077
+node scripts/pmv2-evidence-parity.mjs \
+  --snapshot /secure/backup-copy/data.db \
+  --candidate /secure/restore-rehearsal/data.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow /secure/backup-copy/gpp-shadow.json \
+  --ledger /secure/backup-copy/gpp-identity-ledger.db \
+  --source-attachments /secure/backup-copy/storage \
+  --candidate-attachments /secure/restore-rehearsal/storage \
+  > /secure/backup-copy/gpp-evidence-parity.json
+```
+
+The comparison opens both SQLite inputs read-only and uses independent
+read transactions. It regenerates the shadow inside the source read
+transaction and verifies the existing private ledger before comparing
+historical evidence. Source and candidate cannot be the same file, including
+hard-linked aliases. It does not create or modify either database. Keep the
+report private: it includes opaque source record IDs, changed field names,
+counts and digests, **not raw field values, attachment names, or file contents**.
+
+Scope and rules:
+
+- Compare every existing `paideuo_*` table across the whole database (not
+  just GPP), including pre-GPP workouts, historical result and measurement
+  rows, nutrition plans/logs/recipes, user records, health evidence and
+  existing V2 receipts. Preserve exact record IDs and SQLite field values,
+  including nulls, 64-bit integers and binary fields without coercion.
+- Missing or changed rows, unexpected V1 additions, changed table/collection
+  schemas and tables without verifiable record identities are blockers.
+  Changes in JSON serialization are flagged rather than assumed equivalent.
+- New V2 rows and collections are counted as additions; their presence does
+  **not** verify canonical allocation or authorization. An ID already used
+  by a source V2 reservation is an explicit collision. The candidate's count
+  of reservations matching proposed IDs is observational, not proof of a
+  valid mapping or permission to create an execution.
+- Traverse declared PocketBase relation fields using collection metadata,
+  detect orphaned, malformed and missing required relations, and separately
+  validate known nutrition `data.programId` references (including owner
+  attribution); valid unlinked food entries stay unlinked. Compare existing
+  collection field declarations so a removed relation cannot hide evidence.
+  Arbitrary application-specific JSON links are not implicitly certified.
+- Compare both independent storage trees by exact path/byte hashes and
+  reconcile both against schema-declared file fields. If storage copies are
+  unavailable, both attachment arguments can be omitted for row and relation
+  diagnostics, but retention verification remains false.
+
+Exit 0 means the **scoped evidence retention checks** passed, exit 2 reports
+blocked retention, and exit 1 indicates invalid input, invalid ledger, or a
+failed scan. `rowParity`, `relationParity`, `attachments.matches` and
+`retentionEvidenceVerified` are separate from `parityVerified` and
+`productionCutoverAllowed`, which remain false regardless of the result.
+
+A successful comparison against an unchanged restored copy establishes a
+retention baseline only. Repeat it after the actual disposable V2 conversion.
+This script does not implement that conversion, actual server-level V2
+identity/receipt linkage, arbitrary embedded reference validation, offline
+Android closure, end-to-end consumer acceptance, or rollback after activation.
+Do not infer full migration parity from identical copies or new V2 row counts.
