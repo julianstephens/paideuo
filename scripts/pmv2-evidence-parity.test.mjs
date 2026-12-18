@@ -611,3 +611,114 @@ test("historical evidence resolves exact linked rows and detects mutations witho
     assert.throws(()=>readHistoryEvidence(opts.candidatePath,p),/Historical evidence links changed/);
   });
 });
+
+test("semantic evidence graph keeps direct, transitive, other-program and independent records distinct",async()=>{
+  const {inspectSessionEvidenceGraph}=await import("./pmv2-semantic-evidence.mjs");
+  setup(opts=>{
+    const add=(path)=>{
+      const db=new DatabaseSync(path);
+      try{
+        db.exec("CREATE TABLE paideuo_result_children (id TEXT PRIMARY KEY, parent TEXT, owner TEXT)");
+        db.prepare("INSERT INTO _collections VALUES (?,?,?)").run("children","paideuo_result_children",JSON.stringify([
+          {name:"parent",type:"relation",collectionId:"collection_paideuo_workout_completions",maxSelect:1,required:true}]));
+        const insert=db.prepare("INSERT INTO paideuo_result_children VALUES (?,?,?)");
+        insert.run(id(51),id(33),id(2));insert.run(id(52),id(34),id(2));
+      }finally{db.close();}
+    };
+    add(opts.sourcePath);add(opts.candidatePath);
+    const first=inspectSessionEvidenceGraph(opts.sourcePath,opts.programId);
+    assert.deepEqual(first,inspectSessionEvidenceGraph(opts.candidatePath,opts.programId));
+    assert.equal(first.inventory.targetSessions,4);
+    assert.equal(first.inventory.otherSessions,1);
+    assert.equal(first.inventory.targetDirectRows,2);
+    assert.equal(first.inventory.targetTransitiveRows,1);
+    assert.equal(first.inventory.targetDirectLinks,2);
+    assert.equal(first.inventory.otherSessionEvidenceRows,3);
+    assert.deepEqual(first.diagnostics,{});
+    assert.ok(first.inventory.independentLegacyRows>0);
+    update(opts.candidatePath,"UPDATE paideuo_result_children SET owner=? WHERE id=?",id(99),id(51));
+    assert.deepEqual(inspectSessionEvidenceGraph(opts.candidatePath,opts.programId).diagnostics,{cross_owner_session_evidence:1});
+    update(opts.candidatePath,"UPDATE paideuo_result_children SET parent=?,owner=? WHERE id=?",id(34),id(2),id(51));
+    assert.notEqual(inspectSessionEvidenceGraph(opts.candidatePath,opts.programId).graphHash,first.graphHash);
+  });
+});
+
+test("semantic component evidence checks dated keys, timings, routines and unavailable measurement references",async()=>{
+  const {inspectComponentEvidence}=await import("./pmv2-semantic-evidence.mjs");
+  const {buildCandidatePayload}=await import("./pmv2-candidate-migrate.mjs");
+  setup(opts=>{
+    const payload=buildCandidatePayload(opts.shadow,{ledgerHash:buildIdentityLedger(opts.shadow,opts.shadow).manifest.recordHash});
+    const o=payload.occurrences.find(o=>o.mapping.sourceId===id(11));
+    // Historical component identities deliberately differ from current authoring.
+    const snapshot=JSON.parse(o.source.row.prescription_snapshot);
+    snapshot.components=[{key:"historical",routine:{id:"round",round:1}}];
+    o.source.row.prescription_snapshot=JSON.stringify(snapshot);
+    const db=new DatabaseSync(opts.sourcePath);
+    try{
+      db.exec("CREATE TABLE paideuo_workout_component_results (id TEXT PRIMARY KEY,session TEXT,component_key TEXT,planned_position INTEGER);"+
+        "CREATE TABLE paideuo_session_completions (id TEXT PRIMARY KEY,session TEXT,timing TEXT,aerobic_measurements TEXT,unavailable_measurements TEXT)");
+      db.prepare("INSERT INTO paideuo_workout_component_results VALUES (?,?,?,?)").run(id(61),id(11),"historical",1);
+      db.prepare("INSERT INTO paideuo_session_completions VALUES (?,?,?,?,?)").run(id(62),id(11),
+        JSON.stringify({sections:[{target:{kind:"component",key:"historical"}},{target:{kind:"routine",id:"round",round:1}}]}),
+        JSON.stringify([{componentKey:"historical"}]),JSON.stringify([{measurement:{scope:"cue",componentKey:"historical",cueKey:"x"}}]));
+    }finally{db.close();}
+    const first=inspectComponentEvidence(opts.sourcePath,payload.occurrences);
+    assert.deepEqual(first.diagnostics,{});
+    assert.deepEqual(first.totals,{componentResultRows:1,componentResultReferences:1,aerobicLogReferences:1,
+      timingComponentReferences:1,timingRoutineReferences:1,unavailableComponentReferences:1});
+    update(opts.sourcePath,"UPDATE paideuo_workout_component_results SET component_key=? WHERE id=?","squat",id(61));
+    assert.deepEqual(inspectComponentEvidence(opts.sourcePath,payload.occurrences).diagnostics,{unresolved_componentResultReferences:1});
+    update(opts.sourcePath,"UPDATE paideuo_session_completions SET timing=? WHERE id=?",JSON.stringify({sections:[{target:{kind:"routine",id:"round",round:2}}]}),id(62));
+    const changed=inspectComponentEvidence(opts.sourcePath,payload.occurrences);
+    assert.equal(changed.diagnostics.unresolved_timingRoutineReferences,1);
+    assert.notEqual(changed.referenceHash,first.referenceHash);
+  });
+});
+
+test("semantic parity requires complete reviewed fingerprints, both storage roots and exclusive flags",async()=>{
+  const {parseArgs,inspectCandidateSemanticParity}=await import("./pmv2-candidate-semantic-parity.mjs");
+  const args=["--snapshot","s","--candidate","c","--program","p","--shadow","sh","--ledger","l",
+    "--source-attachments","ss","--candidate-attachments","cs","--history-hash","a".repeat(64),"--retention-hash","b".repeat(64)];
+  assert.equal(parseArgs(args)["--history-hash"],"a".repeat(64));
+  assert.throws(()=>parseArgs(args.slice(0,-2)),/required/);
+  assert.throws(()=>parseArgs([...args,"--history-hash","c".repeat(64)]),/Invalid/);
+  assert.throws(()=>parseArgs([...args.slice(0,-1),"wrong"]),/required/);
+  setup(opts=>{
+    assert.throws(()=>inspectCandidateSemanticParity({...opts,reviewedHistoryHash:"a".repeat(64),
+      reviewedRetentionHash:"b".repeat(64)}),/retention evidence mismatch/);
+    assert.throws(()=>inspectCandidateSemanticParity({...opts,reviewedHistoryHash:"a".repeat(64),
+      reviewedRetentionHash:"b".repeat(64),sourceStorage:undefined}),/storage roots/);
+  });
+});
+
+test("dated partition independently rejects a changed original prescription or historical state",async()=>{
+  const {verifyDatedPartition}=await import("./pmv2-candidate-semantic-parity.mjs");
+  const {createHash}=await import("node:crypto");
+  const {default:domain}=await import("../services/backend/pb_hooks/program-model-v2-domain.cjs");
+  const {buildCandidatePayload}=await import("./pmv2-candidate-migrate.mjs");
+  const hash=x=>createHash("sha256").update(domain.serialize(x)).digest("hex");
+  setup(opts=>{
+    const p=buildCandidatePayload(opts.shadow,{ledgerHash:buildIdentityLedger(opts.shadow,opts.shadow).manifest.recordHash});
+    const db=new DatabaseSync(opts.candidatePath);
+    try{
+      db.exec("CREATE TABLE paideuo_v2_published_executions (id TEXT,program TEXT,reservation TEXT,snapshot TEXT);"+
+      "CREATE TABLE paideuo_v2_legacy_history (id TEXT,program TEXT,claim TEXT,payload TEXT);"+
+      "CREATE TABLE paideuo_v2_legacy_occurrence_evidence (id TEXT,program TEXT,legacy_session_id TEXT,payload TEXT)");
+      for(const o of p.occurrences){
+        const s=o.source.row,id=s.id,snapshot=JSON.parse(s.prescription_snapshot);
+        const disposition=s.deleted===1?"suppress_deleted":s.status==="skipped"?"suppress_skipped":
+          s.status==="completed"?"preserve_completed":"preserve_rest";
+        db.prepare("INSERT INTO paideuo_v2_legacy_occurrence_evidence VALUES (?,?,?,?)").run(id,p.programId,id,JSON.stringify(o));
+        db.prepare("INSERT INTO paideuo_v2_legacy_history VALUES (?,?,?,?)").run(id,p.programId,id,JSON.stringify({
+          executionId:id,disposition,legacyState:s.deleted===1?"deleted":s.status,
+          originalLocalDate:s.original_date,plannedLocalDate:s.scheduled_date,archivedSnapshotHash:hash(snapshot),
+          componentKeys:snapshot.components.map(c=>c.key),executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"}));
+      }
+    }finally{db.close();}
+    const verified=verifyDatedPartition(opts.candidatePath,p);
+    assert.equal(verified.datedPartitionCount,4);
+    assert.deepEqual(verified.datedDispositions,{preserve_completed:1,preserve_rest:1,suppress_skipped:1,suppress_deleted:1});
+    update(opts.candidatePath,"UPDATE paideuo_v2_legacy_history SET payload=json_set(payload,'$.plannedLocalDate','2027-01-01') WHERE id=?",id(11));
+    assert.throws(()=>verifyDatedPartition(opts.candidatePath,p),/Historical dated prescription semantics mismatch/);
+  });
+});

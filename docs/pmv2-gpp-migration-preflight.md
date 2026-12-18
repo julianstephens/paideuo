@@ -712,3 +712,61 @@ independent evidence remains in the original collections, not newly attributed
 to this program; end-to-end semantic parity and app read integration remain
 separate work. Nothing grants normal publication, execution, completion,
 import, offline sync or production cutover authority. Do not serve the output.
+
+## Independent semantic candidate audit
+
+After history integration passes, **audit the existing disposable output**;
+do not generate another candidate, run PocketBase, or change either database.
+Use the original source snapshot and the candidate created by the history
+rehearsal, with the reviewed report's `legacyHistoryHash` and
+`retentionReportHash`.
+
+```sh
+node scripts/pmv2-candidate-semantic-parity.mjs \
+  --snapshot data/data.db \
+  --candidate data/gpp-v2-rehearsal-history/data.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/gpp-v2-rehearsal-history/storage \
+  --history-hash REVIEWED_LEGACY_HISTORY_HASH \
+  --retention-hash REVIEWED_RETENTION_REPORT_HASH
+```
+
+Use stopped, standalone copies; an empty read-only SQLite WAL and its SHM
+are harmless, but a nonempty WAL or rollback journal requires a fresh
+standalone backup. The audit never deletes sidecars or writes to either DB.
+It checks the reviewed row/relation/attachment retention seal again, derives
+the entire publication and history chain from the original V1 data, verifies
+all actual candidate records/receipts and rejects unexpected additive records.
+It independently compares the actual published or historical partition to the
+original dated prescription and session state, not current authoring.
+Actual database file content and retention seals are checked before and
+after the audit; inputs must stay stopped throughout.
+
+The declared V1 inbound relation graph classifies direct and transitive
+session evidence, other-program sessions/evidence, and unanchored legacy
+rows (including shared library and authoring records). Shared descendants
+are counted explicitly; they are not reassigned by date, title or exercise.
+Known V1 component-result positions/keys, aerobic-log component keys,
+timed component/routine targets, and unavailable component/cue measurement
+component references are checked against archived dated prescriptions.
+Unresolved known references or cross-owner session evidence block candidate
+semantic parity; counts and diagnostic codes are printed without private
+record content. Other-program and unanchored records are verified retained,
+not newly attributed or converted. A missing V1 collection cannot be
+mistaken for an empty migrated collection because full retention precedes
+the semantic scan.
+
+Expect `candidateSemanticParityVerified: true`,
+`datedPartitionCount: 222`, `legacyIdentityCount: 222`,
+`publishedExecutionCount: 154`, `legacyHistoryCount: 68` and
+`targetDirectLinks: 222` inside `evidenceGraph.inventory`. The graph
+and component counts are data-derived; do not hardcode them into the tool.
+Review `semanticParityHash` and all blockers. Exit 0 means candidate
+audit passed, 2 means unresolved known semantics, and 1 means input/readback
+failure. The global `parityVerified` flag intentionally stays false:
+arbitrary JSON/cue semantics, application consumer parity, Android offline
+evidence, authority transition and cutover/rollback remain separate gates.
+Do not deploy or serve this output.
