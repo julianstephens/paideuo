@@ -179,8 +179,9 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
         dao.attempts(account.origin, account.ownerId, programId).filter { it.state == "pending" }
 
     /**
-     * This is the only local transition out of pending. Exact remote receipt
-     * verification precedes the Room transaction, which never deletes evidence.
+     * Direct receipt transition. The explicit parity drainer also verifies
+     * durable receipt evidence and compares the original local snapshot.
+     * Neither path deletes evidence.
      */
     suspend fun acknowledge(
         account: ExecutionAccount, published: V2PublishedExecution,
@@ -212,14 +213,27 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
         val previous = dao.latestReport(account.origin, account.ownerId, programId, deviceKey)
         if (previous != null && previous.receiptId == null) {
             val existing = apiJson.decodeFromString<V2DeviceQueueObservation>(previous.payloadJson)
-            require(previous.publicationHash == publicationHash) {
-                "An earlier queue report is still awaiting acknowledgement."
+            verifyV2DeviceReport(existing)
+            require(existing.deviceKey == deviceKey && existing.sequence == previous.sequence &&
+                existing.operationId == previous.operationId && existing.publicationHash == previous.publicationHash &&
+                storedV2ReportJson(previous.payloadJson) ==
+                    storedV2ReportJson(apiJson.encodeToString(existing))) {
+                "Saved queue report requires reconciliation."
             }
+            // Replay the originally persisted request, even after the
+            // publication changes. The backend accepts only a previously
+            // receipted exact stale request, never a new stale observation.
             return@withTransaction existing
         }
-        val ids = dao.attempts(account.origin, account.ownerId, programId)
+        val pending = dao.attempts(account.origin, account.ownerId, programId)
             .filter { it.state == "pending" }
-            .map { "${it.executionId}:${it.attemptId}" }.distinct().sorted()
+        require(pending.none { ':' in it.executionId }) {
+            "Execution identity cannot be represented in the queue protocol."
+        }
+        val ids = pending.map { "${it.executionId}:${it.attemptId}" }.sorted()
+        require(ids.distinct().size == ids.size) {
+            "Ambiguous queue attempt identity requires reconciliation."
+        }
         val report = V2DeviceQueueObservation(
             deviceKey = deviceKey, operationId = operationId,
             sequence = (previous?.sequence ?: 0) + 1,
@@ -243,8 +257,9 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
         require(receipt.programId == programId)
         val saved = checkNotNull(dao.latestReport(
             account.origin, account.ownerId, programId, sent.deviceKey))
-        require(saved.sequence == sent.sequence &&
-            saved.payloadJson == apiJson.encodeToString(sent))
+        require(saved.sequence == sent.sequence && saved.operationId == sent.operationId &&
+            saved.publicationHash == sent.publicationHash &&
+            storedV2ReportJson(saved.payloadJson) == storedV2ReportJson(apiJson.encodeToString(sent)))
         if (saved.receiptId != null) {
             require(saved.receiptId == receipt.receiptId)
             return@withTransaction
@@ -252,4 +267,5 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
         dao.update(saved.copy(receiptId = receipt.receiptId))
     }
 }
+
 

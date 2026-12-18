@@ -111,7 +111,33 @@ internal fun storedV2ReportJson(raw: String): JsonObject? = storedJson(raw)?.let
         "kind" to JsonPrimitive("v2_device_queue_observation")) + payload)
 }
 
-/** All rows for one account/program read atomically; no mutation even after an exact match. */
+internal data class V2LocalParitySnapshot(
+    val attempts: List<V2OfflineAttempt>,
+    val reports: List<V2OfflineQueueReport>,
+) {
+    fun request(): V2ReceiptParityRequest {
+        val entries = attempts.map { row ->
+            V2ReceiptParityAttempt(row.executionId,row.attemptId,row.operationId,
+                row.state,row.receiptId,storedJson(row.payloadJson))
+        }
+        val observations = reports.map { row ->
+            val payload = storedV2ReportJson(row.payloadJson)
+            // Column/payload inconsistency must not be silently acknowledged.
+            V2ReceiptParityReport(row.deviceKey,row.sequence,row.operationId,row.receiptId,
+                payload?.takeIf { it["publicationHash"] == JsonPrimitive(row.publicationHash) })
+        }
+        require(entries.size <= 100 && observations.size <= 1000) {
+            "Journal exceeds parity preview limits; preserve evidence for reconciliation."
+        }
+        return V2ReceiptParityRequest(2,"v2_receipt_parity_request",entries,observations)
+    }
+}
+
+internal suspend fun V2OfflineDao.paritySnapshot(account: ExecutionAccount, programId: String) =
+    V2LocalParitySnapshot(attempts(account.origin,account.ownerId,programId),
+        accountReports(account.origin,account.ownerId).filter { it.programId == programId })
+
+/** All rows for one account/program read atomically; inspection never mutates. */
 internal class V2ReceiptParityReader(
     private val database: ScheduleDatabase,
     private val api: PaideuoApi,
@@ -119,24 +145,62 @@ internal class V2ReceiptParityReader(
     suspend fun inspect(account: ExecutionAccount, programId: String, token: String): V2ReceiptParityPreview {
         require(programId.isNotBlank())
         val request = database.withTransaction {
-            val dao = database.v2Offline()
-            val entries = dao.attempts(account.origin,account.ownerId,programId).map { row ->
-                V2ReceiptParityAttempt(row.executionId,row.attemptId,row.operationId,
-                    row.state,row.receiptId,storedJson(row.payloadJson))
-            }
-            val reports = dao.accountReports(account.origin,account.ownerId)
-                .filter { it.programId == programId }.map { row ->
-                    V2ReceiptParityReport(row.deviceKey,row.sequence,row.operationId,
-                        row.receiptId,storedV2ReportJson(row.payloadJson))
-                }
-            // Never silently truncate to make a parity report appear complete.
-            require(entries.size <= 100 && reports.size <= 1000) {
-                "Journal exceeds parity preview limits; preserve evidence for reconciliation."
-            }
-            V2ReceiptParityRequest(2,"v2_receipt_parity_request",entries,reports)
+            database.v2Offline().paritySnapshot(account,programId).request()
         }
         return api.v2ReceiptParity(token,programId,request).also {
             verifyV2ReceiptParity(account,programId,request,it)
+        }
+    }
+}
+
+internal data class V2ReceiptDrainResult(
+    val preview: V2ReceiptParityPreview,
+    val newlyAcknowledgedAttempts: Int,
+    val newlyAcknowledgedReports: Int,
+    val safeToCutover: Boolean = false,
+)
+
+/**
+ * Explicit, receipt-only drain. A fresh authenticated comparison travels with
+ * the exact local snapshot; no caller can apply a previously displayed preview.
+ * Network and database transactions are separate: any intervening local change
+ * aborts the entire commit. No completion submission, deletion, reschedule,
+ * report sequence advance, or permission to execute is part of this operation.
+ */
+internal class V2ReceiptDrainer(
+    private val database: ScheduleDatabase,
+    private val api: PaideuoApi,
+) {
+    suspend fun reconcile(account: ExecutionAccount, programId: String, token: String): V2ReceiptDrainResult {
+        require(programId.isNotBlank())
+        val snapshot = database.withTransaction {
+            database.v2Offline().paritySnapshot(account,programId)
+        }
+        val request = snapshot.request()
+        val preview = api.v2ReceiptParity(token,programId,request)
+        verifyV2ReceiptParity(account,programId,request,preview)
+        return database.withTransaction {
+            val dao = database.v2Offline()
+            check(dao.paritySnapshot(account,programId) == snapshot) {
+                "Offline journal changed during reconciliation; retry with a fresh comparison."
+            }
+            var attempts = 0
+            var reports = 0
+            snapshot.attempts.zip(preview.results).forEach { (row,result) ->
+                if (result.status == "matched_pending") {
+                    check(row.state == "pending" && row.receiptId == null)
+                    dao.update(row.copy(state="acknowledged",receiptId=checkNotNull(result.serverReceiptId)))
+                    attempts++
+                }
+            }
+            snapshot.reports.zip(preview.reportResults).forEach { (row,result) ->
+                if (result.status == "matched_pending") {
+                    check(row.receiptId == null)
+                    dao.update(row.copy(receiptId=checkNotNull(result.serverReceiptId)))
+                    reports++
+                }
+            }
+            V2ReceiptDrainResult(preview,attempts,reports)
         }
     }
 }

@@ -1,5 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
+const {verifiedQueueAttemptIds}=require(__hooks+"/program-model-v2-receipt-parity.cjs");
 const {validateReport,checkTransition}=require(
   __hooks+"/program-model-v2-device-sync-contract.cjs");
 const rows=(db,table,filter,params)=>db.findRecordsByFilter(
@@ -76,29 +77,47 @@ const report=event=>{
   let result,status=201;
   event.app.runInTransaction(tx=>{
     const {fingerprint,reports}=context(tx,programId,owner);
-    if(input.publicationHash!==fingerprint)
-      throw new ApiError(409,"Device observed an outdated publication inventory.");
     const requestHash=hash(input);
-    const receipt=reports.find(r=>r.getString("operation_id")===input.operationId);
+    const matching=reports.filter(r=>r.getString("operation_id")===input.operationId);
+    if(matching.length>1)throw new ApiError(409,"Ambiguous device operation receipt.");
+    const receipt=matching[0];
     if(receipt){
-      if(receipt.getString("device_key")!==input.deviceKey||
+      const saved=hydrate(receipt);
+      if(saved.deviceKey!==input.deviceKey||saved.sequence!==input.sequence||
+         saved.publicationHash!==input.publicationHash||saved.queueHash!==input.queueHash||
+         saved.pendingCount!==input.pendingCount||
+         serialize(saved.pendingAttemptIds)!==serialize(input.pendingAttemptIds)||
+         reports.filter(r=>r.getString("device_key")===input.deviceKey&&
+           r.getInt("sequence")===input.sequence).length!==1||
          receipt.getString("request_hash")!==requestHash)
         throw new ApiError(409,"Device operation ID reused with different evidence.");
       result={schemaVersion:2,kind:"v2_device_queue_receipt",
         programId,deviceKey:input.deviceKey,sequence:input.sequence,
-        operationId:input.operationId,publicationHash:fingerprint,
+        operationId:input.operationId,publicationHash:input.publicationHash,
         queueHash:input.queueHash,pendingCount:input.pendingCount,
         receiptId:receipt.id,replayed:true,ready:false,
         offlineSyncAuthority:"unverified"};
       status=200;return;
     }
+    if(input.publicationHash!==fingerprint)
+      throw new ApiError(409,"Device observed an outdated publication inventory.");
     const observed=reports.filter(r=>r.getString("device_key")===input.deviceKey);
     const last=observed.sort((a,b)=>b.getInt("sequence")-a.getInt("sequence"))[0];
     const previous=last?hydrate(last):null;
-    const results=rows(tx,"paideuo_v2_execution_results",
-      "program = {:programId} && owner = {:owner}",{programId,owner});
-    const receipted=new Set(results.map(r=>
-      r.getString("execution")+":"+r.getString("attempt_id")));
+    if(new Set(observed.map(r=>r.getInt("sequence"))).size!==observed.length)
+      throw new ApiError(409,"Ambiguous device report sequence.");
+    if(last){
+      const priorRequest={schemaVersion:2,kind:"v2_device_queue_observation",
+        deviceKey:previous.deviceKey,sequence:previous.sequence,
+        operationId:last.getString("operation_id"),publicationHash:previous.publicationHash,
+        pendingAttemptIds:previous.pendingAttemptIds,pendingCount:previous.pendingCount,
+        queueHash:previous.queueHash};
+      try{validateReport(priorRequest,hash);}
+      catch{throw new ApiError(409,"Previous device report requires reconciliation.");}
+      if(hash(priorRequest)!==last.getString("request_hash"))
+        throw new ApiError(409,"Previous device report fingerprint requires reconciliation.");
+    }
+    const receipted=verifiedQueueAttemptIds(tx,programId,owner);
     try{checkTransition(previous,input,receipted);}
     catch(error){throw new ApiError(409,error.message);}
     const record=new Record(tx.findCollectionByNameOrId(
@@ -120,3 +139,4 @@ const report=event=>{
   return event.json(status,result);
 };
 module.exports={preview,report,context,summary};
+
