@@ -2183,7 +2183,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
   const {copyFileSync,cpSync,mkdirSync,writeFileSync,readFileSync}=await import("node:fs");
   const {inspectShadow}=await import("../../../scripts/pmv2-shadow.mjs");
   const {persistIdentityLedger,buildIdentityLedger}=await import("../../../scripts/pmv2-shadow-reconcile.mjs");
-  const {rehearseCandidate,restoredV2Migrations}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
+  const {rehearseCandidate,restoredV2Migrations,buildCandidatePayload,verifyCandidateDraft}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
   const home=mkdtempSync(join(tmpdir(),"pmv2-real-conversion-"));
   try{
     const seedMigrations=join(home,"seed-migrations"),sourceDir=join(home,"source"),candidateDir=join(home,"candidate");
@@ -2208,6 +2208,12 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         scheduled_date:"2026-12-01",slot_position:1,status:"completed",manually_moved:true,
         prescription_snapshot:{title:"Historical strength",sessionType:"strength",components:[]}});
       save("session_completions",{id:"${id(9)}",session:"${id(8)}",completed_date:"2026-12-01",actual_duration_min:55,notes:"Historical fixture"});
+      ${restored?`save("session_slots",{id:"${id(10)}",block:"${id(3)}",weekday:2,position:1,label:"Mobility"});
+      save("session_prescriptions",{id:"${id(11)}",program_week:"${id(4)}",slot:"${id(10)}",title:"Mobility",session_type:"mobility"});
+      save("scheduled_sessions",{id:"${id(12)}",schedule:"${id(7)}",source_prescription_id:"${id(11)}",
+        source_attribution:{blockId:"${id(3)}",weekId:"${id(4)}"},original_date:"2026-12-01",program_date:"2026-12-01",
+        scheduled_date:"2026-12-01",slot_position:1,status:"planned",
+        prescription_snapshot:{title:"Mobility",sessionType:"mobility",components:[]}});`:""}
     });`;
     writeFileSync(join(seedMigrations,"9999999998_test_seed.js"),seed);
     const created=spawnSync("pocketbase",["migrate","up","--dir="+sourceDir,"--migrationsDir="+seedMigrations,
@@ -2227,6 +2233,10 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         // historical repository migration journal does not. Only in this fixture.
         fixtureDb.exec("DELETE FROM _migrations WHERE file LIKE '176000%'");
         assert.equal(fixtureDb.prepare("SELECT count(*) AS n FROM _collections WHERE name LIKE 'paideuo_v2_%'").get().n,0);
+        const {currentPrescriptionSnapshot}=await import("../../../scripts/pmv2-shadow-authoring.mjs");
+        const prescription=fixtureDb.prepare("SELECT * FROM paideuo_session_prescriptions WHERE id=?").get(id(11));
+        fixtureDb.prepare("UPDATE paideuo_scheduled_sessions SET prescription_snapshot=? WHERE id=?")
+          .run(JSON.stringify(currentPrescriptionSnapshot(prescription,[])),id(12));
       }
     }finally{fixtureDb.close();}
     copyFileSync(sourcePath,candidatePath);
@@ -2238,9 +2248,9 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
     const report=rehearseCandidate(options);
     assert.equal(report.draftPersisted,true);
     assert.equal(report.schemaMigrationMode,restored?"restored_schema_v2_only":"repository_history");
-    assert.equal(report.legacyOccurrenceCount,1);
+    assert.equal(report.legacyOccurrenceCount,restored?2:1);
     assert.equal(report.identityClaimsPersisted,restored);
-    assert.equal(report.identityClaimCount,restored?1:0);
+    assert.equal(report.identityClaimCount,restored?2:0);
     assert.equal(report.legacyEvidenceLinkCount,restored?1:0);
     assert.equal(report.legacyEvidenceLinkReadbackVerified,restored);
     assert.equal(report.currentAuthoringReadbackVerified,true);
@@ -2254,13 +2264,49 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       const {reconcileCandidatePublication}=await import("../../../scripts/pmv2-publication-reconcile.mjs");
       const adoptedPath=join(outputDir,"data.db"),adoptedBefore=readFileSync(adoptedPath);
       const result=reconcileCandidatePublication({...options,candidatePath:adoptedPath,candidateStorage:join(outputDir,"storage")});
-      assert.equal(result.report.identityClaimCount,1);
+      assert.equal(result.report.identityClaimCount,2);
       assert.equal(result.report.dispositions.preserve_completed,1);
-      assert.equal(result.report.hypotheticalCandidateCount,0);
+      assert.equal(result.report.hypotheticalCandidateCount,1);
       assert.equal(result.report.publicationReady,false);
       assert.equal(result.report.identityClaimHash,report.identityClaimHash);
       assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
       assert.deepEqual(readFileSync(sourcePath),before);
+      const preparedDir=join(home,"prepared");
+      assert.throws(()=>rehearseCandidate({...options,outputDir:preparedDir,preparePublication:"0".repeat(64)}),
+        /hash mismatch/);
+      const prepared=rehearseCandidate({...options,outputDir:preparedDir,
+        preparePublication:result.report.reconciliationPlanHash});
+      assert.equal(prepared.publicationPreparationReadbackVerified,true);
+      assert.equal(prepared.scheduleAnchorPersisted,true);
+      assert.equal(prepared.compositionBindingCount,1);
+      assert.equal(prepared.identityClaimCount,2);
+      assert.equal(prepared.preflightDiagnostics.conflicts.authoritative_anchor_required,undefined);
+      assert.equal(prepared.preflightDiagnostics.conflicts.composition_revision_required,undefined);
+      assert.equal(prepared.preflightDiagnostics.conflicts.legacy_identity_claims_require_reconciliation,1);
+      assert.equal(prepared.migrationCompositionDiagnostics.unknown.availability_unconfigured,1);
+      assert.equal(prepared.publicationReady,false);
+      assert.equal(prepared.executionEnabled,false);
+      assert.equal(prepared.productionCutoverAllowed,false);
+      const preparedDb=new DatabaseSync(join(preparedDir,"data.db"),{readOnly:true});
+      try{
+        assert.equal(preparedDb.prepare("SELECT start_local_date FROM paideuo_v2_schedule_anchors").get().start_local_date,"2026-11-30");
+        assert.equal(preparedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get().n,0);
+        const receipt=preparedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='composition_edit'").get();
+        assert.equal(JSON.parse(receipt.after_state).migrationEvidence.candidates[0].legacyExecutionId,id(12));
+      }finally{preparedDb.close();}
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      const {buildLegacyIdentityClaims}=await import("../../../scripts/pmv2-legacy-identity-claims.mjs");
+      const payload=buildCandidatePayload(shadow,{ledgerHash:report.ledgerHash});
+      payload.identityClaims=buildLegacyIdentityClaims(sourcePath,payload);
+      payload.publicationPlan=result.plan;
+      payload.publicationPlanHash=result.report.reconciliationPlanHash;
+      const preparedPath=join(preparedDir,"data.db");
+      const tamper=new DatabaseSync(preparedPath);
+      try{tamper.prepare("UPDATE paideuo_v2_revisions SET request_hash=? WHERE kind='composition_edit'").run("0".repeat(64));}
+      finally{tamper.close();}
+      assert.throws(()=>verifyCandidateDraft(preparedPath,payload),/receipt readback mismatch/);
     }
     const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
     try{
@@ -2270,9 +2316,9 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(db.prepare("SELECT count(*) AS n FROM _collections WHERE name='planner_users'").get().n,0);
         assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000071_v2_legacy_occurrence_evidence.js").n,1);
       }
-      const archive=db.prepare("SELECT id,legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence").get();
+      const archive=db.prepare("SELECT id,legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence WHERE legacy_session_id=?").get(id(8));
       if(restored){
-        const claim=db.prepare("SELECT * FROM paideuo_v2_legacy_execution_identities").get();
+        const claim=db.prepare("SELECT * FROM paideuo_v2_legacy_execution_identities WHERE id=?").get(id(8));
         assert.equal(claim.id,id(8));assert.equal(claim.legacy_session,id(8));assert.equal(claim.archive,archive.id);
         assert.equal(claim.disposition,"completed");
         assert.deepEqual(JSON.parse(claim.payload).links,[{table:"paideuo_session_completions",field:"session",recordId:id(9)}]);

@@ -2,6 +2,7 @@
 // Called only by an offline, generated rehearsal migration, never an HTTP route.
 const {createDraft}=require("./program-model-v2.cjs");
 const {validateModelGraph,serialize}=require("./program-model-v2-domain.cjs");
+const {preparationRecords}=require("./program-model-v2-legacy-publication-preparation.cjs");
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const table="paideuo_v2_legacy_occurrence_evidence";
 
@@ -14,7 +15,7 @@ const applyDisposableDraft=(db,payload)=>{
     "Program owner or status does not permit a draft.");
   const scoped=collection=>db.findRecordsByFilter(collection,"program = {:program}","",0,0,{program:programId});
   for(const kind of ["cycles","cycle_instances","relative_days","tracks","contributions","revisions","compositions",
-    "schedule_anchors","execution_staging","execution_reservations","published_executions","execution_results",
+    "schedule_anchors","composition_bindings","availability","execution_staging","execution_reservations","published_executions","execution_results",
     "legacy_occurrence_evidence","legacy_execution_identities"]){
     assert(scoped("paideuo_v2_"+kind).length===0,"Existing V2 state prevents rehearsal: "+kind);
   }
@@ -60,6 +61,14 @@ const applyDisposableDraft=(db,payload)=>{
         ledger_hash:ledgerHash,source_hash:claim.sourceHash,disposition:claim.disposition,payload:claim,
       }));
     }
+  }
+  if(payload.publicationPlan){
+    const records=preparationRecords(payload,{start_date:schedules[0].getString("start_date"),
+      timezone:schedules[0].getString("timezone")},program.getString("status"),
+      value=>$security.sha256(serialize(value)));
+    for(const [kind,fields] of [["schedule_anchors",records.anchor],
+      ["composition_bindings",records.bindings],["revisions",records.receipt]])
+      db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_"+kind),fields));
   }
   return result;
 };
