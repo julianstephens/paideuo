@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync, copyFileSync, readFileSync, mkdirSync, writeFileSync, cpSync } from "node:fs";
+import { mkdtempSync, rmSync, copyFileSync, readFileSync, mkdirSync, writeFileSync, cpSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { id, fixture } from "./pmv2-shadow-test-fixture.mjs";
@@ -213,4 +213,40 @@ test("rehearsal refuses missing storage, overlapping output and unverified input
     const outputDir=join(opts.candidatePath,"..","output");
     assert.throws(()=>rehearseCandidate({...opts,outputDir}),/retention is blocked/);
   });
+});
+
+test("rehearsal child failures report safe phase and process metadata only",async()=>{
+  const {describeMigrationFailure,migrationFailure}=await import("./pmv2-candidate-migrate.mjs");
+  const secret="private GPP data and /private/db/path";
+  for(const [code,reason] of [["ENOENT","executable_not_found"],["EACCES","executable_access_denied"],
+    ["ETIMEDOUT","timeout"],["ENOBUFS","output_buffer_exceeded"],[secret,"spawn_error"]]){
+    const run={status:null,error:{code,message:secret},stdout:secret,stderr:secret,signal:"SIGTERM"};
+    assert.deepEqual(describeMigrationFailure(run,"schema"),{phase:"schema",reason,exitStatus:null,signal:"SIGTERM"});
+    assert.equal(migrationFailure(run,"schema","unused").message.includes(secret),false);
+  }
+  const run={status:1,signal:null,stdout:secret,stderr:secret};
+  assert.deepEqual(describeMigrationFailure(run,"draft"),{phase:"draft",reason:"migration_exit",exitStatus:1,signal:null});
+  assert.equal(describeMigrationFailure({status:null,signal:"SIGKILL"},"draft").reason,"terminated");
+  const dir=mkdtempSync(join(tmpdir(),"pmv2-private-log-test-"));
+  try{
+    const path=join(dir,"pocketbase-failure.private.log");
+    assert.equal(migrationFailure(run,"draft",dir).message.includes(secret),false);
+    assert.equal(existsSync(path),false);
+    const error=migrationFailure(run,"draft",dir,true);
+    assert.equal(error.message.includes(secret),false);
+    assert.match(error.message,/Private log saved/);
+    assert.ok(readFileSync(path,"utf8").includes(secret));
+    if(process.platform!=="win32")assert.equal(statSync(path).mode&0o777,0o600);
+    assert.match(migrationFailure(run,"draft",dir,true).message,/could not be saved/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("private failure log is an optional explicit switch, never a required value",async()=>{
+  const {parseArgs}=await import("./pmv2-candidate-migrate.mjs");
+  const args=["--snapshot","s","--candidate","c","--program","p","--shadow","sh","--ledger","l",
+    "--source-attachments","ss","--candidate-attachments","cs","--output-dir","out"];
+  assert.equal(parseArgs(args)["--private-log"],undefined);
+  assert.equal(parseArgs([...args,"--private-log"])["--private-log"],true);
+  assert.throws(()=>parseArgs([...args,"--private-log","--private-log"]),/Invalid/);
+  assert.throws(()=>parseArgs([...args.slice(0,-1),"--private-log"]),/Invalid/);
 });
