@@ -106,6 +106,11 @@ interface PaideuoApi {
         @Body observation: V2DeviceQueueObservation,
     ): V2DeviceQueueReceipt
 
+    @GET("api/paideuo/v2/published-programs")
+    suspend fun v2PublishedPrograms(
+        @Header("Authorization") token: String,
+    ): V2PublishedProgramIndex
+
     // Published programming only: never feed this into the V1 execution cache.
     @GET("api/paideuo/programs/{programId}/v2/published-executions")
     suspend fun v2PublishedExecutions(
@@ -257,5 +262,6 @@ fun createPaideuoApi(origin: String): PaideuoApi =
 internal fun HttpException.paideuoMessage(): String? = runCatching {
     response()?.errorBody()?.string()?.let { apiJson.decodeFromString<JsonObject>(it).string("message") }
 }.getOrNull()?.takeIf(String::isNotBlank)
+
 
 
