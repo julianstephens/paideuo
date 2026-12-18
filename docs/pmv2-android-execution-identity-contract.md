@@ -569,3 +569,29 @@ revision/recomposition of historical snapshots, actual recovery of
 unavailable historical publication rows, complete-device verification,
 and client activation remain gated. Acknowledging a receipt locally does
 not prove that other installations have reconciled or permit cutover.
+
+### Read-only published plan consumers
+
+The program detail page on web and Settings → Published V2 plans on Android
+read the sealed publication, separately from the V1 calendar and workout cache.
+The owner-scoped `GET /api/paideuo/v2/published-programs` endpoint discovers
+program IDs with publication records or publish receipts (including missing
+publication rows); orphan references are counted, not used as program IDs.
+The detailed `GET .../v2/published-executions` response includes one
+`seals` entry (execution ID and snapshot hash) per published execution.
+In a single transaction it verifies reservation/staging provenance, each
+snapshot checksum, receipt membership, count and the original complete
+publication fingerprint. Removed or resealed rows require reconciliation.
+
+Both clients reject invalid identities, missing seals and enabled execution
+authority. They retain member identity, order and prescription versions.
+Rest/recovery and reusable/one-off assignments are displayed only when
+explicitly present in sealed prescription metadata, never inferred from a
+title, training date or an absent workout. This does not supply recovery
+protocol authoring, assignment or logging.
+
+Android compares the currently published seal and member/revision identities
+with account/program-scoped durable V2 attempt evidence, pending or
+acknowledged. Conflicts are counted; no attempt or receipt is rewritten,
+deleted, synced or attached to a V1 session. Neither consumer authorizes
+execution, completion, migration, or activation.
