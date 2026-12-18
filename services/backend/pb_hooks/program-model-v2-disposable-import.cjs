@@ -15,7 +15,7 @@ const applyDisposableDraft=(db,payload)=>{
   const scoped=collection=>db.findRecordsByFilter(collection,"program = {:program}","",0,0,{program:programId});
   for(const kind of ["cycles","cycle_instances","relative_days","tracks","contributions","revisions","compositions",
     "schedule_anchors","execution_staging","execution_reservations","published_executions","execution_results",
-    "legacy_occurrence_evidence"]){
+    "legacy_occurrence_evidence","legacy_execution_identities"]){
     assert(scoped("paideuo_v2_"+kind).length===0,"Existing V2 state prevents rehearsal: "+kind);
   }
   const schedules=scoped("paideuo_program_schedules");
@@ -31,6 +31,19 @@ const applyDisposableDraft=(db,payload)=>{
     assert(!db.findRecordsByFilter("paideuo_v2_execution_reservations","id = {:id}","",1,0,{id:o.mapping.sourceId}).length,
       "Legacy identifier already reserved.");
   }
+  const claims=payload.identityClaims;
+  if(claims!=null){
+    assert(Array.isArray(claims)&&claims.length===ids.size&&new Set(claims.map(c=>c.id)).size===ids.size,
+      "Legacy identity claim set mismatch.");
+    const byId=new Map(occurrences.map(o=>[o.mapping.sourceId,o.mapping]));
+    for(const claim of claims){
+      const m=byId.get(claim.id);
+      assert(m&&claim.sourceHash===m.sourceHash&&claim.disposition===(m.deleted?"deleted":m.state)&&
+        claim.plannedLocalDate===m.plannedLocalDate&&Array.isArray(claim.links),"Legacy identity claim mapping mismatch.");
+      assert(!db.findRecordsByFilter("paideuo_v2_legacy_execution_identities","id = {:id}","",1,0,{id:claim.id}).length,
+        "Legacy execution identity already claimed.");
+    }
+  }
   const operationId="pmv2-rehearsal-"+ledgerHash;
   const result=createDraft(db,programId,owner,model,operationId,$security.sha256(serialize({model,operationId})));
   const [receipt]=scoped("paideuo_v2_revisions");
@@ -38,7 +51,15 @@ const applyDisposableDraft=(db,payload)=>{
   db.save(receipt);
   const collection=db.findCollectionByNameOrId(table);
   for(const o of occurrences){
-    db.save(new Record(collection,{owner,program:programId,legacy_session_id:o.mapping.sourceId,ledger_hash:ledgerHash,payload:o}));
+    const archived=new Record(collection,{owner,program:programId,legacy_session_id:o.mapping.sourceId,ledger_hash:ledgerHash,payload:o});
+    db.save(archived);
+    if(claims!=null){
+      const claim=claims.find(c=>c.id===o.mapping.sourceId);
+      db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_legacy_execution_identities"),{
+        id:claim.id,owner,program:programId,legacy_session:claim.id,archive:archived.id,
+        ledger_hash:ledgerHash,source_hash:claim.sourceHash,disposition:claim.disposition,payload:claim,
+      }));
+    }
   }
   return result;
 };

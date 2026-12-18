@@ -247,6 +247,9 @@ test("private failure log is an optional explicit switch, never a required value
     "--source-attachments","ss","--candidate-attachments","cs","--output-dir","out"];
   assert.equal(parseArgs(args)["--private-log"],undefined);
   assert.equal(parseArgs([...args,"--private-log"])["--private-log"],true);
+  assert.equal(parseArgs([...args,"--adopt-identities"])["--adopt-identities"],true);
+  assert.equal(parseArgs(args)["--adopt-identities"],undefined);
+  assert.throws(()=>parseArgs([...args,"--adopt-identities","--adopt-identities"]),/Invalid/);
   assert.throws(()=>parseArgs([...args,"--private-log","--private-log"]),/Invalid/);
   assert.throws(()=>parseArgs([...args.slice(0,-1),"--private-log"]),/Invalid/);
 });
@@ -271,4 +274,31 @@ test("restored prefixed schemas use only the reviewed V2 migration set without i
     db.exec("INSERT INTO _migrations VALUES ('1760000001_prefix_collections.js')");
     assert.deepEqual(schemaMigrationPlan(path,available),{mode:"repository_history",files:[...available].sort()});
   }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test("legacy identities retain original IDs, state, and declared direct evidence links deterministically",async()=>{
+  const {buildLegacyIdentityClaims}=await import("./pmv2-legacy-identity-claims.mjs");
+  const {buildCandidatePayload}=await import("./pmv2-candidate-migrate.mjs");
+  setup(opts=>{
+    const p=buildCandidatePayload(opts.shadow,{ledgerHash:buildIdentityLedger(opts.shadow,opts.shadow).manifest.recordHash});
+    const claims=buildLegacyIdentityClaims(opts.sourcePath,p);
+    assert.equal(claims.length,4);
+    assert.deepEqual(claims,buildLegacyIdentityClaims(opts.candidatePath,p));
+    assert.equal(claims.find(c=>c.id===id(11)).disposition,"completed");
+    assert.equal(claims.find(c=>c.id===id(16)).disposition,"deleted");
+    assert.ok(claims.some(c=>c.disposition==="skipped"));
+    assert.ok(claims.some(c=>c.disposition==="planned"));
+    assert.deepEqual(claims.find(c=>c.id===id(11)).links,[
+      {table:"paideuo_google_health_recordings",field:"session",recordId:id(36)},
+      {table:"paideuo_workout_completions",field:"session",recordId:id(33)},
+    ]);
+    assert.equal(claims.flatMap(c=>c.links).some(l=>l.recordId===id(34)||l.recordId===id(35)),false);
+    assert.throws(()=>buildLegacyIdentityClaims(opts.sourcePath,{...p,occurrences:[...p.occurrences,p.occurrences[0]]}),/duplicate/);
+    const db=new DatabaseSync(opts.candidatePath);
+    try{
+      db.exec("ALTER TABLE paideuo_google_health_recordings ADD COLUMN owner TEXT");
+      db.prepare("UPDATE paideuo_google_health_recordings SET owner=?").run(id(99));
+    }finally{db.close();}
+    assert.throws(()=>buildLegacyIdentityClaims(opts.candidatePath,p),/Cross-owner/);
+  });
 });
