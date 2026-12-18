@@ -561,6 +561,60 @@ test("disposable publication seals the exact matched materialization and is read
     .map(r=>({id:r.identity,links:[]}));
   const integrate=p=>history.historyRecords(p,sealed,hash);
   const historical=integrate(payload);
+  // Exercise the same guard used by device declaration and queue routes.
+  const {default:observation}=await import("../services/backend/pb_hooks/program-model-v2-migration-observation.cjs");
+  const archiveRows=payload.occurrences.map((o,i)=>({
+    id:id(100+i),owner:payload.owner,program:payload.programId,
+    legacy_session_id:o.mapping.sourceId,ledger_hash:payload.ledgerHash,payload:o,
+  }));
+  const claimRows=payload.identityClaims.map(c=>({
+    id:c.id,owner:payload.owner,program:payload.programId,legacy_session:c.id,
+    archive:archiveRows.find(a=>a.legacy_session_id===c.id).id,
+    ledger_hash:payload.ledgerHash,source_hash:c.sourceHash,disposition:c.disposition,payload:c,
+  }));
+  const liveRows=payload.occurrences.map(o=>o.source.row);
+  const records={
+    ...tables,
+    paideuo_v2_revisions:[materialized.receipt,sealed.receipt].map(wrap),
+    paideuo_v2_legacy_execution_identities:claimRows.map(wrap),
+    paideuo_v2_legacy_occurrence_evidence:archiveRows.map(wrap),
+    paideuo_v2_legacy_history:historical.records.map(wrap),
+    paideuo_v2_execution_results:[],
+    paideuo_scheduled_sessions:liveRows.map(r=>({...wrap(r),getBool:k=>Boolean(r[k])})),
+  };
+  const observationDb={findRecordsByFilter:(name)=>records[name]};
+  const approved={publicationHash:sealed.report.migrationPublicationHash,
+    historyHash:historical.report.legacyHistoryHash};
+  const verify=(reviewed=approved)=>observation.verifyObservation(
+    observationDb,payload.programId,payload.owner,[{id:data.schedule.id}],reviewed,hash);
+  assert.doesNotThrow(()=>verify());
+  assert.throws(()=>verify({...approved,historyHash:"0".repeat(64)}),/seal mismatch/);
+  assert.throws(()=>verify({...approved,publicationHash:"0".repeat(64)}),/seal mismatch/);
+  assert.throws(()=>verify({}),/seal mismatch/);
+  const [live]=records.paideuo_scheduled_sessions;
+  records.paideuo_scheduled_sessions[0]={...live,getString:k=>k==="status"?"changed":live.getString(k)};
+  assert.throws(()=>verify(),/seal mismatch/);
+  records.paideuo_scheduled_sessions[0]=live;
+  records.paideuo_v2_legacy_history.pop();
+  assert.throws(()=>verify(),/seal mismatch/);
+  records.paideuo_v2_legacy_history=historical.records.map(wrap);
+  records.paideuo_v2_execution_results=[wrap({owner:payload.owner})];
+  assert.throws(()=>verify(),/seal mismatch/);
+  records.paideuo_v2_execution_results=[];
+  const previousOs=global.$os,previousSecurity=global.$security,previousApi=global.ApiError;
+  global.ApiError=class extends Error{constructor(status,message){super(message);this.status=status;}};
+  global.$security={sha256:x=>createHash("sha256").update(x).digest("hex")};
+  try{
+    const requireObservation=()=>observation.requireMigrationObservation(
+      observationDb,payload.programId,payload.owner,[{id:data.schedule.id}],"V1 blocked");
+    global.$os={getenv:()=>""};
+    assert.throws(requireObservation,/V1 blocked/);
+    global.$os={getenv:name=>name.endsWith("PUBLICATION_HASH")?approved.publicationHash:""};
+    assert.throws(requireObservation,/reviewed, unchanged candidate/);
+    global.$os={getenv:name=>name.endsWith("PUBLICATION_HASH")?approved.publicationHash:approved.historyHash};
+    assert.doesNotThrow(requireObservation);
+  }finally{global.$os=previousOs;global.$security=previousSecurity;global.ApiError=previousApi;}
+
   assert.deepEqual(historical,integrate(payload));
   assert.equal(historical.records.length,3);
   assert.deepEqual(historical.report.legacyHistoryDispositions,{preserve_rest:1,suppress_skipped:1,suppress_deleted:1});
