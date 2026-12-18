@@ -555,11 +555,27 @@ test("disposable publication seals the exact matched materialization and is read
     tables.paideuo_v2_revisions=[wrap({...sealed.receipt,after_state:after})];
     assert.throws(read,/Migration publication requires reconciliation/);
   }finally{global.$security=originalSecurity;global.ApiError=originalApi;global.NotFoundError=originalNotFound;}
+  const {default:history}=await import("../services/backend/pb_hooks/program-model-v2-legacy-history.cjs");
+  payload.historyPublicationHash=sealed.report.migrationPublicationHash;
+  payload.historyEvidence=payload.publicationPlan.rows.filter(r=>r.disposition!=="matched_planned_workout")
+    .map(r=>({id:r.identity,links:[]}));
+  const integrate=p=>history.historyRecords(p,sealed,hash);
+  const historical=integrate(payload);
+  assert.deepEqual(historical,integrate(payload));
+  assert.equal(historical.records.length,3);
+  assert.deepEqual(historical.report.legacyHistoryDispositions,{preserve_rest:1,suppress_skipped:1,suppress_deleted:1});
+  assert.ok(historical.records.every(r=>r.id===r.claim&&r.id!==id(11)&&r.payload.executionEnabled===false&&
+    r.payload.completionEnabled===false));
+  assert.throws(()=>integrate({...payload,historyPublicationHash:"0".repeat(64)}),/publication hash mismatch/);
+  assert.throws(()=>integrate({...payload,historyEvidence:payload.historyEvidence.slice(1)}),/evidence mismatch/);
+  assert.throws(()=>integrate({...payload,historyEvidence:[...payload.historyEvidence,{id:id(11),links:[]}]}),/Unexpected history/);
   const inventory={tables:[{table:"paideuo_v2_execution_staging",addedV2Count:1},
     {table:"paideuo_v2_execution_reservations",addedV2Count:1},{table:"paideuo_v2_revisions",addedV2Count:4},
     {table:"paideuo_v2_published_executions",addedV2Count:1}]};
   const readback={...materialized.report,...sealed.report,migrationPublicationReadbackVerified:true};
   assert.doesNotThrow(()=>assertCandidateAdditions(inventory,readback));
+  assert.doesNotThrow(()=>assertCandidateAdditions({...inventory,tables:[...inventory.tables,
+    {table:"paideuo_v2_legacy_history",addedV2Count:3}]},{...readback,...historical.report}));
   assert.throws(()=>assertCandidateAdditions({...inventory,tables:[...inventory.tables,
     {table:"paideuo_v2_execution_results",addedV2Count:1}]},readback),/Unexpected V2 additions/);
   const args=["--snapshot","a","--candidate","b","--program","c","--shadow","d","--ledger","e",
@@ -568,4 +584,30 @@ test("disposable publication seals the exact matched materialization and is read
   assert.equal(parseArgs([...args,"--adopt-identities","--prepare-publication",payload.publicationPlanHash,
     "--materialize-executions",payload.materializationPreparationHash,"--seal-publication",payload.publicationMaterializationHash])["--seal-publication"],
     payload.publicationMaterializationHash);
+});
+
+test("historical evidence resolves exact linked rows and detects mutations without disclosing values by default",async()=>{
+  const {buildLegacyIdentityClaims}=await import("./pmv2-legacy-identity-claims.mjs");
+  const {buildCandidatePayload}=await import("./pmv2-candidate-migrate.mjs");
+  const {buildPublicationReconciliation}=await import("./pmv2-publication-reconcile.mjs");
+  const {readHistoryEvidence}=await import("./pmv2-legacy-history.mjs");
+  setup(opts=>{
+    const p=buildCandidatePayload(opts.shadow,{ledgerHash:buildIdentityLedger(opts.shadow,opts.shadow).manifest.recordHash});
+    p.identityClaims=buildLegacyIdentityClaims(opts.sourcePath,p);
+    p.publicationPlan=buildPublicationReconciliation(opts.shadow,p);
+    const evidence=readHistoryEvidence(opts.sourcePath,p);
+    assert.equal(evidence.length,4);
+    assert.deepEqual(evidence,readHistoryEvidence(opts.candidatePath,p));
+    const completed=evidence.find(e=>e.id===id(11));
+    assert.equal(completed.links.length,2);
+    assert.ok(completed.links.every(l=>/^[a-f0-9]{64}$/.test(l.rowHash)&&l.values===undefined));
+    const values=readHistoryEvidence(opts.sourcePath,p,{includeRows:true}).find(e=>e.id===id(11)).links[0].values;
+    assert.deepEqual(values.sequence,["integer","9007199254740993"]);
+    assert.deepEqual(values.raw,["blob","010203"]);
+    assert.ok(!evidence.flatMap(e=>e.links).some(l=>[id(34),id(35)].includes(l.recordId)));
+    update(opts.candidatePath,"UPDATE paideuo_google_health_recordings SET sequence=? WHERE id=?",9007199254740992n,id(36));
+    assert.notDeepEqual(evidence,readHistoryEvidence(opts.candidatePath,p));
+    update(opts.candidatePath,"DELETE FROM paideuo_workout_completions WHERE id=?",id(33));
+    assert.throws(()=>readHistoryEvidence(opts.candidatePath,p),/Historical evidence links changed/);
+  });
 });
