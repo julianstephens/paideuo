@@ -2178,7 +2178,7 @@ test(
 // Real, isolated conversion from a V1 schedule to a draft and dated evidence.
 // Unlike the API draft test above, this invokes the offline candidate CLI.
 for(const restored of [false,true]) test("disposable candidate migration preserves real PocketBase V1 rows and never allocates execution ("+(restored?"restored schema":"migration history")+")", {
-  timeout:120_000, skip:process.env.PMV2_SKIP_POCKETBASE==="1",
+  timeout:180_000, skip:process.env.PMV2_SKIP_POCKETBASE==="1",
 }, async()=>{
   const {copyFileSync,cpSync,mkdirSync,writeFileSync,readFileSync}=await import("node:fs");
   const {inspectShadow}=await import("../../../scripts/pmv2-shadow.mjs");
@@ -2381,7 +2381,45 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.deepEqual(readFileSync(sourcePath),before);
       assert.deepEqual(readFileSync(candidatePath),candidateBefore);
       assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
+      const historyDir=join(home,"history");
+      const historyOpts={...reviewed,outputDir:historyDir,sealPublication:materialized.executionIdentityMaterializationHash};
+      assert.throws(()=>rehearseCandidate({...historyOpts,integrateHistory:"0".repeat(64)}),/publication hash mismatch/);
+      const integrated=rehearseCandidate({...historyOpts,integrateHistory:sealed.migrationPublicationHash});
+      assert.equal(integrated.legacyHistoryReadbackVerified,true);
+      assert.equal(integrated.legacyHistoryCount,1);
+      assert.deepEqual(integrated.legacyHistoryDispositions,{preserve_completed:1});
+      assert.equal(integrated.legacyHistoryEvidenceLinkCount,1);
+      assert.equal(integrated.migrationPublicationHash,sealed.migrationPublicationHash);
+      assert.equal(integrated.retentionEvidenceVerified,true);
+      assert.equal(integrated.executionEnabled,false);
+      assert.equal(integrated.completionEnabled,false);
+      assert.equal(integrated.productionCutoverAllowed,false);
+      const historyPath=join(historyDir,"data.db"),historyDb=new DatabaseSync(historyPath,{readOnly:true});
+      try{
+        const row=historyDb.prepare("SELECT * FROM paideuo_v2_legacy_history").get();
+        assert.equal(row.id,id(8));
+        assert.equal(row.claim,id(8));
+        const body=JSON.parse(row.payload);
+        assert.equal(body.originalLocalDate,"2026-11-30");
+        assert.equal(body.plannedLocalDate,"2026-12-01");
+        assert.equal(body.evidenceLinks[0].recordId,id(9));
+        assert.equal(historyDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
+        assert.equal(historyDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,1);
+      }finally{historyDb.close();}
       payload.publicationMaterializationHash=materialized.executionIdentityMaterializationHash;
+      const {readHistoryEvidence}=await import("../../../scripts/pmv2-legacy-history.mjs");
+      payload.historyPublicationHash=sealed.migrationPublicationHash;
+      payload.historyEvidence=readHistoryEvidence(sourcePath,payload);
+      const privateRows=readHistoryEvidence(historyPath,payload,{includeRows:true});
+      assert.deepEqual(privateRows[0].links[0].values.notes,["text","Historical fixture"]);
+      const historyTamper=new DatabaseSync(historyPath);
+      try{historyTamper.prepare("UPDATE paideuo_session_completions SET notes=? WHERE id=?").run("Changed",id(9));}
+      finally{historyTamper.close();}
+      assert.throws(()=>verifyCandidateDraft(historyPath,payload),/Historical source evidence hash mismatch/);
+      delete payload.historyPublicationHash;
+      delete payload.historyEvidence;
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
       const sealTamper=new DatabaseSync(sealedPath);
       try{sealTamper.prepare("UPDATE paideuo_v2_published_executions SET snapshot_hash=? WHERE reservation=?").run("0".repeat(64),id(12));}
       finally{sealTamper.close();}

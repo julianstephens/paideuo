@@ -5,6 +5,7 @@ const {validateModelGraph,serialize}=require("./program-model-v2-domain.cjs");
 const {preparationRecords}=require("./program-model-v2-legacy-publication-preparation.cjs");
 const {materializationRecords}=require("./program-model-v2-legacy-execution-materialization.cjs");
 const {publicationRecords}=require("./program-model-v2-legacy-publication-seal.cjs");
+const {historyRecords}=require("./program-model-v2-legacy-history.cjs");
 const {inventory}=require("./program-model-v2-published-consumer.cjs");
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const table="paideuo_v2_legacy_occurrence_evidence";
@@ -13,6 +14,7 @@ const applyDisposableDraft=(db,payload)=>{
   const {programId,owner,model,occurrences,ledgerHash}=payload;
   assert(payload.materializationPreparationHash==null||payload.publicationPlan,"Materialization requires a verified publication plan.");
   assert(payload.publicationMaterializationHash==null||payload.materializationPreparationHash!=null,"Publication requires verified materialization.");
+  assert(payload.historyPublicationHash==null||payload.publicationMaterializationHash!=null,"History requires sealed publication.");
   validateModelGraph(model);
   assert(model.programKey===programId && model.contributions.length===0,"Expected current authoring draft only.");
   const program=db.findRecordById("paideuo_programs",programId);
@@ -21,7 +23,7 @@ const applyDisposableDraft=(db,payload)=>{
   const scoped=collection=>db.findRecordsByFilter(collection,"program = {:program}","",0,0,{program:programId});
   for(const kind of ["cycles","cycle_instances","relative_days","tracks","contributions","revisions","compositions",
     "schedule_anchors","composition_bindings","availability","execution_staging","execution_reservations","published_executions","execution_results",
-    "legacy_occurrence_evidence","legacy_execution_identities"]){
+    "legacy_occurrence_evidence","legacy_execution_identities","legacy_history"]){
     assert(scoped("paideuo_v2_"+kind).length===0,"Existing V2 state prevents rehearsal: "+kind);
   }
   const schedules=scoped("paideuo_program_schedules");
@@ -116,6 +118,18 @@ const applyDisposableDraft=(db,payload)=>{
     assert(serialize(observed.items)===serialize(expected)&&observed.executionEnabled===false&&
       observed.completionEnabled===false&&observed.offlineSyncAuthority==="unverified",
       "Read-only migration publication inventory mismatch.");
+    if(payload.historyPublicationHash!=null){
+      const integrated=historyRecords(payload,records,value=>$security.sha256(serialize(value)));
+      const historyTable="paideuo_v2_legacy_history";
+      for(const fields of integrated.records){
+        const claim=db.findRecordById("paideuo_v2_legacy_execution_identities",fields.claim);
+        assert(claim.getString("owner")===owner&&claim.getString("program")===programId&&
+          claim.getString("legacy_session")===fields.id&&
+          !db.findRecordsByFilter(historyTable,"id = {:id}","",1,0,{id:fields.id}).length,
+          "Invalid or occupied history claim.");
+        db.save(new Record(db.findCollectionByNameOrId(historyTable),fields));
+      }
+    }
   }
   return result;
 };

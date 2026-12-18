@@ -14,6 +14,8 @@ import {buildLegacyIdentityClaims} from "./pmv2-legacy-identity-claims.mjs";
 import {buildPublicationReconciliation} from "./pmv2-publication-plan.mjs";
 import preparation from "../services/backend/pb_hooks/program-model-v2-legacy-publication-preparation.cjs";
 import materialization from "../services/backend/pb_hooks/program-model-v2-legacy-execution-materialization.cjs";
+import {readHistoryEvidence} from "./pmv2-legacy-history.mjs";
+import history from "../services/backend/pb_hooks/program-model-v2-legacy-history.cjs";
 import publication from "../services/backend/pb_hooks/program-model-v2-legacy-publication-seal.cjs";
 
 const {serialize}=domain;
@@ -60,6 +62,7 @@ const requireNewOutput=(output,storageRoots)=>{
 export const verifyCandidateDraft=(path,p)=>{
   assert(p.materializationPreparationHash==null||p.publicationPlan,"Materialization requires a verified publication plan.");
   assert(p.publicationMaterializationHash==null||p.materializationPreparationHash!=null,"Publication requires verified materialization.");
+  assert(p.historyPublicationHash==null||p.publicationMaterializationHash!=null,"History requires sealed publication.");
   const db=new DatabaseSync(path,{readOnly:true});
   try{
     const read=kind=>db.prepare("SELECT * FROM paideuo_v2_"+kind+" WHERE program=? ORDER BY id").all(p.programId);
@@ -162,6 +165,12 @@ export const verifyCandidateDraft=(path,p)=>{
           assert(receipt&&eq(pick(receipt,sealed.receipt,["before_state","after_state","affected_ids"]),sealed.receipt),
             "Migration publication receipt readback mismatch.");
           publicationReadback={...publicationReadback,...sealed.report,migrationPublicationReadbackVerified:true};
+          if(p.historyPublicationHash!=null){
+            assert(eq(readHistoryEvidence(path,p),p.historyEvidence),"Historical source evidence hash mismatch.");
+            const integrated=history.historyRecords(p,sealed,hash);
+            compareRecords("legacy_history",integrated.records,["payload"]);
+            publicationReadback={...publicationReadback,...integrated.report,legacyHistoryReadbackVerified:true};
+          }
         }
       }
     }else assert(!anchors.length&&!bindings.length,"Unexpected anchor or composition binding state.");
@@ -170,6 +179,7 @@ export const verifyCandidateDraft=(path,p)=>{
         assert(scoped(kind).length===0,"Unexpected execution identity state.");
     if(p.publicationMaterializationHash==null)
       assert(scoped("published_executions").length===0,"Unexpected published execution state.");
+    if(p.historyPublicationHash==null)assert(scoped("legacy_history").length===0,"Unexpected legacy history state.");
     for(const kind of ["contributions","compositions","availability","execution_results"])assert(scoped(kind).length===0,"Unexpected executable or anchor state.");
     return {...publicationReadback,currentAuthoringReadbackVerified:true,datedEvidenceReadbackVerified:true,
       legacyOccurrenceCount:occurrences.length,identityClaimsPersisted:p.identityClaims!=null,
@@ -241,6 +251,7 @@ export const restoredV2Migrations=Object.freeze([
   "1760000070_v2_device_roster_assertions.js",
   "1760000071_v2_legacy_occurrence_evidence.js",
   "1760000072_v2_legacy_execution_identities.js",
+  "1760000073_v2_legacy_history.js",
 ]);
 export const schemaMigrationPlan=(path,available)=>{
   const db=new DatabaseSync(path,{readOnly:true});
@@ -258,7 +269,7 @@ export const schemaMigrationPlan=(path,available)=>{
 export const assertCandidateAdditions=(retained,readback)=>{
   const expectedAdds={cycles:readback.cycles,cycle_instances:readback.instances,relative_days:readback.relativeDays,
     tracks:readback.tracks,revisions:readback.migrationPublicationReadbackVerified?4:readback.executionIdentityMaterializationReadbackVerified?3:readback.publicationPreparationReadbackVerified?2:1,
-    published_executions:readback.publishedExecutionCount??0,
+    published_executions:readback.publishedExecutionCount??0,legacy_history:readback.legacyHistoryCount??0,
     execution_staging:readback.materializedStagingCount??0,execution_reservations:readback.materializedExecutionIdentityCount??0,
     schedule_anchors:readback.scheduleAnchorPersisted?1:0,composition_bindings:readback.compositionBindingsPersisted?1:0,[archive]:readback.legacyOccurrenceCount,[identityClaims]:readback.identityClaimCount};
   for(const row of retained.tables){
@@ -296,6 +307,14 @@ export const rehearseCandidate=opts=>{
       "Publication sealing requires --adopt-identities, --prepare-publication and --materialize-executions.");
     payload.publicationMaterializationHash=opts.sealPublication;
     publication.publicationRecords(payload,fresh.source.schedule[0].row,fresh.source.program[0].row.status,hash);
+  }
+  if(opts.integrateHistory!=null){
+    assert(opts.sealPublication!=null,"History requires --seal-publication.");
+    payload.historyPublicationHash=opts.integrateHistory;
+    const sealed=publication.publicationRecords(payload,fresh.source.schedule[0].row,fresh.source.program[0].row.status,hash);
+    assert(sealed.report.migrationPublicationHash===opts.integrateHistory,"Migration publication hash mismatch.");
+    payload.historyEvidence=readHistoryEvidence(sourcePath,payload);
+    history.historyRecords(payload,sealed,hash);
   }
   // Exclusive destination, never mutate or serve either input. Deliberately
   // retain failed output for diagnosis; it must not be reused as a candidate.
@@ -345,7 +364,7 @@ export const parseArgs=args=>{
       assert(!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
       o[key]=true;continue;
     }
-    assert((keys.includes(key)||key==="--prepare-publication"||key==="--materialize-executions"||key==="--seal-publication")&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
+    assert((keys.includes(key)||key==="--prepare-publication"||key==="--materialize-executions"||key==="--seal-publication"||key==="--integrate-history")&&args[i]&&!args[i].startsWith("--")&&!Object.hasOwn(o,key),"Invalid candidate migration arguments.");
     o[key]=args[i++];
   }
   assert(keys.every(k=>Object.hasOwn(o,k)),"All candidate migration arguments are required, including both storage roots and a new output directory.");
@@ -359,6 +378,9 @@ export const parseArgs=args=>{
     assert(o["--adopt-identities"]===true&&Object.hasOwn(o,"--prepare-publication")&&
       Object.hasOwn(o,"--materialize-executions")&&/^[a-f0-9]{64}$/.test(o["--seal-publication"]),
       "Publication sealing requires all previous options and a materialization SHA-256.");
+  if(Object.hasOwn(o,"--integrate-history"))
+    assert(Object.hasOwn(o,"--seal-publication")&&/^[a-f0-9]{64}$/.test(o["--integrate-history"]),
+      "History requires --seal-publication and a migration publication SHA-256.");
   return o;
 };
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
@@ -366,7 +388,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const o=parseArgs(process.argv.slice(2));
     const report=rehearseCandidate({sourcePath:o["--snapshot"],candidatePath:o["--candidate"],programId:o["--program"],
       shadow:JSON.parse(readFileSync(o["--shadow"],"utf8")),ledgerPath:o["--ledger"],
-      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true,preparePublication:o["--prepare-publication"],materializeExecutions:o["--materialize-executions"],sealPublication:o["--seal-publication"]});
+      sourceStorage:o["--source-attachments"],candidateStorage:o["--candidate-attachments"],outputDir:o["--output-dir"],privateLog:o["--private-log"]===true,adoptIdentities:o["--adopt-identities"]===true,preparePublication:o["--prepare-publication"],materializeExecutions:o["--materialize-executions"],sealPublication:o["--seal-publication"],integrateHistory:o["--integrate-history"]});
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }
