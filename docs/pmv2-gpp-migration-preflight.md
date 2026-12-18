@@ -200,3 +200,67 @@ created, retired or synced. Every shadow reports `importable: false`,
 execution and completion. The next slice must reconcile the shadow against
 the copied source and design the separate authoring/identity persistence
 path before field-level parity or activation is considered.
+
+
+## Reconcile the source and persist the disposable identity ledger
+
+Use the same immutable copied source database and the private shadow JSON:
+
+```sh
+umask 077
+node scripts/pmv2-shadow-reconcile.mjs \
+  --snapshot /secure/backup-copy/data.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow /secure/backup-copy/gpp-shadow.json \
+  --write-ledger /secure/backup-copy/gpp-identity-ledger.db
+```
+
+The reconciler regenerates the expected shadow from a fresh read-only SQLite
+transaction. It compares every source row and field, exact identity sets and
+the entire supplied artifact against the regenerated version. A caller cannot
+repair a changed mapping or row by recomputing its self-reported hash. Reports
+include changed field names rather than their private values. A source change
+requires generating a new inventory and shadow from the new consistent backup.
+
+The current authoring projection is deliberately separate from the archival
+dated projection. It uses each defined week's existing slot weekday and
+position, the actual current prescription fields and stable component keys;
+the existing V1 component presenter is reused. Workout prescriptions bind
+explicitly to cycle-relative rules; explicit rest remains rest (or mixed when
+work coincides), without assuming protected rest or inferring it from blank
+days. The source mapping includes original prescription/slot/week/component
+identities and migration-local rule/relative-day keys. This authoring graph
+contains no published contributions; it is never merged with archival tracks
+or imported into production. Historical, skipped and deleted rows and
+manual prescription overrides retain their stored snapshot. A planned
+non-manual divergence, unexplained planned placement drift, missing dated row
+or unresolved/ambiguous source mapping blocks ledger eligibility rather than
+regenerating sessions.
+
+The ledger is **a new private SQLite sidecar, not PocketBase data**. The tool
+uses exclusive file creation (0600 on systems supporting POSIX file modes),
+one write transaction and read-only reopening. Existing files or links,
+including the copied source database, cannot be overwritten. Keep the source,
+shadow and ledger private. Ledger records contain the full scoped source
+rows, block/week/session mappings, current authoring mappings, dated source
+relations, and both distinct validated model projections. Legacy execution
+IDs are proposed identities, not server reservations. The manifest seals
+exact record count, payloads and identities. The sidecar is not a live schema
+migration, and it cannot establish whether an identity conflicts with existing
+server V2 reservations.
+
+Reopen and verify against the same source and shadow with
+`--verify-ledger /secure/backup-copy/gpp-identity-ledger.db` in place of
+`--write-ledger`. Without either option the tool only reports reconciliation.
+Exit 0 means the scoped reconciliation passed (and, if requested, the sidecar
+reopened and matched the expected records); exit 2 means blocked reconciliation
+and no ledger creation; exit 1 indicates invalid input, failed conversion,
+persistence or verification. Never reuse a file left by a failed write; inspect
+the error and create a different output file. All flags for production cutover,
+execution, completion, offline authority, import and full parity remain disabled.
+
+This establishes a durable, independently reread migration artifact on a
+disposable fixture only. The actual GPP backup, complete historical and
+pre-GPP evidence, nutrition, health/attachments, Android offline queues,
+server-side V2 identity allocation/collision checks, restoration and activation
+remain separate mandatory gates.
