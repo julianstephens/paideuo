@@ -2,13 +2,16 @@ package cloud.cyborgdev.paideuo
 
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 
 // An observation describes only THIS installation's known local queue.
 // It cannot prove no other device has pending attempts or activate V2.
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class V2DeviceQueueObservation(
-    val schemaVersion: Int = 2,
-    val kind: String = "v2_device_queue_observation",
+    @EncodeDefault val schemaVersion: Int = 2,
+    @EncodeDefault val kind: String = "v2_device_queue_observation",
     val deviceKey: String,
     val operationId: String,
     val sequence: Int,
@@ -102,3 +105,4 @@ internal fun verifyV2DevicePreflight(response: V2DeviceCutoverPreflight) {
     require(!response.enrolledDeviceSetVerified)
     require(response.offlineSyncAuthority == "unverified")
 }
+
