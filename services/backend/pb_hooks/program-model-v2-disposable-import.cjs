@@ -4,12 +4,15 @@ const {createDraft}=require("./program-model-v2.cjs");
 const {validateModelGraph,serialize}=require("./program-model-v2-domain.cjs");
 const {preparationRecords}=require("./program-model-v2-legacy-publication-preparation.cjs");
 const {materializationRecords}=require("./program-model-v2-legacy-execution-materialization.cjs");
+const {publicationRecords}=require("./program-model-v2-legacy-publication-seal.cjs");
+const {inventory}=require("./program-model-v2-published-consumer.cjs");
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const table="paideuo_v2_legacy_occurrence_evidence";
 
 const applyDisposableDraft=(db,payload)=>{
   const {programId,owner,model,occurrences,ledgerHash}=payload;
   assert(payload.materializationPreparationHash==null||payload.publicationPlan,"Materialization requires a verified publication plan.");
+  assert(payload.publicationMaterializationHash==null||payload.materializationPreparationHash!=null,"Publication requires verified materialization.");
   validateModelGraph(model);
   assert(model.programKey===programId && model.contributions.length===0,"Expected current authoring draft only.");
   const program=db.findRecordById("paideuo_programs",programId);
@@ -95,6 +98,24 @@ const applyDisposableDraft=(db,payload)=>{
       db.save(new Record(reserved,fields));
     }
     db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_revisions"),records.receipt));
+  }
+  if(payload.publicationMaterializationHash!=null){
+    const records=publicationRecords(payload,{start_date:schedules[0].getString("start_date"),
+      timezone:schedules[0].getString("timezone")},program.getString("status"),
+      value=>$security.sha256(serialize(value)));
+    const tableName="paideuo_v2_published_executions",collection=db.findCollectionByNameOrId(tableName);
+    for(const fields of records.publications){
+      assert(!db.findRecordsByFilter(tableName,"id = {:id} || execution_key = {:key}","",1,0,
+        {id:fields.id,key:fields.execution_key}).length,"Migration publication identity already occupied.");
+      db.save(new Record(collection,fields));
+    }
+    db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_revisions"),records.receipt));
+    const observed=inventory(db,programId,owner);
+    const expected=records.publications.map(r=>r.snapshot).sort((a,b)=>
+      a.plannedLocalDate.localeCompare(b.plannedLocalDate)||a.logicalKey.localeCompare(b.logicalKey));
+    assert(serialize(observed.items)===serialize(expected)&&observed.executionEnabled===false&&
+      observed.completionEnabled===false&&observed.offlineSyncAuthority==="unverified",
+      "Read-only migration publication inventory mismatch.");
   }
   return result;
 };

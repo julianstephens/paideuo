@@ -129,6 +129,8 @@ const publish=event=>{
          receipt.getString("request_hash")!==hash)
         throw new ApiError(409,"Operation ID reused with different content.");
       const previous=JSON.parse(receipt.getString("after_state")||"null");
+      if(previous?.migrationPublication!=null)
+        throw new ApiError(409,"Migration publication cannot be replayed through ordinary publication.");
       if(!previous?.publicationResult)
         throw new ApiError(409,"Publication receipt is incomplete.");
       result=previous.publicationResult;replayed=true;return;

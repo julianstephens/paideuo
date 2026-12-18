@@ -479,3 +479,93 @@ test("disposable execution materialization reserves original planned IDs but nev
   assert.equal(parseArgs([...args,"--adopt-identities","--prepare-publication",payload.publicationPlanHash,
     "--materialize-executions",payload.materializationPreparationHash])["--materialize-executions"],payload.materializationPreparationHash);
 });
+
+test("disposable publication seals the exact matched materialization and is readable without execution authority",async()=>{
+  const {createHash}=await import("node:crypto");
+  const {default:domain}=await import("../services/backend/pb_hooks/program-model-v2-domain.cjs");
+  const {default:preparation}=await import("../services/backend/pb_hooks/program-model-v2-legacy-publication-preparation.cjs");
+  const {default:materialization}=await import("../services/backend/pb_hooks/program-model-v2-legacy-execution-materialization.cjs");
+  const {default:publication}=await import("../services/backend/pb_hooks/program-model-v2-legacy-publication-seal.cjs");
+  const {default:consumer}=await import("../services/backend/pb_hooks/program-model-v2-published-consumer.cjs");
+  const {buildShadow}=await import("./pmv2-shadow.mjs");
+  const {currentPrescriptionSnapshot}=await import("./pmv2-shadow-authoring.mjs");
+  const {buildCandidatePayload,parseArgs,assertCandidateAdditions}=await import("./pmv2-candidate-migrate.mjs");
+  const {buildPublicationReconciliation}=await import("./pmv2-publication-reconcile.mjs");
+  const hash=x=>createHash("sha256").update(domain.serialize(x)).digest("hex");
+  const data=fixture(),row=data.sessions[0];
+  data.program.status="active";
+  Object.assign(row,{status:"planned",manually_moved:0,scheduled_date:row.original_date,
+    prescription_snapshot:JSON.stringify(currentPrescriptionSnapshot(data.prescriptions[0],data.components))});
+  const fresh=buildShadow(data),payload=buildCandidatePayload(fresh,{ledgerHash:"a".repeat(64)});
+  payload.identityClaims=payload.occurrences.map(({mapping:m})=>({id:m.sourceId,sourceHash:m.sourceHash,
+    disposition:m.deleted?"deleted":m.state,plannedLocalDate:m.plannedLocalDate,links:[]}));
+  payload.publicationPlan=buildPublicationReconciliation(fresh,payload);
+  payload.publicationPlanHash=hash(payload.publicationPlan);
+  payload.materializationPreparationHash=preparation.preparationRecords(payload,data.schedule,"active",hash).report.publicationPreparationHash;
+  const materialized=materialization.materializationRecords(payload,data.schedule,"active",hash);
+  payload.publicationMaterializationHash=materialized.report.executionIdentityMaterializationHash;
+  const seal=p=>publication.publicationRecords(p,data.schedule,"active",hash);
+  const sealed=seal(payload);
+  assert.deepEqual(sealed,seal(payload));
+  assert.equal(sealed.publications.length,1);
+  const [published]=sealed.publications;
+  assert.equal(published.reservation,id(11));
+  assert.equal(published.snapshot.executionId,id(11));
+  assert.notEqual(published.id,id(11));
+  assert.deepEqual(published.snapshot.members[0].prescriptionSnapshot,JSON.parse(row.prescription_snapshot));
+  assert.equal(published.snapshot_hash,hash(published.snapshot));
+  assert.equal(published.snapshot.executionEnabled,false);
+  assert.equal(published.snapshot.completionEnabled,false);
+  assert.equal(published.snapshot.offlineSyncAuthority,"unverified");
+  assert.equal(sealed.report.publicationReady,false);
+  assert.throws(()=>seal({...payload,publicationMaterializationHash:"0".repeat(64)}),/materialization hash mismatch/);
+  // Existing consumer, including migration provenance and the original
+  // complete-collection publication receipt, can read these real row shapes.
+  const wrap=(r)=>({id:r.id,getString:k=>typeof r[k]==="object"?JSON.stringify(r[k]):r[k]??"",getInt:k=>r[k]??0});
+  const tables={
+    paideuo_programs:[wrap({id:payload.programId,owner:payload.owner})],
+    paideuo_v2_execution_staging:materialized.stages.map(wrap),
+    paideuo_v2_execution_reservations:materialized.reservations.map(wrap),
+    paideuo_v2_published_executions:sealed.publications.map(wrap),
+    paideuo_v2_revisions:[materialized.receipt,sealed.receipt].map(wrap),
+  };
+  const db={findRecordsByFilter:(table,filter,sort,limit,offset,{owner,programId})=>
+    tables[table].filter(r=>r.getString("owner")===owner&&
+      (table==="paideuo_programs"?r.id:r.getString("program"))===programId)};
+  const originalSecurity=global.$security,originalApi=global.ApiError,originalNotFound=global.NotFoundError;
+  global.$security={sha256:x=>createHash("sha256").update(x).digest("hex")};
+  global.ApiError=class extends Error{constructor(status,message){super(message);this.status=status;}};
+  global.NotFoundError=class extends Error{};
+  try{
+    const read=()=>consumer.inventory(db,payload.programId,payload.owner);
+    const envelope=read();
+    assert.deepEqual(envelope.items,[published.snapshot]);
+    assert.deepEqual(envelope.seals,[{executionId:id(11),snapshotHash:published.snapshot_hash}]);
+    assert.equal(envelope.executionEnabled,false);
+    tables.paideuo_v2_execution_reservations=[wrap({...materialized.reservations[0],snapshot_hash:"0".repeat(64)})];
+    assert.throws(read,/Migration publication requires reconciliation/);
+    tables.paideuo_v2_execution_reservations=materialized.reservations.map(wrap);
+    tables.paideuo_v2_published_executions=[];
+    assert.throws(read,/Migration publication requires reconciliation/);
+    tables.paideuo_v2_published_executions=sealed.publications.map(wrap);
+    const after={...sealed.receipt.after_state};
+    delete after.migrationPublication;
+    tables.paideuo_v2_revisions=[wrap(materialized.receipt),wrap({...sealed.receipt,after_state:after})];
+    assert.throws(read,/Migration publication requires reconciliation/);
+    tables.paideuo_v2_revisions=[wrap({...sealed.receipt,after_state:after})];
+    assert.throws(read,/Migration publication requires reconciliation/);
+  }finally{global.$security=originalSecurity;global.ApiError=originalApi;global.NotFoundError=originalNotFound;}
+  const inventory={tables:[{table:"paideuo_v2_execution_staging",addedV2Count:1},
+    {table:"paideuo_v2_execution_reservations",addedV2Count:1},{table:"paideuo_v2_revisions",addedV2Count:4},
+    {table:"paideuo_v2_published_executions",addedV2Count:1}]};
+  const readback={...materialized.report,...sealed.report,migrationPublicationReadbackVerified:true};
+  assert.doesNotThrow(()=>assertCandidateAdditions(inventory,readback));
+  assert.throws(()=>assertCandidateAdditions({...inventory,tables:[...inventory.tables,
+    {table:"paideuo_v2_execution_results",addedV2Count:1}]},readback),/Unexpected V2 additions/);
+  const args=["--snapshot","a","--candidate","b","--program","c","--shadow","d","--ledger","e",
+    "--source-attachments","f","--candidate-attachments","g","--output-dir","h"];
+  assert.throws(()=>parseArgs([...args,"--seal-publication",payload.publicationMaterializationHash]),/requires/);
+  assert.equal(parseArgs([...args,"--adopt-identities","--prepare-publication",payload.publicationPlanHash,
+    "--materialize-executions",payload.materializationPreparationHash,"--seal-publication",payload.publicationMaterializationHash])["--seal-publication"],
+    payload.publicationMaterializationHash);
+});

@@ -1,5 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require("./program-model-v2-domain.cjs");
+const {verifyMigrationPublication}=require("./program-model-v2-legacy-publication-seal.cjs");
 const {validatePublishedExecution}=require(
   "./program-model-v2-published-execution-contract.cjs");
 
@@ -54,6 +55,19 @@ const inventory=(db,programId,owner)=>{
   const publishReceipts=revisions.filter(r=>r.getString("kind")==="publish");
   if(publishReceipts.length>1||(!publishReceipts.length&&publications.length))
     throw new ApiError(409,"Published V2 history requires reconciliation.");
+  if(publishReceipts.length){
+    try{
+      const after=JSON.parse(publishReceipts[0].getString("after_state")||"null");
+      const migrationStage=revisions.some(r=>r.getString("kind")==="stage"&&
+        JSON.parse(r.getString("after_state")||"null")?.migrationMaterialization);
+      const migrationOperation=publishReceipts[0].getString("operation_id").startsWith("pmv2-seal-")||
+        stages.some(r=>r.getString("operation_id").startsWith("pmv2-materialize-"))||
+        reservations.some(r=>r.getString("operation_id").startsWith("pmv2-materialize-"));
+      if(migrationStage||migrationOperation||after?.migrationPublication!=null)
+        verifyMigrationPublication({stages,reservations,revisions,publications,publishReceipt:publishReceipts[0]},
+          value=>$security.sha256(serialize(value)));
+    }catch{throw new ApiError(409,"Migration publication requires reconciliation.");}
+  }
   const items=publications.map(row=>{
     const reservation=reservationById.get(row.getString("reservation"));
     const stage=reservation&&stageById.get(reservation.getString("staging"));
@@ -138,4 +152,5 @@ const index=event=>{
   return event.json(200,result);
 };
 module.exports={read,index,publishedSnapshot,inventory};
+
 

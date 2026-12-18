@@ -610,3 +610,57 @@ identities and original V1 evidence must survive. The new
 `executionIdentityMaterializationHash` fingerprints the materialized records
 and migration receipt (not authority); retention evidence must still pass,
 with a new retention hash due to additive V2 rows.
+
+## Disposable immutable legacy publication
+
+After materialization readback passes, repeat the conversion from the
+original independent V1 inputs in a fresh output directory. Pass all
+three reviewed hashes, including the materialization hash:
+
+```sh
+node scripts/pmv2-candidate-migrate.mjs \
+  --snapshot data/data.db \
+  --candidate data/candidate.db \
+  --program hy3s0l4xzxla4u4 \
+  --shadow data/shadow.json \
+  --ledger data/gpp-identity-ledger.db \
+  --source-attachments data/source-storage \
+  --candidate-attachments data/candidate-storage \
+  --output-dir data/gpp-v2-rehearsal-sealed \
+  --adopt-identities \
+  --prepare-publication REVIEWED_RECONCILIATION_PLAN_HASH \
+  --materialize-executions REVIEWED_PUBLICATION_PREPARATION_HASH \
+  --seal-publication REVIEWED_EXECUTION_IDENTITY_MATERIALIZATION_HASH
+```
+
+All hashes are recomputed before copying, not trusted as client authority.
+The offline migration seals one immutable published snapshot for every
+matched reservation, using its original execution ID and exact staged member
+snapshot/version, stable nested component keys and original local date/timezone.
+Internal publication IDs are deterministic and distinct from execution and stage
+IDs. The publication receipt contains both the existing read-only consumer's
+complete collection fingerprint and migration-specific provenance. It is not
+an ordinary publication request or stage/reservation authorization. The
+ordinary V1 calendar and legacy claim guards remain unchanged; migration
+publication cannot be replayed via ordinary publication.
+
+Inside the offline migration the actual read-only published inventory is
+verified against the complete expected snapshot set. Its consumer also
+rederives migration seals from the persisted stage/reservation inventory and
+the migration materialization receipt, failing if a row or marker is missing,
+changed or duplicated. Independent SQL readback verifies every published row
+and receipt against the original source-derived materialization. Existing
+V1 records, identities, storage and other V2 evidence remain unchanged.
+No published snapshots are produced for completed/rest/deleted/skipped claims
+and no execution-result records are manufactured.
+
+For the reviewed GPP report, expect `migrationPublicationReadbackVerified: true`,
+`publishedExecutionCount: 154`, `materializedComponentMappingCount: 791`,
+and unchanged claim, reconciliation, preparation and materialization hashes.
+`migrationPublicationFingerprint` and `migrationPublicationHash` are new
+read-only seals. Retention evidence still must pass. `publicationReady` remains
+false because the normal publication/cutover prerequisites are unresolved;
+the records are **published snapshots in a disposable database only**.
+Execution, completion, import, sync and production cutover remain disabled.
+Never deploy or serve this output; historical result integration and actual
+authority transition remain separate gates.
