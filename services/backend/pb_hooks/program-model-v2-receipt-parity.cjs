@@ -140,6 +140,32 @@ const reportParity=(records,items)=>{
     unverifiableServerReportCount:records.length-verified.size,
     serverReportsNotRepresentedCount:records.filter(r=>!represented.has(r.id)).length};
 };
+// Callers must first authorize the owner/program and use the same transaction
+// as the queue transition or diagnostics. A row identity alone is not a receipt.
+const receiptInventory=(db,programId,owner)=>{
+  const params={programId,owner};
+  const records=read(db,"paideuo_v2_execution_results",params);
+  const publications=new Map(read(db,"paideuo_v2_published_executions",params).map(r=>[r.id,r]));
+  const reservations=new Map(read(db,"paideuo_v2_execution_reservations",params).map(r=>[r.id,r]));
+  const byAttempt=group(records,r=>identity(r.getString("execution"),r.getString("attempt_id")));
+  const byOperation=group(records,r=>r.getString("operation_id"));
+  const verified=new Map();
+  for(const row of records){
+    if(byAttempt.get(identity(row.getString("execution"),row.getString("attempt_id"))).length!==1||
+       byOperation.get(row.getString("operation_id")).length!==1)continue;
+    const evidence=verifyStored(row,programId,publications,reservations);
+    if(evidence)verified.set(row.id,evidence);
+  }
+  return {records,byAttempt,byOperation,verified};
+};
+// The legacy observation protocol uses colon-delimited identities. Never
+// treat a delimiter collision as proof of the same execution + attempt tuple.
+const verifiedQueueAttemptIds=(db,programId,owner)=>{
+  const {records,verified}=receiptInventory(db,programId,owner);
+  const byQueueId=group(records,r=>r.getString("execution")+":"+r.getString("attempt_id"));
+  return new Set([...byQueueId.entries()].filter(([,matches])=>
+    matches.length===1&&!matches[0].getString("execution").includes(":")&&verified.has(matches[0].id)).map(([id])=>id));
+};
 const compare=(event)=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
   const input=event.requestInfo().body;
@@ -150,18 +176,7 @@ const compare=(event)=>{
     if(!tx.findRecordsByFilter("paideuo_programs",
       "id = {:programId} && owner = {:owner}","id",0,0,params).length)
       throw new NotFoundError("Program not found.");
-    const records=read(tx,"paideuo_v2_execution_results",params);
-    const publications=new Map(read(tx,"paideuo_v2_published_executions",params).map(r=>[r.id,r]));
-    const reservations=new Map(read(tx,"paideuo_v2_execution_reservations",params).map(r=>[r.id,r]));
-    const byAttempt=group(records,r=>identity(r.getString("execution"),r.getString("attempt_id")));
-    const byOperation=group(records,r=>r.getString("operation_id"));
-    const verified=new Map();
-    for(const row of records){
-      if(byAttempt.get(identity(row.getString("execution"),row.getString("attempt_id"))).length!==1||
-         byOperation.get(row.getString("operation_id")).length!==1)continue;
-      const evidence=verifyStored(row,programId,publications,reservations);
-      if(evidence)verified.set(row.id,evidence);
-    }
+    const {records,byAttempt,byOperation,verified}=receiptInventory(tx,programId,owner);
     const represented=new Set();
     const results=input.entries.map(item=>{
       const candidates=byAttempt.get(identity(item.executionId,item.attemptId))||[];
@@ -204,4 +219,5 @@ const compare=(event)=>{
   });
   return event.json(200,data);
 };
-module.exports={compare};
+module.exports={compare,verifiedQueueAttemptIds};
+
