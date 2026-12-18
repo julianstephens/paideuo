@@ -350,6 +350,23 @@ was empty, create two distinct empty directories; this still verifies
 that the database contains no unresolved declared file references. If any
 attachments are referenced, obtain their actual copies instead.
 
+PocketBase databases commonly retain WAL mode even after shutdown. An
+earlier read-only scan can also create SQLite sidecars. If the rehearsal
+rejects a stopped backup because of sidecars, create *new*, standalone
+copies with SQLite's backup command and change the journal mode on those
+copies only (never delete a WAL file or change the source database):
+
+```sh
+sqlite3 data/data.db ".backup 'data/source-standalone.db'"
+sqlite3 data/source-standalone.db "PRAGMA journal_mode=DELETE;"
+sqlite3 data/candidate.db ".backup 'data/candidate-standalone.db'"
+sqlite3 data/candidate-standalone.db "PRAGMA journal_mode=DELETE;"
+```
+
+Use previously nonexistent destination files, substitute those new paths
+in the command below, and keep the same shadow and ledger. The rehearsal
+re-verifies their exact logical evidence against the ledger.
+
 Run from repository root with the same PocketBase binary as CI/production:
 
 ```sh
