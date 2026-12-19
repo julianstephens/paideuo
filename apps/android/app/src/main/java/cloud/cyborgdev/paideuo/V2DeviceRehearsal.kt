@@ -9,7 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
+import retrofit2.HttpException
 import kotlinx.coroutines.launch
 
 // Exact local development origins only. No hosted backend, even in debug builds.
@@ -112,21 +115,74 @@ internal class V2DeviceRehearsal(
     }
 }
 
+// Only protocol-owned, constant server messages may be displayed. Never surface
+// arbitrary response bodies, exception messages, URLs, tokens or journal IDs.
+private val safeRehearsalServerMessages = setOf(
+    "Invalid V2 device declaration.",
+    "Invalid device queue observation.",
+    "Invalid V2 receipt parity request (100 attempts / 1000 reports maximum).",
+    "Invalid local journal entry.",
+    "Invalid local queue report.",
+    "Duplicate local attempt or operation identity.",
+    "Duplicate local report identity.",
+    "Program not found.",
+    "V2 publication is required before declaring devices.",
+    "No published V2 execution identity inventory.",
+    "V1 schedule blocks V2 device declarations.",
+    "V1 schedule blocks V2 device sync observations.",
+    "Migration observation requires a reviewed, unchanged candidate.",
+    "Device operation ID reused with different identity.",
+    "Device key already declared with a different operation.",
+    "Device operation ID reused with different evidence.",
+    "Device observed an outdated publication inventory.",
+    "Previous device report requires reconciliation.",
+    "Previous device report fingerprint requires reconciliation.",
+    "Stored device observation requires reconciliation.",
+)
+
+internal fun v2RehearsalFailure(action: V2RehearsalAction, error: Exception): String {
+    val operation = when (action) {
+        V2RehearsalAction.INSPECT_LOCAL -> "Inspect local journal"
+        V2RehearsalAction.DECLARE -> "Declare this installation"
+        V2RehearsalAction.PREPARE -> "Save queue observation"
+        V2RehearsalAction.SUBMIT_OR_REPLAY -> "Send or replay saved observation"
+        V2RehearsalAction.INSPECT_SERVER -> "Inspect server reconciliation"
+    }
+    val reason = when (error) {
+        is HttpException -> {
+            val detail = error.paideuoMessage()?.takeIf { it in safeRehearsalServerMessages }
+            "HTTP ${error.code()}" + (detail?.let { ": $it" } ?: when (error.code()) {
+                400 -> ": Request rejected."
+                401, 403 -> ": Authentication or authorization failed."
+                404 -> ": Route or program not found."
+                409 -> ": Reconciliation conflict."
+                else -> ": Server request failed."
+            })
+        }
+        is SerializationException -> "Response or journal payload could not be decoded."
+        is IOException -> "Network or local I/O failed."
+        is IllegalArgumentException, is IllegalStateException ->
+            "Protocol or local journal validation failed."
+        else -> "Unexpected rehearsal failure."
+    }
+    return "$operation failed. $reason Inspect the local journal before retrying."
+}
+
 @Composable
 internal fun V2DeviceRehearsalPanel(run: suspend (V2RehearsalAction) -> V2RehearsalStatus) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<V2RehearsalStatus?>(null) }
     fun start(action: V2RehearsalAction) {
         if (busy) return
         busy = true
-        error = false
+        error = null
         status = null
         scope.launch {
             try { status = run(action) }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = true }
+            catch (e: Exception) { error = v2RehearsalFailure(action, e) }
             finally { busy = false }
         }
     }
@@ -149,8 +205,7 @@ internal fun V2DeviceRehearsalPanel(run: suspend (V2RehearsalAction) -> V2Rehear
             Text("Inspect server reconciliation")
         }
         if (busy) Text("Working…")
-        if (error) Text("Action failed. Inspect the local journal before retrying.",
-            color = MaterialTheme.colorScheme.error)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         status?.let { s ->
             Text("Installation key present: ${s.currentDevicePresent}")
             Text("Local observations: ${s.localReportCount}; historical keys: ${s.historicalReportCount}")
