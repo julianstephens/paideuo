@@ -116,6 +116,57 @@ class V2DeviceReportTransportTest {
     }
 
     @Test
+    fun explicitPrepareAndSavedReplayNeverCreatesAnotherObservation() = runBlocking {
+        withDatabase { journal ->
+            MockWebServer().use { server ->
+                server.start()
+                var operations = 0
+                val transport = V2DeviceReportTransport(
+                    createPaideuoApi(server.url("/").toString()), journal,
+                ) { "operation-${++operations}" }
+                assertTrue(runCatching {
+                    transport.submitSaved(account,programId,"device-1","token")
+                }.isFailure)
+                assertEquals(0,server.requestCount)
+                server.enqueue(preflight())
+                val prepared = transport.prepare(account,programId,"device-1","token")
+                assertEquals(1,prepared.sequence)
+                assertEquals(prepared,journal.savedObservation(account,programId,"device-1"))
+                assertEquals("GET",server.takeRequest(5,TimeUnit.SECONDS)?.method)
+                server.enqueue(MockResponse().setResponseCode(503))
+                assertTrue(runCatching {
+                    transport.submitSaved(account,programId,"device-1","token")
+                }.isFailure)
+                val first = server.takeRequest(5,TimeUnit.SECONDS)!!
+                assertEquals("POST",first.method)
+                val body = first.body.readUtf8()
+                assertEquals(prepared,journal.savedObservation(account,programId,"device-1"))
+                repeat(2) {
+                    server.enqueue(receipt("operation-1",1))
+                    val response = transport.submitSaved(account,programId,"device-1","token")
+                    assertEquals("server-receipt-1",response.receiptId)
+                    val post = server.takeRequest(5,TimeUnit.SECONDS)!!
+                    assertEquals("POST",post.method)
+                    assertEquals(body,post.body.readUtf8())
+                }
+                assertEquals(1,operations)
+                server.enqueue(preflight())
+                assertEquals(2,transport.prepare(account,programId,"device-1","token").sequence)
+                assertEquals(5,server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun rehearsalIsDebugAndExactLoopbackOnly() {
+        assertTrue(isV2DeviceRehearsalAllowed(true,"http://127.0.0.1:8090"))
+        assertTrue(isV2DeviceRehearsalAllowed(true,"http://10.0.2.2:8090"))
+        assertFalse(isV2DeviceRehearsalAllowed(false,"http://127.0.0.1:8090"))
+        assertFalse(isV2DeviceRehearsalAllowed(true,"https://paideuo.cyborgdev.cloud"))
+        assertFalse(isV2DeviceRehearsalAllowed(true,"http://127.0.0.1:8091"))
+    }
+
+    @Test
     fun mismatchedServerReceiptDoesNotAdvanceLocalReport() = runBlocking {
         withDatabase { journal ->
             MockWebServer().use { server ->
