@@ -34,6 +34,15 @@ cd apps/android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+For native Windows PowerShell, the equivalent build/install commands are:
+
+```powershell
+adb reverse tcp:8090 tcp:8090
+Set-Location apps/android
+.\gradlew.bat :app:assembleDebug "-PpaideuoDebugOrigin=http://127.0.0.1:8090"
+adb install -r ".\app\build\outputs\apk\debug\app-debug.apk"
+```
+
 An emulator can use `http://10.0.2.2:8090` instead. The rehearsal controls are absent in release builds and hosted-origin debug builds. The debug app has a separate application ID; do not uninstall or clear a device with outstanding evidence.
 
 Sign into the disposable candidate in Paideuo Dev. Open Settings → Published plans and select the migrated program.
@@ -47,3 +56,7 @@ Sign into the disposable candidate in Paideuo Dev. Open Settings → Published p
 7. Save again: sequence advances by exactly one and is unacknowledged. Send and inspect again. Check that both reports match their receipts. Record the exact counts, any observed failures, and reconciliation issue codes. The complete-device-enrollment blocker must remain visible.
 
 This tests real installation identity, durable observation persistence, interrupted transport, exact replay and read-only receipt comparison. It does not simulate a pending workout completion, verify all installations, prove a server-commit/client-ack interruption, or exercise the receipt-only drainer. Those are separate gates. Do not infer offline authority from an empty local queue. All execution/completion/cutover flags remain disabled. Stop the disposable server and remove the observation environment variables afterward; retain only the reviewed, non-sensitive evidence needed for the next gate.
+
+## Troubleshooting a failed declaration
+
+Rehearsal actions show the action name, HTTP status and an allowlisted protocol error when available, or a fixed local/network/validation failure category. Raw response bodies, exception text, credentials and journal identifiers are not displayed. If declaration returns HTTP 400, inspect the PocketBase request log and record the action and status. Older Android builds omitted required V2 request discriminators; rebuild the fixed debug APK with the same signing key and install it with `adb install -r`. Retry the same declaration, without clearing data, regenerating identity, editing the candidate or bypassing the migration guard. If a signature mismatch prevents an in-place update, stop and preserve the existing installation evidence before proceeding.
