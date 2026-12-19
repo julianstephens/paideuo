@@ -60,3 +60,5 @@ This tests real installation identity, durable observation persistence, interrup
 ## Troubleshooting a failed declaration
 
 Rehearsal actions show the action name, HTTP status and an allowlisted protocol error when available, or a fixed local/network/validation failure category. Raw response bodies, exception text, credentials and journal identifiers are not displayed. If declaration returns HTTP 400, inspect the PocketBase request log and record the action and status. Older Android builds omitted required V2 request discriminators; rebuild the fixed debug APK with the same signing key and install it with `adb install -r`. Retry the same declaration, without clearing data, regenerating identity, editing the candidate or bypassing the migration guard. If a signature mismatch prevents an in-place update, stop and preserve the existing installation evidence before proceeding.
+
+After the observation rehearsal succeeds, preserve its evidence and follow the separate [offline completion rehearsal (Windows)](pmv2-offline-completion-rehearsal.md). It uses isolated synthetic receipt storage and does not enable real V2 completion.
