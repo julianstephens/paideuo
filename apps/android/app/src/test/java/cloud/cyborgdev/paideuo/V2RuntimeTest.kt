@@ -1,0 +1,111 @@
+package cloud.cyborgdev.paideuo
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class V2RuntimeTest {
+    private val account = ExecutionAccount("https://example.test", "owner")
+    private val snapshot = apiJson.parseToJsonElement("""
+        {"title":"Strength","sessionType":"strength","description":"","notes":"",
+        "plannedDurationMin":20,"plannedIntensity":null,
+        "components":[{"key":"shared","name":"Pull up","instructions":"","durationMin":null,
+        "classification":"strength","targets":{"sets":1,"reps":"5"}}]}
+    """.trimIndent()) as JsonObject
+    private val published = V2PublishedExecution(2, "v2_published_execution", "published",
+        "program", "execution", "staging", "logical", "host", "2027-01-06", "UTC", 1,
+        "unverified", false, false, listOf(
+            V2PublishedMember("first", "member-first", "track", "rule", 1, 1, snapshot, 0, true),
+            V2PublishedMember("second", "member-second", "track", "rule", 2, 1, snapshot, 1, true),
+        ))
+    private val binding = V2RuntimeBinding(published, V2PublicationSeal("execution", "a".repeat(64)))
+
+    @Test fun canonicalizesObjectsAndNumericActuals() {
+        val raw = apiJson.parseToJsonElement("""{"z":[5.0,1e-7,0.000001,-0.0],"a":{"b":2.50,"a":"x"}}""")
+        assertEquals("""{"a":{"a":"x","b":2.5},"z":[5,1e-7,0.000001,0]}""", canonicalV2Result(raw))
+    }
+
+    @Test fun realSetRecordingSurvivesRestartAndRetriesOriginalV2HttpPayload() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "runtime-${UUID.randomUUID()}"
+        fun open() = Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build()
+        var now = 1_800_000_000_000L
+        val clock = ExecutionClock { ExecutionTime(now, now, 1) }
+        var db = open()
+        try {
+            var repository = ExecutionRepository(db, clock)
+            val draft = repository.openV2(account, binding)
+            assertEquals(listOf("v2-component:0","v2-component:1"), draft.prescription.components.map { it.key })
+            assertEquals(draft.id, repository.openV2(account, binding).id)
+            repository.transition(account, draft.id, ExecutionState.active, selectForExecution = true)
+            now += 1000
+            repository.recordSet(account, draft.id, 0, 0, StrengthSet(15.0, "lb", "5", 7.0))
+            now += 1000
+            repository.recordSet(account, draft.id, 1, 0, StrengthSet(20.0, "lb", "4", 8.0))
+            now += 1000
+            repository.beginReview(account, draft.id)
+            val reviewing = checkNotNull(repository.read(account, draft.id))
+            repository.saveV2Review(account, draft.id, WorkoutReviewEdits(reviewing.progress.components,
+                "Recorded two real sets", emptyMap(), sessionRpe = 8.0))
+            val staged = db.v2Offline().attempts(account.origin, account.ownerId, published.programId).single()
+            val attempt = apiJson.decodeFromString<V2CompletionAttempt>(staged.payloadJson)
+            assertEquals("pending", staged.state)
+            assertEquals(listOf("member-first","member-second"), attempt.componentResults.map { it.componentKey })
+            attempt.componentResults.forEachIndexed { i, evidence ->
+                val member = checkNotNull(evidence.result)
+                val component = (member["components"] as JsonArray).single() as JsonObject
+                assertEquals("shared", component.string("componentKey"))
+                val actual = component["actual"] as JsonObject
+                val set = (actual["strengthSets"] as JsonArray).single() as JsonObject
+                assertEquals(if (i == 0) "5" else "4", set.string("reps"))
+                assertEquals(evidence.resultHash, v2ResultDigest(member))
+            }
+            db.close()
+            db = open()
+            repository = ExecutionRepository(db, clock)
+            assertEquals(staged, repository.stageV2(account, draft.id))
+            MockWebServer().use { server ->
+                server.start()
+                val sync = V2RuntimeSync(createPaideuoApi(server.url("/").toString()), repository)
+                fun ack(status: String, receipt: String?) = V2CompletionAck(2,"v2_completion_ack",
+                    attempt.programId,attempt.executionId,attempt.executionRevision,attempt.attemptId,
+                    attempt.operationId,attempt.snapshotHash,status,receipt,
+                    attempt.componentResults.map { V2ConfirmedComponent(it.componentKey,it.resultHash) })
+                fun response(value: V2CompletionAck) = MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type","application/json").setBody(apiJson.encodeToString(value))
+                server.enqueue(response(ack("accepted",null)))
+                assertTrue(runCatching { sync.submit(account,draft.id,"token") }.isFailure)
+                val first = checkNotNull(server.takeRequest(5,TimeUnit.SECONDS))
+                assertEquals("/api/paideuo/programs/program/v2/executions/execution/completion",first.path)
+                assertEquals("POST",first.method)
+                assertEquals(apiJson.parseToJsonElement(staged.payloadJson),apiJson.parseToJsonElement(first.body.readUtf8()))
+                assertEquals(staged, repository.stageV2(account,draft.id))
+                assertEquals(ExecutionState.finished, repository.read(account,draft.id)?.state)
+                server.enqueue(response(ack("replayed","receipt")))
+                sync.submit(account,draft.id,"token")
+                val second=checkNotNull(server.takeRequest(5,TimeUnit.SECONDS))
+                assertEquals(apiJson.parseToJsonElement(staged.payloadJson),apiJson.parseToJsonElement(second.body.readUtf8()))
+                assertEquals(ExecutionState.synced,repository.read(account,draft.id)?.state)
+                assertEquals("receipt",db.v2Offline().attempts(account.origin,account.ownerId,published.programId).single().receiptId)
+                assertEquals(2,server.requestCount)
+            }
+            Unit
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+}

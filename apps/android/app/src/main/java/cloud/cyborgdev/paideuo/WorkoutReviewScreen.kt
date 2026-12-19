@@ -105,7 +105,7 @@ internal fun WorkoutReviewScreen(
                     planner.syncWorkout(execution)
                 }
             }
-            WorkoutSecondaryButton("Edit workout results", enabled = !busy) { planner.beginReview(execution) }
+            if (!execution.isV2Runtime) WorkoutSecondaryButton("Edit workout results", enabled = !busy) { planner.beginReview(execution) }
         }
         if (confirmReplace) {
             AlertDialog(
@@ -527,3 +527,4 @@ internal fun ReviewSample(sample: PendingMeasurement, editing: Boolean, busy: Bo
 }
 
 private fun JsonObject.field(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull
+

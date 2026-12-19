@@ -50,16 +50,18 @@ const submitTo=(event,rehearsal)=>{
       if(snapshot.executionEnabled!==false||snapshot.completionEnabled!==false||
         snapshot.offlineSyncAuthority!=="unverified"||!harness.fixtureValid(input,snapshot))
         throw new ApiError(409,"Invalid completion rehearsal evidence.");
-    }else if(snapshot.executionEnabled!==true||
-       snapshot.completionEnabled!==true||
-       snapshot.offlineSyncAuthority!=="verified")
-      throw new ApiError(409,"V2 completion is disabled pending offline sync cutover.");
+    }else {
+      const runtime=require(__hooks+"/program-model-v2-runtime.cjs");
+      if(!runtime.access(tx,programId,owner).enabled)
+        throw new ApiError(409,"V2 completion is disabled pending runtime activation.");
+      if(!runtime.validateRuntimeEvidence(input,snapshot))
+        throw new ApiError(409,"Invalid V2 workout result evidence.");
+    }
     try{
       verifiedEvidence(input,snapshot,publication.getString("snapshot_hash"),
         value=>$security.sha256(value));
-    }catch(error){
-      if(harness)throw new ApiError(409,"Completion rehearsal evidence does not match publication.");
-      throw error;
+    }catch{
+      throw new ApiError(409,harness?"Completion rehearsal evidence does not match publication.":"Workout evidence does not match publication.");
     }
     const inputHash=checksum(input);
     const existing=read(tx,table,
@@ -74,15 +76,15 @@ const submitTo=(event,rehearsal)=>{
       const original=JSON.parse(sameOperation.getString("acknowledgement")||"null");
       result={...original,status:"replayed"};
       const decision=validateAck(input,result,snapshot);
-      if(harness&&(decision.decision!=="safe_to_mark_synced"||decision.receiptId!==sameOperation.id))
-        throw new ApiError(409,"Stored rehearsal receipt requires reconciliation.");
+      if(decision.decision!=="safe_to_mark_synced"||decision.receiptId!==sameOperation.id)
+        throw new ApiError(409,"Stored completion receipt requires reconciliation.");
       replayed=true;return;
     }
     if(existing.some(r=>r.getString("execution")===executionId&&
       r.getString("attempt_id")===input.attemptId))
       throw new ApiError(409,"Attempt ID is already associated with different evidence.");
-    if(harness&&existing.some(r=>r.getString("execution")===executionId))
-      throw new ApiError(409,"Execution already has a rehearsal receipt.");
+    if(existing.some(r=>r.getString("execution")===executionId))
+      throw new ApiError(409,"Execution already has a completion receipt.");
     const record=new Record(tx.findCollectionByNameOrId(table),{
         owner,program:programId,execution:executionId,
         publication:publication.id,
@@ -107,3 +109,4 @@ const submitTo=(event,rehearsal)=>{
 const submit=event=>submitTo(event,false);
 const submitRehearsal=event=>submitTo(event,true);
 module.exports={submit,submitRehearsal,verifiedEvidence,acknowledgement};
+

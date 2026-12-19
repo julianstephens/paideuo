@@ -13,8 +13,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * V2-only durable attempt journal. Never join these records to V1
- * WorkoutExecution.sessionId or submit them through V1 WorkoutSync.
+ * V2-only durable attempt journal. Runtime drafts use explicitly prefixed
+ * local WorkoutExecution identities; never submit them through V1 WorkoutSync.
  *
  * Acknowledged evidence remains on device for audit; nothing deletes it.
  */
@@ -57,13 +57,13 @@ interface V2OfflineDao {
     @Query("SELECT * FROM V2OfflineQueueReport WHERE origin = :origin AND ownerId = :owner ORDER BY programId, deviceKey, sequence")
     suspend fun accountReports(origin: String, owner: String): List<V2OfflineQueueReport>
 
-    @Query("SELECT * FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner ORDER BY id")
+    @Query("SELECT * FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner AND sessionId NOT LIKE 'v2-runtime:%' ORDER BY id")
     suspend fun accountLegacyWorkouts(origin: String, owner: String): List<WorkoutExecution>
 
     @Query("""
         SELECT COUNT(*) FROM PendingMeasurement JOIN WorkoutExecution
         ON WorkoutExecution.id = PendingMeasurement.executionId
-        WHERE origin = :origin AND ownerId = :owner AND PendingMeasurement.pending = 1
+        WHERE origin = :origin AND ownerId = :owner AND WorkoutExecution.sessionId NOT LIKE 'v2-runtime:%' AND PendingMeasurement.pending = 1
     """)
     suspend fun pendingLegacyMeasurements(origin: String, owner: String): Int
 
@@ -143,9 +143,8 @@ val SCHEDULE_MIGRATION_8_9 = object : Migration(8, 9) {
 }
 
 /**
- * Local storage and deterministic snapshot construction only.
- * No Retrofit POST, worker or executable V2 workout entry point in this repository.
- * The debug rehearsal uses a separate origin namespace.
+ * Local storage and deterministic snapshot construction. The ordinary runtime
+ * and isolated debug rehearsal use separate namespaces and transports.
  */
 class V2OfflineRepository(private val database: ScheduleDatabase) {
     private val dao = database.v2Offline()
@@ -280,5 +279,6 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
         dao.update(saved.copy(receiptId = receipt.receiptId))
     }
 }
+
 
 

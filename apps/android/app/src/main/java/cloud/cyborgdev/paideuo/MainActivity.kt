@@ -264,6 +264,10 @@ private fun Train(
                         loadIndex = { planner.publishedPrograms(ownerId) },
                         loadPlan = { planner.publishedPlan(ownerId, it) },
                         onBack = { nav.popBackStack() },
+                        startWorkout = { programId, executionId ->
+                            val workout = planner.startV2(ownerId, programId, executionId)
+                            nav.openTrainWorkout(workout.scheduledDate, workout.sessionId, resume = true)
+                        },
                         rehearse = if (planner.deviceRehearsalAvailable) {
                             { programId, action -> planner.deviceRehearsal(ownerId, programId, action) }
                         } else null,
@@ -585,9 +589,9 @@ private fun Workout(
             messages = messages,
             error = action?.error,
             recordedProgress = recordedProgress,
-            onImportHeartRate = onImportHeartRate.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
-            onHeartRateSync = onHeartRateSync.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
-            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { workout?.status == "completed" || execution?.state == ExecutionState.synced },
+            onImportHeartRate = onImportHeartRate.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateSync = onHeartRateSync.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
         )
         return
     }
@@ -624,4 +628,5 @@ internal fun CachedWorkout.prescriptionOrNull() = prescriptionJson?.let {
     runCatching { apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(it) }
         .getOrNull()
 }
+
 

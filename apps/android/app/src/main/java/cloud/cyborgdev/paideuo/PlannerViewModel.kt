@@ -190,8 +190,35 @@ internal class PlannerViewModel(
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val envelope = api.v2PublishedExecutions(auth.token, programId)
         val attempts = checkNotNull(publishedDatabase).v2Offline().attempts(origin, ownerId, programId)
+        val access = try {
+            api.v2RuntimeAccess(auth.token, programId).also {
+                require(it.programId == programId && it.completedExecutionIds.distinct().size == it.completedExecutionIds.size)
+                require(it.completedExecutionIds.all { id -> envelope.items.any { item -> item.executionId == id } })
+            }
+        } catch (error: HttpException) {
+            if (error.code() != 404) throw error
+            null // Server predates runtime activation.
+        }
         check(active == auth)
-        return inspectV2PublishedPlan(programId, envelope, attempts)
+        return inspectV2PublishedPlan(programId, envelope, attempts).copy(runtime = access)
+    }
+
+    suspend fun startV2(ownerId: String, programId: String, executionId: String): WorkoutExecution {
+        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
+        val account = ExecutionAccount(origin, ownerId)
+        val access = api.v2RuntimeAccess(auth.token, programId)
+        check(access.programId == programId && access.enabled && executionId !in access.completedExecutionIds) {
+            "This V2 workout is not available to start."
+        }
+        val envelope = api.v2PublishedExecutions(auth.token, programId)
+        inspectV2PublishedPlan(programId, envelope, emptyList())
+        val published = envelope.items.single { it.executionId == executionId }
+        val seal = envelope.seals.single { it.executionId == executionId }
+        check(active == auth)
+        val execution = executions.openV2(account, V2RuntimeBinding(published, seal))
+        return if (execution.state == ExecutionState.ready)
+            executions.transition(account, execution.id, ExecutionState.active, selectForExecution = true)
+        else execution
     }
 
     fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
@@ -321,7 +348,8 @@ internal class PlannerViewModel(
 
     internal fun saveReview(execution: WorkoutExecution, edits: WorkoutReviewEdits) =
         executeWorkoutAction(execution.sessionId) { account ->
-            executions.saveReview(account, execution.id, edits)
+            if (execution.isV2Runtime) executions.saveV2Review(account, execution.id, edits)
+            else executions.saveReview(account, execution.id, edits)
             syncSavedWorkout(account, execution.id)
         }
 
@@ -330,6 +358,20 @@ internal class PlannerViewModel(
 
     private suspend fun syncSavedWorkout(account: ExecutionAccount, id: String) {
         val auth = checkNotNull(active)
+        val execution = checkNotNull(executions.read(account, id))
+        if (execution.isV2Runtime) {
+            try {
+                V2RuntimeSync(api, executions).submit(account, id, auth.token)
+            } catch (_: IOException) {
+                error("Offline. Your V2 workout is saved on this device. Retry sync when connected.")
+            } catch (_: SerializationException) {
+                error("Could not read the receipt. Your V2 workout is saved. Retry sync.")
+            } catch (failure: HttpException) {
+                if (failure.isExpiredSession()) throw failure
+                error("V2 completion was not accepted. Your original workout is saved. Retry sync or review the server.")
+            }
+            return
+        }
         val date = workoutSync.submit(account, id, auth.token) ?: return
         if (mutableSchedule.value.date == date) {
             load(date)
@@ -463,4 +505,5 @@ internal class PlannerViewModel(
 }
 
 private const val draftError = "Could not save the set draft. Try again."
+
 

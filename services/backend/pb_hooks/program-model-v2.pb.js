@@ -281,3 +281,12 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-receipt-parity.cjs").compareRehearsal(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+
+// Explicitly activated V2-only programs; does not change sealed snapshots.
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/runtime",
+  (event) => require(__hooks+"/program-model-v2-runtime.cjs").get(event),
+  $apis.requireAuth("paideuo_users"),
+);

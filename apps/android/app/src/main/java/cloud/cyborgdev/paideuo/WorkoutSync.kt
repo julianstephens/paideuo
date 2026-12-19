@@ -41,6 +41,7 @@ internal fun HttpException.isExpiredSession() = code() == 401 || code() == 403
 internal class WorkoutSync(private val api: PaideuoApi, private val executions: ExecutionRepository) {
     suspend fun submit(account: ExecutionAccount, id: String, token: String): LocalDate? {
         val execution = checkNotNull(executions.read(account, id))
+        check(!execution.isV2Runtime) { "V2 workouts cannot use V1 synchronization." }
         if ((execution.state != ExecutionState.finished && !execution.needsStrengthSetSync) ||
             execution.progress.conflictRevision != null
         ) return null
@@ -115,3 +116,4 @@ internal class WorkoutSync(private val api: PaideuoApi, private val executions: 
     private fun components(prescription: JsonObject) =
         (prescription["components"] as? JsonArray).orEmpty()
 }
+

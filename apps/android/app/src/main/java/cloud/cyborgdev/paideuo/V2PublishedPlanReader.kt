@@ -37,6 +37,7 @@ data class V2PublishedProgramIndex(
 internal data class V2PublishedReview(
     val items: List<V2PublishedExecution>,
     val conflictingAttemptCount: Int,
+    val runtime: V2RuntimeAccess? = null,
 )
 
 internal fun inspectV2PublishedPlan(
@@ -94,3 +95,4 @@ internal fun V2PublishedMember.reviewRecoveryAssignment(): String? =
         "one_off" -> "One-off recovery assignment"
         else -> null
     }
+

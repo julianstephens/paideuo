@@ -3,8 +3,8 @@ package cloud.cyborgdev.paideuo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-// Future-only V2 execution contract. Not wired to the V1 Room cache,
-// WorkoutSync, calendar API, or Health Connect.
+// Immutable V2 publication contract. Runtime authorization is separate;
+// V2 workouts do not use V1 WorkoutSync, calendar API, or Health Connect.
 @Serializable
 data class V2PublishedExecution(
     val schemaVersion: Int,
@@ -83,3 +83,4 @@ internal fun reconcileV2Published(
     ) return V2ReconciliationDecision.PRESERVE_LOCAL
     return V2ReconciliationDecision.OBSERVE_ONLY
 }
+

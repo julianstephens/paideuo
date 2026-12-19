@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import domain from "../pb_hooks/program-model-v2-domain.cjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const hooks = join(root, "services/backend/pb_hooks");
@@ -731,6 +732,9 @@ test(
       assert.equal(stageProgram.status, 200, JSON.stringify(stageProgram.data));
       const stagingId = stageProgram.data.id;
       const stageEndpoint = "/api/paideuo/programs/" + stagingId + "/v2";
+      const runtimePrescription = {title:"Isolated V2 workout",sessionType:"strength",description:"",notes:"",
+        plannedDurationMin:30,plannedIntensity:null,components:[{key:"strength-a",name:"Pull up",
+          instructions:"",durationMin:null,classification:"strength",targets:{sets:2,reps:"5"}}]};
       const stageModel = {
         modelVersion: 2,
         programKey: stagingId,
@@ -756,7 +760,7 @@ test(
                 key: "session",
                 version: 1,
                 when: { date: "2027-01-06" },
-                snapshot: { title: "Isolated V2 workout" },
+                snapshot: runtimePrescription,
               },
             ],
           },
@@ -767,7 +771,7 @@ test(
             ruleKey: "session",
             ordinal: 1,
             prescriptionVersion: 1,
-            prescriptionSnapshot: { title: "Isolated V2 workout" },
+            prescriptionSnapshot: runtimePrescription,
           },
         ],
       };
@@ -1209,6 +1213,9 @@ test(
         undefined,ownerToken)).status,403);
       assert.equal((await http("POST",stageEndpoint+"/completion-rehearsal/executions/"+
         submission.executionId,submission,ownerToken)).status,403);
+      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
+        {programId:stagingId,enabled:false,completedExecutionIds:[]});
+      assert.equal((await http("GET",stageEndpoint+"/runtime",undefined,otherToken)).status,404);
       const blockedCompletion=await http("POST",completionUrl,submission,ownerToken);
       assert.equal(blockedCompletion.status,409,JSON.stringify(blockedCompletion.data));
       const repeatedCompletion=await http("POST",completionUrl,submission,ownerToken);
@@ -2058,6 +2065,58 @@ test(
       assert.equal(after.data.prescription_snapshot.title, "Completed historical session");
       assert.equal(after.data.scheduled_date, "2026-12-07");
 
+      // Activate only the V2-only fixture, without changing the sealed publication
+      // or using the synthetic rehearsal storage. Restart for process-scoped config.
+      await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
+      serverOutput="";
+      server=spawn("pocketbase",["serve","--http=127.0.0.1:"+port,"--dir="+dir,
+        "--migrationsDir="+migrations,"--hooksDir="+hooks],{
+        cwd:root,stdio:["ignore","pipe","pipe"],env:{...process.env,
+          PAIDEUO_PMV2_RUNTIME_PROGRAM:stagingId,PAIDEUO_PMV2_RUNTIME_OWNER:owner.data.id},
+      });
+      for(const stream of [server.stdout,server.stderr])stream.on("data",data=>{
+        serverOutput=(serverOutput+String(data)).slice(-15000);
+      });
+      ready=false;
+      for(let i=0;i<100;i++){
+        if(server.exitCode!==null)break;
+        try{if((await fetch(base+"/api/health")).ok){ready=true;break;}}catch{}
+        await sleep(150);
+      }
+      assert.ok(ready,"Runtime fixture did not start: "+serverOutput);
+      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
+        {programId:stagingId,enabled:true,completedExecutionIds:[]});
+      assert.equal((await http("GET",endpoint+"/runtime",undefined,ownerToken)).data.enabled,false);
+      const stop=Date.parse(submission.finishedAt),start=stop-submission.elapsedMs;
+      const actual={kind:"v2_workout_member_result",components:[{componentKey:"strength-a",status:"completed",
+        actual:{componentKey:"strength-a",sets:2,strengthSets:[
+          {setNumber:1,load:{value:15,unit:"lb"},reps:"5",rpe:7,recordedAt:start+1000},
+          {setNumber:2,load:{value:15,unit:"lb"},reps:"4",rpe:8,recordedAt:start+2000}]}}],
+        completion:{completedDate:"2027-01-06",notes:"Actual results",sessionRpe:8,aerobicMeasurements:[],
+          timing:{startedAt:start,stoppedAt:stop,activeDurationMs:submission.elapsedMs,sections:[
+            {startedAt:start,stoppedAt:stop,activeDurationMs:submission.elapsedMs,target:{kind:"component",key:"strength-a"}}]}}};
+      const digest=value=>createHash("sha256").update(domain.serialize(value)).digest("hex");
+      const attempt={...submission,operationId:"complete:"+submission.attemptId,componentResults:[
+        {...submission.componentResults[0],result:actual,resultHash:digest(actual)}]};
+      assert.equal((await http("POST",completionUrl,submission,ownerToken)).status,409,"Synthetic/invalid evidence rejected");
+      assert.equal((await http("POST",completionUrl,attempt,otherToken)).status,404);
+      assert.equal((await http("POST",completionUrl,{...attempt,snapshotHash:"0".repeat(64)},ownerToken)).status,409);
+      const accepted=await http("POST",completionUrl,attempt,ownerToken);
+      assert.equal(accepted.status,201,JSON.stringify(accepted.data));
+      assert.match(accepted.data.receiptId,/^[a-z0-9]{15}$/);
+      const runtimeReplay=await http("POST",completionUrl,attempt,ownerToken);
+      assert.equal(runtimeReplay.status,200,JSON.stringify(runtimeReplay.data));
+      assert.equal(runtimeReplay.data.receiptId,accepted.data.receiptId);
+      assert.equal(runtimeReplay.data.status,"replayed");
+      assert.equal((await http("POST",completionUrl,{...attempt,attemptId:"duplicate",operationId:"complete:duplicate"},ownerToken)).status,409);
+      assert.equal((await http("POST",completionUrl,{...attempt,componentResults:[
+        {...attempt.componentResults[0],result:{...actual,rehearsal:true},resultHash:digest({...actual,rehearsal:true})}]},ownerToken)).status,409);
+      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data.completedExecutionIds,[attempt.executionId]);
+      assert.deepEqual((await http("GET",stageEndpoint+"/published-executions",undefined,ownerToken)).data,publishedInventory.data);
+      const resultRow=await http("GET",resultsUrl+"/"+accepted.data.receiptId,undefined,ownerToken);
+      assert.equal(resultRow.status,200,JSON.stringify(resultRow.data));
+      assert.deepEqual(resultRow.data.evidence,attempt);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
@@ -2656,3 +2715,4 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
     }finally{db.close();}
   }finally{rmSync(home,{recursive:true,force:true});}
 });
+

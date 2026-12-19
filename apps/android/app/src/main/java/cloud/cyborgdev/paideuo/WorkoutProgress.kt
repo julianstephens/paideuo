@@ -118,6 +118,7 @@ data class WorkoutProgress(
     val strengthSetsSynced: Boolean = false,
     val completedDate: String? = null,
     val unavailableMeasurements: List<UnavailableOutcome>? = null,
+    val v2Runtime: V2RuntimeBinding? = null,
 ) {
     fun component(position: Int) = components[position] ?: ComponentProgress()
 }
@@ -154,3 +155,4 @@ internal fun TimerSection.componentPosition(components: List<PrescriptionCompone
 }
 
 internal const val MAX_WHOLE_ACTUAL = 9_007_199_254_740_991L
+
