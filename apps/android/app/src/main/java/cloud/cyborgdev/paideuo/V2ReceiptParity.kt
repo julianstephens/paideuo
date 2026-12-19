@@ -140,14 +140,15 @@ internal suspend fun V2OfflineDao.paritySnapshot(account: ExecutionAccount, prog
 /** All rows for one account/program read atomically; inspection never mutates. */
 internal class V2ReceiptParityReader(
     private val database: ScheduleDatabase,
-    private val api: PaideuoApi,
+    api: PaideuoApi,
+    private val compare: suspend (String, String, V2ReceiptParityRequest) -> V2ReceiptParityPreview = api::v2ReceiptParity,
 ) {
     suspend fun inspect(account: ExecutionAccount, programId: String, token: String): V2ReceiptParityPreview {
         require(programId.isNotBlank())
         val request = database.withTransaction {
             database.v2Offline().paritySnapshot(account,programId).request()
         }
-        return api.v2ReceiptParity(token,programId,request).also {
+        return compare(token,programId,request).also {
             verifyV2ReceiptParity(account,programId,request,it)
         }
     }
@@ -169,7 +170,8 @@ internal data class V2ReceiptDrainResult(
  */
 internal class V2ReceiptDrainer(
     private val database: ScheduleDatabase,
-    private val api: PaideuoApi,
+    api: PaideuoApi,
+    private val compare: suspend (String, String, V2ReceiptParityRequest) -> V2ReceiptParityPreview = api::v2ReceiptParity,
 ) {
     suspend fun reconcile(account: ExecutionAccount, programId: String, token: String): V2ReceiptDrainResult {
         require(programId.isNotBlank())
@@ -177,7 +179,7 @@ internal class V2ReceiptDrainer(
             database.v2Offline().paritySnapshot(account,programId)
         }
         val request = snapshot.request()
-        val preview = api.v2ReceiptParity(token,programId,request)
+        val preview = compare(token,programId,request)
         verifyV2ReceiptParity(account,programId,request,preview)
         return database.withTransaction {
             val dao = database.v2Offline()
