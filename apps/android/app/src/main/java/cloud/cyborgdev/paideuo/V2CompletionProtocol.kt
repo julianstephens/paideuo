@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Future V2 result protocol only. This intentionally has no Retrofit POST method
- * and no connection to WorkoutSync or Room's V1 sessionId execution queue.
+ * V2 result protocol. Only the isolated debug rehearsal has an Android POST
+ * transport; normal V2 execution and V1 WorkoutSync remain disconnected.
  */
 @Serializable
 data class V2CompletionAttempt(
