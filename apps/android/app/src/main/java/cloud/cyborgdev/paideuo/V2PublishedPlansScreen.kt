@@ -7,6 +7,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 
@@ -16,9 +18,10 @@ internal fun V2PublishedPlansScreen(
     loadIndex: suspend () -> V2PublishedProgramIndex,
     loadPlan: suspend (String) -> V2PublishedReview,
     onBack: () -> Unit,
+    rehearse: (suspend (String, V2RehearsalAction) -> V2RehearsalStatus)? = null,
 ) {
     var index by remember(ownerId) { mutableStateOf<V2PublishedProgramIndex?>(null) }
-    var selected by remember(ownerId) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(ownerId) { mutableStateOf<String?>(null) }
     var refresh by remember(ownerId) { mutableStateOf(0) }
     var indexError by remember(ownerId) { mutableStateOf(false) }
     var detail by remember(ownerId, selected, refresh) { mutableStateOf<V2PublishedReview?>(null) }
@@ -40,6 +43,11 @@ internal fun V2PublishedPlansScreen(
     }
     PaideuoScreen(header = { PaideuoHeader("Settings", onBack) }) {
         PaideuoTitle("Published plans", "V2", "Read only · workout execution is disabled")
+        if (rehearse != null) selected?.let { programId ->
+            key(ownerId, programId) {
+                V2DeviceRehearsalPanel { action -> rehearse(programId, action) }
+            }
+        }
         if (indexError) {
             Text("Published plans unavailable.", color = MaterialTheme.colorScheme.error)
             WorkoutSecondaryButton("Retry") { refresh++ }

@@ -206,20 +206,32 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
             .also { dao.update(it) }
     }
 
+    private fun checkedObservation(previous: V2OfflineQueueReport, deviceKey: String): V2DeviceQueueObservation {
+        val existing = apiJson.decodeFromString<V2DeviceQueueObservation>(previous.payloadJson)
+        verifyV2DeviceReport(existing)
+        require(existing.deviceKey == deviceKey && existing.sequence == previous.sequence &&
+            existing.operationId == previous.operationId && existing.publicationHash == previous.publicationHash &&
+            storedV2ReportJson(previous.payloadJson) ==
+                storedV2ReportJson(apiJson.encodeToString(existing))) {
+            "Saved queue report requires reconciliation."
+        }
+        return existing
+    }
+
+    suspend fun savedObservation(
+        account: ExecutionAccount, programId: String, deviceKey: String,
+    ): V2DeviceQueueObservation? = database.withTransaction {
+        dao.latestReport(account.origin, account.ownerId, programId, deviceKey)
+            ?.let { checkedObservation(it, deviceKey) }
+    }
+
     suspend fun prepareObservation(
         account: ExecutionAccount, programId: String, deviceKey: String,
         publicationHash: String, operationId: String,
     ): V2DeviceQueueObservation = database.withTransaction {
         val previous = dao.latestReport(account.origin, account.ownerId, programId, deviceKey)
         if (previous != null && previous.receiptId == null) {
-            val existing = apiJson.decodeFromString<V2DeviceQueueObservation>(previous.payloadJson)
-            verifyV2DeviceReport(existing)
-            require(existing.deviceKey == deviceKey && existing.sequence == previous.sequence &&
-                existing.operationId == previous.operationId && existing.publicationHash == previous.publicationHash &&
-                storedV2ReportJson(previous.payloadJson) ==
-                    storedV2ReportJson(apiJson.encodeToString(existing))) {
-                "Saved queue report requires reconciliation."
-            }
+            val existing = checkedObservation(previous, deviceKey)
             // Replay the originally persisted request, even after the
             // publication changes. The backend accepts only a previously
             // receipted exact stale request, never a new stale observation.

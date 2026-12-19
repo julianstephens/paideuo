@@ -59,6 +59,7 @@ internal class PlannerViewModel(
     journal: LogWriteJournal,
     private val isOffline: () -> Boolean = { false },
     private val publishedDatabase: ScheduleDatabase? = null,
+    private val rehearsalIdentity: V2InstallationIdentity? = null,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
@@ -150,6 +151,20 @@ internal class PlannerViewModel(
         onWorkoutAccountChanged(account)
         load(train.date)
         if (active == saved) mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
+    }
+
+    val deviceRehearsalAvailable: Boolean
+        get() = isV2DeviceRehearsalAllowed(BuildConfig.DEBUG, origin) &&
+            publishedDatabase != null && rehearsalIdentity != null
+
+    suspend fun deviceRehearsal(ownerId: String, programId: String, action: V2RehearsalAction): V2RehearsalStatus {
+        check(deviceRehearsalAvailable)
+        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
+        val result = V2DeviceRehearsal(api, checkNotNull(publishedDatabase),
+            checkNotNull(rehearsalIdentity)).run(
+                ExecutionAccount(origin, ownerId), programId, auth.token, action)
+        check(active == auth)
+        return result
     }
 
     suspend fun publishedPrograms(ownerId: String): V2PublishedProgramIndex {
