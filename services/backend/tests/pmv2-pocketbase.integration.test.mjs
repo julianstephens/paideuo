@@ -2553,7 +2553,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         const first=await http("POST",submit,attempt,token);
         assert.equal(first.status,201,JSON.stringify(first.data));
         assert.equal(first.data.status,"accepted");
-        assert.ok(first.data.receiptId);
+        assert.match(first.data.receiptId,/^[a-z0-9]{15}$/);
         const request={schemaVersion:2,kind:"v2_receipt_parity_request",entries:[{
           executionId:item.executionId,attemptId:attempt.attemptId,operationId:attempt.operationId,
           localState:"pending",localReceiptId:null,payload:attempt}],reports:[]};
@@ -2562,6 +2562,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(preview.data.results[0].status,"matched_pending");
         assert.equal(preview.data.results[0].serverReceiptId,first.data.receiptId);
         assert.equal(preview.data.serverReceiptCount,1);
+        assert.equal(preview.data.unverifiableServerReceiptCount,0);
         assert.equal(preview.data.executionEnabled,false);
         const normalPreview=await http("POST",program+"/receipt-parity/preview",request,token);
         assert.equal(normalPreview.status,200);
@@ -2571,6 +2572,12 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(replay.status,200,JSON.stringify(replay.data));
         assert.equal(replay.data.status,"replayed");
         assert.equal(replay.data.receiptId,first.data.receiptId);
+        const acknowledged=await http("POST",rehearsal+"/receipt-parity",{
+          ...request,entries:[{...request.entries[0],localState:"acknowledged",localReceiptId:first.data.receiptId}],
+        },token);
+        assert.equal(acknowledged.status,200,JSON.stringify(acknowledged.data));
+        assert.equal(acknowledged.data.results[0].status,"matched_acknowledged");
+        assert.equal(acknowledged.data.results[0].serverReceiptId,first.data.receiptId);
         for(const changed of [
           {...attempt,finishedAt:"2026-12-19T12:00:01Z"},
           {...attempt,executionId:"foreign"},
@@ -2582,6 +2589,9 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         const db=new DatabaseSync(join(observationDir,"data.db"),{readOnly:true});
         try{
           assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_rehearsal_results").get().n,1);
+          const row=db.prepare("SELECT id, acknowledgement FROM paideuo_v2_rehearsal_results").get();
+          assert.equal(row.id,first.data.receiptId);
+          assert.deepEqual(JSON.parse(row.acknowledgement),first.data);
           assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
         }finally{db.close();}
       }finally{

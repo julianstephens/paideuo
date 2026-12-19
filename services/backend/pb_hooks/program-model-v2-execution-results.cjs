@@ -90,11 +90,17 @@ const submitTo=(event,rehearsal)=>{
         request_hash:inputHash,snapshot_hash:input.snapshotHash,
         evidence:input,acknowledgement:{},execution_revision:input.executionRevision,
       });
-    // The generated record ID is stable before saving and is the durable receipt ID.
-    result=acknowledgement(input,record.id,"accepted");
-    validateAck(input,result,snapshot);
+    // PocketBase otherwise assigns the record ID during save, too late to build
+    // an acknowledgement that names the same durable row. Allocate it explicitly.
+    const receiptId=$security.randomStringWithAlphabet(15,"abcdefghijklmnopqrstuvwxyz0123456789");
+    record.set("id",receiptId);
+    result=acknowledgement(input,receiptId,"accepted");
+    const decision=validateAck(input,result,snapshot);
+    if(decision.decision!=="safe_to_mark_synced"||decision.receiptId!==receiptId)
+      throw Error("Completion receipt could not be verified.");
     record.set("acknowledgement",result);
     tx.save(record);
+    if(record.id!==receiptId)throw Error("Persisted completion receipt identity changed.");
   });
   return event.json(replayed?200:201,result);
 };
