@@ -261,3 +261,23 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-published-consumer.cjs").index(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+// Dedicated disposable rehearsal routes; normal completion never selects these.
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/completion-rehearsal/plan",
+  (event) => require(__hooks+"/program-model-v2-completion-rehearsal.cjs").plan(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/completion-rehearsal/executions/{executionId}",
+  (event) => require(__hooks+"/program-model-v2-execution-results.cjs").submitRehearsal(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/completion-rehearsal/receipt-parity",
+  (event) => require(__hooks+"/program-model-v2-receipt-parity.cjs").compareRehearsal(event),
+  $apis.requireAuth("paideuo_users"),
+);
