@@ -84,13 +84,26 @@ class V2CredentialStoreTest {
                     assertFalse(registered.credentialObserved)
                     val first = server.takeRequest(5, TimeUnit.SECONDS)!!
                     assertTrue(first.path!!.endsWith("/program-a/v2/devices/credentials/enroll"))
-                    assertFalse(first.body.readUtf8().contains(secret))
+                    val enrollmentBody = first.body.readUtf8()
+                    assertFalse(enrollmentBody.contains(secret))
+                    assertEquals(apiJson.parseToJsonElement("""
+                        {"schemaVersion":2,"kind":"v2_installation_credential_enrollment",
+                         "deviceKey":"$deviceKey","operationId":"credential:$deviceKey",
+                         "credentialHash":"${v2CredentialHash(secret)}"}
+                    """.trimIndent()), apiJson.parseToJsonElement(enrollmentBody))
                     assertEquals("token", first.getHeader("Authorization"))
                     val observed = transport.prove(account, "program-a", "token")
                     assertTrue(observed.credentialObserved)
                     assertFalse(observed.canExecute)
                     val second = server.takeRequest(5, TimeUnit.SECONDS)!!
                     assertTrue(second.path!!.endsWith("/program-a/v2/devices/credentials/prove"))
+                    assertEquals("POST", first.method)
+                    assertEquals("POST", second.method)
+                    assertEquals("token", second.getHeader("Authorization"))
+                    assertEquals(apiJson.parseToJsonElement("""
+                        {"schemaVersion":2,"kind":"v2_installation_credential_proof",
+                         "deviceKey":"$deviceKey","credential":"$secret"}
+                    """.trimIndent()), apiJson.parseToJsonElement(second.body.readUtf8()))
                     assertEquals(2, server.requestCount)
                 }
             } finally {
