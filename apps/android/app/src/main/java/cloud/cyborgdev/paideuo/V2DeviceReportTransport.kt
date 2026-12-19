@@ -20,7 +20,12 @@ internal class V2DeviceReportTransport(
         programId: String,
         deviceKey: String,
         token: String,
-    ): V2DeviceQueueReceipt {
+    ): V2DeviceQueueReceipt = submit(account, programId, token,
+        prepare(account, programId, deviceKey, token))
+
+    suspend fun prepare(
+        account: ExecutionAccount, programId: String, deviceKey: String, token: String,
+    ): V2DeviceQueueObservation {
         require(programId.isNotBlank() && deviceKey.isNotBlank())
         // Never infer authority from an HTTP success or an empty queue.
         val preflight = api.v2DeviceCutoverPreflight(token, programId)
@@ -28,10 +33,21 @@ internal class V2DeviceReportTransport(
         require(preflight.programId == programId) {
             "The device report preflight belongs to another program."
         }
-        val pending = journal.prepareObservation(
+        return journal.prepareObservation(
             account, programId, deviceKey, preflight.publicationHash,
             newOperationId(),
         )
+    }
+
+    suspend fun submitSaved(
+        account: ExecutionAccount, programId: String, deviceKey: String, token: String,
+    ): V2DeviceQueueReceipt = submit(account, programId, token,
+        checkNotNull(journal.savedObservation(account, programId, deviceKey)))
+
+    private suspend fun submit(
+        account: ExecutionAccount, programId: String, token: String,
+        pending: V2DeviceQueueObservation,
+    ): V2DeviceQueueReceipt {
         // The server either records this precise durable observation or
         // returns an error. Do not advance the sequence on a partial response.
         val receipt = api.submitV2DeviceQueueObservation(token, programId, pending)
