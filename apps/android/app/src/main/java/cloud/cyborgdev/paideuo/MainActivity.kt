@@ -266,6 +266,9 @@ private fun Train(
                         onBack = { nav.popBackStack() },
                         rehearse = if (planner.deviceRehearsalAvailable) {
                             { programId, action -> planner.deviceRehearsal(ownerId, programId, action) }
+                        } else null,
+                        rehearseCompletion = if (planner.deviceRehearsalAvailable) {
+                            { programId, action, draft -> planner.completionRehearsal(ownerId, programId, action, draft) }
                         } else null)
                 }
             }

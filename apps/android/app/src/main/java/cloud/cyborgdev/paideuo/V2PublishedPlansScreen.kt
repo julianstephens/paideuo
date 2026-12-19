@@ -19,6 +19,7 @@ internal fun V2PublishedPlansScreen(
     loadPlan: suspend (String) -> V2PublishedReview,
     onBack: () -> Unit,
     rehearse: (suspend (String, V2RehearsalAction) -> V2RehearsalStatus)? = null,
+    rehearseCompletion: (suspend (String, V2CompletionRehearsalAction, V2CompletionRehearsalDraft?) -> V2CompletionRehearsalStatus)? = null,
 ) {
     var index by remember(ownerId) { mutableStateOf<V2PublishedProgramIndex?>(null) }
     var selected by rememberSaveable(ownerId) { mutableStateOf<String?>(null) }
@@ -46,6 +47,11 @@ internal fun V2PublishedPlansScreen(
         if (rehearse != null) selected?.let { programId ->
             key(ownerId, programId) {
                 V2DeviceRehearsalPanel { action -> rehearse(programId, action) }
+            }
+        }
+        if (rehearseCompletion != null) selected?.let { programId ->
+            key(ownerId, programId, "completion-rehearsal") {
+                V2CompletionRehearsalPanel { action, draft -> rehearseCompletion(programId, action, draft) }
             }
         }
         if (indexError) {

@@ -167,6 +167,18 @@ internal class PlannerViewModel(
         return result
     }
 
+    suspend fun completionRehearsal(
+        ownerId: String, programId: String, action: V2CompletionRehearsalAction,
+        draft: V2CompletionRehearsalDraft?,
+    ): V2CompletionRehearsalStatus {
+        check(deviceRehearsalAvailable)
+        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
+        val result = V2CompletionRehearsal(api, checkNotNull(publishedDatabase)).run(
+            ExecutionAccount(origin, ownerId), programId, auth.token, action, draft)
+        check(active == auth)
+        return result
+    }
+
     suspend fun publishedPrograms(ownerId: String): V2PublishedProgramIndex {
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val result = api.v2PublishedPrograms(auth.token)

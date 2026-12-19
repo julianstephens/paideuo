@@ -142,9 +142,9 @@ const reportParity=(records,items)=>{
 };
 // Callers must first authorize the owner/program and use the same transaction
 // as the queue transition or diagnostics. A row identity alone is not a receipt.
-const receiptInventory=(db,programId,owner)=>{
+const receiptInventory=(db,programId,owner,table="paideuo_v2_execution_results")=>{
   const params={programId,owner};
-  const records=read(db,"paideuo_v2_execution_results",params);
+  const records=read(db,table,params);
   const publications=new Map(read(db,"paideuo_v2_published_executions",params).map(r=>[r.id,r]));
   const reservations=new Map(read(db,"paideuo_v2_execution_reservations",params).map(r=>[r.id,r]));
   const byAttempt=group(records,r=>identity(r.getString("execution"),r.getString("attempt_id")));
@@ -166,17 +166,20 @@ const verifiedQueueAttemptIds=(db,programId,owner)=>{
   return new Set([...byQueueId.entries()].filter(([,matches])=>
     matches.length===1&&!matches[0].getString("execution").includes(":")&&verified.has(matches[0].id)).map(([id])=>id));
 };
-const compare=(event)=>{
+const compareTo=(event,rehearsal)=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id;
   const input=event.requestInfo().body;
   validate(input);
+  if(rehearsal&&input.reports.length)throw new BadRequestError("Rehearsal accepts completion evidence only.");
   let data;
   event.app.runInTransaction(tx=>{
     const params={programId,owner};
     if(!tx.findRecordsByFilter("paideuo_programs",
       "id = {:programId} && owner = {:owner}","id",0,0,params).length)
       throw new NotFoundError("Program not found.");
-    const {records,byAttempt,byOperation,verified}=receiptInventory(tx,programId,owner);
+    const harness=rehearsal?require(__hooks+"/program-model-v2-completion-rehearsal.cjs"):null;
+    if(harness)harness.requireScope(event,tx,programId,owner);
+    const {records,byAttempt,byOperation,verified}=receiptInventory(tx,programId,owner,harness?.table);
     const represented=new Set();
     const results=input.entries.map(item=>{
       const candidates=byAttempt.get(identity(item.executionId,item.attemptId))||[];
@@ -209,7 +212,7 @@ const compare=(event)=>{
       return result;
     });
     data={schemaVersion:2,kind:"v2_receipt_parity_preview",programId,
-      ownerId:owner,results,...reportParity(read(tx,"paideuo_v2_device_sync_reports",params),input.reports),
+      ownerId:owner,results,...reportParity(harness?[]:read(tx,"paideuo_v2_device_sync_reports",params),input.reports),
       serverReceiptCount:records.length,
       unverifiableServerReceiptCount:records.length-verified.size,
       serverReceiptsNotRepresentedCount:records.filter(r=>!represented.has(r.id)).length,
@@ -219,5 +222,7 @@ const compare=(event)=>{
   });
   return event.json(200,data);
 };
-module.exports={compare,verifiedQueueAttemptIds};
+const compare=event=>compareTo(event,false);
+const compareRehearsal=event=>compareTo(event,true);
+module.exports={compare,compareRehearsal,verifiedQueueAttemptIds};
 

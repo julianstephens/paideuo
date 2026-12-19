@@ -1205,6 +1205,10 @@ test(
           resultHash:"a".repeat(64),result:{sets:[]},
         }],
       };
+      assert.equal((await http("GET",stageEndpoint+"/completion-rehearsal/plan",
+        undefined,ownerToken)).status,403);
+      assert.equal((await http("POST",stageEndpoint+"/completion-rehearsal/executions/"+
+        submission.executionId,submission,ownerToken)).status,403);
       const blockedCompletion=await http("POST",completionUrl,submission,ownerToken);
       assert.equal(blockedCompletion.status,409,JSON.stringify(blockedCompletion.data));
       const repeatedCompletion=await http("POST",completionUrl,submission,ownerToken);
@@ -2475,6 +2479,8 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       const observationDir=join(home,"observation"),observationMigrations=join(home,"observation-migrations");
       mkdirSync(observationDir);mkdirSync(observationMigrations);
       cpSync(historyDir,observationDir,{recursive:true});
+      copyFileSync(join(root,"scripts/pmv2-completion-rehearsal-migrations/1760000098_v2_rehearsal_results.js"),
+        join(observationMigrations,"1760000098_v2_rehearsal_results.js"));
       const observationHelper=join(hooks,"program-model-v2-migration-observation.cjs");
       writeFileSync(join(observationMigrations,"1999999999_observation_probe.js"),`migrate((app)=>{
         const programId="${id(2)}",owner="${id(1)}";
@@ -2489,6 +2495,112 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
           PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH:integrated.legacyHistoryHash},
       });
       assert.equal(observationProbe.status,0,observationProbe.stdout+"\\n"+observationProbe.stderr);
+      assert.deepEqual(readFileSync(historyPath),beforeAudit);
+      // Actual HTTP rehearsal on a separate, sealed candidate. No real result
+      // rows, publication edits or V1 mutations may be introduced.
+      const completionPort=await freePort();
+      const completionBase="http://127.0.0.1:"+completionPort;
+      let completionOutput="";
+      const completionServer=spawn("pocketbase",["serve","--http=127.0.0.1:"+completionPort,
+        "--dir="+observationDir,"--migrationsDir="+observationMigrations,"--hooksDir="+hooks,
+        "--automigrate=false"],{cwd:root,stdio:["ignore","pipe","pipe"],env:{...process.env,
+        PAIDEUO_PMV2_OBSERVATION_PUBLICATION_HASH:sealed.migrationPublicationHash,
+        PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH:integrated.legacyHistoryHash,
+        PAIDEUO_PMV2_COMPLETION_REHEARSAL_PROGRAM:id(2),
+        PAIDEUO_PMV2_COMPLETION_REHEARSAL_OWNER:id(1),
+      }});
+      for(const stream of [completionServer.stdout,completionServer.stderr])
+        stream.on("data",data=>{completionOutput=(completionOutput+String(data)).slice(-10000);});
+      try{
+        let ready=false;
+        for(let i=0;i<100;i++){
+          if(completionServer.exitCode!==null)break;
+          try{if((await fetch(completionBase+"/api/health")).ok){ready=true;break;}}catch{}
+          await sleep(150);
+        }
+        assert.ok(ready,"Completion rehearsal server failed: "+completionOutput);
+        const http=async(method,path,input,token)=>{
+          const response=await fetch(completionBase+path,{method,headers:{
+            ...(input===undefined?{}:{"Content-Type":"application/json"}),
+            ...(token?{Authorization:token}:{}),
+          },...(input===undefined?{}:{body:JSON.stringify(input)})});
+          return {status:response.status,data:await response.json()};
+        };
+        const auth=await http("POST","/api/collections/paideuo_users/auth-with-password",
+          {identity:"candidate@example.test",password:"PocketBase-test-password-2027!"});
+        assert.equal(auth.status,200,JSON.stringify(auth.data));
+        const token=auth.data.token,program="/api/paideuo/programs/"+id(2)+"/v2";
+        const rehearsal=program+"/completion-rehearsal";
+        const plan=await http("GET",rehearsal+"/plan",undefined,token);
+        assert.equal(plan.status,200,JSON.stringify(plan.data));
+        assert.equal(plan.data.executionEnabled,false);
+        assert.equal(plan.data.completionEnabled,false);
+        assert.equal(plan.data.offlineSyncAuthority,"unverified");
+        const item=plan.data.items[0],seal=plan.data.seals.find(s=>s.executionId===item.executionId);
+        const result={rehearsal:true};
+        const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:id(2),
+          executionId:item.executionId,logicalKey:item.logicalKey,executionRevision:item.revision,
+          attemptId:"rehearsal-fixture-1",operationId:"complete:rehearsal-fixture-1",
+          state:"finished",snapshotHash:seal.snapshotHash,finishedAt:"2026-12-19T12:00:00Z",elapsedMs:0,
+          componentResults:item.members.map(m=>({componentKey:m.componentKey,
+            contributionIdentity:m.contributionIdentity,result,
+            resultHash:createHash("sha256").update(JSON.stringify(result)).digest("hex")}))};
+        const submit=rehearsal+"/executions/"+item.executionId;
+        const ordinary=program+"/executions/"+item.executionId+"/completion";
+        assert.equal((await http("POST",ordinary,attempt,token)).status,409);
+        assert.equal((await http("GET",rehearsal+"/plan")).status,401);
+        assert.equal((await http("POST",submit,{...attempt,snapshotHash:"0".repeat(64)},token)).status,409);
+        const first=await http("POST",submit,attempt,token);
+        assert.equal(first.status,201,JSON.stringify(first.data));
+        assert.equal(first.data.status,"accepted");
+        assert.match(first.data.receiptId,/^[a-z0-9]{15}$/);
+        const request={schemaVersion:2,kind:"v2_receipt_parity_request",entries:[{
+          executionId:item.executionId,attemptId:attempt.attemptId,operationId:attempt.operationId,
+          localState:"pending",localReceiptId:null,payload:attempt}],reports:[]};
+        const preview=await http("POST",rehearsal+"/receipt-parity",request,token);
+        assert.equal(preview.status,200,JSON.stringify(preview.data));
+        assert.equal(preview.data.results[0].status,"matched_pending");
+        assert.equal(preview.data.results[0].serverReceiptId,first.data.receiptId);
+        assert.equal(preview.data.serverReceiptCount,1);
+        assert.equal(preview.data.unverifiableServerReceiptCount,0);
+        assert.equal(preview.data.executionEnabled,false);
+        const normalPreview=await http("POST",program+"/receipt-parity/preview",request,token);
+        assert.equal(normalPreview.status,200);
+        assert.equal(normalPreview.data.serverReceiptCount,0);
+        assert.equal(normalPreview.data.results[0].status,"missing_server_receipt");
+        const replay=await http("POST",submit,attempt,token);
+        assert.equal(replay.status,200,JSON.stringify(replay.data));
+        assert.equal(replay.data.status,"replayed");
+        assert.equal(replay.data.receiptId,first.data.receiptId);
+        const acknowledged=await http("POST",rehearsal+"/receipt-parity",{
+          ...request,entries:[{...request.entries[0],localState:"acknowledged",localReceiptId:first.data.receiptId}],
+        },token);
+        assert.equal(acknowledged.status,200,JSON.stringify(acknowledged.data));
+        assert.equal(acknowledged.data.results[0].status,"matched_acknowledged");
+        assert.equal(acknowledged.data.results[0].serverReceiptId,first.data.receiptId);
+        for(const changed of [
+          {...attempt,finishedAt:"2026-12-19T12:00:01Z"},
+          {...attempt,executionId:"foreign"},
+          {...attempt,componentResults:attempt.componentResults.map(c=>({...c,result:{rehearsal:false}}))},
+        ])assert.equal((await http("POST",submit,changed,token)).status,409);
+        assert.equal((await http("POST",ordinary,attempt,token)).status,409);
+        assert.equal((await http("GET",rehearsal+"/plan",undefined,token)).status,200,
+          "Rehearsal receipts must not invalidate the original migration seal");
+        const db=new DatabaseSync(join(observationDir,"data.db"),{readOnly:true});
+        try{
+          assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_rehearsal_results").get().n,1);
+          const row=db.prepare("SELECT id, acknowledgement FROM paideuo_v2_rehearsal_results").get();
+          assert.equal(row.id,first.data.receiptId);
+          assert.deepEqual(JSON.parse(row.acknowledgement),first.data);
+          assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
+        }finally{db.close();}
+      }finally{
+        if(completionServer.exitCode===null){
+          completionServer.kill("SIGTERM");
+          await Promise.race([new Promise(done=>completionServer.once("exit",done)),sleep(3000)]);
+          if(completionServer.exitCode===null)completionServer.kill("SIGKILL");
+        }
+      }
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
 
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedHistoryHash:"0".repeat(64)}),/history hash mismatch/);

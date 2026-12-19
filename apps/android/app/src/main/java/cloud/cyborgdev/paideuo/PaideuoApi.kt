@@ -30,6 +30,28 @@ data class AuthResponse(val token: String, val record: Account)
 data class Account(val id: String)
 
 interface PaideuoApi {
+    // Debug rehearsal only. Server independently scopes the isolated candidate.
+    @GET("api/paideuo/programs/{programId}/v2/completion-rehearsal/plan")
+    suspend fun v2CompletionRehearsalPlan(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2PublishedExecutionEnvelope
+
+    @POST("api/paideuo/programs/{programId}/v2/completion-rehearsal/executions/{executionId}")
+    suspend fun v2SubmitRehearsalCompletion(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Path("executionId") executionId: String,
+        @Body attempt: V2CompletionAttempt,
+    ): V2CompletionAck
+
+    @POST("api/paideuo/programs/{programId}/v2/completion-rehearsal/receipt-parity")
+    suspend fun v2RehearsalReceiptParity(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body request: V2ReceiptParityRequest,
+    ): V2ReceiptParityPreview
+
     @POST("api/paideuo/programs/{programId}/v2/receipt-parity/preview")
     suspend fun v2ReceiptParity(
         @Header("Authorization") token: String,

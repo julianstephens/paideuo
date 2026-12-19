@@ -144,7 +144,8 @@ val SCHEDULE_MIGRATION_8_9 = object : Migration(8, 9) {
 
 /**
  * Local storage and deterministic snapshot construction only.
- * No Retrofit POST, worker or executable V2 workout entry point.
+ * No Retrofit POST, worker or executable V2 workout entry point in this repository.
+ * The debug rehearsal uses a separate origin namespace.
  */
 class V2OfflineRepository(private val database: ScheduleDatabase) {
     private val dao = database.v2Offline()
