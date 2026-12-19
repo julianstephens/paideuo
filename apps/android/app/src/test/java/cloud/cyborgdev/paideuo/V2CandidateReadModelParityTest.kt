@@ -1,7 +1,7 @@
 package cloud.cyborgdev.paideuo
 
 import java.nio.file.Files
-import java.nio.file.Path
+import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
@@ -172,12 +172,13 @@ class V2CandidateReadModelParityTest {
         require(fixturePath.isNotBlank() && fixtureHash.isNotBlank() && reportPath.isNotBlank())
         var stage = "input"
         try {
-            val bytes = Files.readAllBytes(Path.of(fixturePath))
+            val bytes = Files.readAllBytes(Paths.get(fixturePath))
             stage = "android_read_model"
             val result = checkCandidate(bytes, fixtureHash)
             stage = "report"
             val reportJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(result)
-            Files.writeString(Path.of(reportPath), reportJson + "\n", StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+            Files.write(Paths.get(reportPath), (reportJson + "\n").encodeToByteArray(),
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
         } catch (_: Exception) {
             // Do not let JSON decoder diagnostics or assertion dumps leak
             // private prescription content into Gradle/CI output.
