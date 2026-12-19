@@ -20,3 +20,30 @@ Absent both variables, the existing V1-schedule rejection remains. Incorrect or 
 Use existing device diagnostic routes on the isolated copy to declare the test device, retrieve the publication fingerprint, and report its observed queue. Verify replay and stale fingerprint rejection, and verify that all relevant readiness/execution/completion flags remain false and offline authority remains unverified. The queue fingerprint is the existing device inventory fingerprint, not the migration publication hash configured above. Do not fabricate device evidence to clear the queue. Remove the environment variables and restart the instance to restore the default V1-schedule rejection; discard the observation copy when finished.
 
 No database migration, new execution attempt, result, or legacy calendar mutation is introduced by the guard. Device observations themselves persist on the disposable copy. Consumer parity, arbitrary JSON/cue semantics, real Android offline reconciliation, and cutover/rollback remain separate gates.
+
+## Android device observation runbook
+
+Use a separate stopped copy of the audited candidate, never the audited original or a production database. Configure the two reviewed environment hashes above in the disposable PocketBase process only. Run PocketBase on loopback port 8090 with automigration disabled, using the current hooks and a separate empty migrations directory. Disable external integration cron/hooks (including `google-health.pb.js`) in a copied hooks directory and block outbound access from the candidate server. Do not expose the server to the LAN. Use test-only credentials on the copied server, and preserve the installed production app and its data.
+
+From the repository root, on a USB-debugging-authorized test phone:
+
+```sh
+adb reverse tcp:8090 tcp:8090
+cd apps/android
+./gradlew :app:assembleDebug -PpaideuoDebugOrigin=http://127.0.0.1:8090
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+An emulator can use `http://10.0.2.2:8090` instead. The rehearsal controls are absent in release builds and hosted-origin debug builds. The debug app has a separate application ID; do not uninstall or clear a device with outstanding evidence.
+
+Sign into the disposable candidate in Paideuo Dev. Open Settings → Published plans and select the migrated program.
+
+1. Inspect local journal. Confirm and record the actual pending V2 attempts and account-wide legacy workout/measurement/nutrition/log inventory; do not clear or manufacture evidence.
+2. Declare this installation twice. The second receipt should report replay, without creating another identity. Inspect server reconciliation and record the declared/reported counts and issue codes.
+3. Save queue observation. A fresh installation should show sequence 1, acknowledged false. The save performs an online preflight but no observation POST.
+4. Stop only the disposable server (or remove the ADB reverse mapping), leaving the app open. Send or replay saved observation; it should fail. Inspect local journal without network: same sequence, still unacknowledged. Do not advance the sequence or wipe local data.
+5. Restore connectivity. Reopen the debug app after a process stop if needed, select the same program and inspect the local journal again. The installation and sequence must persist. Send the saved observation. It must now be acknowledged with the original sequence.
+6. Send or replay again, without saving a new observation. The server should report replay and the local sequence/count must remain unchanged. Inspect server reconciliation: one matched acknowledged report, no unmatched or server-only reports for a fresh candidate/test installation. Existing observations must be accounted for rather than discarded.
+7. Save again: sequence advances by exactly one and is unacknowledged. Send and inspect again. Check that both reports match their receipts. Record the exact counts, any observed failures, and reconciliation issue codes. The complete-device-enrollment blocker must remain visible.
+
+This tests real installation identity, durable observation persistence, interrupted transport, exact replay and read-only receipt comparison. It does not simulate a pending workout completion, verify all installations, prove a server-commit/client-ack interruption, or exercise the receipt-only drainer. Those are separate gates. Do not infer offline authority from an empty local queue. All execution/completion/cutover flags remain disabled. Stop the disposable server and remove the observation environment variables afterward; retain only the reviewed, non-sensitive evidence needed for the next gate.
