@@ -549,6 +549,20 @@ test("disposable publication seals the exact matched materialization and is read
     assert.equal(runtime.excludedLegacyIdentityCount,3);
     assert.equal(runtime.projectedComponentCount,1);
     assert.equal(runtime.unknownActivityCount,0);
+    const {buildAndroidFixture}=await import("./pmv2-candidate-android-fixture.mjs");
+    const runtimeReport={...runtime,programId:payload.programId,candidateRuntimeReadModelParityVerified:true,
+      migrationPublicationHash:sealed.report.migrationPublicationHash,runtimeParityHash:"a".repeat(64)};
+    const jsonCue={programId:payload.programId,candidateJsonCueParityVerified:true,
+      reviewedRuntimeParityHash:runtimeReport.runtimeParityHash,migrationPublicationHash:runtimeReport.migrationPublicationHash,
+      jsonCueParityHash:"b".repeat(64)};
+    const android=buildAndroidFixture({runtime:runtimeReport,jsonCue,envelope});
+    assert.equal(android.expectedPublishedCount,1);
+    assert.equal(android.expectedComponentCount,1);
+    assert.equal(android.expectedReview[0].members[0].activity,"workout");
+    assert.deepEqual(android.envelope,envelope);
+    assert.throws(()=>buildAndroidFixture({runtime:runtimeReport,jsonCue,envelope:{...envelope,executionEnabled:true}}),/envelope changed/);
+    assert.throws(()=>buildAndroidFixture({runtime:runtimeReport,jsonCue:{...jsonCue,reviewedRuntimeParityHash:"0".repeat(64)},envelope}),/reports disagree/);
+
     assert.throws(()=>compareRuntimeProjection({...input,envelope:{...envelope,items:[],seals:[]}}),/count mismatch/);
     assert.throws(()=>compareRuntimeProjection({...input,envelope:{...envelope,executionEnabled:true}}),/authority/);
     const badSeal=structuredClone(envelope);
