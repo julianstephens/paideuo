@@ -1,12 +1,15 @@
 package cloud.cyborgdev.paideuo
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 // Self-declaration is not verification of possession or complete device enrollment.
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class V2DeviceDeclaration(
-    val schemaVersion: Int = 2,
-    val kind: String = "v2_device_declaration",
+    @EncodeDefault val schemaVersion: Int = 2,
+    @EncodeDefault val kind: String = "v2_device_declaration",
     val deviceKey: String,
     val operationId: String,
     val label: String,

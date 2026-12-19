@@ -99,8 +99,17 @@ class V2ReceiptParityTest {
                 val sent=server.takeRequest(5,TimeUnit.SECONDS)!!
                 assertTrue(sent.path!!.endsWith("/program-1/v2/receipt-parity/preview"))
                 assertEquals("token",sent.getHeader("Authorization"))
-                val body=apiJson.decodeFromString<V2ReceiptParityRequest>(sent.body.readUtf8())
-                assertEquals(request(),body)
+                val raw = sent.body.readUtf8()
+                assertEquals(apiJson.parseToJsonElement("""
+                    {"schemaVersion":2,"kind":"v2_receipt_parity_request",
+                     "entries":[{"executionId":"exec","attemptId":"attempt","operationId":"op",
+                        "localState":"pending","localReceiptId":null,"payload":{"attemptId":"attempt"}}],
+                     "reports":[{"deviceKey":"old-key","sequence":1,"operationId":"report-op",
+                        "localReceiptId":null,"payload":{"schemaVersion":2,
+                        "kind":"v2_device_queue_observation","deviceKey":"old-key",
+                        "publicationHash":"${"a".repeat(64)}"}}]}
+                """.trimIndent()), apiJson.parseToJsonElement(raw))
+                assertEquals(request(),apiJson.decodeFromString<V2ReceiptParityRequest>(raw))
                 assertEquals(listOf(attempt),dao.attempts(account.origin,account.ownerId,program))
                 assertEquals(report,dao.latestReport(account.origin,account.ownerId,program,"old-key"))
                 assertEquals(2,dao.accountReports(account.origin,account.ownerId).size)

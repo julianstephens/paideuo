@@ -75,8 +75,10 @@ class V2DeviceDeclarationTransportTest {
                 assertEquals("POST",initialRequest.method)
                 assertTrue(initialRequest.path!!.endsWith("/program-1/v2/devices/declare"))
                 val body = initialRequest.body.readUtf8()
-                assertTrue(body.contains(key))
-                assertTrue(body.contains(op))
+                assertEquals(apiJson.parseToJsonElement("""
+                    {"schemaVersion":2,"kind":"v2_device_declaration",
+                     "deviceKey":"$key","operationId":"$op","label":"Android"}
+                """.trimIndent()), apiJson.parseToJsonElement(body))
 
                 server.enqueue(receipt(replayed=true))
                 val repeat = V2DeviceDeclarationTransport(api, V2InstallationIdentity(directory))

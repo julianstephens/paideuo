@@ -1,21 +1,25 @@
 package cloud.cyborgdev.paideuo
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /** Copyable credential possession is NOT hardware attestation or full enrollment. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class V2CredentialEnrollment(
-    val schemaVersion: Int = 2,
-    val kind: String = "v2_installation_credential_enrollment",
+    @EncodeDefault val schemaVersion: Int = 2,
+    @EncodeDefault val kind: String = "v2_installation_credential_enrollment",
     val deviceKey: String,
     val operationId: String,
     val credentialHash: String,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class V2CredentialProof(
-    val schemaVersion: Int = 2,
-    val kind: String = "v2_installation_credential_proof",
+    @EncodeDefault val schemaVersion: Int = 2,
+    @EncodeDefault val kind: String = "v2_installation_credential_proof",
     val deviceKey: String,
     val credential: String,
 )
