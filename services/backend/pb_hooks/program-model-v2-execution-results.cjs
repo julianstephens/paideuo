@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require(__hooks+"/program-model-v2-domain.cjs");
-const {validAttempt,validateAck}=require(
+const {validateAck}=require(
   __hooks+"/program-model-v2-completion-protocol.cjs");
 const {validatePublishedExecution}=require(
   __hooks+"/program-model-v2-published-execution-contract.cjs");
@@ -9,20 +9,22 @@ const read=(db,table,filter,params)=>db.findRecordsByFilter(
 const checksum=value=>$security.sha256(serialize(value));
 const {verifiedEvidence,acknowledgement}=require(
   __hooks+"/program-model-v2-result-integrity.cjs");
-// Preparing an immutable receipt is deliberately distinct from activating
-// execution. This handler has NO enablement option and NO client-supplied
-// authority override. Current V2 publications always have disabled authority.
-const submit=event=>{
+// The normal endpoint retains its original authority checks. Only the separate
+// rehearsal route can select the isolated fixture table, never a request flag.
+const submitTo=(event,rehearsal)=>{
   const programId=event.request.pathValue("programId"),
     executionId=event.request.pathValue("executionId"),
     owner=event.auth.id,input=event.requestInfo().body;
+  const harness=rehearsal?require(__hooks+"/program-model-v2-completion-rehearsal.cjs"):null;
+  const table=harness?harness.table:"paideuo_v2_execution_results";
   let result,replayed=false;
   event.app.runInTransaction(tx=>{
     const params={programId,owner};
     if(!read(tx,"paideuo_programs",
        "id = {:programId} && owner = {:owner}",params).length)
       throw new NotFoundError("Program not found.");
-    if(read(tx,"paideuo_program_schedules",
+    if(harness)harness.requireScope(event,tx,programId,owner);
+    else if(read(tx,"paideuo_program_schedules",
        "program = {:programId}",{programId}).length)
       throw new ApiError(409,"V1 schedule blocks V2 result submissions.");
     const [reservation]=read(tx,"paideuo_v2_execution_reservations",
@@ -44,14 +46,23 @@ const submit=event=>{
       throw new ApiError(409,"Published execution provenance requires reconciliation.");
     // Fail closed before checking idempotency or accepting any evidence:
     // old receipts cannot bypass revoked authorization in a future cutover.
-    if(snapshot.executionEnabled!==true||
+    if(harness){
+      if(snapshot.executionEnabled!==false||snapshot.completionEnabled!==false||
+        snapshot.offlineSyncAuthority!=="unverified"||!harness.fixtureValid(input,snapshot))
+        throw new ApiError(409,"Invalid completion rehearsal evidence.");
+    }else if(snapshot.executionEnabled!==true||
        snapshot.completionEnabled!==true||
        snapshot.offlineSyncAuthority!=="verified")
       throw new ApiError(409,"V2 completion is disabled pending offline sync cutover.");
-    verifiedEvidence(input,snapshot,publication.getString("snapshot_hash"),
-      value=>$security.sha256(value));
+    try{
+      verifiedEvidence(input,snapshot,publication.getString("snapshot_hash"),
+        value=>$security.sha256(value));
+    }catch(error){
+      if(harness)throw new ApiError(409,"Completion rehearsal evidence does not match publication.");
+      throw error;
+    }
     const inputHash=checksum(input);
-    const existing=read(tx,"paideuo_v2_execution_results",
+    const existing=read(tx,table,
       "program = {:programId} && owner = {:owner}",params);
     const sameOperation=existing.find(r=>
       r.getString("operation_id")===input.operationId);
@@ -62,14 +73,17 @@ const submit=event=>{
         throw new ApiError(409,"Operation ID reused with different attempt evidence.");
       const original=JSON.parse(sameOperation.getString("acknowledgement")||"null");
       result={...original,status:"replayed"};
-      validateAck(input,result,snapshot);
+      const decision=validateAck(input,result,snapshot);
+      if(harness&&(decision.decision!=="safe_to_mark_synced"||decision.receiptId!==sameOperation.id))
+        throw new ApiError(409,"Stored rehearsal receipt requires reconciliation.");
       replayed=true;return;
     }
     if(existing.some(r=>r.getString("execution")===executionId&&
       r.getString("attempt_id")===input.attemptId))
       throw new ApiError(409,"Attempt ID is already associated with different evidence.");
-    const record=new Record(tx.findCollectionByNameOrId(
-      "paideuo_v2_execution_results"),{
+    if(harness&&existing.some(r=>r.getString("execution")===executionId))
+      throw new ApiError(409,"Execution already has a rehearsal receipt.");
+    const record=new Record(tx.findCollectionByNameOrId(table),{
         owner,program:programId,execution:executionId,
         publication:publication.id,
         attempt_id:input.attemptId,operation_id:input.operationId,
@@ -84,4 +98,6 @@ const submit=event=>{
   });
   return event.json(replayed?200:201,result);
 };
-module.exports={submit,verifiedEvidence,acknowledgement};
+const submit=event=>submitTo(event,false);
+const submitRehearsal=event=>submitTo(event,true);
+module.exports={submit,submitRehearsal,verifiedEvidence,acknowledgement};
