@@ -9,11 +9,16 @@ const path = require("node:path");
 const hook = fs.readFileSync(path.join(__dirname, "program-model-v2.cjs"), "utf8");
 const routes = fs.readFileSync(path.join(__dirname, "program-model-v2.pb.js"), "utf8");
 test("V2 API requires authentication and an owned program", () => {
-  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 42);
-  assert.equal((routes.match(/\brouterAdd\(/g) || []).length, 42);
+  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 43);
+  assert.equal((routes.match(/\brouterAdd\(/g) || []).length, 43);
   assert.match(hook, /owner = \{:owner\}/);
   assert.match(hook, /model\.programKey !== programId/);
   assert.match(hook, /validateModelGraph\(model\)/);
+});
+test("Runtime route requires athlete authentication", () => {
+  const block = routes.split(/\brouterAdd\(/).slice(1).find(value => value.includes('"/api/paideuo/programs/{programId}/v2/runtime"'));
+  assert.ok(block?.trimStart().startsWith('"GET"'));
+  assert.match(block, /\$apis\.requireAuth\("paideuo_users"\)/);
 });
 test("Completion rehearsal routes require athlete authentication individually", () => {
   const routeBlocks = routes.split(/\brouterAdd\(/).slice(1);
@@ -44,6 +49,7 @@ test("V2 endpoints cannot write calendar or historical training evidence", () =>
   );
   assert.doesNotMatch(hook, /paideuo_schedule_revision_receipts|paideuo_session_completions/);
 });
+
 
 
 

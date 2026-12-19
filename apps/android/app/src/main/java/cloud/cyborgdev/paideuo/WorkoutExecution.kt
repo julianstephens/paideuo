@@ -329,6 +329,53 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             ).withProgress(WorkoutProgress(timezone = workout.timezone)).also { dao.insert(it) }
         }
 
+    internal suspend fun openV2(account: ExecutionAccount, binding: V2RuntimeBinding): WorkoutExecution =
+        database.withTransaction {
+            val published = binding.published
+            val session = v2RuntimeSessionId(published.executionId)
+            val existing = dao.session(account.origin, account.ownerId, session)
+            if (existing != null) {
+                require(existing.progress.v2Runtime == binding) { "The published workout changed; saved results are retained." }
+                return@withTransaction existing
+            }
+            check(dao.unfinished(account.origin, account.ownerId) == null) { "Finish the open workout first." }
+            WorkoutExecution(
+                UUID.randomUUID().toString(), account.origin, account.ownerId, session,
+                published.plannedLocalDate, binding.prescriptionJson(), published.revision.toString(),
+            ).withProgress(WorkoutProgress(timezone = published.timezone, v2Runtime = binding))
+                .also { dao.insert(it) }
+        }
+
+    internal suspend fun stageV2(account: ExecutionAccount, id: String): V2OfflineAttempt =
+        database.withTransaction {
+            val execution = requireExecution(account, id)
+            val binding = checkNotNull(execution.progress.v2Runtime)
+            val published = binding.published
+            val journal = V2OfflineRepository(database)
+            val prior = database.v2Offline().attempt(account.origin, account.ownerId,
+                published.programId, published.executionId, id)
+            if (prior != null) return@withTransaction prior
+            val attempt = buildV2RuntimeAttempt(execution, reviewData(account, id))
+            journal.stage(account, published, attempt, clock.now().wallMs)
+        }
+
+    internal suspend fun saveV2Review(account: ExecutionAccount, id: String, edits: WorkoutReviewEdits) =
+        database.withTransaction {
+            check(requireExecution(account, id).isV2Runtime)
+            saveReview(account, id, edits)
+            stageV2(account, id)
+        }
+
+    internal suspend fun acknowledgeV2(
+        account: ExecutionAccount, id: String, ack: V2CompletionAck,
+    ) = database.withTransaction {
+        val execution = requireExecution(account, id)
+        val binding = checkNotNull(execution.progress.v2Runtime)
+        V2OfflineRepository(database).acknowledge(account, binding.published, id, ack)
+        dao.update(execution.copy(state = ExecutionState.synced).withProgress(
+            execution.progress.copy(strengthSetsSynced = true, reviewing = false)))
+    }
+
     suspend fun transition(
         account: ExecutionAccount, id: String, state: ExecutionState, selectForExecution: Boolean = false,
     ): WorkoutExecution = database.withTransaction {
@@ -566,6 +613,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     internal suspend fun beginReview(account: ExecutionAccount, id: String) = database.withTransaction {
         val execution = requireExecution(account, id)
         if (execution.progress.reviewing) return@withTransaction
+        check(!execution.isV2Runtime || execution.state !in listOf(ExecutionState.finished, ExecutionState.synced)) { "Saved V2 results cannot be edited yet." }
         if (execution.state == ExecutionState.finished || execution.state == ExecutionState.synced) {
             dao.update(execution.withProgress(execution.progress.copy(reviewing = true)))
             return@withTransaction
@@ -584,6 +632,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     internal suspend fun prepareSync(account: ExecutionAccount, id: String, timezone: String? = null): JsonObject =
         database.withTransaction {
             val execution = requireExecution(account, id)
+            check(!execution.isV2Runtime) { "V2 workouts cannot use V1 synchronization." }
             val progress = execution.progress
             check((execution.state == ExecutionState.finished || execution.needsStrengthSetSync) && !progress.reviewing)
             check(progress.conflictRevision == null) { "Review the server changes before syncing again." }
@@ -834,3 +883,4 @@ private fun legacyCyclingSlot(record: PendingMeasurement): String? {
     val minute = sample.string("minute") ?: return null
     return "4x4:$key:$bout:$minute"
 }
+

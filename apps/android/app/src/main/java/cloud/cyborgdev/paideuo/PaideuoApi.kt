@@ -133,6 +133,20 @@ interface PaideuoApi {
         @Header("Authorization") token: String,
     ): V2PublishedProgramIndex
 
+    @GET("api/paideuo/programs/{programId}/v2/runtime")
+    suspend fun v2RuntimeAccess(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+    ): V2RuntimeAccess
+
+    @POST("api/paideuo/programs/{programId}/v2/executions/{executionId}/completion")
+    suspend fun v2SubmitCompletion(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Path("executionId") executionId: String,
+        @Body attempt: V2CompletionAttempt,
+    ): V2CompletionAck
+
     // Published programming only: never feed this into the V1 execution cache.
     @GET("api/paideuo/programs/{programId}/v2/published-executions")
     suspend fun v2PublishedExecutions(
@@ -284,6 +298,7 @@ fun createPaideuoApi(origin: String): PaideuoApi =
 internal fun HttpException.paideuoMessage(): String? = runCatching {
     response()?.errorBody()?.string()?.let { apiJson.decodeFromString<JsonObject>(it).string("message") }
 }.getOrNull()?.takeIf(String::isNotBlank)
+
 
 
 

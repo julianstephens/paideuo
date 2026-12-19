@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * V2 result protocol. Only the isolated debug rehearsal has an Android POST
- * transport; normal V2 execution and V1 WorkoutSync remain disconnected.
+ * V2 result protocol. The ordinary runtime and isolated debug rehearsal use
+ * distinct transports; neither uses V1 WorkoutSync.
  */
 @Serializable
 data class V2CompletionAttempt(
@@ -104,3 +104,4 @@ internal fun verifyV2CompletionAck(
     }) return V2AttemptAckDecision.PRESERVE_LOCAL
     return V2AttemptAckDecision.SAFE_TO_MARK_SYNCED
 }
+
