@@ -867,3 +867,50 @@ test("semantic graph resolves scheduleless V1 workouts by direct owner without a
     assert.notEqual(reassigned.graphHash,source.graphHash);
   });
 });
+
+test("declared JSON inventory preserves raw numeric tokens and distinguishes absent, null and ambiguous values",async()=>{
+  const {inspectDeclaredJson}=await import("./pmv2-candidate-json-cue-parity.mjs");
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec("CREATE TABLE _collections(name TEXT,fields TEXT); CREATE TABLE paideuo_example(id TEXT,value TEXT)");
+    db.prepare("INSERT INTO _collections VALUES (?,?)").run("paideuo_example",JSON.stringify([{name:"value",type:"json"}]));
+    for(const [i,value] of [null,"","null","{}","[]",'{"a":1,"a":2}','{"value":9007199254740993}',"invalid"].entries())
+      db.prepare("INSERT INTO paideuo_example VALUES (?,?)").run(String(i),value);
+    const report=inspectDeclaredJson(db);
+    assert.equal(report.totals.cells,8);
+    assert.equal(report.totals.absent,2);
+    assert.equal(report.totals.nullValues,1);
+    assert.equal(report.totals.duplicateKeyCells,1);
+    assert.equal(report.totals.unsafeNumericCells,1);
+    assert.equal(report.totals.invalidCells,1);
+    db.prepare("UPDATE paideuo_example SET value=? WHERE id='6'").run('{"value":9007199254740992}');
+    assert.notEqual(inspectDeclaredJson(db).jsonInventoryHash,report.jsonInventoryHash);
+  }finally{db.close();}
+});
+
+test("historical cue audit preserves zero, reached timing, unavailable and unknown states",async()=>{
+  const {evaluateCueEvidence,parseArgs:cueArgs}=await import("./pmv2-candidate-json-cue-parity.mjs");
+  const prescription={sessionType:"conditioning",requiredMeasurements:["heart_rate"],components:[
+    {key:"bike",name:"Bike",classification:"aerobic",samplingProtocol:{kind:"cycling_continuous",requiredCueMeasurements:["watts","talk"]}},
+  ]};
+  const completion={timing:{sections:[{target:{kind:"component",key:"bike"},startedAt:1000,stoppedAt:901000,activeDurationMs:600000}]},
+    aerobicMeasurements:[{componentKey:"bike",protocol:{kind:"cycling_continuous"},samples:[{elapsedSeconds:310,cueSeconds:300,watts:0,talk:"POS"}]}],
+    unavailableMeasurements:[{measurement:{scope:"cue",componentKey:"bike",cueKey:"elapsed:600",field:"talk"},reason:"Unavailable"}]};
+  const input={prescription,status:"completed",completion,componentResults:[]};
+  const report=evaluateCueEvidence(input);
+  assert.deepEqual(report.diagnostics,{});
+  assert.equal(report.totals.reachedCues,4);
+  assert.equal(report.totals.recordedCues,2);
+  assert.equal(report.totals.missingCues,1);
+  assert.equal(report.totals.unavailableCues,1);
+  assert.equal(report.totals.unknownRequiredMeasurements,1);
+  const changed=structuredClone(input);
+  changed.completion.aerobicMeasurements[0].samples[0].watts=null;
+  assert.notEqual(evaluateCueEvidence(changed).outcomeHash,report.outcomeHash);
+  changed.completion.unavailableMeasurements[0].measurement.cueKey="elapsed:900";
+  assert.equal(evaluateCueEvidence(changed).diagnostics.unresolved_unavailable_measurement,1);
+  const unknown=evaluateCueEvidence({...input,completion:null});
+  assert.equal(unknown.totals.indeterminateComponents,1);
+  assert.equal(unknown.totals.reachedCues,0);
+  assert.throws(()=>cueArgs([]),/runtime parity hash required/);
+});

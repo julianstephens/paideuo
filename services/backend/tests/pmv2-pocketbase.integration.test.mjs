@@ -2440,6 +2440,16 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(runtime.unknownActivityCount,0);
       assert.equal(runtime.productionCutoverAllowed,false);
       assert.deepEqual(inspectRuntimeConsumerParity(auditOpts,audit.semanticParityHash),runtime);
+      const {inspectJsonCueParity}=await import("../../../scripts/pmv2-candidate-json-cue-parity.mjs");
+      const jsonCue=inspectJsonCueParity(auditOpts,audit.semanticParityHash,runtime.runtimeParityHash);
+      assert.equal(jsonCue.candidateJsonCueParityVerified,true);
+      assert.equal(jsonCue.declaredJsonPreservationVerified,true);
+      assert.equal(jsonCue.knownCueEvidence.totals.sessions,2);
+      assert.equal(jsonCue.knownCueEvidence.totals.completedSessions,1);
+      assert.equal(jsonCue.arbitraryJsonSemanticsVerified,false);
+      assert.equal(jsonCue.productionCutoverAllowed,false);
+      assert.throws(()=>inspectJsonCueParity(auditOpts,audit.semanticParityHash,"0".repeat(64)),/Reviewed runtime parity mismatch/);
+
       assert.throws(()=>inspectRuntimeConsumerParity(auditOpts,"0".repeat(64)),/Reviewed semantic parity mismatch/);
 
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
