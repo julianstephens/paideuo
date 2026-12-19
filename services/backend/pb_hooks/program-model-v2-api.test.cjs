@@ -9,10 +9,26 @@ const path = require("node:path");
 const hook = fs.readFileSync(path.join(__dirname, "program-model-v2.cjs"), "utf8");
 const routes = fs.readFileSync(path.join(__dirname, "program-model-v2.pb.js"), "utf8");
 test("V2 API requires authentication and an owned program", () => {
-  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 39);
+  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 42);
+  assert.equal((routes.match(/\brouterAdd\(/g) || []).length, 42);
   assert.match(hook, /owner = \{:owner\}/);
   assert.match(hook, /model\.programKey !== programId/);
   assert.match(hook, /validateModelGraph\(model\)/);
+});
+test("Completion rehearsal routes require athlete authentication individually", () => {
+  const routeBlocks = routes.split(/\brouterAdd\(/).slice(1);
+  for (const [method, suffix, handler] of [
+    ["GET", "/plan", "plan"],
+    ["POST", "/executions/{executionId}", "submitRehearsal"],
+    ["POST", "/receipt-parity", "compareRehearsal"],
+  ]) {
+    const endpoint = "/api/paideuo/programs/{programId}/v2/completion-rehearsal" + suffix;
+    const block = routeBlocks.filter(value => value.includes('"' + endpoint + '"'));
+    assert.equal(block.length, 1, endpoint);
+    assert.ok(block[0].trimStart().startsWith('"' + method + '"'), endpoint);
+    assert.ok(block[0].includes("." + handler + "(event)"), endpoint);
+    assert.match(block[0], /\$apis\.requireAuth\("paideuo_users"\)/, endpoint);
+  }
 });
 test("V2 draft creation is an atomic, idempotent first revision", () => {
   assert.match(hook, /runInTransaction\(\(tx\) =>/);
