@@ -186,12 +186,13 @@ export const inspectCueInventory=(db,programId,{archived=false}={})=>{
   }finally{globalThis.__hooks=prior;}
 };
 
-export const inspectJsonCueParity=(opts,reviewedSemanticHash,reviewedRuntimeHash,{onStage=()=>{}}={})=>{
+export const inspectJsonCueParity=(opts,reviewedSemanticHash,reviewedRuntimeHash,{onStage=()=>{},onRuntimeReport=()=>{}}={})=>{
   assert(sha(reviewedRuntimeHash),"Reviewed runtime hash required.");
   const before=[fingerprint(opts.sourcePath),fingerprint(opts.candidatePath)];
   onStage("runtime_audit");
   const runtime=inspectRuntimeConsumerParity(opts,reviewedSemanticHash);
   assert(runtime.candidateRuntimeReadModelParityVerified&&runtime.runtimeParityHash===reviewedRuntimeHash,"Reviewed runtime parity mismatch.");
+  onRuntimeReport(runtime);
   let source,candidate,json,cues;
   try{
     source=new DatabaseSync(opts.sourcePath,{readOnly:true});

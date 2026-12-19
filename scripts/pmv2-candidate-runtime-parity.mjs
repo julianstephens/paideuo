@@ -29,7 +29,7 @@ const adapter=db=>({
   },
 });
 
-const readBackend=(db,programId,owner)=>{
+export const readBackend=(db,programId,owner)=>{
   const prior=[globalThis.$security,globalThis.ApiError,globalThis.NotFoundError];
   try{
     globalThis.$security={sha256:digest};

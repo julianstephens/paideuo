@@ -2448,6 +2448,23 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(jsonCue.knownCueEvidence.totals.completedSessions,1);
       assert.equal(jsonCue.arbitraryJsonSemanticsVerified,false);
       assert.equal(jsonCue.productionCutoverAllowed,false);
+      const {exportAndroidFixture}=await import("../../../scripts/pmv2-candidate-android-fixture.mjs");
+      const fixturePath=join(home,"android-private.json");
+      const exported=exportAndroidFixture(auditOpts,{reviewedSemanticHash:audit.semanticParityHash,
+        reviewedRuntimeHash:runtime.runtimeParityHash,reviewedJsonCueHash:jsonCue.jsonCueParityHash,outputPath:fixturePath});
+      const fixture=JSON.parse(readFileSync(fixturePath,"utf8"));
+      assert.equal(exported.privateFixtureWritten,true);
+      assert.equal(exported.androidReadModelVerified,false);
+      assert.equal(exported.productionCutoverAllowed,false);
+      assert.equal(exported.fixtureHash,createHash("sha256").update(readFileSync(fixturePath)).digest("hex"));
+      assert.equal(fixture.envelope.items[0].executionId,id(12));
+      assert.equal(fixture.expectedPublishedCount,1);
+      assert.equal(fixture.excludedLegacyIdentityCount,1);
+      assert.equal(fixture.expectedReview[0].members[0].activity,"workout");
+      assert.throws(()=>exportAndroidFixture(auditOpts,{reviewedSemanticHash:audit.semanticParityHash,
+        reviewedRuntimeHash:runtime.runtimeParityHash,reviewedJsonCueHash:jsonCue.jsonCueParityHash,
+        outputPath:join(historyDir,"storage","private.json")}),/outside input storage/);
+
       assert.throws(()=>inspectJsonCueParity(auditOpts,audit.semanticParityHash,"0".repeat(64)),/Reviewed runtime parity mismatch/);
 
       assert.throws(()=>inspectRuntimeConsumerParity(auditOpts,"0".repeat(64)),/Reviewed semantic parity mismatch/);
