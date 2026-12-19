@@ -92,10 +92,12 @@ class V2DeviceReportTransportTest {
                 val firstPost = server.takeRequest(5,TimeUnit.SECONDS)
                 assertEquals("POST",firstPost?.method)
                 val firstBody = firstPost!!.body.readUtf8()
-                assertTrue(firstBody.contains("operation-1"))
-                assertTrue(firstBody.contains("\"schemaVersion\":2"))
-                assertTrue(firstBody.contains("\"kind\":\"v2_device_queue_observation\""))
-                assertTrue(firstBody.contains("\"sequence\":1"))
+                assertEquals(apiJson.parseToJsonElement("""
+                    {"schemaVersion":2,"kind":"v2_device_queue_observation",
+                     "deviceKey":"device-1","operationId":"operation-1","sequence":1,
+                     "publicationHash":"$publishedHash","pendingAttemptIds":[],"pendingCount":0,
+                     "queueHash":"${v2QueueHash(emptyList())}"}
+                """.trimIndent()), apiJson.parseToJsonElement(firstBody))
                 server.enqueue(preflight())
                 server.enqueue(receipt("operation-1",1))
                 val accepted = transport.report(account,programId,"device-1","token")
