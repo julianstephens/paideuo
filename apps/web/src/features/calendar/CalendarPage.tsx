@@ -1003,7 +1003,7 @@ const V2SessionDetail = ({ session, close }: { session: CalendarSession; close: 
             <Stack gap="4">
               <Text>{fullDate(session.scheduledDate)} · {session.status}</Text>
               <Notice>{session.id.startsWith("v2-history:") ? "Retained legacy history (read only)." :
-                session.status === "completed" ? "Recorded V2 completion (read only)." :
+                session.status === "completed" ? "Recorded completion (read only)." :
                 "Start and record this workout in Android Today."}</Notice>
               <PrescriptionSnapshot prescription={session.prescription} compact />
               {session.status === "completed" && <CompletionResults completion={session.completion}
