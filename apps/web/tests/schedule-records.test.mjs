@@ -109,7 +109,7 @@ const openSchedule = async (t, path, { width = 1440, timerDrafts = {}, healthSta
         return route.fulfill({ json: healthStatus });
       // Nutrition category listing uses POST as a read-only API operation.
       if (healthStatus && pathname === "/api/paideuo/v1/nutrition/categories/list" && method === "POST")
-        return route.fulfill({ json: [] });
+        return route.fulfill({ json: { categories: [] } });
       if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
       if (method !== "GET") {
         const body = route.request().postDataJSON();
