@@ -31,6 +31,7 @@ export const requiredHooks = [
   "program-model-v2-native-authority.cjs",
   "program-model-v2-native-activation.cjs",
   "program-model-v2-native-read.cjs",
+  "program-model-v2-revision-publication.cjs",
   "program-model-v2-native-projection.cjs",
   "program-model-v2-native-calendar.cjs",
   "program-model-v2-consumer-contract.cjs",
