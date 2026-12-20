@@ -97,6 +97,80 @@ class ScheduleStateTest {
         assertFalse(ScheduleState().unavailable)
     }
 
+    private val legacyId = "abcde12345abcde"
+    private val migratedHistory = rest.copy(
+        sessionId = "v2-history:$legacyId", revision = "v2-history:program",
+        title = "Climbing", status = "completed",
+    )
+
+    private fun localCompleted(sessionId: String = legacyId) = WorkoutExecution(
+        "local-$sessionId", rest.origin, rest.ownerId, sessionId, rest.date,
+        """{"title":"Climbing","sessionType":"climbing","description":"","notes":"","plannedDurationMin":45,"plannedIntensity":null,"components":[]}""",
+        "rev", state = ExecutionState.synced,
+    )
+
+    @Test
+    fun migratedCompletedHistoryReplacesSyncedLegacyCardButKeepsCanonicalNavigation() {
+        val state = ScheduleState(date = LocalDate.parse(rest.date), workouts = listOf(migratedHistory))
+        for (offline in listOf(false, true)) {
+            val summary = state.copy(offline = offline).todaySummary(null, listOf(localCompleted()))
+            assertEquals(listOf(migratedHistory.sessionId), summary.history.map { it.id })
+            assertEquals(listOf("Completed"), summary.history.map { it.status })
+        }
+    }
+
+    @Test
+    fun migratedHistoryNeverHidesPendingEditsOrStrengthSetFollowUp() {
+        val state = ScheduleState(date = LocalDate.parse(rest.date), workouts = listOf(migratedHistory))
+        val local = localCompleted()
+        val attempts = listOf(
+            local.copy(state = ExecutionState.finished),
+            local.withProgress(WorkoutProgress(editsAfterSyncAttempt = true)),
+            local.withProgress(WorkoutProgress(conflictRevision = "server-revision")),
+            local.withProgress(WorkoutProgress(components = mapOf(
+                0 to ComponentProgress(sets = listOf(StrengthSet(20.0, "kg", "5", null))),
+            ))),
+        )
+        for (attempt in attempts) {
+            assertEquals(listOf(migratedHistory.sessionId, legacyId),
+                state.todaySummary(null, listOf(attempt)).history.map { it.id })
+        }
+    }
+
+    @Test
+    fun migratedHistoryDoesNotCollapseDifferentIdentityScopeOrNonCompletedRows() {
+        val date = LocalDate.parse(rest.date)
+        val unrelatedRows = listOf(
+            migratedHistory.copy(sessionId = "v2-history:another", title = "Climbing"),
+            migratedHistory.copy(ownerId = "another-owner"),
+            migratedHistory.copy(origin = "https://another.example"),
+            migratedHistory.copy(date = date.minusDays(1).toString()),
+            migratedHistory.copy(status = "skipped"),
+            migratedHistory.copy(revision = null),
+            migratedHistory.copy(sessionId = "v2-runtime:$legacyId", revision = "v2-runtime:program:seal"),
+        )
+        for (row in unrelatedRows) {
+            val summary = ScheduleState(date = date, workouts = listOf(row)).todaySummary(null, listOf(localCompleted()))
+            assertEquals(listOf(row.sessionId, legacyId), summary.history.map { it.id })
+        }
+    }
+
+    @Test
+    fun localSyncedHistoryRemainsAvailableWithoutCanonicalCachedHistory() {
+        val state = ScheduleState(date = LocalDate.parse(rest.date), offline = true)
+        val summary = state.todaySummary(null, listOf(localCompleted()))
+        assertEquals(listOf(legacyId), summary.history.map { it.id })
+        assertEquals(listOf("Synced"), summary.history.map { it.status })
+    }
+
+    @Test
+    fun ordinarySameIdSyncedWorkoutStillAppearsOnce() {
+        val row = rest.copy(sessionId = legacyId, status = "completed")
+        val summary = ScheduleState(date = LocalDate.parse(rest.date), workouts = listOf(row))
+            .todaySummary(null, listOf(localCompleted()))
+        assertEquals(listOf(legacyId), summary.history.map { it.id })
+    }
+
     private fun openWorkout(sessionId: String, date: LocalDate) = WorkoutExecution(
         "local-$sessionId", rest.origin, rest.ownerId, sessionId, date.toString(), "{}", "rev",
         state = ExecutionState.active,
