@@ -41,13 +41,16 @@ const setup = () => {
       (!params.owner || row.getString("owner") === params.owner) &&
       (!params.programId || (name === "paideuo_programs" ? row.id : row.getString("program")) === params.programId) &&
       (!params.operationId || row.getString("operation_id") === params.operationId)),
+    findRecordById: (name,id) => table(name).find(row=>row.id===id),
     save(row) {
       if (row.collection === app.failTable) throw Error("injected save failure");
       if (!table(row.collection).includes(row)) table(row.collection).push(row);
     },
     runInTransaction(fn) {
       const backup = new Map([...tables].map(([name, rows]) => [name, [...rows]]));
+      const values = new Map([...tables.values()].flat().map(row=>[row,structuredClone(row.values)]));
       try { fn(app); } catch (error) {
+        for (const [row,fields] of values) row.values=fields;
         tables.clear();
         for (const [name, rows] of backup) tables.set(name, rows);
         throw error;
@@ -130,4 +133,45 @@ test("V1-only schema repair remains writable but partial V2 schemas fail closed"
   assert.throws(() => isNativeCreated(f.app, "legacy", "owner1"), { status: 409 });
   f.app.hasTable = () => true;
   assert.throws(() => isNativeCreated(f.app, "legacy", "owner1"), /missing table/);
+});
+
+const hierarchy=require("./program-model-v2-cycle-structure.cjs");
+const {snapshot}=require("./program-model-v2.cjs");
+const {audit}=require("./program-model-v2-revision-export.cjs");
+const hierarchyEvent=(f,id,body,owner="owner1")=>({app:f.app,auth:{id:owner},
+  request:{pathValue:()=>id},requestInfo:()=>({body}),json:(status,data)=>({status,data})});
+const hierarchyCommand={mesocycleKey:"capacity",macrocycleKey:"season"};
+test("native hierarchy preview and atomic confirmation preserve existing identities and anchor",()=>{
+  const f=setup(),id=f.call().data.id,initial=snapshot(f.app,id,"owner1");
+  const preview=hierarchy.preview(hierarchyEvent(f,id,hierarchyCommand)).data;
+  assert.equal(preview.durationDays,18);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),initial);
+  const request={...hierarchyCommand,previewHash:preview.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000001"};
+  assert.throws(()=>hierarchy.confirm(hierarchyEvent(f,id,{...request,previewHash:"0".repeat(64)})),{status:409});
+  assert.throws(()=>hierarchy.preview(hierarchyEvent(f,id,hierarchyCommand,"owner2")),NotFoundError);
+  const confirmed=hierarchy.confirm(hierarchyEvent(f,id,request));
+  assert.equal(confirmed.status,200);
+  const current=snapshot(f.app,id,"owner1");
+  const read=audit(current,id);
+  assert.equal(read.revisionCount,2);
+  assert.equal(read.model.cycles.find(c=>c.kind==="micro").parentKey,"capacity");
+  assert.equal(read.model.cycles.find(c=>c.kind==="meso").parentKey,"season");
+  assert.deepEqual(current.cycle_instances.filter(i=>initial.cycle_instances.some(r=>r.id===i.id))
+    .map(i=>[i.id,i.start_relative_day,i.end_relative_day_exclusive]),initial.cycle_instances.map(i=>[i.id,i.start_relative_day,i.end_relative_day_exclusive]));
+  assert.equal(current.cycles.find(c=>c.kind==="micro").id,initial.cycles[0].id);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,request)).data.replayed,true);
+  assert.throws(()=>hierarchy.confirm(hierarchyEvent(f,id,{...request,mesocycleKey:"different"})),{status:409});
+  assert.throws(()=>hierarchy.preview(hierarchyEvent(f,id,hierarchyCommand)),{status:409});
+});
+test("cycle hierarchy rollback and tampering are rejected",()=>{
+  const f=setup(),id=f.call().data.id,initial=snapshot(f.app,id,"owner1");
+  const preview=hierarchy.preview(hierarchyEvent(f,id,{mesocycleKey:"capacity"})).data;
+  const request={mesocycleKey:"capacity",previewHash:preview.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000002"};
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>hierarchy.confirm(hierarchyEvent(f,id,request)),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),initial);
+  f.app.failTable="";
+  hierarchy.confirm(hierarchyEvent(f,id,request));
+  f.table("paideuo_v2_cycle_instances")[0].set("parent_instance","");
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
 });
