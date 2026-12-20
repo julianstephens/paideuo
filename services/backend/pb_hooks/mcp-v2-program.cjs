@@ -48,7 +48,7 @@ add("get_program_phase_plan","Read the owned draft's ordered mesocycles and deri
   {programId:id},["programId"],true,"program-model-v2-phase-plan.cjs","read");
 pair("mesocycle","Append an independent named phase after the current draft horizon.",
   {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
-    repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",const:"empty"}},
+    repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",enum:require("./phase-starting-patterns.cjs").startingPatternIds,description:"Length-aware editable day-type preset; empty is always available."}},
   ["name","microcycleDays","repeatCount","startingPattern"],"phase-append","program-model-v2-phase-plan.cjs");
 const phasePattern={phaseKey:cycleKey,days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
   workouts:{type:"array",maxItems:12,items:workout}},required:["dayIndex","kind","protectedRest","workouts"],additionalProperties:false}},

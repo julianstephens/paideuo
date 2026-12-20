@@ -318,10 +318,11 @@ test("details-first workspace appends independent phases and authors a session i
       const body=route.request().postDataJSON(),index=plan.phases.length+1,elapsed=plan.phases.reduce((n,p)=>n+p.durationDays,0);
       const date=n=>new Date(Date.parse(plan.startLocalDate+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
       const {name,microcycleDays,repeatCount,startingPattern}=body,durationDays=microcycleDays*repeatCount;
-      const phase={key:"phase-"+index,index,name,microcycleDays,repeatCount,durationDays,startRelativeDay:elapsed+1,startLocalDate:date(elapsed),endLocalDate:date(elapsed+durationDays-1)};
-      if(pathname.endsWith("/preview"))return route.fulfill({json:{phase,command:{name,microcycleDays,repeatCount,startingPattern},previewHash:"b".repeat(64)}});
+      const startingDays=startingPattern==="two-on-v1"?["training","training","rest","training","training","rest","training","rest"].map((kind,i)=>({dayIndex:i+1,kind,protectedRest:false,workouts:[]})):[];
+      const phase={key:"phase-"+index,index,name,microcycleDays,repeatCount,startingPattern,durationDays,startRelativeDay:elapsed+1,startLocalDate:date(elapsed),endLocalDate:date(elapsed+durationDays-1)};
+      if(pathname.endsWith("/preview"))return route.fulfill({json:{phase,command:{name,microcycleDays,repeatCount,startingPattern},startingDays,previewHash:"b".repeat(64)}});
       assert.match(body.operationId,/^phase-append:/);commands.push(body);
-      plan.phases.push(phase);plan.endLocalDate=phase.endLocalDate;plan.revision++;
+      plan.phases.push(phase);if(startingDays.length)plan.patterns[phase.key]={days:startingDays,tracks:[]};plan.endLocalDate=phase.endLocalDate;plan.revision++;
       return route.fulfill({json:{...plan,replayed:false}});
     }
     if(pathname.includes("/v2/phase-pattern/")){
@@ -339,8 +340,18 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Phase name").fill("Base");
   await dialog.getByLabel("Microcycle length (days)").fill("8");
   await dialog.getByLabel("Number of repeats").fill("2");
+  const preset=dialog.getByLabel("Starting pattern");
+  assert.equal(await preset.locator("option").count(),4);
+  await preset.selectOption("two-on-v1");
+  await dialog.getByLabel("Microcycle length (days)").fill("1");
+  assert.equal(await preset.inputValue(),"empty");
+  assert.equal(await preset.locator("option").count(),3);
+  await dialog.getByLabel("Microcycle length (days)").fill("8");
+  await preset.selectOption("two-on-v1");
   await dialog.getByRole("button",{name:"Add mesocycle",exact:true}).click();
   await page.getByRole("columnheader",{name:"Base",exact:true}).waitFor();
+  assert.equal(commands[0].startingPattern,"two-on-v1");
+  assert.equal(plan.patterns["phase-1"].days.length,8);
   await page.getByRole("button",{name:"Cycle 1",exact:true}).click();
   await page.getByRole("button",{name:"+ Add training track",exact:true}).click();
   await dialog.getByLabel("Track name").fill("Climbing");
@@ -359,6 +370,7 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByRole("button",{name:"Add mesocycle",exact:true}).click();
   await page.getByRole("columnheader",{name:"Performance",exact:true}).waitFor();
   assert.equal(commands.length,2);
+  assert.equal(commands[1].startingPattern,"empty");
   assert.equal(plan.endLocalDate,"2027-01-28");
   assert.equal(plan.patterns["phase-1"].days[0].workouts[0].title,"Technique");
   assert.equal(plan.patterns["phase-2"],undefined);

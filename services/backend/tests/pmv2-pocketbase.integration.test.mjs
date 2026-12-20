@@ -2514,14 +2514,15 @@ test(
       const phasedId=phaseCreated.data.id,phaseRoot="/api/paideuo/programs/"+phasedId+"/v2";
       assert.equal((await author("create_program_details",phaseDetails)).id,phasedId);
       assert.equal((await http("GET",phaseRoot+"/anchor",undefined,ownerToken)).status,404);
-      const createPhase=async(name,microcycleDays,repeatCount,operationId)=>{
-        const command={name,microcycleDays,repeatCount,startingPattern:"empty"};
+      const createPhase=async(name,microcycleDays,repeatCount,operationId,startingPattern="empty")=>{
+        const command={name,microcycleDays,repeatCount,startingPattern};
         const p=await author("preview_program_mesocycle",{programId:phasedId,...command},mcpReader);
         const result=await http("POST",phaseRoot+"/mesocycles/confirm",{...command,previewHash:p.previewHash,operationId},ownerToken);
         assert.equal(result.status,200,JSON.stringify(result.data));
         return result.data;
       };
-      const basePhase=await createPhase("Base",8,4,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feae9");
+      const basePhase=await createPhase("Base",8,4,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feae9","two-on-v1");
+      assert.deepEqual(basePhase.patterns["phase-1"].days.map(d=>d.kind),["training","training","rest","training","training","rest","training","rest"]);
       assert.equal(basePhase.endLocalDate,"2027-02-04");
       const phasePattern={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[workoutInput.workouts[0]]}],
         tracks:[{key:"track-00000000-0000-4000-8000-000000000009",name:"Climbing",workoutKeys:[workoutInput.workouts[0].key]}]};

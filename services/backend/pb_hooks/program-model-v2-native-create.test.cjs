@@ -625,3 +625,45 @@ test("phase patterns persist canonical session bindings and independent day type
   f.table("paideuo_v2_relative_days")[0].set("prescriptions",[]);
   assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
 });
+
+test("length-aware starting presets agree with web catalog and avoid duplicate options",async()=>{
+  const {startingPatterns}=require("./phase-starting-patterns.cjs");
+  const web=await import("../../../apps/web/src/features/programs/phaseStartingPatterns.ts");
+  for(let length=0;length<=366;length++)
+    assert.deepEqual(web.startingPatterns(length).map(({id,days})=>({id,days})),startingPatterns(length));
+  assert.deepEqual(startingPatterns(1).map(p=>p.id),["empty","training-day-v1","rest-day-v1"]);
+  assert.deepEqual(startingPatterns(2).map(p=>p.id),["empty","alternating-v1"]);
+  assert.deepEqual(startingPatterns(8).map(p=>p.days.filter(d=>d==="training").length),[0,4,5,6]);
+});
+test("seeded phase days are previewed, persisted, editable, replayable and isolated from execution authority",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  const cmd={...phaseCommand,startingPattern:"two-on-v1"};
+  assert.throws(()=>phased.preview(hierarchyEvent(f,id,{...cmd,microcycleDays:2})),{status:400});
+  const p=phased.preview(hierarchyEvent(f,id,cmd)).data;
+  assert.deepEqual(p.startingDays.map(d=>d.kind),["training","training","rest","training","training","rest","training","rest"]);
+  assert.equal(f.table("paideuo_v2_relative_days").length,0);
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  assert.deepEqual(mcp.run({app:f.app},principal,"preview_program_mesocycle",{programId:id,...cmd}).value,p);
+  const request={...cmd,previewHash:p.previewHash,operationId:"phase-append:12345678-0000-4000-8000-000000000001"};
+  f.app.failTable="paideuo_v2_relative_days";
+  assert.throws(()=>phased.confirm(hierarchyEvent(f,id,request)),/injected save failure/);
+  assert.equal(f.table("paideuo_v2_cycles").length,0);
+  f.app.failTable="";
+  const saved=mcp.run({app:f.app},principal,"confirm_program_mesocycle",{programId:id,...request}).value;
+  assert.deepEqual(saved.patterns["phase-1"],{days:p.startingDays,tracks:[]});
+  assert.equal(f.table("paideuo_v2_relative_days").length,8);
+  const ids=f.table("paideuo_v2_relative_days").map(r=>r.id);
+  assert.equal(phased.confirm(hierarchyEvent(f,id,request)).data.replayed,true);
+  const edit={phaseKey:"phase-1",days:[{...p.startingDays[0],kind:"rest"}],tracks:[]};
+  const preview=phased.previewPattern(hierarchyEvent(f,id,edit)).data;
+  phased.confirmPattern(hierarchyEvent(f,id,{...edit,previewHash:preview.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"}));
+  assert.deepEqual(f.table("paideuo_v2_relative_days").map(r=>r.id),[ids[0]]);
+  const next=append(f,id,{...cmd,name:"Build",microcycleDays:1,startingPattern:"training-day-v1"},2);
+  assert.deepEqual(next.state.patterns["phase-1"].days,edit.days);
+  assert.equal(next.state.patterns["phase-2"].days[0].kind,"training");
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.relativeDays.length,2);
+  for(const name of ["schedule_anchors","execution_staging","published_executions","native_authority","contributions"])
+    assert.equal(f.table("paideuo_v2_"+name).length,0);
+  f.table("paideuo_v2_relative_days")[1].set("day_kind","rest");
+  assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
+});

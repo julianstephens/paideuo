@@ -3,6 +3,7 @@
 // until a separate audited publication workflow can bind the complete horizon.
 const {serialize,validateModelGraph}=require("./program-model-v2-domain.cjs");
 const {snapshot,createDraft}=require("./program-model-v2.cjs");
+const {initialPattern}=require("./phase-starting-patterns.cjs");
 const hash=value=>$security.sha256(serialize(value));
 const same=(a,b)=>serialize(a)===serialize(b);
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -22,9 +23,10 @@ const command=raw=>{
   if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["name","microcycleDays","repeatCount","startingPattern","operationId","previewHash"].includes(k))||
     typeof raw.name!=="string"||!raw.name.trim()||raw.name.trim().length>100||
     !Number.isSafeInteger(raw.microcycleDays)||raw.microcycleDays<1||raw.microcycleDays>365||
-    !Number.isSafeInteger(raw.repeatCount)||raw.repeatCount<1||raw.repeatCount>520||raw.startingPattern!=="empty")
-    bad("Enter a phase name, 1–365 days, 1–520 repeats and an empty starting pattern.");
-  return {name:raw.name.trim(),microcycleDays:raw.microcycleDays,repeatCount:raw.repeatCount,startingPattern:"empty"};
+    !Number.isSafeInteger(raw.repeatCount)||raw.repeatCount<1||raw.repeatCount>520||typeof raw.startingPattern!=="string")
+    bad("Enter a phase name, 1–365 days, 1–520 repeats and a valid starting pattern.");
+  initialPattern(raw.startingPattern,raw.microcycleDays);
+  return {name:raw.name.trim(),microcycleDays:raw.microcycleDays,repeatCount:raw.repeatCount,startingPattern:raw.startingPattern};
 };
 const phaseFor=(details,phases,cmd)=>{
   const days=phases.reduce((n,p)=>n+p.durationDays,0),durationDays=cmd.microcycleDays*cmd.repeatCount;
@@ -42,7 +44,7 @@ const modelFor=(programId,timezone,p)=>{
     instances:[{key:mesoInstance,cycleKey:meso,ordinal:1,startRelativeDay:p.startRelativeDay,endRelativeDayExclusive:p.startRelativeDay+p.durationDays},
       ...Array.from({length:p.repeatCount},(_,i)=>({key:micro+"-"+(i+1),cycleKey:micro,parentKey:mesoInstance,ordinal:i+1,
         startRelativeDay:p.startRelativeDay+i*p.microcycleDays,endRelativeDayExclusive:p.startRelativeDay+(i+1)*p.microcycleDays}))],
-    relativeDays:[],tracks:[],contributions:[]};
+    relativeDays:initialPattern(p.startingPattern,p.microcycleDays).days.map(d=>({cycleKey:micro,dayIndex:d.dayIndex,kind:d.kind,protectedRest:d.protectedRest,prescriptions:[]})),tracks:[],contributions:[]};
 };
 const emptyPattern=()=>({days:[],tracks:[]});
 const patternCommand=raw=>{
@@ -114,6 +116,7 @@ const plan=(programId,details,phases,receiptHashes,patterns={})=>({programId,sta
   endLocalDate:phases.length?phases[phases.length-1].endLocalDate:null,phases,patterns,revision:receiptHashes.length,
   stateHash:hash({programId,details,phases,receiptHashes,patterns})});
 const previewFor=(state,details,cmd)=>({phase:phaseFor(details,state.phases,cmd),command:cmd,
+  ...(cmd.startingPattern!=="empty"?{startingDays:initialPattern(cmd.startingPattern,cmd.microcycleDays).days}:{}),
   previewHash:hash({stateHash:state.stateHash,command:cmd})});
 const audit=(source,programId)=>{
   const initial=source.revisions.filter(r=>r.operation_id.startsWith("phase-details:"));
@@ -153,6 +156,14 @@ const audit=(source,programId)=>{
       !same(edit.after_state.phase,p.phase)||!same(edit.after_state.sourceModel,m)||
       edit.before_state?.stateHash!==state.stateHash||edit.after_state.previewHash!==p.previewHash||
       edit.request_hash!==hash({operationId:edit.operation_id,previewHash:p.previewHash,command:cmd}))conflict();
+    const seed=initialPattern(cmd.startingPattern,cmd.microcycleDays);
+    if(seed.days.length){
+      const initialRows=edit.after_state.startingRows;
+      if(!Array.isArray(initialRows)||!same(initialRows.map(d=>d.dayIndex),seed.days.map(d=>d.dayIndex))||
+        initialRows.some(d=>typeof d.id!=="string"||!d.id)||new Set(initialRows.map(d=>d.id)).size!==initialRows.length)conflict();
+      patternRows[p.phase.key]={days:initialRows,tracks:[]};
+      patterns[p.phase.key]=seed;
+    }else if(edit.after_state.startingRows!==undefined)conflict();
     phases.push(p.phase);receiptHashes.push(edit.request_hash);models.push(m);receipts.push(edit);
   }
   if(["contributions","compositions","compositionMembers"].some(k=>source[k].length))conflict();
@@ -176,7 +187,7 @@ const audit=(source,programId)=>{
   }
   const appends=receipts.filter(r=>r.after_state.kind==="native_phase_append");
   for(let n=0;n<models.length;n++){
-    const m=models[n],ids=[...m.cycles.map(c=>cs.get(c.key).id),...m.instances.map(i=>is.get(i.key).id)].sort();
+    const m=models[n],ids=[...m.cycles.map(c=>cs.get(c.key).id),...m.instances.map(i=>is.get(i.key).id),...(appends[n].after_state.startingRows??[]).map(d=>d.id)].sort();
     if(!same([...appends[n].affected_ids].sort(),ids))conflict();
   }
   if(source.relative_days.length!==model.relativeDays.length||source.tracks.length!==model.tracks.length)conflict();
@@ -253,7 +264,17 @@ const confirm=event=>{
     createDraft(db,programId,owner,m,raw.operationId,fingerprint);
     const [receipt]=find(db,"paideuo_v2_revisions","program = {:programId} && owner = {:owner} && operation_id = {:operationId}",{programId,owner,operationId:raw.operationId});
     receipt.set("before_state",{stateHash:a.state.stateHash,sequence:a.state.revision});
-    receipt.set("after_state",{kind:"native_phase_append",phase:p.phase,sourceModel:m,command:cmd,previewHash:p.previewHash});
+    // The generic draft creator omits relative-day IDs from affected_ids.
+    // Bind the actual new seed identities to the append receipt, including
+    // when a later pattern edit removes or reclassifies those days.
+    let startingRows;
+    if(m.relativeDays.length){
+      const source=snapshot(db,programId,owner),cycle=source.cycles.find(c=>c.key===p.phase.key+"-micro").id;
+      startingRows=source.relative_days.filter(d=>d.cycle===cycle).map(d=>({dayIndex:d.day_index,id:d.id})).sort((a,b)=>a.dayIndex-b.dayIndex);
+      receipt.set("affected_ids",[...JSON.parse(receipt.getString("affected_ids")),...startingRows.map(d=>d.id)]);
+    }
+    receipt.set("after_state",{kind:"native_phase_append",phase:p.phase,sourceModel:m,command:cmd,previewHash:p.previewHash,
+      ...(startingRows?{startingRows}:{})});
     db.save(receipt);
     result=owned(db,programId,owner).state;
   });

@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, Portal, Stack, Table, Text } from "@chakra-ui/react";
+import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, NativeSelect, Portal, Stack, Table, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
@@ -6,13 +6,14 @@ import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { PhasePatternEditor } from "./PhasePatternEditor";
 import type { PhasePattern } from "./PhasePatternEditor";
+import { startingPatterns, type StartingPatternId } from "./phaseStartingPatterns";
 import { errorMessage } from "./programs";
 
 export type Phase = { key:string; index:number; name:string; microcycleDays:number; repeatCount:number; durationDays:number;
-  startLocalDate:string; endLocalDate:string; startRelativeDay:number };
+  startLocalDate:string; endLocalDate:string; startRelativeDay:number; startingPattern?:StartingPatternId };
 export type PhasePlan = { programId:string; startLocalDate:string; endLocalDate:string|null; timezone:string; phases:Phase[]; patterns:Record<string,PhasePattern>; revision:number; stateHash:string };
-type Command = { name:string;microcycleDays:number;repeatCount:number;startingPattern:"empty" };
-type Preview = { phase:Phase;command:Command;previewHash:string };
+type Command = { name:string;microcycleDays:number;repeatCount:number;startingPattern:StartingPatternId };
+type Preview = { phase:Phase;command:Command;previewHash:string;startingDays?:PhasePattern["days"] };
 const addDays=(date:string,days:number)=>new Date(Date.parse(date+"T00:00:00Z")+days*86400000).toISOString().slice(0,10);
 export const inspectPhasePlan=(value:PhasePlan,programId:string):PhasePlan=>{
   if(!value||value.programId!==programId||!Array.isArray(value.phases)||!Number.isSafeInteger(value.revision)||value.revision<value.phases.length+1||!value.patterns||typeof value.patterns!=="object"||
@@ -31,6 +32,9 @@ export const inspectPhasePlan=(value:PhasePlan,programId:string):PhasePlan=>{
 };
 export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:PhasePlan;name:string;objective:string;onConfirmed:()=>Promise<unknown>})=>{
   const [opened,setOpened]=useState(false),[phaseName,setName]=useState(""),[days,setDays]=useState("8"),[repeats,setRepeats]=useState("1");
+  const [startingPattern,setStartingPattern]=useState<StartingPatternId>("empty");
+  const options=startingPatterns(Number(days));
+  const chosen=options.find(p=>p.id===startingPattern)??options[0];
   const [pending,setPending]=useState<(Command&{previewHash:string;operationId:string})>();
   const [uncertain,setUncertain]=useState(false);
   const [offset,setOffset]=useState(0);
@@ -46,19 +50,24 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const save=useMutation({retry:false,mutationFn:async()=>{
     let request=pending;
     if(!request){
-      const command:Command={name:phaseName.trim(),microcycleDays:Number(days),repeatCount:Number(repeats),startingPattern:"empty"};
+      const command:Command={name:phaseName.trim(),microcycleDays:Number(days),repeatCount:Number(repeats),startingPattern:chosen.id};
       const preview=await apiRequest<Preview>(base+"/preview","POST",command);
-      if(preview.phase.startLocalDate!==start||preview.phase.endLocalDate!==end||preview.phase.name!==command.name||
+      const expectedDays=chosen.days.map((kind,i)=>({dayIndex:i+1,kind,protectedRest:false,workouts:[]}));
+      if(preview.command.startingPattern!==command.startingPattern||
+        (preview.phase.startingPattern!==undefined&&preview.phase.startingPattern!==command.startingPattern)||
+        (chosen.id!=="empty"&&(!Array.isArray(preview.startingDays)||preview.startingDays.length!==expectedDays.length||
+          preview.startingDays.some((d,i)=>d.dayIndex!==expectedDays[i].dayIndex||d.kind!==expectedDays[i].kind||d.protectedRest!==false||!Array.isArray(d.workouts)||d.workouts.length!==0)))||
+        preview.phase.startLocalDate!==start||preview.phase.endLocalDate!==end||preview.phase.name!==command.name||
         preview.phase.microcycleDays!==command.microcycleDays||preview.phase.repeatCount!==command.repeatCount||
         !/^[a-f0-9]{64}$/.test(preview.previewHash))throw Error("The draft changed. Reload the timeline before adding the phase.");
       request={...command,previewHash:preview.previewHash,operationId:"phase-append:"+crypto.randomUUID()};
       setPending(request);
     }
     const result=inspectPhasePlan(await apiRequest<PhasePlan>(base+"/confirm","POST",request),plan.programId);
-    if(!result.phases.some(p=>p.index===plan.phases.length+1&&p.name===request.name&&p.startLocalDate===start&&p.endLocalDate===end))
+    if(!result.phases.some(p=>p.index===plan.phases.length+1&&p.name===request.name&&p.startLocalDate===start&&p.endLocalDate===end&&(p.startingPattern??"empty")===request.startingPattern))
       throw Error("Saved phase does not match the preview.");
     return result;
-  },onSuccess:async()=>{await onConfirmed();setPending(undefined);setUncertain(false);setOpened(false);setName("");},
+  },onSuccess:async()=>{await onConfirmed();setPending(undefined);setUncertain(false);setOpened(false);setName("");setStartingPattern("empty");},
   onError:e=>{const rejected=e instanceof ClientResponseError&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
     setUncertain(!rejected);if(rejected)setPending(undefined);}});
   const locked=save.isPending||uncertain;
@@ -116,10 +125,14 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
           <FormField htmlFor="phase-name">Phase name<Input id="phase-name" value={phaseName} maxLength={100} onChange={e=>setName(e.target.value)} disabled={locked}/></FormField>
           <FormField htmlFor="phase-start">Start<Input id="phase-start" readOnly value={plan.phases.length?"After "+plan.phases.at(-1)?.name+" · "+start:start}/></FormField>
           <Grid templateColumns={{base:"1fr",sm:"repeat(2,minmax(0,1fr))"}} gap="3">
-            <FormField htmlFor="phase-days">Microcycle length (days)<Input id="phase-days" type="number" min={1} max={365} value={days} onChange={e=>setDays(e.target.value)} disabled={locked}/></FormField>
+            <FormField htmlFor="phase-days">Microcycle length (days)<Input id="phase-days" type="number" min={1} max={365} value={days} onChange={e=>{const value=e.target.value;setDays(value);if(!startingPatterns(Number(value)).some(p=>p.id===startingPattern))setStartingPattern("empty");}} disabled={locked}/></FormField>
             <FormField htmlFor="phase-repeats">Number of repeats<Input id="phase-repeats" type="number" min={1} max={520} value={repeats} onChange={e=>setRepeats(e.target.value)} disabled={locked}/></FormField>
           </Grid>
-          <FormField htmlFor="phase-pattern">Starting pattern<Input id="phase-pattern" value="Create empty pattern" readOnly/></FormField>
+          <FormField htmlFor="phase-pattern">Starting pattern<NativeSelect.Root disabled={locked}><NativeSelect.Field id="phase-pattern" value={chosen.id} onChange={e=>setStartingPattern(e.target.value as StartingPatternId)}>
+            {options.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+          </NativeSelect.Field><NativeSelect.Indicator/></NativeSelect.Root></FormField>
+          {chosen.days.length>0&&<Stack gap="1"><Text fontSize="sm" color="fg.muted">Editable day types only. Sessions are added in the builder.</Text>
+            {chosen.days.length<=14&&<Flex gap="1" wrap="wrap">{chosen.days.map((d,i)=><Badge key={i} colorPalette={d==="training"?"teal":"gray"}>{i+1} {d==="training"?"Train":"Rest"}</Badge>)}</Flex>}</Stack>}
           {end&&<Stack bg="teal.subtle" borderRadius="md" p="3" gap="1"><Text fontWeight="medium">{start} – {end} · {duration} days</Text><Text fontSize="sm" color="fg.muted">{repeats} × {days}-day microcycles</Text></Stack>}
           {save.isError&&<Notice role="alert">{uncertain?"The outcome is unknown. Retry unchanged to avoid adding a duplicate phase.":errorMessage(save.error,"Unable to add the mesocycle.")}</Notice>}
         </Stack></Dialog.Body>
