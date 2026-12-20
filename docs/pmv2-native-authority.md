@@ -43,6 +43,38 @@ Authenticated `GET /api/paideuo/programs/{programId}/v2/activation/preview` retu
 
 This is the **first post-cutover schema migration**. The release schema guard must now block until it is explicitly reviewed, rehearsed and applied to a stopped production backup copy. Do not allow the regular collection import or replay older migrations. Use the production-compatible executable with a migration directory containing only `1760000075_v2_native_authority.js`, and an empty hooks directory during the stopped migration. Keep the real hook mount unchanged. Verify all old cutover authority and evidence, original fences, unrelated V1 and other project data, and the new empty authority tables before applying to stopped production. Advance `PB_REVIEWED_SCHEMA_REF` to the reviewed release commit only after successful application and verification. Keep `PB_SKIP_SCHEMA_SYNC=true`. Existing production runtime does not require selecting migrated GPP again.
 
+## Slice C: verified native selection and composed projection
+
+The selected-authority reader rechecks the exact original publication basis,
+private authority/receipt link, and SQLite write fences on every selected
+runtime read. Unlike the initial selection preflight, it permits existing
+completion rows only after independently validating owner, execution and
+publication provenance, snapshot hash, request hash, member evidence hashes,
+operation and attempt uniqueness, execution revision, acknowledgement and
+durable receipt identity. Selection preview/replay no longer confuses accepted
+results with initial activation eligibility.
+
+A pure projection builds one dated session identity per verified native
+execution without creating a V1 schedule. It maps member-local components to
+the Android timer's positional `v2-component:N` keys and routine identities,
+preserves distinct sets and actuals even for reused source keys, combines
+aerobic/unavailable measurements and non-overlapping timing sections,
+and counts shared elapsed time and session RPE once. The original sealed
+snapshots and raw evidence remain unmodified. Unsupported minimal/rest or
+component-less snapshots and ambiguous timing are not silently made executable.
+
+This slice does not publish calendar rows, alter the Android timer or enable
+native execution. In particular the backend projection marks an entire
+composed session optional only when all members are optional, whereas the
+existing Android projection inherits the first member's session optional flag.
+Reconcile that case without changing persisted migrated/offline prescriptions
+before opening native execution. The next consumer slice must connect the
+verified reader to calendar range and attention, date-range Analysis,
+native program discovery and shared runtime eligibility; validate projection
+before accepting new completion evidence so writes cannot create an
+unreviewable workout. Do not invent V1 schedule rows or treat old weekly
+block metrics as native cycle metrics. No additional migration is introduced.
+
 ## Remaining slices
 
 1. **Durable initial authority and activation (implemented selection; runtime gated).** Add a private, unique
