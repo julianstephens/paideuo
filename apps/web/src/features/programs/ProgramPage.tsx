@@ -23,7 +23,9 @@ import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
 import { V2ProgramPlan } from "./V2ProgramPlan";
-import { V2PublishedPlan, useV2RuntimeAccess } from "./V2PublishedPlan";
+import { V2PublishedPlan, useV2PublishedPlan, useV2RuntimeAccess } from "./V2PublishedPlan";
+import { V2Activation } from "./V2Activation";
+import { programEditorMode } from "./v2ActivationModel";
 import { blockWeekSpans } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
@@ -83,6 +85,11 @@ export const ProgramDetail = ({
 
 const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string }) => {
   const runtime = useV2RuntimeAccess(program.id, ownerId);
+  const published = useV2PublishedPlan(program.id, ownerId);
+  const mode = programEditorMode(
+    { status: runtime.status, enabled: runtime.data?.enabled },
+    { status: published.status, count: published.data?.length ?? 0 },
+  );
   const editable = isProgramEditable(program.status);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -119,7 +126,32 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     reorder.mutate(ids);
   };
 
-  if (runtime.data?.enabled) return (
+  if (mode === "loading" || mode === "unavailable") return (
+    <Panel gap="3">
+      <Heading as="h2" size="xl">{program.name}</Heading>
+      <Notice role={mode === "loading" ? "status" : "alert"}>
+        {mode === "loading" ? "Checking publication and runtime authority…" :
+          "Program authority is unavailable or inconsistent. Legacy editing and activation are disabled."}
+      </Notice>
+      {mode === "unavailable" && (
+        <Button alignSelf="start" onClick={() => {
+          void runtime.refetch();
+          void published.refetch();
+        }}>Retry authority check</Button>
+      )}
+    </Panel>
+  );
+
+  if (mode === "sealed") return (
+    <Stack gap="5">
+      <Heading as="h2" size="2xl">{program.name}</Heading>
+      <V2Activation programId={program.id} ownerId={ownerId} publishedCount={published.data?.length ?? 0} />
+      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
+    </Stack>
+  );
+
+  if (mode === "active") return (
     <Stack gap="5">
       <Heading as="h2" size="2xl">{program.name}</Heading>
       <Notice>V2 execution is active. Published prescriptions are read only; record workouts in Android Today.</Notice>
@@ -133,7 +165,6 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
 
   return (
     <>
-      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
       <V2ProgramPlan programId={program.id} ownerId={ownerId} />
       <Panel gap="5" minW="0">
         <Stack gap="2" align="start">
@@ -455,4 +486,5 @@ const BlockForm = ({ ownerId, pending, error, onSave }: BlockFormProps) => {
     </form>
   );
 };
+
 
