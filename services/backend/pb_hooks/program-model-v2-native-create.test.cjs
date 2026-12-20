@@ -42,6 +42,7 @@ const setup = () => {
       (!params.programId || (name === "paideuo_programs" ? row.id : row.getString("program")) === params.programId) &&
       (!params.operationId || row.getString("operation_id") === params.operationId)),
     findRecordById: (name,id) => table(name).find(row=>row.id===id),
+    delete(row) { tables.set(row.collection,table(row.collection).filter(r=>r!==row)); },
     save(row) {
       if (row.collection === app.failTable) throw Error("injected save failure");
       if (!table(row.collection).includes(row)) table(row.collection).push(row);
@@ -173,5 +174,65 @@ test("cycle hierarchy rollback and tampering are rejected",()=>{
   f.app.failTable="";
   hierarchy.confirm(hierarchyEvent(f,id,request));
   f.table("paideuo_v2_cycle_instances")[0].set("parent_instance","");
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
+
+const dayAuthoring=require("./program-model-v2-relative-day-authoring.cjs");
+const marked=(dayIndex,kind,protectedRest=false)=>({dayIndex,kind,protectedRest});
+const dayBody=days=>({cycleKey:"initial-microcycle",days});
+const dayRequest=(f,id,days,n)=>{
+  const command=dayBody(days);
+  const p=dayAuthoring.preview(hierarchyEvent(f,id,command)).data;
+  return {...command,previewHash:p.previewHash,operationId:"relative-days:00000000-0000-4000-8000-"+String(n).padStart(12,"0")};
+};
+test("relative-day edits are versioned across repeated microcycles and preserve retained row IDs",()=>{
+  const f=setup(),id=f.call().data.id;
+  const hierarchyP=hierarchy.preview(hierarchyEvent(f,id,hierarchyCommand)).data;
+  const hierarchyRequest={...hierarchyCommand,previewHash:hierarchyP.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000001"};
+  hierarchy.confirm(hierarchyEvent(f,id,hierarchyRequest));
+  const first=[marked(2,"training"),marked(4,"rest",true),marked(9,"mixed")];
+  const preview=dayAuthoring.preview(hierarchyEvent(f,id,dayBody(first))).data;
+  assert.equal(preview.affectedOccurrences,6);
+  assert.equal(preview.changes[1].firstDate,"2027-01-04");
+  assert.equal(preview.changes[1].lastDate,"2027-01-13");
+  assert.equal(f.table("paideuo_v2_relative_days").length,0);
+  const req=dayRequest(f,id,first,1);
+  const competing=dayRequest(f,id,[marked(1,"training")],2);
+  assert.throws(()=>dayAuthoring.confirm(hierarchyEvent(f,id,{...req,previewHash:"0".repeat(64)})),{status:409});
+  assert.throws(()=>dayAuthoring.preview(hierarchyEvent(f,id,dayBody(first),"owner2")),NotFoundError);
+  dayAuthoring.confirm(hierarchyEvent(f,id,req));
+  const retained=f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===4).id;
+  assert.throws(()=>dayAuthoring.confirm(hierarchyEvent(f,id,competing)),{status:409});
+  const second=dayRequest(f,id,[marked(4,"rest"),marked(8,"rest",true)],3);
+  dayAuthoring.confirm(hierarchyEvent(f,id,second));
+  assert.equal(f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===4).id,retained);
+  assert.equal(f.table("paideuo_v2_relative_days").length,2);
+  const read=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(read.revisionCount,4);
+  assert.equal(read.relativeDaysEditable,true);
+  assert.equal(read.model.relativeDays.find(d=>d.dayIndex===8).protectedRest,true);
+  assert.equal(dayAuthoring.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,hierarchyRequest)).data.replayed,true);
+  assert.equal(f.table("paideuo_v2_contributions").length,0);
+  assert.equal(f.table("paideuo_v2_published_executions").length,0);
+});
+test("bare native relative day edits reject invalid types, roll back and detect forged persistence",()=>{
+  const f=setup(),id=f.call().data.id;
+  for(const days of [[marked(10,"rest")],[marked(2,"training",true)],[marked(2,"rest"),marked(2,"mixed")],[]]){
+    assert.throws(()=>dayAuthoring.preview(hierarchyEvent(f,id,dayBody(days))),{status:400});
+  }
+  const request=dayRequest(f,id,[marked(1,"rest",true)],4);
+  dayAuthoring.confirm(hierarchyEvent(f,id,request));
+  const before=snapshot(f.app,id,"owner1");
+  const remove=dayRequest(f,id,[],5);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>dayAuthoring.confirm(hierarchyEvent(f,id,remove)),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);
+  f.app.failTable="";
+  dayAuthoring.confirm(hierarchyEvent(f,id,remove));
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.relativeDays.length,0);
+  const req=dayRequest(f,id,[marked(5,"training")],6);
+  dayAuthoring.confirm(hierarchyEvent(f,id,req));
+  f.table("paideuo_v2_relative_days")[0].set("day_kind","mixed");
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
 });
