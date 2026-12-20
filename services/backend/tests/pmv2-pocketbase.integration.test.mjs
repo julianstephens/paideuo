@@ -2321,6 +2321,42 @@ test(
       assert.equal(newPublished.status, 200, JSON.stringify(newPublished.data));
       assert.deepEqual(newPublished.data.items, []);
 
+      // Anchored native hierarchy editing preserves existing microcycle and instance IDs.
+      const structureEndpoint=newNativeEndpoint+"/v2/cycle-structure";
+      const hierarchyCommand={mesocycleKey:"capacity",macrocycleKey:"season"};
+      const hierarchyBefore=await http("GET",newNativeEndpoint+"/v2",undefined,ownerToken);
+      assert.equal(hierarchyBefore.status,200,JSON.stringify(hierarchyBefore.data));
+      assert.equal((await http("POST",structureEndpoint+"/preview",hierarchyCommand,otherToken)).status,404);
+      const hierarchyPreview=await http("POST",structureEndpoint+"/preview",hierarchyCommand,ownerToken);
+      assert.equal(hierarchyPreview.status,200,JSON.stringify(hierarchyPreview.data));
+      assert.equal(hierarchyPreview.data.microcycleCount,2);
+      assert.equal(hierarchyPreview.data.durationDays,18);
+      const hierarchyRequest={...hierarchyCommand,previewHash:hierarchyPreview.data.previewHash,
+        operationId:"hierarchy:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
+      assert.equal((await http("POST",structureEndpoint+"/confirm",{...hierarchyRequest,previewHash:"0".repeat(64)},ownerToken)).status,409);
+      const hierarchyConfirmed=await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken);
+      assert.equal(hierarchyConfirmed.status,200,JSON.stringify(hierarchyConfirmed.data));
+      const hierarchyAfter=await http("GET",newNativeEndpoint+"/v2",undefined,ownerToken);
+      assert.equal(hierarchyAfter.status,200);
+      assert.equal(hierarchyAfter.data.cycles.find(c=>c.kind==="micro").id,hierarchyBefore.data.cycles[0].id);
+      for(const previous of hierarchyBefore.data.cycle_instances){
+        const current=hierarchyAfter.data.cycle_instances.find(c=>c.id===previous.id);
+        assert.equal(current.start_relative_day,previous.start_relative_day);
+        assert.equal(current.end_relative_day_exclusive,previous.end_relative_day_exclusive);
+      }
+      const hierarchyState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
+      assert.equal(hierarchyState.status,200,JSON.stringify(hierarchyState.data));
+      assert.equal(hierarchyState.data.revisionCount,2);
+      assert.equal(hierarchyState.data.model.cycles.find(c=>c.kind==="micro").parentKey,"capacity");
+      assert.equal(hierarchyState.data.model.cycles.find(c=>c.kind==="meso").parentKey,"season");
+      const hierarchyReplay=await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken);
+      assert.equal(hierarchyReplay.status,200,JSON.stringify(hierarchyReplay.data));
+      assert.equal(hierarchyReplay.data.replayed,true);
+      assert.equal((await http("GET",newNativeEndpoint+"/v2/interchange/revision-transfer",undefined,ownerToken)).status,409);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
+      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
