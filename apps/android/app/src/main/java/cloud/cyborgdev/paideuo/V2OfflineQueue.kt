@@ -189,15 +189,15 @@ class V2OfflineRepository(private val database: ScheduleDatabase) {
     ): V2OfflineAttempt = database.withTransaction {
         val original = checkNotNull(dao.attempt(
             account.origin, account.ownerId, published.programId,
-            published.executionId, attemptId)) { "Offline V2 attempt not found." }
+            published.executionId, attemptId)) { "Offline workout attempt not found." }
         val payload = apiJson.decodeFromString<V2CompletionAttempt>(original.payloadJson)
         require(verifyV2CompletionAck(payload, ack, published) ==
             V2AttemptAckDecision.SAFE_TO_MARK_SYNCED) {
-            "The server has not acknowledged all V2 result evidence."
+            "The server has not acknowledged all workout result evidence."
         }
         if (original.state == "acknowledged") {
             require(original.receiptId == ack.receiptId) {
-                "A previously acknowledged V2 receipt cannot be replaced."
+                "A previously acknowledged workout receipt cannot be replaced."
             }
             return@withTransaction original
         }

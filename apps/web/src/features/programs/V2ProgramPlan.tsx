@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
 import { getV2PlanState } from "./v2Plan";
+import { WorkoutPrescriptionEditor } from "./WorkoutPrescriptionEditor";
 import { RelativeDayEditor } from "./RelativeDayEditor";
 import { CycleStructureEditor } from "./CycleStructureEditor";
 
@@ -24,26 +25,24 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
   return (
     <Panel gap="4" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
-        <Heading as="h3" size="lg">V2 training plan</Heading>
+        <Heading as="h3" size="lg">Training plan</Heading>
         <Badge colorPalette="gray">Draft</Badge>
       </Flex>
-      {plan.isPending && <Notice role="status">Loading V2 plan…</Notice>}
+      {plan.isPending && <Notice role="status">Loading training plan…</Notice>}
       {plan.isError && (
         <Notice role="alert">
-          V2 planning data cannot be displayed safely. The existing weekly editor does not
-          represent this plan. {plan.error instanceof ClientResponseError
-            ? plan.error.response?.message || "" : ""}
+          The training plan could not be verified. Editing is disabled until it can be loaded safely.
         </Notice>
       )}
       {plan.data && (
         <Stack gap="4">
           <Text fontSize="sm" color="fg.muted">
-            V2 revision {plan.data.revisionCount} · {plan.data.tracks.length} independent tracks.
+            Revision {plan.data.revisionCount} · {plan.data.tracks.length} independent tracks.
             This view does not schedule or execute workouts.
           </Text>
           <Stack gap="2">
             <Heading as="h4" size="sm">Cycles</Heading>
-            {plan.data.cycles.length === 0 && <Text>No V2 cycles.</Text>}
+            {plan.data.cycles.length === 0 && <Text>No cycles.</Text>}
             {[...plan.data.cycles].sort((a,b)=>["macro","meso","micro"].indexOf(a.kind)-["macro","meso","micro"].indexOf(b.kind)||(a.position??0)-(b.position??0)||a.key.localeCompare(b.key)).map((cycle) => (
               <Flex key={cycle.key} align="center" justify="space-between" gap="3"
                 p="3" bg="bg.subtle" borderRadius="md">
@@ -62,9 +61,14 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
               onConfirmed={()=>plan.refetch()} />
           )}
           {plan.data.relativeDaysEditable && micro && (
-            <RelativeDayEditor key={plan.data.stateHash} programId={programId} cycleKey={micro.key}
+            <RelativeDayEditor key={"days:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
               durationDays={micro.durationDays} initialDays={plan.data.relativeDays.filter(d=>d.cycleKey===micro.key)}
               hierarchyEditable={plan.data.hierarchyEditable} onConfirmed={()=>plan.refetch()} />
+          )}
+          {plan.data.workoutsEditable && micro && (
+            <WorkoutPrescriptionEditor key={"workouts:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
+              days={plan.data.workoutDays} dayPatternEditable={plan.data.relativeDaysEditable}
+              onConfirmed={()=>plan.refetch()} />
           )}
           {!plan.data.relativeDaysEditable && plan.data.protectedDays.length > 0 && (
             <Box>

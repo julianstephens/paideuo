@@ -84,3 +84,15 @@ test("relative-day authoring requires an eligible draft without contributions or
   assert.deepEqual(inspectV2PlanState(draft,"program-1").relativeDays.map(d=>d.kind),["rest","training"]);
   assert.throws(()=>inspectV2PlanState({...draft,model:{...draft.model,relativeDays:[draft.model.relativeDays[0],draft.model.relativeDays[0]]}},"program-1"),/Duplicate relative day/);
 });
+
+test("workout editor is eligible only for supported native-intention days",()=>{
+  const base=sample();
+  const workout={key:"session-00000000-0000-4000-8000-000000000001",type:"workout",title:"Strength",notes:""};
+  const state={...base,workoutsEditable:true,model:{...base.model,tracks:[],contributions:[],
+    relativeDays:[{...base.model.relativeDays[0],prescriptions:[]},{...base.model.relativeDays[1],prescriptions:[workout]}]}};
+  const result=inspectV2PlanState(state,"program-1");
+  assert.equal(result.workoutsEditable,true);
+  assert.deepEqual(result.workoutDays,[{dayIndex:6,kind:"training",workouts:[workout]}]);
+  assert.equal(inspectV2PlanState({...base,workoutsEditable:true},"program-1").workoutsEditable,false);
+  assert.throws(()=>inspectV2PlanState({...state,model:{...state.model,relativeDays:[{...state.model.relativeDays[0],prescriptions:[workout]}]}},"program-1"),/Rest days/);
+});

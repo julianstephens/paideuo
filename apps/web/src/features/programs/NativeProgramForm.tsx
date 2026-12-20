@@ -4,7 +4,8 @@ import { ClientResponseError } from "pocketbase";
 import { useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
-import { apiRequest, errorMessage } from "../../lib/api/request";
+import { apiRequest } from "../../lib/api/request";
+import { errorMessage } from "./programs";
 import { localToday, dateKey } from "../calendar/dates";
 import { inspectNativeCreation, nativeProgramRequest, validateNativeProgram } from "./nativeProgramModel";
 import type { NativeProgramFields, NativeProgramRequest } from "./nativeProgramModel";
@@ -100,7 +101,7 @@ export const NativeProgramForm = ({ onCreated, onLockChange }: {
           </Grid>
           {create.isError && <Notice role="alert">
             {uncertain ? "The outcome is unknown. Retry the unchanged request to avoid creating a duplicate."
-              : errorMessage(create.error, "Unable to create the native draft.")}
+              : errorMessage(create.error, "Unable to create the draft.")}
           </Notice>}
           <Notice>Draft only. No workouts are created or scheduled until you author prescriptions and publish.</Notice>
           <Flex justify="end">

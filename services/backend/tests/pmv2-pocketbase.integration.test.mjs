@@ -2382,6 +2382,98 @@ test(
       assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
       assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
 
+      // Draft workout intentions never create tracks, contributions or execution authority.
+      const workoutEndpoint=newNativeEndpoint+"/v2/workouts";
+      const workoutInput={cycleKey:"initial-microcycle",dayIndex:2,workouts:[
+        {key:"session-00000000-0000-4000-8000-000000000001",type:"workout",title:"Limit bouldering",notes:"Long rests"},
+        {key:"session-00000000-0000-4000-8000-000000000002",type:"workout",title:"Strength",notes:""}]};
+      assert.equal((await http("POST",workoutEndpoint+"/preview",workoutInput,otherToken)).status,404);
+      assert.equal((await http("POST",workoutEndpoint+"/preview",{...workoutInput,dayIndex:4},ownerToken)).status,400);
+      const workoutPreview=await http("POST",workoutEndpoint+"/preview",workoutInput,ownerToken);
+      assert.equal(workoutPreview.status,200,JSON.stringify(workoutPreview.data));
+      assert.equal(workoutPreview.data.repeatCount,2);
+      assert.equal(workoutPreview.data.lastDate,"2027-01-11");
+      const workoutRequest={...workoutInput,previewHash:workoutPreview.data.previewHash,
+        operationId:"workouts:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
+      const workoutCommitted=await http("POST",workoutEndpoint+"/confirm",workoutRequest,ownerToken);
+      assert.equal(workoutCommitted.status,200,JSON.stringify(workoutCommitted.data));
+      const workoutState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
+      assert.equal(workoutState.status,200,JSON.stringify(workoutState.data));
+      assert.equal(workoutState.data.revisionCount,4);
+      assert.equal(workoutState.data.relativeDaysEditable,false);
+      assert.equal(workoutState.data.workoutsEditable,true);
+      assert.deepEqual(workoutState.data.model.relativeDays.find(d=>d.dayIndex===2).prescriptions,workoutInput.workouts);
+      assert.deepEqual(workoutState.data.model.tracks,[]);
+      assert.deepEqual(workoutState.data.model.contributions,[]);
+      assert.equal((await http("POST",workoutEndpoint+"/confirm",workoutRequest,ownerToken)).data.replayed,true);
+      assert.equal((await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken)).data.replayed,true);
+      assert.equal((await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken)).data.replayed,true);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
+      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+
+      // MCP authoring uses the exact same owner-scoped HTTP command handlers.
+      const issueAuthoring=async(token,scopes)=>{
+        const issued=await http("POST","/api/paideuo/v1/service-credentials/issue",{label:"Authoring parity",scopes},token);
+        assert.ok(issued.status===200||issued.status===201,JSON.stringify(issued.data));
+        assert.ok(issued.data.plaintextToken);
+        return "Bearer "+issued.data.plaintextToken;
+      };
+      const mcpWriter=await issueAuthoring(ownerToken,["programs:read","programs:write"]);
+      const mcpReader=await issueAuthoring(ownerToken,["programs:read"]);
+      const mcpOther=await issueAuthoring(otherToken,["programs:read","programs:write"]);
+      const callAuthoring=async(name,args,token=mcpWriter)=>{
+        const response=await http("POST","/api/paideuo/v1/service/mcp",
+          {jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}},token);
+        assert.equal(response.status,200,JSON.stringify(response.data));
+        return response.data.result;
+      };
+      const author=async(name,args,token=mcpWriter)=>{
+        const result=await callAuthoring(name,args,token);
+        assert.equal(result.isError,false,JSON.stringify(result));
+        return result.structuredContent;
+      };
+      const creation={name:"MCP authoring parity",objective:"Test repeatable native draft",startLocalDate:"2027-02-01",
+        timezone:"UTC",microcycleDays:9,repeatCount:2,operationId:"3e455673-1fb0-4bb3-8ab2-d947170feae9"};
+      assert.equal((await callAuthoring("create_native_program",creation,mcpReader)).structuredContent.status,403);
+      const native=await author("create_native_program",creation);
+      assert.equal((await author("create_native_program",creation)).id,native.id);
+      const nativeEndpoint="/api/paideuo/programs/"+native.id+"/v2";
+      assert.deepEqual(await author("get_program_schedule_anchor",{programId:native.id},mcpReader),native.anchor);
+      const mcpPreview=async(suffix,route,command)=>{
+        const result=await author("preview_program_"+suffix,{programId:native.id,...command},mcpReader);
+        const rest=await http("POST",nativeEndpoint+route+"/preview",command,ownerToken);
+        assert.equal(rest.status,200,JSON.stringify(rest.data));
+        assert.deepEqual(result,rest.data);
+        return result;
+      };
+      const mcpConfirm=async(suffix,route,command,operationId,previewHash)=>{
+        const body={...command,operationId,previewHash},args={programId:native.id,...body};
+        assert.equal((await callAuthoring("confirm_program_"+suffix,args,mcpReader)).structuredContent.status,403);
+        const confirmed=await author("confirm_program_"+suffix,args);
+        assert.equal(confirmed.previewHash,previewHash);
+        const replay=await http("POST",nativeEndpoint+route+"/confirm",body,ownerToken);
+        assert.equal(replay.status,200,JSON.stringify(replay.data));
+        assert.equal(replay.data.replayed,true);
+      };
+      const wrapInput={mesocycleKey:"capacity",macrocycleKey:"season"};
+      const wrapPreview=await mcpPreview("cycle_structure","/cycle-structure",wrapInput);
+      await mcpConfirm("cycle_structure","/cycle-structure",wrapInput,"hierarchy:3e455673-1fb0-4bb3-8ab2-d947170feae9",wrapPreview.previewHash);
+      const daysPreview=await mcpPreview("relative_days","/relative-days",dayInput);
+      await mcpConfirm("relative_days","/relative-days",dayInput,"relative-days:3e455673-1fb0-4bb3-8ab2-d947170feae9",daysPreview.previewHash);
+      const otherPreview=await callAuthoring("preview_program_workouts",{programId:native.id,...workoutInput},mcpOther);
+      assert.equal(otherPreview.isError,true);
+      assert.equal(otherPreview.structuredContent.status,404);
+      const mcpWorkoutPreview=await mcpPreview("workouts","/workouts",workoutInput);
+      await mcpConfirm("workouts","/workouts",workoutInput,"workouts:3e455673-1fb0-4bb3-8ab2-d947170feae9",mcpWorkoutPreview.previewHash);
+      const finalMcpState=await author("export_v2_program_revision_state",{programId:native.id},mcpReader);
+      const finalRestState=await http("GET",nativeEndpoint+"/interchange/revision-state",undefined,ownerToken);
+      assert.equal(finalRestState.status,200,JSON.stringify(finalRestState.data));
+      assert.deepEqual(finalMcpState,finalRestState.data);
+      assert.equal(finalMcpState.revisionCount,4);
+      assert.equal(finalMcpState.executionEnabled,false);
+      assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.

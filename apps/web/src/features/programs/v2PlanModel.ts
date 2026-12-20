@@ -1,3 +1,6 @@
+import { inspectWorkouts } from "./workoutAuthoringModel.ts";
+import type { DraftWorkout } from "./workoutAuthoringModel.ts";
+
 export type V2PlanCycle = {
   key: string;
   kind: string;
@@ -22,6 +25,8 @@ export type V2PlanRead = {
   protectedDays: { cycleKey: string; dayIndex: number }[];
   relativeDays: { cycleKey: string; dayIndex: number; kind: "training" | "mixed" | "rest"; protectedRest: boolean }[];
   relativeDaysEditable: boolean;
+  workoutsEditable: boolean;
+  workoutDays: {dayIndex:number;kind:"training"|"mixed";workouts:DraftWorkout[]}[];
   contributions: V2PlanContribution[];
   executable: false;
   hierarchyEditable: boolean;
@@ -115,7 +120,21 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
   if (contributions.length !== new Set(contributions.map((c) => c.identity)).size) {
     throw new Error("Duplicate V2 contribution.");
   }
+  const micro=cycles.filter(c=>c.kind==="micro");
+  const workoutsEditable=data.workoutsEditable===true&&micro.length===1&&tracks.length===0&&contributions.length===0&&
+    rawDays.every(d=>d.cycleKey===micro[0].key&&d.recoveryAssignment==null);
+  const workoutDays:V2PlanRead["workoutDays"]=workoutsEditable?rawDays.flatMap((d):V2PlanRead["workoutDays"]=>{
+    const workouts=inspectWorkouts(d.prescriptions??[]);
+    if(d.kind!=="training"&&d.kind!=="mixed"||d.protectedRest===true){
+      if(workouts.length)throw Error("Rest days cannot contain workout intentions.");
+      return [];
+    }
+    return [{dayIndex:integer(d.dayIndex),kind:d.kind,workouts}];
+  }).sort((a,b)=>a.dayIndex-b.dayIndex):[];
+  if(new Set(workoutDays.flatMap(d=>d.workouts.map(p=>p.key))).size!==workoutDays.reduce((n,d)=>n+d.workouts.length,0))
+    throw Error("Duplicate workout identity.");
   return {
+    workoutsEditable:workoutsEditable&&workoutDays.length>0,workoutDays,
     programId, revisionCount, stateHash, cycles, tracks, protectedDays, relativeDays,
     relativeDaysEditable: data.relativeDaysEditable === true && cycles.filter(c=>c.kind==="micro").length===1 &&
       tracks.length===0 && contributions.length===0 && rawDays.every(d=>

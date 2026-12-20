@@ -3,7 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
-import { apiRequest, errorMessage } from "../../lib/api/request";
+import { apiRequest } from "../../lib/api/request";
+import { errorMessage } from "./programs";
 import { cycleStructureCommand, inspectCycleStructure } from "./cycleStructureModel";
 import type { CycleStructureCommand, CycleStructurePreview } from "./cycleStructureModel";
 

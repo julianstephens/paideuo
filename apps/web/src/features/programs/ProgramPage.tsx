@@ -149,7 +149,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       <Heading as="h2" size="xl">{program.name}</Heading>
       <Notice role={mode === "loading" ? "status" : "alert"}>
         {mode === "loading" ? "Checking publication and runtime authority…" :
-          "Program authority is unavailable or inconsistent. Legacy editing and activation are disabled."}
+          "Program status cannot be verified. Editing and activation are disabled."}
       </Notice>
       {mode === "unavailable" && (
         <Button alignSelf="start" onClick={() => {
@@ -171,7 +171,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   if (mode === "active") return (
     <Stack gap="5">
       <Heading as="h2" size="2xl">{program.name}</Heading>
-      <Text fontSize="sm" color="fg.muted">V2 runtime enabled · Record workouts in Android Today.</Text>
+      <Text fontSize="sm" color="fg.muted">Record workouts in Android Today.</Text>
       <V2PublishedPlan programId={program.id} ownerId={ownerId} />
       {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
       <ProgramTargets ownerId={ownerId} program={program} />
@@ -184,7 +184,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       <Heading as="h2" size="xl">{program.name}</Heading>
       <Notice role={anchor.isError ? "alert" : "status"}>
         {anchor.isError ? "Schedule anchor is unavailable. Editing is disabled until it can be verified." :
-          "Checking V2 schedule anchor…"}
+          "Checking program dates…"}
       </Notice>
       {anchor.isError && <Button alignSelf="start" onClick={() => void anchor.refetch()}>Retry</Button>}
     </Panel>
@@ -192,13 +192,13 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   if (!program.scheduled && anchor.data) return (
     <Stack gap="5">
       <Panel gap="3">
-        <Badge colorPalette="gray" alignSelf="start">V2 draft</Badge>
+        <Badge colorPalette="gray" alignSelf="start">Draft</Badge>
         <Heading as="h2" size="2xl">{program.name}</Heading>
         {program.objective && <Text color="fg.muted">{program.objective}</Text>}
         <Heading as="h3" size="md">Schedule anchor</Heading>
         <Text>{anchor.data.startLocalDate} – {anchor.data.endLocalDate}</Text>
         <Text color="fg.muted">{anchor.data.timezone} · Revision {anchor.data.revision}</Text>
-        <Notice>Draft structure only. No workouts have been scheduled. Optionally add hierarchy before defining your repeating relative-day pattern. Session prescriptions follow in a subsequent slice.</Notice>
+        <Notice>Draft structure only. No workouts have been scheduled. Optionally add hierarchy before defining your repeating relative-day pattern. Add draft workout intentions to training or mixed days after saving the pattern.</Notice>
       </Panel>
       <V2ProgramPlan programId={program.id} ownerId={ownerId} />
     </Stack>
@@ -231,7 +231,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         </Stack>
         <Flex justify="space-between" align="center" wrap="wrap" gap="3">
           <Heading as="h3" size="lg">
-            Legacy weekly training blocks
+            Training blocks
           </Heading>
           {editable && (
             <Button

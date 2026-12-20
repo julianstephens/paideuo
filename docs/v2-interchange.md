@@ -136,18 +136,45 @@ importability, V2 execution, and completion. It is a consumer-side foundation,
 excluded by the draft-only revision-state endpoint, and a later consumer
 must use the distinct V2 published-execution contract.
 
-## Web Plan presentation
+## Program authoring and MCP parity
 
-Program detail now requests the read-only V2 revision-state endpoint and,
-when an audited draft is present, displays its cycle lengths, independent
-tracks, protected relative rest days, and current contribution placements.
-The legacy block/week editor is explicitly labeled as legacy and continues
-to operate on its existing V1 structures; V2 records are never converted to
-V1 weeks, scheduled sessions, or executable calendar entries. A 404 from
-the V2 revision-state endpoint means there is no draft to show. Other
-unverifiable V2 responses display a diagnostic notice rather than silently
-falling back to a misrepresented weekly plan.
+The Programs workspace creates cycle-based programs by default. The UI uses
+ordinary program terminology (draft, training plan, published plan and
+active); schema versions remain explicit in the internal contracts and
+interchange formats. The weekly-format creation option is no longer exposed
+in the Programs workspace. Compatibility handlers remain available for
+existing clients and migration evidence.
 
-This is a V2 **draft inspection** surface, not a V2 editing workflow or
-a replacement for annual planning. Published V2 execution remains a
-separate authoritative API and is not made executable by this view.
+The web and MCP surfaces invoke the same owner-scoped program handlers:
+
+| Operation | MCP tool | Required scope |
+| --- | --- | --- |
+| Create a draft with repeated microcycle and schedule anchor | `create_native_program` | `programs:write` |
+| Read the schedule anchor | `get_program_schedule_anchor` | `programs:read` |
+| Review containing cycles | `preview_program_cycle_structure` | `programs:read` |
+| Confirm containing cycles | `confirm_program_cycle_structure` | `programs:write` |
+| Review complete relative-day pattern | `preview_program_relative_days` | `programs:read` |
+| Confirm complete relative-day pattern | `confirm_program_relative_days` | `programs:write` |
+| Review ordered draft workouts for one training/mixed day | `preview_program_workouts` | `programs:read` |
+| Confirm ordered draft workouts | `confirm_program_workouts` | `programs:write` |
+| Read audited current draft state | `export_v2_program_revision_state` | `programs:read` |
+
+For each edit, pass the returned canonical command plus `programId`,
+`previewHash`, and an operation ID with the required prefix and UUID
+(`hierarchy:`, `relative-days:`, or `workouts:`). Retry the exact same
+confirmation after an uncertain outcome. Creation accepts an unprefixed
+UUID. Draft workouts are unbound intentions, not executable prescriptions.
+Neither surface bypasses protected rest, stale previews, migration fences,
+publication restrictions or offline evidence checks. Old MCP tool names and
+wire versions stay supported; the old `create_draft` tool is for the
+weekly-format compatibility workflow, not new cycle-based programs.
+
+### Definition of done for future program authoring
+
+Every new user-facing program-authoring action must be delivered with a
+matching MCP contract and the same underlying handler in the same feature
+increment. Document the input schema, read/write scopes, preview/confirm
+semantics, and operation identity. Add tests for tool discovery, scope denial,
+foreign ownership, invalid and stale requests, REST/MCP cross-channel
+confirmation and replay, and absence of unauthorized runtime/publication
+changes. A UI-only authoring operation is not complete.

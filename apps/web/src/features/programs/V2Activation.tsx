@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
-import { apiRequest, errorMessage } from "../../lib/api/request";
-import { programKeys } from "./programs";
+import { apiRequest } from "../../lib/api/request";
+import { errorMessage, programKeys } from "./programs";
 import { activationRequest, inspectActivationPreview } from "./v2ActivationModel";
 import type { ActivationRequest } from "./v2ActivationModel";
 
