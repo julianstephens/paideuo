@@ -21,6 +21,7 @@ type Props = {
   onAssignWorkout?: (key:string) => void;
 };
 const sticky = { position: "sticky", left: 0, zIndex: 1, bg: "bg.panel" } as const;
+const trackTones=["teal","purple","orange","blue","pink"] as const;
 const label = (key: string) => key === "initial-microcycle" ? "Training pattern" : key.replace(/[-_]/g, " ");
 
 export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, distributionMode=false, distributionLocked=false, onEditDistribution, onToggleRepeat, onBuildPattern, phaseEditor, onAssignWorkout }: Props) => {
@@ -92,8 +93,12 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
               <Button size="sm" colorPalette="teal" onClick={() => onOpenCycle(columns[0])}>{onBuildPattern?"Build training pattern":"Open microcycle"}</Button>
             </Stack>
           </Table.Cell></Table.Row>}
-          {matrix.groups.map(group => <GroupRows key={group.key ?? "unassigned"} group={group}
+          {matrix.groups.map((group,index) => <GroupRows key={group.key ?? "unassigned"} group={group} tone={group.key===null?"gray":trackTones[index%trackTones.length]}
             columns={columns} onOpenCycle={onOpenCycle} onToggleRepeat={distributionMode?onToggleRepeat:undefined} locked={distributionLocked} onAssignWorkout={onAssignWorkout} />)}
+          <Table.Row>
+            <Table.Cell {...sticky} fontWeight="semibold">Total assignments</Table.Cell>
+            {columns.map(c=><Table.Cell key={c.key} fontWeight="semibold" textAlign="center">{matrix.counts[c.ordinal-1]}</Table.Cell>)}
+          </Table.Row>
         </Table.Body>
       </Table.Root>
     </Box>
@@ -105,10 +110,10 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
   </Stack>;
 };
 
-const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssignWorkout }: { group: Matrix["groups"][number]; columns: MatrixColumn[];
+const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssignWorkout, tone }: { group: Matrix["groups"][number]; columns: MatrixColumn[]; tone:string;
   onOpenCycle: Props["onOpenCycle"]; onToggleRepeat: Props["onToggleRepeat"]; locked:boolean; onAssignWorkout?:Props["onAssignWorkout"] }) => <>
   <Table.Row>
-    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted">{group.name}</Table.Cell>
+    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted"><Flex gap="2" align="center"><Box w="2" h="2" borderRadius="sm" bg={tone+".500"}/>{group.name}</Flex></Table.Cell>
     {columns.map(c => <Table.Cell key={c.key} bg="bg.muted" textAlign="center" fontWeight="medium">
       {group.key === null ? "—" : group.rows.filter(r=>r.ordinals.includes(c.ordinal)).length}
     </Table.Cell>)}
@@ -121,8 +126,8 @@ const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssi
     </Table.Cell>
     {columns.map(c => {
       const included=row.ordinals.includes(c.ordinal),editing=!!onToggleRepeat&&row.assigned;
-      return <Table.Cell key={c.key} textAlign="center" bg={included ? "teal.subtle" : undefined}>
-        <Button size="sm" width="100%" variant={included ? "subtle" : "ghost"} colorPalette={included ? "teal" : "gray"}
+      return <Table.Cell key={c.key} textAlign="center" bg={included ? tone+".subtle" : undefined}>
+        <Button size="sm" width="100%" variant={included ? "subtle" : "ghost"} colorPalette={included ? tone : "gray"}
           aria-label={row.title + ", day " + row.dayIndex + ", cycle " + c.ordinal + ", " +
             (row.assigned ? included ? "1 assignment" : "omitted" : "unassigned")}
           aria-pressed={editing?included:undefined}
