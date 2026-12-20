@@ -157,13 +157,15 @@ The web and MCP surfaces invoke the same owner-scoped program handlers:
 | Confirm complete relative-day pattern | `confirm_program_relative_days` | `programs:write` |
 | Review ordered draft workouts for one training/mixed day | `preview_program_workouts` | `programs:read` |
 | Confirm ordered draft workouts | `confirm_program_workouts` | `programs:write` |
+| Review independent cycle-relative tracks and workout assignments | `preview_program_tracks` | `programs:read` |
+| Confirm independent cycle-relative tracks and assignments | `confirm_program_tracks` | `programs:write` |
 | Read audited current draft state | `export_v2_program_revision_state` | `programs:read` |
 
 For each edit, pass the returned canonical command plus `programId`,
 `previewHash`, and an operation ID with the required prefix and UUID
-(`hierarchy:`, `relative-days:`, or `workouts:`). Retry the exact same
+(`hierarchy:`, `relative-days:`, `workouts:`, or `tracks:`). Retry the exact same
 confirmation after an uncertain outcome. Creation accepts an unprefixed
-UUID. Draft workouts are unbound intentions, not executable prescriptions.
+UUID. Draft workouts are intentions, not executable prescriptions. Tracks assign existing workouts to cycle-relative rules, but do not materialize contributions or publish sessions. Initially tracks require one or more assigned workouts; calendar-relative and absolute tracks and structured exercise authoring remain later increments. The first track confirmation locks further edits to the workout intentions for this draft, including after clearing the tracks.
 Neither surface bypasses protected rest, stale previews, migration fences,
 publication restrictions or offline evidence checks. Old MCP tool names and
 wire versions stay supported; the old `create_draft` tool is for the
