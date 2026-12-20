@@ -112,6 +112,31 @@ legacy block, review and training-load selectors remain V1-schedule scoped.
 No migration beyond slice B is introduced. Release remains gated on
 verification/application of migration 75.
 
+## Slice E: published revision impact and draft mutation boundary
+
+The existing contribution revision preview now derives its evidence from the
+verified selected native publication, not from the draft flag on a source
+contribution. It returns the exact affected execution identity, immutable
+seal, planned date, all composed member identities, authority version and
+whether completion has been received. The optimistic base revision covers
+the selection, seals and verified accepted completion evidence. No raw
+workout evidence is returned. A changed completion invalidates an old preview.
+
+A published native execution without a result is **not** proof that no device
+holds started or pending offline work. All published changes remain explicit
+hard conflicts, including composed member impact and completed evidence.
+The existing draft confirmation endpoint refuses new operations when any
+publish receipt or published execution exists, including unselected or
+incomplete publication state. Historical identical draft receipt replay
+remains valid. No authored placement, seal, runtime authority, or completion
+is rewritten by this slice.
+
+Next: a revision-specific publication ledger with append-only authority
+selection; never mutate/reassign an execution already visible to Android.
+Until offline conflict/reconciliation semantics support replacements, keep
+existing execution identities valid and do not enable destructive rescheduling.
+No additional migration is introduced.
+
 ## Remaining slices
 
 1. **Durable initial authority and activation (implemented selection; runtime gated).** Add a private, unique
