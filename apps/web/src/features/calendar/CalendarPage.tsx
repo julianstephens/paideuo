@@ -859,7 +859,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           trigger={() => checkInTrigger.current}
         />
       )}
-      {selected && (
+      {selected && (selected.id.startsWith("v2-runtime:") || selected.id.startsWith("v2-history:") ? (
+        <V2SessionDetail session={selected} close={() => selectSession(undefined)} />
+      ) : (
         <SessionDetail
           key={selected.id}
           session={selected}
@@ -888,7 +890,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             return data?.sessions.find(({ id }) => id === selected.id);
           }}
         />
-      )}
+      ))}
     </Stack>
   );
 };
@@ -989,6 +991,32 @@ const SessionButtons = ({
       </Button>
     );
   });
+
+const V2SessionDetail = ({ session, close }: { session: CalendarSession; close: () => void }) => (
+  <Dialog.Root open onOpenChange={({ open }) => { if (!open) close(); }} scrollBehavior="inside">
+    <Portal>
+      <Dialog.Backdrop />
+      <Dialog.Positioner>
+        <Dialog.Content>
+          <Dialog.Header><Dialog.Title>{session.prescription.title}</Dialog.Title></Dialog.Header>
+          <Dialog.Body>
+            <Stack gap="4">
+              <Text>{fullDate(session.scheduledDate)} · {session.status}</Text>
+              <Notice>{session.id.startsWith("v2-history:") ? "Retained legacy history (read only)." :
+                session.status === "completed" ? "Recorded V2 completion (read only)." :
+                "Start and record this workout in Android Today."}</Notice>
+              <PrescriptionSnapshot prescription={session.prescription} compact />
+              {session.status === "completed" && <CompletionResults completion={session.completion}
+                sessionLoad={session.sessionLoad} componentResults={session.componentResults}
+                prescription={session.prescription} />}
+            </Stack>
+          </Dialog.Body>
+          <Dialog.Footer><Button onClick={close}>Close</Button></Dialog.Footer>
+        </Dialog.Content>
+      </Dialog.Positioner>
+    </Portal>
+  </Dialog.Root>
+);
 
 const SessionDetail = ({
   session,

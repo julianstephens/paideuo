@@ -1325,16 +1325,22 @@ const handlePrograms = (event) => {
           schedule: schedule.id,
         }).map((row) => [row.getString("session"), completionData(row)]),
       );
+      const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, owner);
       const sessions = scheduledRows(tx, schedule).map((row) => {
-        const snapshot = JSON.parse(row.getString("prescription_snapshot"));
-        return {
+        const projected = v2.project(row, {
           scheduledDate: row.getString("scheduled_date"),
-          completed: row.getString("status") === "completed",
-          plannedMinutes: snapshot.plannedDurationMin ?? null,
-          sessionType: snapshot.sessionType,
-          prescription: snapshot,
-          plannedIntensity: snapshot.plannedIntensity,
+          status: row.getString("status"),
+          prescription: JSON.parse(row.getString("prescription_snapshot")),
           completion: completions.get(row.id),
+        });
+        return {
+          scheduledDate: projected.scheduledDate,
+          completed: projected.status === "completed",
+          plannedMinutes: projected.prescription.plannedDurationMin ?? null,
+          sessionType: projected.prescription.sessionType,
+          prescription: projected.prescription,
+          plannedIntensity: projected.prescription.plannedIntensity,
+          completion: projected.completion,
         };
       });
       const weekCount = children(tx, "paideuo_blocks", "program", id).reduce(
@@ -1360,20 +1366,21 @@ const handlePrograms = (event) => {
       const measured = new Map(
         find(tx, completionCollection, "session.schedule = {:schedule}", {
           schedule: schedule.id,
-        }).map((row) => [row.getString("session"), completionData(row).actualDurationMin]),
+        }).map((row) => [row.getString("session"), completionData(row)]),
       );
       const today = todayFor(schedule);
+      const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, owner);
       const sessions = scheduledRows(tx, schedule).map((row) => {
-        const snapshot = JSON.parse(row.getString("prescription_snapshot"));
-        return {
+        const projected = v2.project(row, {
           source: JSON.parse(row.getString("source_attribution") || "null"),
           scheduledDate: row.getString("scheduled_date"),
           status: statusFor(row, today),
-          planned: snapshot.plannedDurationMin ?? null,
-          plannedIntensity: snapshot.plannedIntensity ?? null,
-          actual: measured.get(row.id) ?? null,
-          prescription: snapshot,
-        };
+          prescription: JSON.parse(row.getString("prescription_snapshot")),
+          completion: measured.get(row.id),
+        });
+        return {...projected, planned: projected.prescription.plannedDurationMin ?? null,
+          plannedIntensity: projected.prescription.plannedIntensity ?? null,
+          actual: projected.completion?.actualDurationMin ?? null};
       });
       const weeksByBlock = new Map();
       for (const week of find(

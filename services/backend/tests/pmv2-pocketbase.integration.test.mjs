@@ -2716,6 +2716,40 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(published.status,200);
         assert.equal(published.data.items[0].executionId,id(12));
         assert.equal(published.data.executionEnabled,false);
+        const day="/api/paideuo/calendar?start=2026-12-01&end=2026-12-01";
+        const beforeCalendar=await http("GET",day,undefined,token);
+        assert.equal(beforeCalendar.status,200,JSON.stringify(beforeCalendar.data));
+        const beforeSessions=Array.isArray(beforeCalendar.data)?beforeCalendar.data:beforeCalendar.data.sessions;
+        const history=beforeSessions.find(s=>s.id==="v2-history:"+id(8));
+        assert.equal(history.completion.actualDurationMin,55);
+        assert.equal(beforeSessions.find(s=>s.id==="v2-runtime:"+id(12)).status,"planned");
+        assert.equal(beforeSessions.length,2);
+        const item=published.data.items[0],seal=published.data.seals[0];
+        const startedAt=Date.parse("2026-12-01T12:00:00Z"),stoppedAt=startedAt+600000;
+        const result={kind:"v2_workout_member_result",components:[],completion:{
+          completedDate:"2026-12-01",notes:"Migrated workout",sessionRpe:7,aerobicMeasurements:[],
+          timing:{startedAt,stoppedAt,activeDurationMs:600000,sections:[]}}};
+        const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:id(2),
+          executionId:item.executionId,logicalKey:item.logicalKey,executionRevision:item.revision,
+          attemptId:"migrated-actual-1",operationId:"complete:migrated-actual-1",state:"finished",
+          snapshotHash:seal.snapshotHash,finishedAt:new Date(stoppedAt).toISOString(),elapsedMs:600000,
+          componentResults:item.members.map(m=>({componentKey:m.componentKey,contributionIdentity:m.contributionIdentity,
+            result,resultHash:createHash("sha256").update(domain.serialize(result)).digest("hex")}))};
+        const complete=v2+"/executions/"+item.executionId+"/completion";
+        const accepted=await http("POST",complete,attempt,token);
+        assert.equal(accepted.status,201,JSON.stringify(accepted.data));
+        const replay=await http("POST",complete,attempt,token);
+        assert.equal(replay.status,200,JSON.stringify(replay.data));
+        assert.equal(replay.data.receiptId,accepted.data.receiptId);
+        const afterCalendar=await http("GET",day,undefined,token);
+        assert.equal(afterCalendar.status,200,JSON.stringify(afterCalendar.data));
+        const afterSessions=Array.isArray(afterCalendar.data)?afterCalendar.data:afterCalendar.data.sessions;
+        assert.equal(afterSessions.length,2);
+        assert.deepEqual(afterSessions.find(s=>s.id===history.id),history);
+        const actual=afterSessions.find(s=>s.id==="v2-runtime:"+id(12));
+        assert.equal(actual.status,"completed");
+        assert.equal(actual.completion.actualDurationMin,10);
+        assert.equal(actual.completion.notes,"Migrated workout");
         const denied=await http("PATCH","/api/paideuo/calendar/sessions/"+id(12)+"/execution",
           {action:"skip",revision:"old-client"},token);
         assert.equal(denied.status,409,JSON.stringify(denied.data));

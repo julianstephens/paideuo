@@ -4,7 +4,15 @@ import { Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { inspectV2PublishedPlan } from "./v2PublishedPlanModel";
 
+export const useV2RuntimeAccess = (programId: string, ownerId: string) => useQuery({
+  queryKey: ["programs", ownerId, "v2-runtime", programId],
+  queryFn: ({ signal }) => apiRequest<{ programId: string; enabled: boolean; completedExecutionIds: string[] }>(
+    `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/runtime`, "GET", undefined, signal),
+  retry: false,
+});
+
 export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; ownerId: string }) => {
+  const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useQuery({
     queryKey: ["programs", ownerId, "v2-published", programId],
     queryFn: async ({ signal }) => inspectV2PublishedPlan(
@@ -23,11 +31,12 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
         <Notice role="alert">Published plan unavailable or inconsistent. No V2 workouts can be started.</Notice>
       ) : (
         <Stack gap="3">
-          <Text color="fg.muted" fontSize="sm">Execution is disabled. These are sealed prescriptions, not completed workouts.</Text>
+          <Text color="fg.muted" fontSize="sm">{runtime.data?.enabled ? "Record workouts in Android Today. Completed workouts are visible in the calendar." : "Execution is disabled. These are sealed prescriptions, not completed workouts."}</Text>
           {plan.data?.map(workout => (
             <Stack key={workout.executionId} p="3" borderWidth="1px" borderRadius="md" gap="3">
               <Flex justify="space-between" wrap="wrap" gap="2">
                 <Heading as="h4" size="sm">{workout.plannedLocalDate}</Heading>
+                {runtime.data?.completedExecutionIds.includes(workout.executionId) && <Badge colorPalette="teal">Completed</Badge>}
                 <Text color="fg.muted" fontSize="xs">{workout.timezone} · Revision {workout.revision}</Text>
               </Flex>
               {workout.members.map(member => (

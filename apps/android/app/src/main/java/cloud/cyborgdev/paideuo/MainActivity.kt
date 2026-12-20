@@ -589,9 +589,9 @@ private fun Workout(
             messages = messages,
             error = action?.error,
             recordedProgress = recordedProgress,
-            onImportHeartRate = onImportHeartRate.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
-            onHeartRateSync = onHeartRateSync.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
-            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onImportHeartRate = onImportHeartRate.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateSync = onHeartRateSync.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
         )
         return
     }

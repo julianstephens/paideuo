@@ -1,9 +1,9 @@
 # GPP cutover: one stopped-copy conversion
 
-**Do not deploy the resulting database until the ordinary V2 calendar/Today,
-history and analysis consumers are ready.** This change grants real execution
-and completion authority, but does not replace the V1 read model. Merging this
-PR is not a production activation. No further synthetic rehearsal or manually
+The activated GPP program uses sealed V2 prescriptions and completion receipts
+in the ordinary calendar, Android Today, and metrics. Merging the consumer
+change is not a production activation. Complete the smoke test below before
+reopening access. No further synthetic rehearsal or manually
 transcribed migration hashes are required.
 
 ## 1. Before the maintenance window
@@ -60,9 +60,7 @@ the prior rehearsals, derives the dependent hashes automatically, and requires
 the two source DB files to be byte-identical. It creates a new output directory
 and never changes either input. It adds one private program/owner authority
 record plus database-level V1 fences in a single transaction. Existing V1
-records and immutable publication flags stay unchanged. The V1 calendar read
-model still exists, intentionally; the next PR must select V2 for activated
-programs. The result must contain v2AuthorityPersisted: true and
+records and immutable publication flags stay unchanged. The compatible consumer selects V2 only for activated programs; other programs retain V1. The result must contain v2AuthorityPersisted: true and
 v1WritesFenced: true. Compare published/history counts with the **fresh**
 source; do not require the old 154/68 counts.
 
@@ -92,13 +90,20 @@ Keep your existing external integration isolation settings. For production,
 likewise do not replay V1 migration history against a restored database.
 
 Remove temporary runtime/observation/completion-rehearsal environment variables.
-Sign in as the owner and select GPP under Settings > Published plans. Runtime
-must be enabled without environment opt-in, and a real workout must complete
-and persist once. A V1 attempt to skip, reschedule or complete a migrated
+Sign in as the owner on Android and open Today, navigating to a migrated planned
+workout if necessary. Start online, perform a workout, disconnect before
+finishing, finish and reconnect, and retry sync. The same completion must be
+acknowledged once. Confirm Settings > Published plans shows completion and
+that the web calendar shows the actual duration, notes and component results
+once. Verify analysis and program compliance/training load include the result,
+and retained historical workouts are read only. Runtime must work without
+environment opt-in. New V2 starts require a network connection; offline
+completion/retry uses the existing local V2 journal. V2 rescheduling, skipping,
+editing and HR import are not enabled by this cutover. A V1 attempt to skip, reschedule or complete a migrated
 workout must return a conflict. One-off workouts and unrelated programs stay
 writable. Verify history, nutrition and recovery records remain present.
 
-After the consumer PR is accepted and while production is still stopped,
+After CI and the disposable-copy client smoke test pass and while production is still stopped,
 verify the source backup matches the stopped production data.db hash and
 storage, and verify no changes occurred since taking it. Preserve the entire
 original production directory. Put the candidate data.db and storage in the
