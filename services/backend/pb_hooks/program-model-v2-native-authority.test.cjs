@@ -485,3 +485,17 @@ test("runtime completion authority requires exact selected snapshot and seal bef
     assert.throws(()=>access(f.db,"program1","owner2",{snapshot,snapshotHash}),/not found/);
   }finally{delete global.__hooks;}
 });
+
+
+test("activation preview reports candidate compatibility without granting or writing authority",()=>{
+  for(const compatible of [true,false]){
+    const f=activationSetup(compatible),before=JSON.stringify(f.tables);
+    const result=preview(f.event()).value;
+    assert.equal(result.status,"ready");
+    assert.equal(result.runtimeCompatible,compatible);
+    assert.equal(result.executionEnabled,false);
+    assert.equal(result.completionEnabled,false);
+    assert.equal(JSON.stringify(f.tables),before);
+    assert.throws(()=>preview(f.event({},"owner2")),/Program not found/);
+  }
+});

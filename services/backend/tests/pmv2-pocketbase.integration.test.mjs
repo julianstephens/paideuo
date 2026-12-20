@@ -2095,6 +2095,11 @@ test(
       assert.equal(basis.status,200,JSON.stringify(basis.data));
       assert.equal(basis.data.status,"ready");
       assert.equal(basis.data.authorityVersion,0);
+      assert.equal(basis.data.runtimeCompatible,true);
+      assert.equal(basis.data.executionEnabled,false);
+      assert.equal(basis.data.completionEnabled,false);
+      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
+        {programId:stagingId,enabled:false,completedExecutionIds:[]});
       const selection={operationId:"select-native-1",expectedBasisHash:basis.data.basisHash,expectedAuthorityVersion:0};
       assert.equal((await http("GET",activationUrl+"/preview",undefined,otherToken)).status,404);
       assert.equal((await http("POST",activationUrl+"/confirm",selection,otherToken)).status,404);

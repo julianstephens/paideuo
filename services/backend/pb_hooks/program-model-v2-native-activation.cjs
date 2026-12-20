@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require("./program-model-v2-domain.cjs");
-const {inspect,inspectSelected}=require("./program-model-v2-native-authority.cjs");
+const {inspect,inspectInitial,inspectSelected}=require("./program-model-v2-native-authority.cjs");
 const {triggerStatements}=require("./program-model-v2-v1-guard.cjs");
 const table="paideuo_v2_native_authority",receiptsTable="paideuo_v2_activation_receipts";
 const selectionsTable="paideuo_v2_publication_selections";
@@ -87,14 +87,17 @@ const preview=event=>{
     noRehearsal(programId,owner);
     requireFences(tx);
     const {authority,receipt,selection}=checkStorage(tx,programId,owner);
-    const basis=authority?inspectSelected(tx,programId,owner).basis:inspect(tx,programId,owner);
+    const {basis,plan}=authority?inspectSelected(tx,programId,owner):inspectInitial(tx,programId,owner);
     if(authority){
       validateStored(basis,authority,receipt,selection);
       result=publicResult(basis,receipt,authority);
     }else result={kind:"v2_native_activation_preview",programId,
       publicationReceiptId:basis.receiptId,publicationFingerprint:basis.publicationFingerprint,
       publishedCount:basis.publishedCount,basisHash:basis.basisHash,authorityVersion:0,
-      status:"ready",executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
+      status:"ready",executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",
+      // Compatibility is an advisory read of the exact verified candidate, not
+      // a grant of execution or completion authority.
+      runtimeCompatible:!!require("./program-model-v2-native-read.cjs").ready({plan,completed:new Map()},null)};
   });
   return event.json(200,result);
 };
@@ -155,4 +158,5 @@ const readSelection=(db,programId,owner)=>{
     authorityVersion:selection.getInt("version"),selectionId:selection.id};
 };
 module.exports={preview,confirm,statements,selectionStatements,readSelection};
+
 

@@ -1,0 +1,85 @@
+type Preview = {
+  programId: string;
+  publicationReceiptId: string;
+  publicationFingerprint: string;
+  publishedCount: number;
+  basisHash: string;
+} & (
+  | { status: "ready"; authorityVersion: 0; runtimeCompatible: boolean }
+  | { status: "selected"; authorityVersion: 1 }
+);
+
+export type ActivationRequest = {
+  operationId: string;
+  expectedBasisHash: string;
+  expectedAuthorityVersion: 0;
+};
+
+const fail = (): never => {
+  throw Error("Invalid V2 activation preview.");
+};
+const key = (value: unknown) =>
+  typeof value === "string" && value.trim().length > 0 ? value : fail();
+const hash = (value: unknown) =>
+  typeof value === "string" && /^[a-f0-9]{64}$/.test(value) ? value : fail();
+
+export function inspectActivationPreview(value: unknown, programId: string): Preview {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return fail();
+  const p = value as Record<string, unknown>;
+  if (
+    p.programId !== programId ||
+    p.executionEnabled !== false ||
+    p.completionEnabled !== false ||
+    p.offlineSyncAuthority !== "unverified" ||
+    typeof p.publishedCount !== "number" ||
+    !Number.isSafeInteger(p.publishedCount) ||
+    p.publishedCount < 1
+  )
+    return fail();
+  const common = {
+    programId,
+    publicationReceiptId: key(p.publicationReceiptId),
+    publicationFingerprint: hash(p.publicationFingerprint),
+    publishedCount: p.publishedCount,
+    basisHash: hash(p.basisHash),
+  };
+  if (
+    p.status === "ready" &&
+    p.kind === "v2_native_activation_preview" &&
+    p.authorityVersion === 0 &&
+    typeof p.runtimeCompatible === "boolean"
+  )
+    return { ...common, status: "ready", authorityVersion: 0, runtimeCompatible: p.runtimeCompatible };
+  if (p.status === "selected" && p.kind === "v2_native_authority" && p.authorityVersion === 1)
+    return { ...common, status: "selected", authorityVersion: 1 };
+  return fail();
+}
+
+// Reuse the same operation on an ambiguous transport failure; a changed basis
+// always requires a fresh, explicit confirmation.
+export function activationRequest(
+  preview: Preview,
+  previous: ActivationRequest | undefined,
+  newOperationId: () => string,
+): ActivationRequest {
+  if (preview.status !== "ready" || !preview.runtimeCompatible) return fail();
+  return previous?.expectedBasisHash === preview.basisHash
+    ? previous
+    : {
+        operationId: newOperationId(),
+        expectedBasisHash: preview.basisHash,
+        expectedAuthorityVersion: 0,
+      };
+}
+
+// An uncertain publication or runtime read must not reveal legacy write controls.
+export function programEditorMode(
+  runtime: { status: "pending" | "error" | "success"; enabled?: boolean },
+  publication: { status: "pending" | "error" | "success"; count: number },
+) {
+  if (runtime.status === "error" || publication.status === "error") return "unavailable";
+  if (runtime.status !== "success" || publication.status !== "success") return "loading";
+  if (runtime.enabled === true) return publication.count > 0 ? "active" : "unavailable";
+  if (publication.count > 0) return "sealed";
+  return runtime.enabled === false ? "legacy" : "unavailable";
+}
