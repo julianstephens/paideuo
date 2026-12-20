@@ -68,7 +68,7 @@ const plan=(programId,anchor,structureHash,sequence,before,cmd,micro,instances)=
 };
 // Explicit receipt sequence, rather than timestamp ordering, distinguishes
 // successive day edits made close together. The hierarchy audit remains intact.
-const auditDays=(source,programId,liveAnchor)=>{
+const auditDaysBase=(source,programId,liveAnchor)=>{
   if(!eligible(source))conflict();
   const initialRows=source.revisions.filter(hierarchy.nativeInitial);
   const wraps=source.revisions.filter(r=>r.kind==="structure_edit"&&r.after_state?.kind==="native_cycle_hierarchy");
@@ -107,11 +107,16 @@ const auditDays=(source,programId,liveAnchor)=>{
   if(!same(current,before))conflict();
   return {receipts,sequence:edits.length+1,days:current,structureHash,anchor,micro,instances};
 };
+const hasWorkouts=source=>source.revisions.some(r=>r.after_state?.kind==="native_day_workouts");
+const auditDays=(source,programId,liveAnchor)=>hasWorkouts(source)
+  ?require("./program-model-v2-workout-authoring.cjs").auditWorkouts(source,programId,liveAnchor).dayState
+  :auditDaysBase(source,programId,liveAnchor);
 const preview=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id,cmd=normalized(event.requestInfo().body);
   let result;
   event.app.runInTransaction(db=>{
     const {source,anchor}=hierarchy.owned(db,programId,owner);
+    if(hasWorkouts(source))conflict();
     const state=auditDays(source,programId,anchor);
     result=plan(programId,anchor,state.structureHash,state.sequence,state.days,cmd,state.micro,state.instances);
   });
@@ -132,6 +137,7 @@ const confirm=event=>{
       result=plan(programId,anchor,state.structureHash,prior.before_state.sequence,prior.before_state.days,cmd,state.micro,state.instances);
       replayed=true;return;
     }
+    if(hasWorkouts(source))conflict();
     const p=plan(programId,anchor,state.structureHash,state.sequence,state.days,cmd,state.micro,state.instances);
     if(raw.previewHash!==p.previewHash)conflict();
     const save=(table,fields)=>{
@@ -159,4 +165,4 @@ const confirm=event=>{
   });
   return event.json(200,{...result,replayed});
 };
-module.exports={preview,confirm,eligible,auditDays,nativeDayReceipt,normalized};
+module.exports={preview,confirm,eligible,auditDays,auditDaysBase,nativeDayReceipt,normalized};
