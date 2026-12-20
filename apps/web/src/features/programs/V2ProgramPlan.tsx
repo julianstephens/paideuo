@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
 import { getV2PlanState } from "./v2Plan";
+import { RelativeDayEditor } from "./RelativeDayEditor";
 import { CycleStructureEditor } from "./CycleStructureEditor";
 
 export const V2ProgramPlan = ({ programId, ownerId }: {
@@ -19,6 +20,7 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
   if (plan.isError && plan.error instanceof ClientResponseError &&
       plan.error.status === 404) return null;
 
+  const micro = plan.data?.cycles.find(c=>c.kind==="micro");
   return (
     <Panel gap="4" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
@@ -59,7 +61,12 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
             <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key}
               onConfirmed={()=>plan.refetch()} />
           )}
-          {plan.data.protectedDays.length > 0 && (
+          {plan.data.relativeDaysEditable && micro && (
+            <RelativeDayEditor key={plan.data.stateHash} programId={programId} cycleKey={micro.key}
+              durationDays={micro.durationDays} initialDays={plan.data.relativeDays.filter(d=>d.cycleKey===micro.key)}
+              hierarchyEditable={plan.data.hierarchyEditable} onConfirmed={()=>plan.refetch()} />
+          )}
+          {!plan.data.relativeDaysEditable && plan.data.protectedDays.length > 0 && (
             <Box>
               <Heading as="h4" size="sm" mb="2">Protected rest days</Heading>
               <Flex gap="2" wrap="wrap">
