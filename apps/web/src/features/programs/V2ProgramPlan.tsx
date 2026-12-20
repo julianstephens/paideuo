@@ -2,7 +2,7 @@ import { Badge, Box, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
-import { Notice, Panel } from "../../components/ui";
+import { Notice } from "../../components/ui";
 import { getV2PlanState } from "./v2Plan";
 import { ProgrammingTrackEditor } from "./ProgrammingTrackEditor";
 import { WorkoutPrescriptionEditor } from "./WorkoutPrescriptionEditor";
@@ -56,13 +56,16 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
     initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
     workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()}
     matrix={matrix??undefined} onOpenCycle={openCycle} tracksOpen={tracksOpen}
+    phaseOpen={phaseOpen} onAddPhase={!readOnly&&plan.data.hierarchyEditable?()=>setPhaseOpen(v=>!v):undefined}
+    phaseEditor={matrix&&plan.data.hierarchyEditable?<CycleStructureEditor programId={programId}
+      microcycleKey={micro.key} repeatCount={matrix.columns.length} onConfirmed={async()=>{setPhaseOpen(false);await plan.refetch();}}/>:undefined}
     onManageTracks={()=>setTracksOpen(prev=>!prev)} onBuildPattern={matrix&&plan.data.workoutsEditable?()=>openCycle(matrix.columns[0]):undefined}/>:null;
   return (
-    <Panel gap="4" minW="0">
-      <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+    <Stack gap="4" minW="0">
+      {!nativeDraft&&<Flex align="center" justify="space-between" gap="2" wrap="wrap">
         <Heading as="h3" size="lg">Training plan</Heading>
         {readOnly && <Badge colorPalette="gray">Read only</Badge>}
-      </Flex>
+      </Flex>}
       {plan.isPending && <Notice role="status">Loading training plan…</Notice>}
       {plan.isError && (
         <Notice role="alert">
@@ -73,10 +76,10 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
       {matrixError && <Notice role="alert">The program matrix could not be verified against the saved dates. Editing is disabled until the plan can be reconciled.</Notice>}
       {plan.isSuccess && plan.data && !matrixError && (
         <Stack gap="4">
-          <Flex role="group" aria-label="Authoring views" gap="2" wrap="wrap">
+          <Flex role="group" aria-label="Authoring views" gap="5" wrap="wrap" borderBottomWidth="1px">
             {(["Program", "Microcycle", "Calendar"] as const).map(tab => (
-              <Button key={tab} size="sm" variant={view === tab ? "subtle" : "ghost"}
-                colorPalette={view === tab ? "teal" : "gray"} aria-pressed={view === tab}
+              <Button key={tab} size="sm" variant="plain" borderRadius="0" px="2" borderBottomWidth="3px"
+                borderColor={view===tab?"teal.400":"transparent"} color={view===tab?"teal.300":"fg.muted"} aria-pressed={view === tab}
                 aria-controls={"authoring-" + programId + "-" + tab}
                 onClick={() => setView(tab)}>{tab}</Button>
             ))}
@@ -191,7 +194,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
           </Stack>
         </Stack>
       )}
-    </Panel>
+    </Stack>
   );
 };
 

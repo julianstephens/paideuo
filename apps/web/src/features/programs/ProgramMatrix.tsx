@@ -1,4 +1,4 @@
-import { Box, Button, Flex, Heading, Stack, Table, Text } from "@chakra-ui/react";
+import { Box, Button, Dialog, Flex, Heading, Portal, Stack, Table, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { buildProgramMatrix, MatrixColumn } from "./programMatrixModel";
@@ -23,7 +23,7 @@ type Props = {
 const sticky = { position: "sticky", left: 0, zIndex: 1, bg: "bg.panel" } as const;
 const label = (key: string) => key === "initial-microcycle" ? "Training pattern" : key.replace(/[-_]/g, " ");
 
-export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, tracksOpen, distributionMode=false, distributionLocked=false, onEditDistribution, onToggleRepeat, onBuildPattern, phaseEditor, onAssignWorkout }: Props) => {
+export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, distributionMode=false, distributionLocked=false, onEditDistribution, onToggleRepeat, onBuildPattern, phaseEditor, onAssignWorkout }: Props) => {
   const [offset, setOffset] = useState(0);
   const { start, end } = matrixWindow(matrix.columns.length, offset);
   const columns = matrix.columns.slice(start, end);
@@ -44,51 +44,51 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
   return <Stack gap="3" minW="0">
     <Flex align="start" justify="space-between" wrap="wrap" gap="2">
       <Stack gap="1">
-        <Heading as="h4" size="md">Program builder</Heading>
-        <Text color="fg.muted" fontSize="sm">{matrix.columns.length} microcycles · {matrix.daysPerCycle} days each · {matrix.totalAssignments} workout assignments</Text>
+        <Heading as="h4" size="md">Program timeline</Heading>
+        <Text color="fg.muted" fontSize="sm">Select a microcycle to place sessions. Counts show assignments, not individual calendar dates.</Text>
       </Stack>
       <Flex gap="2" wrap="wrap">
-        {onBuildPattern&&<Button size="sm" colorPalette="teal" onClick={onBuildPattern}>Edit training pattern</Button>}
-        {onAddPhase && <Button size="sm" variant="outline" aria-expanded={phaseOpen} onClick={onAddPhase}>{phaseOpen ? "Hide phase editor" : "Add mesocycle"}</Button>}
+        
+        {onAddPhase && <Button size="sm" variant="outline" aria-expanded={phaseOpen} onClick={onAddPhase}>+ Add mesocycle</Button>}
         {onEditDistribution && <Button size="sm" variant={distributionMode?"solid":"outline"} colorPalette="teal"
           disabled={distributionLocked} aria-pressed={distributionMode} onClick={onEditDistribution}>{distributionMode?"Done editing distribution":"Edit distribution"}</Button>}
-        {onManageTracks && <Button size="sm" variant="outline" aria-expanded={tracksOpen} onClick={onManageTracks}>{tracksOpen ? "Hide track editor" : "Manage tracks"}</Button>}
+        
       </Flex>
     </Flex>
-    {phaseEditor&&<Box hidden={!phaseOpen} display={phaseOpen?undefined:"none"}>{phaseEditor}</Box>}
+    {phaseEditor&&<Dialog.Root open={phaseOpen} onOpenChange={event=>{if(!event.open)onAddPhase?.();}} size="lg" scrollBehavior="inside"><Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content><Dialog.Header><Dialog.Title>Add mesocycle</Dialog.Title></Dialog.Header><Dialog.Body>{phaseEditor}</Dialog.Body><Dialog.Footer><Button variant="outline" onClick={onAddPhase}>Close</Button></Dialog.Footer></Dialog.Content></Dialog.Positioner></Portal></Dialog.Root>}
     {distributionMode&&<Text fontSize="sm" color="fg.muted">Select a workout cell to include or omit it in that microcycle. Keep at least one repeat for each assigned workout.</Text>}
     <Flex align="center" justify="space-between" gap="2" wrap="wrap">
-      <Text fontSize="sm" color="fg.muted">Cycles {start + 1}–{end} of {matrix.columns.length}</Text>
+      <Text fontSize="sm" color="fg.muted">{matrix.columns.length} microcycles · {matrix.columns.filter(c=>c.mesocycleInstance).length ? new Set(matrix.columns.map(c=>c.mesocycleInstance?.key).filter(Boolean)).size : 0} mesocycles</Text>
       {matrix.columns.length>8&&<Flex gap="2">
         <Button size="xs" variant="outline" disabled={start === 0} onClick={() => setOffset(Math.max(0, start - 8))}>Previous cycles</Button>
         <Button size="xs" variant="outline" disabled={end === matrix.columns.length} onClick={() => setOffset(end)}>Next cycles</Button>
       </Flex>}
     </Flex>
     <Box overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%" tabIndex={0} aria-label="Scrollable program matrix">
-      <Table.Root size="sm" aria-label="Program matrix" style={{ minWidth: columns.length * 112 + 180 }}>
+      <Table.Root size="sm" aria-label="Program matrix" style={{ minWidth: columns.length * 130 + 267 }}>
         <Table.Header>
           {(["macrocycle", "mesocycle"] as const).filter(kind => columns.some(c => c[kind])).map(kind =>
             <Table.Row key={kind}>
-              <Table.ColumnHeader {...sticky}>{kind === "macrocycle" ? "Macrocycle" : "Mesocycle"}</Table.ColumnHeader>
-              {bands(kind).map(b => <Table.ColumnHeader key={b.key} colSpan={b.count} textAlign="center" bg="bg.muted" color="fg">
+              <Table.ColumnHeader {...sticky} minW="267px">{kind === "macrocycle" ? "Macrocycle" : ""}</Table.ColumnHeader>
+              {bands(kind).map(b => <Table.ColumnHeader key={b.key} colSpan={b.count} textAlign="center" bg="teal.subtle" color="fg">
                 {label(b.title)}
               </Table.ColumnHeader>)}
             </Table.Row>)}
           <Table.Row>
-            <Table.ColumnHeader {...sticky} minW="180px">Workout / track</Table.ColumnHeader>
+            <Table.ColumnHeader {...sticky} minW="267px">Training sessions</Table.ColumnHeader>
             {columns.map(c => <Table.ColumnHeader key={c.key} minW="112px" textAlign="center">
               <Button size="sm" variant="ghost" colorPalette="teal"
                 aria-label={"Open microcycle " + c.ordinal + ", " + c.start + " to " + c.end}
                 onClick={() => onOpenCycle(c)}>Cycle {c.ordinal}</Button>
-              <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">{c.start.slice(5)} – {c.end.slice(5)}</Text>
-              <Text fontSize="xs" color="fg.muted">{matrix.counts[c.ordinal-1]} assigned</Text>
+              <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">{c.start.slice(5)} · {matrix.daysPerCycle} days</Text>
+
             </Table.ColumnHeader>)}
           </Table.Row>
         </Table.Header>
         <Table.Body>
           {matrix.groups.length === 0 && <Table.Row><Table.Cell colSpan={columns.length + 1}>
             <Stack gap="2" py="3" align="start">
-              <Text>No workouts in this pattern yet.</Text>
+              <Text>No training sessions yet. Open a cycle to build the training pattern.</Text>
               <Button size="sm" colorPalette="teal" onClick={() => onOpenCycle(columns[0])}>{onBuildPattern?"Build training pattern":"Open microcycle"}</Button>
             </Stack>
           </Table.Cell></Table.Row>}
@@ -97,15 +97,18 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
         </Table.Body>
       </Table.Root>
     </Box>
-    <Text fontSize="sm" color="fg.muted">Select a cycle to edit the shared training pattern. Assigned workouts can be included or omitted in individual cycles.
-      {matrix.unassignedPerCycle > 0 && " Assign a track to each unassigned workout to include it in the program."}</Text>
+    <Flex justify="space-between" align="center" gap="3" wrap="wrap">
+      {onManageTracks&&<Button size="sm" colorPalette="teal" variant="ghost" onClick={onManageTracks}>+ Add training track</Button>}
+      <Text color="fg.muted" fontSize="sm">{matrix.columns.length} microcycles · {matrix.totalAssignments} session assignments</Text>
+    </Flex>
+    {matrix.unassignedPerCycle>0&&<Text fontSize="xs" color="fg.muted">Assign a track to include unassigned workouts in the timeline.</Text>}
   </Stack>;
 };
 
 const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssignWorkout }: { group: Matrix["groups"][number]; columns: MatrixColumn[];
   onOpenCycle: Props["onOpenCycle"]; onToggleRepeat: Props["onToggleRepeat"]; locked:boolean; onAssignWorkout?:Props["onAssignWorkout"] }) => <>
   <Table.Row>
-    <Table.Cell {...sticky} fontWeight="semibold">{group.name}</Table.Cell>
+    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted">{group.name}</Table.Cell>
     {columns.map(c => <Table.Cell key={c.key} bg="bg.muted" textAlign="center" fontWeight="medium">
       {group.key === null ? "—" : group.rows.filter(r=>r.ordinals.includes(c.ordinal)).length}
     </Table.Cell>)}
@@ -119,12 +122,12 @@ const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssi
     {columns.map(c => {
       const included=row.ordinals.includes(c.ordinal),editing=!!onToggleRepeat&&row.assigned;
       return <Table.Cell key={c.key} textAlign="center" bg={included ? "teal.subtle" : undefined}>
-        <Button size="xs" variant="ghost" colorPalette={included ? "teal" : "gray"}
+        <Button size="sm" width="100%" variant={included ? "subtle" : "ghost"} colorPalette={included ? "teal" : "gray"}
           aria-label={row.title + ", day " + row.dayIndex + ", cycle " + c.ordinal + ", " +
             (row.assigned ? included ? "1 assignment" : "omitted" : "unassigned")}
           aria-pressed={editing?included:undefined}
           disabled={editing&&(locked||(included&&row.ordinals.length===1))}
-          onClick={() => editing?onToggleRepeat?.(row.key,c.ordinal):onOpenCycle(c,row.dayIndex)}>{row.assigned ? included?"1":"0" : "—"}</Button>
+          onClick={() => editing?onToggleRepeat?.(row.key,c.ordinal):onOpenCycle(c,row.dayIndex)}>{row.assigned ? included?"1":"+" : "—"}</Button>
       </Table.Cell>;
     })}
   </Table.Row>)}
