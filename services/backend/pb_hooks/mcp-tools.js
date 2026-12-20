@@ -103,7 +103,7 @@ const tools = [
   {
     name: "get_program",
     annotations: { readOnlyHint: true, openWorldHint: false },
-    description: "Get an owned program with blocks, weeks, slots, prescriptions, and components.",
+    description: "Get an owned weekly-format program with blocks, weeks, slots and prescriptions. For native cycle-based programs, use get_v2_program_graph or export_v2_program_revision_state.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" }, externalId: { type: "string" } },
@@ -115,7 +115,7 @@ const tools = [
     name: "create_draft",
     annotations: { destructiveHint: false, openWorldHint: false },
     description:
-      "Create a new draft program. Use edit_program or edit_program_workout to make targeted edits.",
+      "Compatibility operation for weekly-format drafts. For new cycle-based programs, use create_native_program instead.",
     inputSchema: {
       type: "object",
       properties: {
