@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -2068,6 +2068,69 @@ test(
       // Activate only the V2-only fixture, without changing the sealed publication
       // or using the synthetic rehearsal storage. Restart for process-scoped config.
       await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
+      // Exercise durable native authority on a stopped disposable copy. Keep the
+      // original fixture unselected for the separate legacy opt-in and down tests.
+      const activationDir=mkdtempSync(join(tmpdir(),"pmv2-native-selection-"));
+      t.after(()=>rmSync(activationDir,{recursive:true,force:true}));
+      cpSync(dir,activationDir,{recursive:true});
+      const activationEnv={...process.env};
+      for(const key of Object.keys(activationEnv))if(key.startsWith("PAIDEUO_PMV2_"))delete activationEnv[key];
+      serverOutput="";
+      server=spawn("pocketbase",["serve","--http=127.0.0.1:"+port,"--dir="+activationDir,
+        "--migrationsDir="+migrations,"--hooksDir="+hooks],{
+        cwd:root,stdio:["ignore","pipe","pipe"],env:activationEnv,
+      });
+      for(const stream of [server.stdout,server.stderr])stream.on("data",data=>{
+        serverOutput=(serverOutput+String(data)).slice(-15000);
+      });
+      ready=false;
+      for(let i=0;i<100;i++){
+        if(server.exitCode!==null)break;
+        try{if((await fetch(base+"/api/health")).ok){ready=true;break;}}catch{}
+        await sleep(150);
+      }
+      assert.ok(ready,"Native authority fixture did not start: "+serverOutput);
+      const activationUrl=stageEndpoint+"/activation";
+      const basis=await http("GET",activationUrl+"/preview",undefined,ownerToken);
+      assert.equal(basis.status,200,JSON.stringify(basis.data));
+      assert.equal(basis.data.status,"ready");
+      assert.equal(basis.data.authorityVersion,0);
+      const selection={operationId:"select-native-1",expectedBasisHash:basis.data.basisHash,expectedAuthorityVersion:0};
+      assert.equal((await http("GET",activationUrl+"/preview",undefined,otherToken)).status,404);
+      assert.equal((await http("POST",activationUrl+"/confirm",selection,otherToken)).status,404);
+      assert.equal((await http("POST",activationUrl+"/confirm",{...selection,expectedBasisHash:"0".repeat(64)},ownerToken)).status,409);
+      const activationDb=new DatabaseSync(join(activationDir,"data.db"));
+      try{
+        activationDb.exec("CREATE TRIGGER pmv2_fail_native_selection BEFORE INSERT ON paideuo_v2_native_authority BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+      }finally{activationDb.close();}
+      const failedSelection=await http("POST",activationUrl+"/confirm",selection,ownerToken);
+      assert.notEqual(failedSelection.status,201);
+      const inspectActivation=new DatabaseSync(join(activationDir,"data.db"));
+      try{
+        assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,0);
+        assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,0);
+        inspectActivation.exec("DROP TRIGGER pmv2_fail_native_selection");
+      }finally{inspectActivation.close();}
+      const selected=await http("POST",activationUrl+"/confirm",selection,ownerToken);
+      assert.equal(selected.status,201,JSON.stringify(selected.data));
+      assert.equal(selected.data.status,"selected");
+      assert.equal(selected.data.executionEnabled,false);
+      const selectionReplay=await http("POST",activationUrl+"/confirm",selection,ownerToken);
+      assert.equal(selectionReplay.status,200,JSON.stringify(selectionReplay.data));
+      assert.equal(selectionReplay.data.replayed,true);
+      assert.equal(selectionReplay.data.activationReceiptId,selected.data.activationReceiptId);
+      assert.equal((await http("POST",activationUrl+"/confirm",{...selection,operationId:"different"},ownerToken)).status,409);
+      assert.equal((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.equal((await http("POST",completionUrl,submission,ownerToken)).status,409);
+      const privateRead=await http("GET","/api/collections/paideuo_v2_native_authority/records",undefined,ownerToken);
+      assert.ok([403,404].includes(privateRead.status));
+      const selectedDb=new DatabaseSync(join(activationDir,"data.db"));
+      try{
+        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,1);
+        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,1);
+        assert.throws(()=>selectedDb.prepare("UPDATE paideuo_programs SET name='changed' WHERE id=?").run(stagingId),/V1 workout writes/);
+      }finally{selectedDb.close();}
+      await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
       serverOutput="";
       server=spawn("pocketbase",["serve","--http=127.0.0.1:"+port,"--dir="+dir,
         "--migrationsDir="+migrations,"--hooksDir="+hooks],{
@@ -2253,7 +2316,11 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
     const emptyHooks=join(home,"hooks");
     mkdirSync(emptyHooks);mkdirSync(sourceDir);mkdirSync(candidateDir);
     cpSync(migrations,seedMigrations,{recursive:true});
-    if(restored)for(const file of restoredV2Migrations)rmSync(join(seedMigrations,file));
+    if(restored){
+      for(const file of restoredV2Migrations)rmSync(join(seedMigrations,file));
+      // Recreate the reviewed initial cutover schema, before native authority.
+      rmSync(join(seedMigrations,"1760000075_v2_native_authority.js"));
+    }
     const id=n=>String(n).padStart(15,"0");
     // Legitimate PB records, including a historical snapshot differing from current authoring.
     const seed=`migrate((app)=>{
@@ -2695,6 +2762,28 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       // --automigrate=false does not prevent replay of files in migrationsDir.
       const cutoverServeMigrations=join(home,"cutover-serve-migrations");
       mkdirSync(cutoverServeMigrations);
+      if(restored){
+        // Explicit forward-only native upgrade on the already activated,
+        // restored-schema fixture. Do not replay the V1 or initial V2 journal.
+        const db=new DatabaseSync(join(cutoverDir,"data.db"),{readOnly:true});
+        let before,oldFences;
+        try{
+          before=db.prepare("SELECT * FROM paideuo_v2_cutover_authority").all();
+          oldFences=db.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name").all();
+        }finally{db.close();}
+        assert.ok(before.length&&oldFences.length);
+        copyFileSync(join(migrations,"1760000075_v2_native_authority.js"),join(cutoverServeMigrations,"1760000075_v2_native_authority.js"));
+        const upgraded=spawnSync("pocketbase",["migrate","up","--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+emptyHooks],
+          {cwd:root,encoding:"utf8",timeout:30000});
+        assert.equal(upgraded.status,0,upgraded.stdout+upgraded.stderr);
+        const checked=new DatabaseSync(join(cutoverDir,"data.db"),{readOnly:true});
+        try{
+          assert.deepEqual(checked.prepare("SELECT * FROM paideuo_v2_cutover_authority").all(),before);
+          assert.deepEqual(checked.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name").all(),oldFences);
+          assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,0);
+          assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_legacy_history").get().n,1);
+        }finally{checked.close();}
+      }
       const cutoverServer=spawn("pocketbase",["serve","--http=127.0.0.1:"+cutoverPort,
         "--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+hooks,"--automigrate=false"],
         {cwd:root,stdio:["ignore","pipe","pipe"],env});
