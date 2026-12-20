@@ -216,9 +216,12 @@ for (const width of [1440, 390]) {
     assert.equal(await list.getByRole("listitem").count(), 8);
     assert.equal(await page.getByText("Showing 1–8 of 62", { exact: true }).count(), 1);
     assert.equal(await page.getByText("0 weeks · 0 blocks", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Browse programs" }).click();
     await page.getByRole("button", { name: "Active", exact: true }).click();
     assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).getByText("Active", { exact: true }).count(), 1);
     assert.equal(await page.getByRole("button", { name: /legacy weekly/i }).count(), 0);
+    await page.getByRole("button", { name: "Focus on program" }).click();
     assert.equal(await page.getByText(/\bV2\b/i).count(), 0);
     await page.getByRole("button", { name: "History (13)", exact: true }).click();
     await list.getByText("Strength 12", { exact: true }).waitFor();
@@ -233,6 +236,87 @@ for (const width of [1440, 390]) {
     await page.getByRole("heading", { name: "Nutrition targets" }).waitFor();
     await page.getByRole("heading", { name: "Saved reviews" }).waitFor();
     assert.equal(requests.some(path => path.endsWith("/interchange/revision-state")), false);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`native draft authoring views retain local inputs at ${width}px`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 }, timezoneId: "UTC", locale: "en-US", colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(auth => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)), auth);
+    const id = "native-draft";
+    const root = "/api/paideuo/programs";
+    const program = {
+      id, name: "Eight-day draft", description: "", objective: "", status: "draft",
+      weekCount: 0, blockCount: 0, scheduled: false,
+    };
+    const disabled = { executionEnabled: false, completionEnabled: false, offlineSyncAuthority: "unverified" };
+    const writes = [];
+    let failPlan = false;
+    await page.route(url => url.pathname.startsWith("/api/"), async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (route.request().method() !== "GET") writes.push(pathname);
+      if (pathname === root) return route.fulfill({ json: [program] });
+      if (pathname === root + "/" + id) return route.fulfill({ json: {
+        ...program, blocks: [], schedule: null, pendingScheduleChanges: false,
+      } });
+      if (pathname.endsWith("/v2/runtime")) return route.fulfill({ json: {
+        programId: id, enabled: false, completedExecutionIds: [],
+      } });
+      if (pathname.endsWith("/v2/published-executions")) return route.fulfill({ json: {
+        ...disabled, schemaVersion: 2, kind: "v2_published_execution_collection", programId: id, items: [], seals: [],
+      } });
+      if (pathname.endsWith("/v2/anchor")) return route.fulfill({ json: {
+        programId: id, startLocalDate: "2027-01-04", endLocalDate: "2027-01-11", timezone: "UTC", revision: 1,
+      } });
+      if (pathname.endsWith("/interchange/revision-state")) {
+        if (failPlan) return route.fulfill({ status: 404, json: {} });
+        return route.fulfill({ json: {
+          ...disabled, schemaVersion: 2, kind: "v2_program_revision_state", programId: id,
+          importable: false, revisionCount: 1, receipts: [], stateHash: "a".repeat(64),
+          hierarchyEditable: true, relativeDaysEditable: true,
+          model: { modelVersion: 2, programKey: id,
+            cycles: [{ key: "initial-microcycle", kind: "micro", durationDays: 8, position: 1 }],
+            tracks: [], relativeDays: [], contributions: [],
+          },
+        } });
+      }
+      return route.fulfill({ status: 404, json: {} });
+    });
+    await page.goto(origin + "/programs/" + id);
+    const views = page.getByRole("group", { name: "Authoring views" });
+    await views.getByRole("button", { name: "Program", exact: true }).waitFor();
+    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
+    await views.getByRole("button", { name: "Microcycle", exact: true }).click();
+    const day = page.locator("#authoring-" + id + "-Microcycle select").first();
+    await day.selectOption("protected_rest");
+    await views.getByRole("button", { name: "Calendar", exact: true }).click();
+    await page.getByText("No dated sessions yet.").waitFor();
+    await views.getByRole("button", { name: "Microcycle", exact: true }).click();
+    assert.equal(await day.inputValue(), "protected_rest");
+    await page.getByRole("button", { name: "Browse programs" }).click();
+    await page.getByRole("button", { name: "Drafts", exact: true }).click();
+    await page.getByRole("navigation", { name: "Programs", exact: true }).getByText("Eight-day draft").waitFor();
+    await page.getByRole("button", { name: "Focus on program" }).click();
+    assert.equal(await day.inputValue(), "protected_rest");
+    assert.deepEqual(writes, []);
+    program.status = "archived";
+    await page.reload();
+    await page.getByText("This training plan is read-only.").waitFor();
+    await page.getByRole("group", { name: "Authoring views" }).getByRole("button", { name: "Microcycle", exact: true }).click();
+    await page.getByText("No classified days.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Preview day changes" }).count(), 0);
+    program.status = "draft";
+    failPlan = true;
+    await page.reload();
+    await page.getByText("The training plan could not be verified.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Preview day changes" }).count(), 0);
   });
 }
 
@@ -350,3 +434,4 @@ test("a planned legacy link can recover an open browser timing draft and save it
     null,
   );
 });
+
