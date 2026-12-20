@@ -13,7 +13,7 @@ const assertDraftOnly=(db,programId)=>{
 };
 const hasSelection=(db,programId)=>{
   let selected=false;
-  for(const table of ["paideuo_v2_native_authority","paideuo_v2_activation_receipts"]){
+  for(const table of ["paideuo_v2_native_authority","paideuo_v2_activation_receipts","paideuo_v2_publication_selections"]){
     // Pre-75 restored schemas do not have native selection storage.
     try{db.findCollectionByNameOrId(table);}catch{continue;}
     if(rows(db,table,programId).length)selected=true;
@@ -40,9 +40,9 @@ const inspect=(db,programId,owner)=>{
     memberIdentities:[...item.members].sort((a,b)=>a.order-b.order).map(m=>m.contributionIdentity),
     completionStatus:selection.completed.has(item.executionId)?"completed":"not_received",
   }));
-  return {kind:"native_selected",authorityVersion:1,authorityId:selection.authorityId,
+  return {kind:"native_selected",authorityVersion:selection.authorityVersion,authorityId:selection.authorityId,
     publicationReceiptId:selection.basis.receiptId,executions,
-    versionRows:[selection.basis.basisHash,selection.authorityId,selection.activationReceiptId,executions,
+    versionRows:[selection.basis.basisHash,selection.authorityId,selection.activationReceiptId,selection.selectionId,selection.authorityVersion,executions,
       [...selection.completed].sort((a,b)=>a[0].localeCompare(b[0])).map(([id,attempt])=>[id,digest(attempt)])],
   };
 };
@@ -83,3 +83,4 @@ const impact=(publication,identity)=>{
     offlineSyncStatus:"unverified",conflicts};
 };
 module.exports={hasPublication,assertDraftOnly,inspect,apply,impact};
+
