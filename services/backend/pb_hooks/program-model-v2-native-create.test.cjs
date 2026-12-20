@@ -236,3 +236,60 @@ test("bare native relative day edits reject invalid types, roll back and detect 
   f.table("paideuo_v2_relative_days")[0].set("day_kind","mixed");
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
 });
+
+const workouts=require("./program-model-v2-workout-authoring.cjs");
+const workout=(n,title,notes="")=>({key:"session-00000000-0000-4000-8000-"+String(n).padStart(12,"0"),type:"workout",title,notes});
+const workoutCommand=(dayIndex,list)=>({cycleKey:"initial-microcycle",dayIndex,workouts:list});
+const workoutRequest=(f,id,cmd,n)=>({...cmd,previewHash:workouts.preview(hierarchyEvent(f,id,cmd)).data.previewHash,
+  operationId:"workouts:00000000-0000-4000-8000-"+String(n).padStart(12,"0")});
+test("authored workouts remain unbound draft intentions with versioned order, edits and repeat dates",()=>{
+  const f=setup(),id=f.call().data.id;
+  const h=hierarchy.preview(hierarchyEvent(f,id,hierarchyCommand)).data;
+  const hr={...hierarchyCommand,previewHash:h.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000001"};
+  hierarchy.confirm(hierarchyEvent(f,id,hr));
+  const dr=dayRequest(f,id,[marked(2,"training"),marked(4,"rest",true),marked(7,"mixed"),marked(8,"rest")],1);
+  dayAuthoring.confirm(hierarchyEvent(f,id,dr));
+  const original=snapshot(f.app,id,"owner1");
+  const cmd=workoutCommand(2,[workout(1,"Limit bouldering"),workout(2,"Strength")]);
+  const p=workouts.preview(hierarchyEvent(f,id,cmd)).data;
+  assert.deepEqual([p.firstDate,p.lastDate,p.repeatCount],["2027-01-02","2027-01-11",2]);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  const first=workoutRequest(f,id,cmd,1),stale=workoutRequest(f,id,workoutCommand(7,[workout(3,"Mobility")]),2);
+  assert.throws(()=>workouts.preview(hierarchyEvent(f,id,cmd,"owner2")),NotFoundError);
+  workouts.confirm(hierarchyEvent(f,id,first));
+  assert.throws(()=>workouts.confirm(hierarchyEvent(f,id,stale)),{status:409});
+  const second=workoutRequest(f,id,workoutCommand(2,[workout(2,"Strength","Technique focus"),workout(1,"Bouldering")]),3);
+  workouts.confirm(hierarchyEvent(f,id,second));
+  const read=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(read.relativeDaysEditable,false);
+  assert.equal(read.workoutsEditable,true);
+  assert.equal(read.revisionCount,5);
+  assert.deepEqual(read.model.relativeDays.find(d=>d.dayIndex===2).prescriptions,second.workouts);
+  assert.equal(f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===2).id,original.relative_days.find(d=>d.day_index===2).id);
+  assert.equal(workouts.confirm(hierarchyEvent(f,id,first)).data.replayed,true);
+  assert.equal(dayAuthoring.confirm(hierarchyEvent(f,id,dr)).data.replayed,true);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,hr)).data.replayed,true);
+  assert.throws(()=>dayAuthoring.preview(hierarchyEvent(f,id,dayBody([marked(2,"rest")]))),{status:409});
+  for(const table of ["paideuo_v2_tracks","paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0);
+});
+test("workout authoring rejects rest, unclassified days, unsafe binding, duplicates and tampering; failed receipts roll back",()=>{
+  const f=setup(),id=f.call().data.id;
+  dayAuthoring.confirm(hierarchyEvent(f,id,dayRequest(f,id,[marked(2,"training"),marked(4,"rest",true),marked(8,"rest")],1)));
+  for(const cmd of [workoutCommand(4,[workout(1,"Climb")]),workoutCommand(8,[workout(1,"Climb")]),workoutCommand(3,[workout(1,"Climb")]),
+    workoutCommand(2,[workout(1," ")]),workoutCommand(2,[workout(1,"Climb"),workout(1,"Strength")]),
+    workoutCommand(2,[{...workout(1,"Climb"),binding:{trackKey:"x",ruleKey:"y"}}])])
+    assert.throws(()=>workouts.preview(hierarchyEvent(f,id,cmd)),{status:400});
+  const req=workoutRequest(f,id,workoutCommand(2,[workout(1,"Climb")]),1);
+  const original=snapshot(f.app,id,"owner1");
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>workouts.confirm(hierarchyEvent(f,id,req)),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  f.app.failTable="";
+  workouts.confirm(hierarchyEvent(f,id,req));
+  const remove=workoutRequest(f,id,workoutCommand(2,[]),2);
+  workouts.confirm(hierarchyEvent(f,id,remove));
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.relativeDays.find(d=>d.dayIndex===2).prescriptions.length,0);
+  f.table("paideuo_v2_relative_days").find(r=>r.getInt("day_index")===2).set("prescriptions",[workout(3,"Forged")]);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
