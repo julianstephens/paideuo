@@ -208,3 +208,26 @@ test("rejects failed authorization without importing", async () => {
     assert.deepEqual(paths, ["/api/collections/_superusers/auth-with-password"]);
   }
 });
+
+
+test("refuses legacy collection import when V2 authority schema is present", async () => {
+  const { synchronizeCollections } = await loaded;
+  const calls = [];
+  await assert.rejects(synchronizeCollections({
+    exported: [DESIRED, NEW],
+    baseUrl: "https://example.test",
+    email: "admin@example.test",
+    password: "example",
+    fetchImpl: async (url, options) => {
+      const route = new URL(url).pathname;
+      calls.push({ route, method: options.method });
+      if (route.endsWith("/auth-with-password")) return Response.json({ token: "test-token" });
+      if (route === "/api/collections") return Response.json({
+        totalPages: 1,
+        items: [LIVE, FOREIGN, collection("paideuo_v2_cutover_authority", "authority000001")],
+      });
+      assert.fail("Schema write attempted on V2 database");
+    },
+  }), /V2 authority schema detected/);
+  assert.deepEqual(calls.map(call => call.route), ["/api/collections/_superusers/auth-with-password", "/api/collections"]);
+});

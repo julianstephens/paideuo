@@ -14,6 +14,7 @@ For the Android development environment and build verification, see the [Android
 ## Program Model V2
 
 - [Domain and temporal contract](program-model-v2.md) and [design decisions](program-model-v2-decisions.md).
+- [Production deployment and forward schema upgrades](production-deployment.md) — reviewed schema baseline and release verification.
 - [Production cutover](pmv2-production-cutover.md) — the supported stopped-copy conversion, cleanup, smoke test and rollback.
 - [Runtime smoke test](pmv2-runtime-smoke.md) — separate disposable V2-only workout testing.
 - [V2 interchange](v2-interchange.md) — authoring exchange formats.
