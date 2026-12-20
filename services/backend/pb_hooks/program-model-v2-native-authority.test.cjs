@@ -323,3 +323,47 @@ test("incompatible timer publications remain selected but cannot enter ordinary 
   delete p.plan.items[1].members[0].prescriptionSnapshot.description;
   assert.equal(nativeRead.ready(p,"Native program"),null,"generated prescription contract must hold");
 });
+
+const revisionPublication=require("./program-model-v2-revision-publication.cjs");
+test("native revision impact protects every member of a composed execution and treats missing receipts as unknown offline state",()=>{
+  const f=activationSetup(true);
+  confirm(f.event(f.input()));
+  const before=JSON.stringify(f.tables);
+  const publication=revisionPublication.inspect(f.db,"program1","owner1");
+  const impact=revisionPublication.impact(publication,"strength-1");
+  assert.equal(impact.authorityVersion,1);
+  assert.equal(impact.affectedExecution.executionId,"execution1");
+  assert.deepEqual(impact.affectedExecution.memberIdentities,["climb-1","strength-1"]);
+  assert.equal(impact.affectedExecution.completionStatus,"not_received");
+  assert.deepEqual(impact.conflicts.map(c=>c.code),["published_revision_transaction_required",
+    "offline_execution_evidence_unverified","sealed_composition_impact_review_required"]);
+  const historical={evidence:["climb-1","strength-1","climb-2","strength-2","unsealed"].map(identity=>({identity,state:"draft"})),
+    versionRows:[],unverified:[]};
+  const assessed=revisionPublication.apply(historical,publication);
+  assert.deepEqual(assessed.evidence.map(r=>r.state),["planned","planned","planned","planned","unverified"]);
+  assert.throws(()=>revisionPublication.assertDraftOnly(f.db,"program1"),/Published V2/);
+  assert.doesNotThrow(()=>revisionPublication.assertDraftOnly(f.db,"other"));
+  assert.equal(JSON.stringify(f.tables),before);
+});
+test("native completion changes the revision basis and remains protected without exposing actuals",()=>{
+  const f=completedFixture();
+  const publication=revisionPublication.inspect(f.db,"program1","owner1");
+  const impact=revisionPublication.impact(publication,"strength-1");
+  assert.equal(impact.affectedExecution.completionStatus,"completed");
+  assert.ok(impact.conflicts.some(c=>c.code==="sealed_execution_completed"));
+  assert.ok(!JSON.stringify(impact).includes("strengthSets"));
+  const withResult=serialize(publication.versionRows);
+  f.tables.paideuo_v2_execution_results.pop();
+  const withoutResult=revisionPublication.inspect(f.db,"program1","owner1");
+  assert.notEqual(serialize(withoutResult.versionRows),withResult);
+  f.tables[f.receipts].pop();
+  assert.throws(()=>revisionPublication.inspect(f.db,"program1","owner1"),/reconciliation/);
+});
+test("even unselected or incompletely persisted publications prevent new draft confirmations",()=>{
+  const f=activationSetup();
+  assert.equal(revisionPublication.inspect(f.db,"program1","owner1").kind,"published_unselected");
+  f.tables.paideuo_v2_published_executions=[];
+  assert.throws(()=>revisionPublication.assertDraftOnly(f.db,"program1"),/Published V2/);
+  f.tables.paideuo_v2_revisions=[];
+  assert.doesNotThrow(()=>revisionPublication.assertDraftOnly(f.db,"program1"));
+});
