@@ -106,7 +106,9 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
     </Flex>
     <Grid templateColumns={{base:"minmax(0, 1fr)",xl:"minmax(0, 1fr) minmax(260px, 320px)"}} gap="3" alignItems="start">
       <Grid templateColumns={{base:"repeat(2,minmax(0,1fr))",md:"repeat(4,minmax(0,1fr))"}} gap="2" aria-label="Microcycle day canvas">
-        {visible.map(c=><Box key={c.day} p="2" minW="0" borderWidth="1px" borderColor={c.day===day?"teal.500":"border"} borderRadius="lg" bg={c.day===day?"bg.subtle":"bg.panel"}>
+        {visible.map(c=><Box key={c.day} p="2" minW="0" borderWidth="1px" borderColor={c.day===day?"teal.500":"border"} borderRadius="lg"
+          bg={c.day===day?"bg.subtle":"bg.panel"} cursor="pointer"
+          onClick={event=>{if((event.target as HTMLElement).closest("button"))return;select(c.day);}}>
           <Button variant="ghost" width="100%" justifyContent="space-between" size="sm" px="1" aria-pressed={c.day===day}
             aria-label={"Edit day "+c.day} disabled={(dirty||locked)&&c.day!==day} onClick={()=>select(c.day)}>
             <Text fontWeight="semibold">Day {c.day}</Text><Text fontSize="xs" color="fg.muted">{dayDate(column?.start,c.day)?.slice(5)}</Text>
