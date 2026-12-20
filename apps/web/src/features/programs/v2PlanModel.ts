@@ -1,3 +1,5 @@
+import { inspectTrackDraft } from "./trackAuthoringModel.ts";
+import type { TrackDraft, TrackWorkout } from "./trackAuthoringModel.ts";
 import { inspectWorkouts } from "./workoutAuthoringModel.ts";
 import type { DraftWorkout } from "./workoutAuthoringModel.ts";
 
@@ -26,6 +28,8 @@ export type V2PlanRead = {
   relativeDays: { cycleKey: string; dayIndex: number; kind: "training" | "mixed" | "rest"; protectedRest: boolean }[];
   relativeDaysEditable: boolean;
   workoutsEditable: boolean;
+  tracksEditable: boolean;
+  trackDraft: {tracks:TrackDraft[];workouts:TrackWorkout[]};
   workoutDays: {dayIndex:number;kind:"training"|"mixed";workouts:DraftWorkout[]}[];
   contributions: V2PlanContribution[];
   executable: false;
@@ -133,7 +137,10 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
   }).sort((a,b)=>a.dayIndex-b.dayIndex):[];
   if(new Set(workoutDays.flatMap(d=>d.workouts.map(p=>p.key))).size!==workoutDays.reduce((n,d)=>n+d.workouts.length,0))
     throw Error("Duplicate workout identity.");
+  const tracksEditable=data.tracksEditable===true&&micro.length===1&&contributions.length===0;
+  const trackDraft=tracksEditable?inspectTrackDraft(model.tracks,model.relativeDays,micro[0].key):{tracks:[],workouts:[]};
   return {
+    tracksEditable:tracksEditable&&trackDraft.workouts.length>0,trackDraft,
     workoutsEditable:workoutsEditable&&workoutDays.length>0,workoutDays,
     programId, revisionCount, stateHash, cycles, tracks, protectedDays, relativeDays,
     relativeDaysEditable: data.relativeDaysEditable === true && cycles.filter(c=>c.kind==="micro").length===1 &&
