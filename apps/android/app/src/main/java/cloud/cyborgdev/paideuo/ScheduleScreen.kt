@@ -112,8 +112,14 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
             "Session ${workout.position + 1}".takeIf { (titleCounts[workout.title] ?: 0) > 1 },
         )
     }
-    val localOnly = local.values.filter {
-        it.sessionId !in cachedIds && it.state in listOf(ExecutionState.finished, ExecutionState.synced)
+    // The activated calendar preserves the original legacy identity under a
+    // v2-history: prefix. A synced pre-cutover Room execution is not a second
+    // workout. Prefer the canonical retained history card, but only for exact
+    // owner/origin/date/identity matches with no local reconciliation pending.
+    val localOnly = local.values.filter { attempt ->
+        attempt.sessionId !in cachedIds &&
+            attempt.state in listOf(ExecutionState.finished, ExecutionState.synced) &&
+            !workouts.any { it.representsSyncedLegacyHistory(attempt) }
     }.map { attempt ->
         val snapshot = attempt.prescription
         ScheduleEntry(
@@ -134,6 +140,22 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
     }
     val upcoming = if (featured == null) planned else planned.drop(1)
     return TodaySummary(restOnly, dayLabel, openWorkout, featured, upcoming, history, recovery)
+}
+
+private fun CachedWorkout.representsSyncedLegacyHistory(attempt: WorkoutExecution): Boolean {
+    if (status != "completed" || revision?.startsWith("v2-history:") != true ||
+        sessionId != "v2-history:${attempt.sessionId}" ||
+        origin != attempt.origin || ownerId != attempt.ownerId || date != attempt.scheduledDate ||
+        attempt.state != ExecutionState.synced
+    ) return false
+
+    // A previously marked synced execution may still need strength-set
+    // follow-up or reconciliation. Retain that local card rather than hiding it.
+    return runCatching {
+        val progress = attempt.progress
+        !attempt.needsStrengthSetSync && progress.syncPayload == null &&
+            !progress.editsAfterSyncAttempt && progress.conflictRevision == null && !progress.reviewing
+    }.getOrDefault(false)
 }
 
 private const val UPCOMING_PREVIEW_COUNT = 3
