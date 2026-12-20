@@ -2382,6 +2382,36 @@ test(
       assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
       assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
 
+      // Draft workout intentions never create tracks, contributions or execution authority.
+      const workoutEndpoint=newNativeEndpoint+"/v2/workouts";
+      const workoutInput={cycleKey:"initial-microcycle",dayIndex:2,workouts:[
+        {key:"session-00000000-0000-4000-8000-000000000001",type:"workout",title:"Limit bouldering",notes:"Long rests"},
+        {key:"session-00000000-0000-4000-8000-000000000002",type:"workout",title:"Strength",notes:""}]};
+      assert.equal((await http("POST",workoutEndpoint+"/preview",workoutInput,otherToken)).status,404);
+      assert.equal((await http("POST",workoutEndpoint+"/preview",{...workoutInput,dayIndex:4},ownerToken)).status,400);
+      const workoutPreview=await http("POST",workoutEndpoint+"/preview",workoutInput,ownerToken);
+      assert.equal(workoutPreview.status,200,JSON.stringify(workoutPreview.data));
+      assert.equal(workoutPreview.data.repeatCount,2);
+      assert.equal(workoutPreview.data.lastDate,"2027-01-11");
+      const workoutRequest={...workoutInput,previewHash:workoutPreview.data.previewHash,
+        operationId:"workouts:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
+      const workoutCommitted=await http("POST",workoutEndpoint+"/confirm",workoutRequest,ownerToken);
+      assert.equal(workoutCommitted.status,200,JSON.stringify(workoutCommitted.data));
+      const workoutState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
+      assert.equal(workoutState.status,200,JSON.stringify(workoutState.data));
+      assert.equal(workoutState.data.revisionCount,4);
+      assert.equal(workoutState.data.relativeDaysEditable,false);
+      assert.equal(workoutState.data.workoutsEditable,true);
+      assert.deepEqual(workoutState.data.model.relativeDays.find(d=>d.dayIndex===2).prescriptions,workoutInput.workouts);
+      assert.deepEqual(workoutState.data.model.tracks,[]);
+      assert.deepEqual(workoutState.data.model.contributions,[]);
+      assert.equal((await http("POST",workoutEndpoint+"/confirm",workoutRequest,ownerToken)).data.replayed,true);
+      assert.equal((await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken)).data.replayed,true);
+      assert.equal((await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken)).data.replayed,true);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
+      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
