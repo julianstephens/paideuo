@@ -8,6 +8,7 @@ import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
 import { selectedProgramId } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
+import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
 import type { ProgramStatus } from "./programs";
@@ -22,7 +23,8 @@ export const ProgramsPage = () => {
 const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const { programId } = useParams();
   const [filter, setFilter] = useState<ProgramStatus | "all">("all");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"native" | "legacy" | null>(null);
+  const [nativeLocked, setNativeLocked] = useState(false);
   const [visited, setVisited] = useState<string[]>([]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -44,7 +46,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     mutationFn: programsApi.create,
     onSuccess: async ({ id }) => {
       await queryClient.invalidateQueries({ queryKey: programKeys.list(ownerId) });
-      setCreating(false);
+      setCreating(null);
       setFilter("all");
       void navigate(`/programs/${encodeURIComponent(id)}`);
     },
@@ -70,7 +72,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     <Stack gap="5" minW="0">
       <PageHeader title="Programs" />
       <Text color="fg.muted" mt="-3">
-        Build training cycles, arrange blocks, and prescribe repeatable weekly structure
+        Build native training cycles or manage legacy weekly programs.
       </Text>
       <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
         {(["all", ...statuses] as const).map((status) => (
@@ -89,20 +91,37 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         <Button
           size="sm"
           colorPalette="teal"
-          aria-expanded={creating}
-          disabled={create.isPending}
+          aria-expanded={!!creating}
+          disabled={create.isPending || nativeLocked}
           onClick={() => {
             create.reset();
-            setCreating((open) => !open);
+            setCreating((open) => open ? null : "native");
           }}
         >
           {creating ? "Cancel" : "+ New program"}
         </Button>
+        {!creating && (
+          <Button size="sm" variant="outline" onClick={() => { create.reset(); setCreating("legacy"); }}>
+            New legacy weekly program
+          </Button>
+        )}
       </Flex>
-      {creating && (
+      {creating === "native" && (
+        <Panel gap="4" minW="0">
+          <Heading as="h2" size="lg">Create a training program</Heading>
+          <NativeProgramForm onLockChange={setNativeLocked} onCreated={async (id) => {
+            await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
+            setNativeLocked(false);
+            setCreating(null);
+            setFilter("all");
+            void navigate(`/programs/${encodeURIComponent(id)}`);
+          }} />
+        </Panel>
+      )}
+      {creating === "legacy" && (
         <Panel maxW="xl">
           <Heading as="h2" size="md">
-            New program
+            New legacy weekly program
           </Heading>
           <ProgramForm
             buttonLabel="Create draft"
