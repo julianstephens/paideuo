@@ -70,3 +70,55 @@ test("empty native schema rollback leaves original migrated fences intact",()=>{
     assert.throws(()=>f.db.exec("UPDATE paideuo_programs SET value='changed' WHERE id='migrated'"),/V1 workout writes/);
   }finally{f.db.close();}
 });
+
+
+test("selection ledger upgrade backfills only native genesis and fences immutable history",()=>{
+  const f=fixture();
+  try{
+    f.up();
+    const activation="paideuo_v2_activation_receipts",authority="paideuo_v2_native_authority",ledger="paideuo_v2_publication_selections";
+    const sql=f.db;
+    sql.exec("INSERT INTO "+activation+" (id,program,owner,publication_receipt,operation_id,request_hash,basis_hash,authority_version) VALUES ('receipt','native','owner','publication','op','request','basis',1)");
+    sql.exec("INSERT INTO "+authority+" (id,program,owner,publication_receipt,activation_receipt,version,basis_hash) VALUES ('authority','native','owner','publication','receipt',1,'basis')");
+    const before=sql.prepare("SELECT * FROM "+authority).all();
+    const rec=fields=>({id:fields.id,getString:key=>fields[key]??"",getInt:key=>fields[key]??0});
+    const collections=new Map();
+    const app={
+      findCollectionByNameOrId:name=>collections.get(name)||{id:name,name},
+      findRecordsByFilter:name=>sql.prepare("SELECT * FROM "+name).all().map(rec),
+      save:record=>{
+        if(record.fields&&Array.isArray(record.fields)){
+          collections.set(record.name,record);
+          sql.exec("CREATE TABLE "+record.name+" (id TEXT PRIMARY KEY,"+record.fields.map(field=>field.name+" "+(field.type==="number"?"INTEGER":"TEXT")).join(",")+")");
+          for(const index of record.indexes)sql.exec(index);
+        }else{
+          const keys=Object.keys(record.values);
+          sql.prepare("INSERT INTO "+record.collection.name+" (id,"+keys.join(",")+") VALUES ('selection',"+keys.map(()=>"?").join(",")+")").run(...Object.values(record.values));
+        }
+      },
+      db:()=>({newQuery:statement=>({execute:()=>sql.exec(statement)})}),
+    };
+    let up,down;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../pb_migrations/1760000076_v2_publication_selection_ledger.js"),"utf8"),{
+      migrate:(a,b)=>{up=a;down=b;},Collection:class{constructor(spec){Object.assign(this,spec);}},
+      Record:class{constructor(collection,values){this.collection=collection;this.values=values;}},
+    });
+    up(app);
+    assert.deepEqual(sql.prepare("SELECT * FROM "+authority).all(),before);
+    const selected=sql.prepare("SELECT * FROM "+ledger).get();
+    assert.equal(selected.program,"native");
+    assert.equal(selected.version,1);
+    assert.equal(selected.authority,"authority");
+    assert.equal(selected.publication_receipt,"publication");
+    assert.equal(selected.operation_id,"op");
+    assert.equal(selected.previous_selection,"");
+    assert.equal(sql.prepare("SELECT count(*) AS n FROM "+ledger).get().n,1);
+    assert.deepEqual(sql.prepare("SELECT * FROM paideuo_v2_cutover_authority").get().program,"migrated");
+    for(const statement of require("./program-model-v2-native-activation.cjs").selectionStatements())
+      assert.equal(sql.prepare("SELECT sql FROM sqlite_schema WHERE name=?").get(statement.split(" ")[2]).sql,statement);
+    assert.throws(()=>sql.exec("UPDATE "+ledger+" SET version=2"),/immutable/);
+    assert.throws(()=>sql.exec("DELETE FROM "+ledger),/immutable/);
+    assert.throws(()=>sql.exec("INSERT INTO "+ledger+" (id,program,version,operation_id) VALUES ('duplicate','native',1,'other')"),/UNIQUE/);
+    assert.throws(()=>down(app),/restore a verified stopped backup/);
+  }finally{f.db.close();}
+});

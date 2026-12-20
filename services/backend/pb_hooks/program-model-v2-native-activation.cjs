@@ -3,6 +3,7 @@ const {serialize}=require("./program-model-v2-domain.cjs");
 const {inspect,inspectSelected}=require("./program-model-v2-native-authority.cjs");
 const {triggerStatements}=require("./program-model-v2-v1-guard.cjs");
 const table="paideuo_v2_native_authority",receiptsTable="paideuo_v2_activation_receipts";
+const selectionsTable="paideuo_v2_publication_selections";
 const read=(db,name,filter,params)=>db.findRecordsByFilter(name,filter,"id",0,0,params);
 const rows=(db,name,programId)=>read(db,name,"program = {:programId}",{programId});
 const sha=value=>$security.sha256(serialize(value));
@@ -23,8 +24,11 @@ const statements=()=>[
     "CREATE TRIGGER pmv2_initial_"+name+"_"+action.toLowerCase()+
     " BEFORE "+action+" ON "+name+" BEGIN SELECT RAISE(ABORT, 'Native V2 initial authority is immutable'); END")),
 ];
+const selectionStatements=()=>["UPDATE","DELETE"].map(action=>
+  "CREATE TRIGGER pmv2_selection_"+action.toLowerCase()+" BEFORE "+action+" ON "+selectionsTable+
+  " BEGIN SELECT RAISE(ABORT, 'Native V2 publication selection is immutable'); END");
 const requireFences=db=>{
-  for(const sql of statements()){
+  for(const sql of [...statements(),...selectionStatements()]){
     const name=sql.split(" ")[2];
     const row=new DynamicModel({sql:""});
     try{db.db().newQuery("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name={:name}")
@@ -33,10 +37,11 @@ const requireFences=db=>{
   }
 };
 const checkStorage=(db,programId,owner)=>{
-  const authority=rows(db,table,programId),receipts=rows(db,receiptsTable,programId);
-  if(authority.length!==receipts.length||authority.length>1||
-    [...authority,...receipts].some(r=>r.getString("owner")!==owner||r.getString("program")!==programId))fail();
-  return {authority:authority[0],receipt:receipts[0]};
+  const authority=rows(db,table,programId),receipts=rows(db,receiptsTable,programId),
+    selections=rows(db,selectionsTable,programId);
+  if(authority.length!==receipts.length||authority.length!==selections.length||authority.length>1||
+    [...authority,...receipts,...selections].some(r=>r.getString("owner")!==owner||r.getString("program")!==programId))fail();
+  return {authority:authority[0],receipt:receipts[0],selection:selections[0]};
 };
 const noRehearsal=(programId,owner)=>{
   if(typeof $os!=="undefined"&&$os.getenv("PAIDEUO_PMV2_RUNTIME_PROGRAM")===programId&&
@@ -49,7 +54,19 @@ const publicResult=(basis,receipt,authority)=>({
   basisHash:basis.basisHash,authorityVersion:1,activationReceiptId:receipt.id,authorityId:authority.id,
   status:"selected",executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",
 });
-const validateStored=(basis,authority,receipt)=>{
+const selectionFields=(authority,receipt)=>({
+  owner:authority.getString("owner"),program:authority.getString("program"),authority:authority.id,
+  publication_receipt:authority.getString("publication_receipt"),version:1,previous_selection:"",
+  operation_id:receipt.getString("operation_id"),request_hash:receipt.getString("request_hash"),
+  basis_hash:authority.getString("basis_hash"),
+});
+const validateStored=(basis,authority,receipt,selection)=>{
+  // Only the genesis version is eligible until an atomic revision transaction
+  // and offline reconciliation contract are implemented. Never select the latest
+  // row simply because it has a greater version.
+  const expected=selectionFields(authority,receipt);
+  if(!selection?.id||selection.getInt("version")!==1||
+    Object.entries(expected).some(([key,value])=>key!=="version"&&selection.getString(key)!==value))fail();
   let saved;
   try{saved=JSON.parse(receipt.getString("basis"));}catch{fail();}
   const operationId=receipt.getString("operation_id");
@@ -69,10 +86,10 @@ const preview=event=>{
     owned(tx,programId,owner);
     noRehearsal(programId,owner);
     requireFences(tx);
-    const {authority,receipt}=checkStorage(tx,programId,owner);
+    const {authority,receipt,selection}=checkStorage(tx,programId,owner);
     const basis=authority?inspectSelected(tx,programId,owner).basis:inspect(tx,programId,owner);
     if(authority){
-      validateStored(basis,authority,receipt);
+      validateStored(basis,authority,receipt,selection);
       result=publicResult(basis,receipt,authority);
     }else result={kind:"v2_native_activation_preview",programId,
       publicationReceiptId:basis.receiptId,publicationFingerprint:basis.publicationFingerprint,
@@ -93,13 +110,13 @@ const confirm=event=>{
     owned(tx,programId,owner);
     noRehearsal(programId,owner);
     requireFences(tx);
-    const {authority,receipt}=checkStorage(tx,programId,owner);
+    const {authority,receipt,selection}=checkStorage(tx,programId,owner);
     const basis=authority?inspectSelected(tx,programId,owner).basis:inspect(tx,programId,owner);
     if(basis.basisHash!==input.expectedBasisHash)fail("Native V2 activation preview is stale.");
     if(rows(tx,"paideuo_v2_revisions",programId).some(r=>r.getString("operation_id")===input.operationId))
       fail("Operation ID already belongs to a program revision.");
     if(authority){
-      validateStored(basis,authority,receipt);
+      validateStored(basis,authority,receipt,selection);
       if(receipt.getString("operation_id")!==input.operationId||receipt.getString("request_hash")!==sha(input))
         fail("Native V2 authority already selected with different content.");
       result=publicResult(basis,receipt,authority);replayed=true;return;
@@ -115,9 +132,11 @@ const confirm=event=>{
       version:1,basis_hash:basis.basisHash,
     });
     tx.save(savedAuthority);
+    const savedSelection=new Record(tx.findCollectionByNameOrId(selectionsTable),selectionFields(savedAuthority,savedReceipt));
+    tx.save(savedSelection);
     const persisted=checkStorage(tx,programId,owner);
-    if(!persisted.authority||persisted.authority.id!==savedAuthority.id||persisted.receipt.id!==savedReceipt.id)fail();
-    validateStored(basis,persisted.authority,persisted.receipt);
+    if(!persisted.authority||persisted.authority.id!==savedAuthority.id||persisted.receipt.id!==savedReceipt.id||persisted.selection.id!==savedSelection.id)fail();
+    validateStored(basis,persisted.authority,persisted.receipt,persisted.selection);
     result=publicResult(basis,persisted.receipt,persisted.authority);
   });
   return event.json(replayed?200:201,{...result,replayed});
@@ -127,11 +146,13 @@ const confirm=event=>{
 // a prerequisite for reading persisted results.
 const readSelection=(db,programId,owner)=>{
   owned(db,programId,owner);
-  const {authority,receipt}=checkStorage(db,programId,owner);
+  const {authority,receipt,selection}=checkStorage(db,programId,owner);
   if(!authority)return null;
   requireFences(db);
   const {basis,plan}=inspectSelected(db,programId,owner);
-  validateStored(basis,authority,receipt);
-  return {basis,plan,authorityId:authority.id,activationReceiptId:receipt.id};
+  validateStored(basis,authority,receipt,selection);
+  return {basis,plan,authorityId:authority.id,activationReceiptId:receipt.id,
+    authorityVersion:selection.getInt("version"),selectionId:selection.id};
 };
-module.exports={preview,confirm,statements,readSelection};
+module.exports={preview,confirm,statements,selectionStatements,readSelection};
+

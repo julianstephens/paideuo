@@ -18,7 +18,7 @@ const access=(db,programId,owner)=>{
   // Native selection is distinct from migrated authority and disposable opt-in.
   // Both halves of partial or incompatible selection block access.
   let native=false;
-  for(const table of ["paideuo_v2_native_authority","paideuo_v2_activation_receipts"]){
+  for(const table of ["paideuo_v2_native_authority","paideuo_v2_activation_receipts","paideuo_v2_publication_selections"]){
     // The original migration rehearsal uses a versioned pre-native schema.
     try{db.findCollectionByNameOrId(table);}catch{continue;}
     if(read(db,table,"program = {:programId}",{programId}).length)native=true;
@@ -114,4 +114,5 @@ const validateRuntimeEvidence=(attempt,snapshot)=>{
   });
 };
 module.exports={scope,access,get,validateRuntimeEvidence};
+
 

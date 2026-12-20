@@ -2101,7 +2101,7 @@ test(
       assert.equal((await http("POST",activationUrl+"/confirm",{...selection,expectedBasisHash:"0".repeat(64)},ownerToken)).status,409);
       const activationDb=new DatabaseSync(join(activationDir,"data.db"));
       try{
-        activationDb.exec("CREATE TRIGGER pmv2_fail_native_selection BEFORE INSERT ON paideuo_v2_native_authority BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+        activationDb.exec("CREATE TRIGGER pmv2_fail_native_selection BEFORE INSERT ON paideuo_v2_publication_selections BEGIN SELECT RAISE(ABORT, 'test failure'); END");
       }finally{activationDb.close();}
       const failedSelection=await http("POST",activationUrl+"/confirm",selection,ownerToken);
       assert.notEqual(failedSelection.status,201);
@@ -2109,6 +2109,7 @@ test(
       try{
         assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,0);
         assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,0);
+        assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,0);
         inspectActivation.exec("DROP TRIGGER pmv2_fail_native_selection");
       }finally{inspectActivation.close();}
       const selected=await http("POST",activationUrl+"/confirm",selection,ownerToken);
@@ -2201,10 +2202,14 @@ test(
       assert.equal(nativeMetrics.data.total.averageRpe,8);
       const privateRead=await http("GET","/api/collections/paideuo_v2_native_authority/records",undefined,ownerToken);
       assert.ok([403,404].includes(privateRead.status));
+      assert.ok([403,404].includes((await http("GET","/api/collections/paideuo_v2_publication_selections/records",undefined,ownerToken)).status));
       const selectedDb=new DatabaseSync(join(activationDir,"data.db"));
       try{
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,1);
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,1);
+        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,1);
+        assert.throws(()=>selectedDb.exec("UPDATE paideuo_v2_publication_selections SET version=2"),/immutable/);
+        assert.throws(()=>selectedDb.exec("DELETE FROM paideuo_v2_publication_selections"),/immutable/);
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_program_schedules WHERE program=?").get(stagingId).n,0);
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results WHERE program=?").get(stagingId).n,1);
         assert.throws(()=>selectedDb.prepare("UPDATE paideuo_programs SET name='changed' WHERE id=?").run(stagingId),/V1 workout writes/);
@@ -2414,6 +2419,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       for(const file of restoredV2Migrations)rmSync(join(seedMigrations,file));
       // Recreate the reviewed initial cutover schema, before native authority.
       rmSync(join(seedMigrations,"1760000075_v2_native_authority.js"));
+      rmSync(join(seedMigrations,"1760000076_v2_publication_selection_ledger.js"));
     }
     const id=n=>String(n).padStart(15,"0");
     // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -2867,6 +2873,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         }finally{db.close();}
         assert.ok(before.length&&oldFences.length);
         copyFileSync(join(migrations,"1760000075_v2_native_authority.js"),join(cutoverServeMigrations,"1760000075_v2_native_authority.js"));
+        copyFileSync(join(migrations,"1760000076_v2_publication_selection_ledger.js"),join(cutoverServeMigrations,"1760000076_v2_publication_selection_ledger.js"));
         const upgraded=spawnSync("pocketbase",["migrate","up","--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+emptyHooks],
           {cwd:root,encoding:"utf8",timeout:30000});
         assert.equal(upgraded.status,0,upgraded.stdout+upgraded.stderr);
@@ -2875,6 +2882,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
           assert.deepEqual(checked.prepare("SELECT * FROM paideuo_v2_cutover_authority").all(),before);
           assert.deepEqual(checked.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name").all(),oldFences);
           assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,0);
+          assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,0);
           assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_legacy_history").get().n,1);
         }finally{checked.close();}
       }

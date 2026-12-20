@@ -116,17 +116,19 @@ test("missing, altered, duplicate or mismatched publication evidence cannot auth
   }
 });
 
-const {preview,confirm,statements}=require("./program-model-v2-native-activation.cjs");
+const {preview,confirm,statements,selectionStatements}=require("./program-model-v2-native-activation.cjs");
 const {access}=require("./program-model-v2-runtime.cjs");
 const activationSetup=(timerReady=false)=>{
   const f=setup(timerReady);
   const table="paideuo_v2_native_authority",receipts="paideuo_v2_activation_receipts";
-  f.tables[table]=[];f.tables[receipts]=[];
-  const triggerSql=new Map(statements().map(sql=>[sql.split(" ")[2],sql]));
+  const selections="paideuo_v2_publication_selections";
+  f.tables[table]=[];f.tables[receipts]=[];f.tables[selections]=[];
+  const triggerSql=new Map([...statements(),...selectionStatements()].map(sql=>[sql.split(" ")[2],sql]));
   global.DynamicModel=class{constructor(fields){Object.assign(this,fields);}};
   global.BadRequestError=class extends Error{};
   global.Record=class{
     constructor(collection,fields){this.collectionName=collection.name;this.fields=fields;}
+    getString(key){return this.fields[key]??"";}
   };
   let nextId=0;
   f.db.findCollectionByNameOrId=name=>({name});
@@ -139,7 +141,7 @@ const activationSetup=(timerReady=false)=>{
     try{fn(f.db);}catch(error){Object.assign(f.tables,backup);throw error;}
   };
   f.db.save=row=>{
-    if(row.collectionName===table&&f.failSave)throw Error("injected authority save failure");
+    if((row.collectionName===table&&f.failSave)||(row.collectionName===selections&&f.failSelectionSave))throw Error("injected authority save failure");
     row.id="new"+(++nextId);
     f.tables[row.collectionName].push(f.record(row.id,row.fields));
   };
@@ -147,7 +149,7 @@ const activationSetup=(timerReady=false)=>{
     request:{pathValue:()=>"program1"},requestInfo:()=>({body}),
     json:(status,value)=>({status,value})});
   const input=()=>({operationId:"activate-1",expectedBasisHash:preview(event()).value.basisHash,expectedAuthorityVersion:0});
-  return Object.assign(f,{event,input,table,receipts,triggerSql});
+  return Object.assign(f,{event,input,table,receipts,selections,triggerSql});
 };
 test("native selection atomically stores an exact receipt and replays without granting runtime permission",()=>{
   const f=activationSetup(),input=f.input();
@@ -366,4 +368,39 @@ test("even unselected or incompletely persisted publications prevent new draft c
   assert.throws(()=>revisionPublication.assertDraftOnly(f.db,"program1"),/Published V2/);
   f.tables.paideuo_v2_revisions=[];
   assert.doesNotThrow(()=>revisionPublication.assertDraftOnly(f.db,"program1"));
+});
+
+
+test("versioned ledger genesis is atomic and identical replay does not append",()=>{
+  const f=activationSetup(true),input=f.input();
+  f.failSelectionSave=true;
+  assert.throws(()=>confirm(f.event(input)),/injected/);
+  for(const name of [f.table,f.receipts,f.selections])assert.equal(f.tables[name].length,0);
+  f.failSelectionSave=false;
+  assert.equal(confirm(f.event(input)).status,201);
+  const selection=f.tables[f.selections][0];
+  assert.equal(selection.getInt("version"),1);
+  assert.equal(selection.getString("authority"),f.tables[f.table][0].id);
+  assert.equal(selection.getString("publication_receipt"),"receipt1");
+  assert.equal(confirm(f.event(input)).status,200);
+  assert.equal(f.tables[f.selections].length,1);
+  assert.equal(nativeRead.read(f.db,"program1","owner1").selectionId,selection.id);
+});
+test("absent, foreign, corrupt or unsupported successors fail closed without altering results",()=>{
+  for(const mutate of [
+    (f)=>f.tables[f.selections].pop(),
+    (f)=>{f.tables[f.selections][0].fields.owner="owner2";},
+    (f)=>{f.tables[f.selections][0].fields.previous_selection="unexpected";},
+    (f)=>{f.tables[f.selections][0].fields.request_hash="bad";},
+    (f)=>{f.tables[f.selections][0].fields.version=2;},
+    (f)=>f.tables[f.selections].push(f.record("successor",{...f.tables[f.selections][0].fields,version:2})),
+  ]){
+    const f=activationSetup(true),input=f.input();
+    confirm(f.event(input));
+    const results=JSON.stringify(f.tables.paideuo_v2_execution_results);
+    mutate(f);
+    assert.throws(()=>nativeRead.read(f.db,"program1","owner1"),/reconciliation/);
+    assert.throws(()=>confirm(f.event(input)),/reconciliation/);
+    assert.equal(JSON.stringify(f.tables.paideuo_v2_execution_results),results);
+  }
 });
