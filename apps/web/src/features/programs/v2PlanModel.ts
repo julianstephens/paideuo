@@ -126,10 +126,10 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
     throw new Error("Duplicate V2 contribution.");
   }
   const micro=cycles.filter(c=>c.kind==="micro");
-  const workoutsEditable=data.workoutsEditable===true&&micro.length===1&&tracks.length===0&&contributions.length===0&&
+  const workoutsEditable=data.workoutsEditable===true&&micro.length===1&&(tracks.length===0||data.tracksEditable===true)&&contributions.length===0&&
     rawDays.every(d=>d.cycleKey===micro[0].key&&d.recoveryAssignment==null);
   const workoutDays:V2PlanRead["workoutDays"]=workoutsEditable?rawDays.flatMap((d):V2PlanRead["workoutDays"]=>{
-    const workouts=inspectWorkouts(d.prescriptions??[]);
+    const workouts=inspectWorkouts(items(d.prescriptions??[]).map(({binding: _binding,...w})=>w));
     if(d.kind!=="training"&&d.kind!=="mixed"||d.protectedRest===true){
       if(workouts.length)throw Error("Rest days cannot contain workout intentions.");
       return [];
@@ -152,7 +152,7 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
     : undefined;
   return {
     matrixSource,
-    tracksEditable:tracksEditable&&trackDraft.workouts.length>0,trackDraft,
+    tracksEditable,trackDraft,
     workoutsEditable:workoutsEditable&&workoutDays.length>0,workoutDays,
     programId, revisionCount, stateHash, cycles, tracks, protectedDays, relativeDays,
     relativeDaysEditable: data.relativeDaysEditable === true && cycles.filter(c=>c.kind==="micro").length===1 &&

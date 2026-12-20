@@ -30,8 +30,8 @@ const audit=(source,programId)=>{
     catch{throw new ApiError(409,"Stored V2 model needs reconciliation.");}
     return {schemaVersion:2,kind:"v2_program_revision_state",programId,importable:false,
       model,receipts,revisionCount:revisions.length,stateHash:hash({programId,model,receipts}),
-      relativeDaysEditable:!workoutLedger,workoutsEditable:!trackLedger&&model.relativeDays.some(d=>!d.protectedRest&&["training","mixed"].includes(d.kind)),
-      tracksEditable:workoutLedger&&model.relativeDays.some(d=>(d.prescriptions??[]).length>0),executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
+      relativeDaysEditable:!workoutLedger&&!trackLedger,workoutsEditable:model.relativeDays.some(d=>!d.protectedRest&&["training","mixed"].includes(d.kind)),
+      tracksEditable:model.relativeDays.some(d=>!d.protectedRest&&["training","mixed"].includes(d.kind)),executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
   }
   if(Array.isArray(revisions)&&revisions.length===2&&revisions.every(r=>r.kind==="structure_edit")){
     const evidence=require("./program-model-v2-cycle-structure.cjs").auditStructure(source,programId);
@@ -141,3 +141,4 @@ const read=event=>{
   return event.json(200,audit(source,programId));
 };
 module.exports={audit,read};
+

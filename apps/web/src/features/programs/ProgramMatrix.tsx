@@ -19,12 +19,13 @@ type Props = {
   onEditDistribution?: () => void;
   onToggleRepeat?: (key:string,ordinal:number) => void;
   onAssignWorkout?: (key:string) => void;
+  onEditTrack?: (key:string) => void;
 };
 const sticky = { position: "sticky", left: 0, zIndex: 1, bg: "bg.panel" } as const;
 const trackTones=["teal","purple","orange","blue","pink"] as const;
 const label = (key: string) => key === "initial-microcycle" ? "Training pattern" : key.replace(/[-_]/g, " ");
 
-export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, distributionMode=false, distributionLocked=false, onEditDistribution, onToggleRepeat, onBuildPattern, phaseEditor, onAssignWorkout }: Props) => {
+export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, distributionMode=false, distributionLocked=false, onEditDistribution, onToggleRepeat, onBuildPattern, phaseEditor, onAssignWorkout, onEditTrack }: Props) => {
   const [offset, setOffset] = useState(0);
   const { start, end } = matrixWindow(matrix.columns.length, offset);
   const columns = matrix.columns.slice(start, end);
@@ -70,13 +71,13 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
         <Table.Header>
           {(["macrocycle", "mesocycle"] as const).filter(kind => columns.some(c => c[kind])).map(kind =>
             <Table.Row key={kind}>
-              <Table.ColumnHeader {...sticky} minW="267px">{kind === "macrocycle" ? "Macrocycle" : ""}</Table.ColumnHeader>
+              <Table.ColumnHeader {...sticky} minW={{base:"155px",md:"267px"}}>{kind === "macrocycle" ? "Macrocycle" : ""}</Table.ColumnHeader>
               {bands(kind).map(b => <Table.ColumnHeader key={b.key} colSpan={b.count} textAlign="center" bg="teal.subtle" color="fg">
                 {label(b.title)}
               </Table.ColumnHeader>)}
             </Table.Row>)}
           <Table.Row>
-            <Table.ColumnHeader {...sticky} minW="267px">Training sessions</Table.ColumnHeader>
+            <Table.ColumnHeader {...sticky} minW={{base:"155px",md:"267px"}}>Training sessions</Table.ColumnHeader>
             {columns.map(c => <Table.ColumnHeader key={c.key} minW="112px" textAlign="center">
               <Button size="sm" variant="ghost" colorPalette="teal"
                 aria-label={"Open microcycle " + c.ordinal + ", " + c.start + " to " + c.end}
@@ -94,7 +95,7 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
             </Stack>
           </Table.Cell></Table.Row>}
           {matrix.groups.map((group,index) => <GroupRows key={group.key ?? "unassigned"} group={group} tone={group.key===null?"gray":trackTones[index%trackTones.length]}
-            columns={columns} onOpenCycle={onOpenCycle} onToggleRepeat={distributionMode?onToggleRepeat:undefined} locked={distributionLocked} onAssignWorkout={onAssignWorkout} />)}
+            columns={columns} onOpenCycle={onOpenCycle} onToggleRepeat={distributionMode?onToggleRepeat:undefined} locked={distributionLocked} onAssignWorkout={onAssignWorkout} onEditTrack={onEditTrack} />)}
           <Table.Row>
             <Table.Cell {...sticky} fontWeight="semibold">Total assignments</Table.Cell>
             {columns.map(c=><Table.Cell key={c.key} fontWeight="semibold" textAlign="center">{matrix.counts[c.ordinal-1]}</Table.Cell>)}
@@ -110,10 +111,10 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
   </Stack>;
 };
 
-const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssignWorkout, tone }: { group: Matrix["groups"][number]; columns: MatrixColumn[]; tone:string;
-  onOpenCycle: Props["onOpenCycle"]; onToggleRepeat: Props["onToggleRepeat"]; locked:boolean; onAssignWorkout?:Props["onAssignWorkout"] }) => <>
+const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssignWorkout, onEditTrack, tone }: { group: Matrix["groups"][number]; columns: MatrixColumn[]; tone:string;
+  onOpenCycle: Props["onOpenCycle"]; onToggleRepeat: Props["onToggleRepeat"]; locked:boolean; onAssignWorkout?:Props["onAssignWorkout"]; onEditTrack?:Props["onEditTrack"] }) => <>
   <Table.Row>
-    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted"><Flex gap="2" align="center"><Box w="2" h="2" borderRadius="sm" bg={tone+".500"}/>{group.name}</Flex></Table.Cell>
+    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted"><Flex gap="2" align="center"><Box w="2" h="2" borderRadius="sm" bg={tone+".500"}/>{group.key&&onEditTrack?<Button variant="ghost" size="sm" aria-label={"Edit track "+group.name} onClick={()=>onEditTrack(group.key!)}>{group.name} · Edit</Button>:group.name}</Flex></Table.Cell>
     {columns.map(c => <Table.Cell key={c.key} bg="bg.muted" textAlign="center" fontWeight="medium">
       {group.key === null ? "—" : group.rows.filter(r=>r.ordinals.includes(c.ordinal)).length}
     </Table.Cell>)}

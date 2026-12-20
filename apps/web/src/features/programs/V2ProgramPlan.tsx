@@ -31,6 +31,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
 
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [tracksOpen, setTracksOpen] = useState(false);
+  const [trackFocus,setTrackFocus]=useState<string>();
   const [selectedCycle, setSelectedCycle] = useState<string>();
   const [selectedDay,setSelectedDay]=useState(1);
   const openCycle = (column: MatrixColumn,dayIndex=1) => {
@@ -57,12 +58,12 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
   const trackEditor=!readOnly&&plan.data?.tracksEditable&&micro?<ProgrammingTrackEditor
     key={"tracks:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
     initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
-    workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()}
-    matrix={matrix??undefined} onOpenCycle={openCycle} tracksOpen={tracksOpen}
+    onConfirmed={()=>plan.refetch()}
+    matrix={matrix??undefined} onOpenCycle={openCycle} tracksOpen={tracksOpen} trackFocus={trackFocus}
     phaseOpen={phaseOpen} onAddPhase={!readOnly&&plan.data.hierarchyEditable?()=>setPhaseOpen(v=>!v):undefined}
     phaseEditor={matrix&&plan.data.hierarchyEditable?<CycleStructureEditor programId={programId}
       microcycleKey={micro.key} repeatCount={matrix.columns.length} onConfirmed={async()=>{setPhaseOpen(false);await plan.refetch();}}/>:undefined}
-    onManageTracks={()=>setTracksOpen(prev=>!prev)} onBuildPattern={matrix&&plan.data.workoutsEditable?()=>openCycle(matrix.columns[0]):undefined}/>:null;
+    onManageTracks={()=>{setTrackFocus(undefined);setTracksOpen(prev=>!prev);}} onBuildPattern={matrix&&plan.data.workoutsEditable?()=>openCycle(matrix.columns[0]):undefined}/>:null;
   return (
     <Stack gap="4" minW="0">
       {!nativeDraft&&<Flex align="center" justify="space-between" gap="2" wrap="wrap">
@@ -94,7 +95,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
             {matrix ? trackEditor??<ProgramMatrix matrix={matrix} onOpenCycle={openCycle} phaseOpen={phaseOpen} tracksOpen={tracksOpen}
               onBuildPattern={!readOnly&&(plan.data.relativeDaysEditable||plan.data.workoutsEditable)?()=>openCycle(matrix.columns[0]):undefined}
               phaseEditor={!readOnly&&plan.data.hierarchyEditable?<CycleStructureEditor programId={programId}
-                microcycleKey={plan.data.cycles[0].key} repeatCount={matrix.columns.length} onConfirmed={()=>plan.refetch()}/>:undefined}
+                microcycleKey={plan.data.cycles[0].key} repeatCount={matrix.columns.length} onConfirmed={async()=>{setPhaseOpen(false);await plan.refetch();}}/>:undefined}
               onAddPhase={!readOnly && plan.data.hierarchyEditable ? () => setPhaseOpen(prev => !prev) : undefined}
               onManageTracks={!readOnly && plan.data.tracksEditable ? () => setTracksOpen(prev => !prev) : undefined} /> : <>
             {nativeDraft && <Notice>The saved plan does not support the shared-pattern matrix. The available planning details are shown below.</Notice>}
@@ -136,7 +137,8 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
               column={focusedCycle} repeatCount={matrix.columns.length} onConfirmed={()=>plan.refetch()}
               onPreviousCycle={priorCycle?()=>openCycle(priorCycle):undefined}
               onNextCycle={nextCycle?()=>openCycle(nextCycle):undefined}
-              onManageTracks={!readOnly&&plan.data.tracksEditable?()=>{setTracksOpen(true);setView("Program");}:undefined}
+              onManageTracks={!readOnly&&plan.data.tracksEditable?(key)=>{setTrackFocus(key);setTracksOpen(true);}:undefined}
+              tracksEditable={!readOnly&&plan.data.tracksEditable}
               onManagePhase={!readOnly&&plan.data.hierarchyEditable?()=>{setPhaseOpen(true);setView("Program");}:undefined}/>
             :<>
             {focusedCycle && <Box bg="bg.subtle" p="3" borderRadius="md">

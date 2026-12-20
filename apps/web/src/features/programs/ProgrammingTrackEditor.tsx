@@ -1,7 +1,7 @@
 import { Box, Button, Dialog, Flex, Heading, Input, NativeSelect, Portal, Stack, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
@@ -12,16 +12,17 @@ import { matrixAssignments } from "./programMatrixModel";
 import type { buildProgramMatrix, MatrixColumn } from "./programMatrixModel";
 import type { TrackCommand, TrackDraft, TrackPreview, TrackWorkout } from "./trackAuthoringModel";
 
-export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed,matrix,onOpenCycle,tracksOpen=true,onManageTracks,onBuildPattern,onAddPhase,phaseOpen=false,phaseEditor}:{
-  programId:string;cycleKey:string;initialTracks:TrackDraft[];workouts:TrackWorkout[];workoutsEditable:boolean;onConfirmed:()=>Promise<unknown>;
+export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,onConfirmed,matrix,onOpenCycle,tracksOpen=true,trackFocus,onManageTracks,onBuildPattern,onAddPhase,phaseOpen=false,phaseEditor}:{
+  programId:string;cycleKey:string;initialTracks:TrackDraft[];workouts:TrackWorkout[];onConfirmed:()=>Promise<unknown>;
   matrix?:NonNullable<ReturnType<typeof buildProgramMatrix>>;onOpenCycle?:(c:MatrixColumn,dayIndex?:number)=>void;onBuildPattern?:()=>void;
-  tracksOpen?:boolean;onManageTracks?:()=>void;
+  tracksOpen?:boolean;trackFocus?:string;onManageTracks?:()=>void;
   onAddPhase?:()=>void;phaseOpen?:boolean;phaseEditor?:ReactNode;
 })=>{
   const [tracks,setTracks]=useState(initialTracks);
   const [distributionMode,setDistributionMode]=useState(false);
   const repeatCount=matrix?.columns.length;
   const [selectedTrack,setSelectedTrack]=useState(initialTracks[0]?.key??"");
+  useEffect(()=>{if(trackFocus)setSelectedTrack(trackFocus);},[trackFocus]);
   const [selectedWorkout,setSelectedWorkout]=useState(workouts[0]?.key??"");
   const [review,setReview]=useState<{preview:TrackPreview;operationId:string}>();
   const [uncertain,setUncertain]=useState(false),[finished,setFinished]=useState(false);
@@ -65,8 +66,8 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     <Box hidden={!!matrix&&!tracksOpen} display={matrix&&!tracksOpen?"none":undefined}>
     <Stack gap="3" borderTopWidth="1px" pt="3">
     <Heading as="h4" size="sm">Programming tracks</Heading>
-    <Text fontSize="sm" color="fg.muted">Group workouts into independent tracks repeated with this microcycle. Assign each workout to at most one track.</Text>
-    {workoutsEditable&&<Notice>Save all workout intentions first. Confirming tracks locks their current titles, notes and day placements in this draft until a later editing feature.</Notice>}
+    <Text fontSize="sm" color="fg.muted">A training track is a named category of sessions, such as Climbing, Strength or Mobility. Its row shows where those sessions occur across the program. Create tracks first, then add sessions directly to their rows.</Text>
+
     <Flex gap="2" align="center" wrap="wrap">
       <Text fontSize="sm">{tracks.length} tracks · {assignedCount} of {workouts.length} workouts assigned</Text>
       <Button size="sm" variant="outline" disabled={locked||tracks.length>=24}
@@ -87,7 +88,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
       <Button size="sm" variant="outline" colorPalette="red" alignSelf="start" disabled={locked}
         onClick={()=>{const remaining=tracks.filter(t=>t.key!==active.key);setTracks(remaining);setSelectedTrack(remaining[0]?.key??"");}}>Remove track</Button>
     </Stack>}
-    <FormField>Workout
+    {workouts.length>0&&<><FormField>Workout
       <NativeSelect.Root disabled={locked}>
         <NativeSelect.Field value={selectedWorkout} onChange={e=>setSelectedWorkout(e.target.value)}>
           {workouts.map(w=><option key={w.key} value={w.key}>{displayWorkout(w)}</option>)}
@@ -103,8 +104,8 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
         </NativeSelect.Field><NativeSelect.Indicator/>
       </NativeSelect.Root>
     </FormField>
-    </Stack></Box>
-    {tracks.some(t=>!t.name.trim()||!t.workoutKeys.length)&&<Notice>Each track needs a name and at least one assigned workout.</Notice>}
+    </>}</Stack></Box>
+    {tracks.some(t=>!t.name.trim())&&<Notice>Give each track a name.</Notice>}
     {!review&&(!matrix||tracksOpen)&&<Flex gap="2" wrap="wrap">
       <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={reviewTracks}>Review changes</Button>
       {dirty&&<Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button>}
@@ -129,6 +130,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
   return <Stack gap="3" minW="0">
     {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
       phaseOpen={phaseOpen} onAddPhase={onAddPhase} phaseEditor={phaseEditor} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
+      onEditTrack={onManageTracks&&!locked?(key)=>{setSelectedTrack(key);if(!tracksOpen)onManageTracks();}:undefined}
       onAssignWorkout={onManageTracks&&!locked?(key)=>{setSelectedWorkout(key);if(!tracksOpen)onManageTracks();}:undefined}
       distributionMode={distributionMode} distributionLocked={locked}
       onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}

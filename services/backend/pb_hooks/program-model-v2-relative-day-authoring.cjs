@@ -107,7 +107,7 @@ const auditDaysBase=(source,programId,liveAnchor)=>{
   if(!same(current,before))conflict();
   return {receipts,sequence:edits.length+1,days:current,structureHash,anchor,micro,instances};
 };
-const hasWorkouts=source=>source.revisions.some(r=>r.after_state?.kind==="native_day_workouts");
+const hasWorkouts=source=>source.revisions.some(r=>["native_day_workouts","native_cycle_tracks"].includes(r.after_state?.kind));
 const auditDays=(source,programId,liveAnchor)=>hasWorkouts(source)
   ?require("./program-model-v2-workout-authoring.cjs").auditWorkouts(source,programId,liveAnchor).dayState
   :auditDaysBase(source,programId,liveAnchor);

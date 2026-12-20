@@ -352,7 +352,7 @@ test("independent tracks preserve workout identities and create explicit recurre
   assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,first,"owner2")),NotFoundError);
   trackAuthoring.confirm(hierarchyEvent(f,id,req));
   const read=audit(snapshot(f.app,id,"owner1"),id);
-  assert.equal(read.tracksEditable,true);assert.equal(read.workoutsEditable,false);
+  assert.equal(read.tracksEditable,true);assert.equal(read.workoutsEditable,true);
   const climb=read.model.tracks.find(t=>t.name==="Climbing");
   assert.deepEqual(climb.recurrence.dayIndices,[2,7]);
   assert.deepEqual(climb.prescriptionRules.map(r=>r.key),[a.key,c.key]);
@@ -379,11 +379,11 @@ test("independent tracks preserve workout identities and create explicit recurre
   const cleared=audit(snapshot(f.app,id,"owner1"),id);
   assert.equal(cleared.model.tracks.length,0);
   assert.equal(cleared.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[0].binding,undefined);
-  assert.equal(cleared.tracksEditable,true);assert.equal(cleared.workoutsEditable,false);
+  assert.equal(cleared.tracksEditable,true);assert.equal(cleared.workoutsEditable,true);
 });
 test("track authoring rejects duplicate and unknown workouts, stale state, rollback and forged bindings; MCP agrees",()=>{
   const {f,id,a,b}=seedTrackDraft();
-  for(const cmd of [trackCommand([track(1,"Climbing",[])]),trackCommand([track(1,"A",[a.key]),track(2,"B",[a.key])]),
+  for(const cmd of [trackCommand([track(1,"A",[a.key]),track(2,"B",[a.key])]),
     trackCommand([track(1,"A",[workout(99,"Unknown").key])]),trackCommand([track(1,"A",[a.key]),track(2,"a",[b.key])])]){
     assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,cmd)),{status:400});
   }
@@ -510,4 +510,42 @@ test("per-repeat workout selection is previewed, persisted, projected and replay
   delete prescriptions[0].binding.activeOrdinals;
   row.set("prescriptions",prescriptions);
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
+
+test("empty tracks and atomic session edits preserve receipts and ownership across REST and MCP",()=>{
+  const f=setup(),id=f.call().data.id;
+  dayAuthoring.confirm(hierarchyEvent(f,id,dayRequest(f,id,[marked(2,"training"),marked(4,"rest",true)],1)));
+  const t=track(1,"Technique",[]),empty=trackCommand([t]);
+  const first=trackRequest(f,id,empty,1);
+  trackAuthoring.confirm(hierarchyEvent(f,id,first));
+  const initial=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(initial.tracksEditable,true);assert.equal(initial.workoutsEditable,true);
+  assert.deepEqual(initial.model.tracks[0].recurrence.dayIndices,[]);
+  const a=workout(1,"Board climbing"),cmd={...trackCommand([{...t,workoutKeys:[a.key]}]),dayEdit:{dayIndex:2,workouts:[a]}};
+  const request=trackRequest(f,id,cmd,2),before=snapshot(f.app,id,"owner1");
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_tracks",cmd),trackAuthoring.preview(hierarchyEvent(f,id,cmd)).data);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>call("confirm_program_tracks",request),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);f.app.failTable="";
+  assert.equal(call("confirm_program_tracks",request).replayed,false);
+  const stored=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(stored.model.tracks[0].prescriptionRules[0].key,a.key);
+  assert.equal(stored.model.relativeDays[0].prescriptions[0].binding.trackKey,t.key);
+  const updated={...cmd,dayEdit:{dayIndex:2,workouts:[{...a,title:"Limit climbing"}]}};
+  const edit=trackRequest(f,id,updated,3);
+  trackAuthoring.confirm(hierarchyEvent(f,id,edit));
+  const after=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(after.model.tracks[0].prescriptionRules[0].snapshot.title,"Limit climbing");
+  assert.equal(after.model.tracks[0].persistedId,stored.model.tracks[0].persistedId);
+  assert.equal(call("confirm_program_tracks",request).replayed,true);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,first)).data.replayed,true);
+  assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,{...updated,dayEdit:{dayIndex:4,workouts:[a]}})),{status:400});
+  assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,updated,"owner2")),NotFoundError);
+  const clear={...empty,dayEdit:{dayIndex:2,workouts:[]}};
+  trackAuthoring.confirm(hierarchyEvent(f,id,trackRequest(f,id,clear,4)));
+  assert.deepEqual(audit(snapshot(f.app,id,"owner1"),id).model.tracks[0].prescriptionRules,[]);
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
 });

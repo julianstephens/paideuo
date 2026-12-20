@@ -43,3 +43,13 @@ test("ordinal selections round-trip, reject inconsistent rules and preserve sele
   assert.equal(inspectTrackPreview(preview,"p",preview.command,command.tracks,[{...a,dayIndex:2},{...b,dayIndex:2}],2).repeatCount,2);
   assert.throws(()=>inspectTrackPreview({...preview,after:command.tracks},"p",preview.command,command.tracks,[{...a,dayIndex:2},{...b,dayIndex:2}],2));
 });
+
+test("empty categories and atomic session changes are verified against the before and after catalogs",()=>{
+  const empty={key,name:"Climbing",workoutKeys:[]};
+  assert.deepEqual(normalizeTracks([empty],[]),[empty]);
+  const cmd={...command,dayEdit:{dayIndex:2,workouts:[a]}};
+  const preview={programId:"p",command:cmd,previewHash:"a".repeat(64),before:[empty],after:cmd.tracks,
+    boundWorkouts:1,unboundWorkouts:0,repeatCount:2,beforeWorkouts:[],afterWorkouts:[a]};
+  assert.equal(inspectTrackPreview(preview,"p",cmd,[empty],[],2).boundWorkouts,1);
+  assert.throws(()=>inspectTrackPreview({...preview,afterWorkouts:[b]},"p",cmd,[empty],[],2));
+});
