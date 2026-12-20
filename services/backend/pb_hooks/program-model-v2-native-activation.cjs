@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const {serialize}=require("./program-model-v2-domain.cjs");
-const {inspect}=require("./program-model-v2-native-authority.cjs");
+const {inspect,inspectSelected}=require("./program-model-v2-native-authority.cjs");
 const {triggerStatements}=require("./program-model-v2-v1-guard.cjs");
 const table="paideuo_v2_native_authority",receiptsTable="paideuo_v2_activation_receipts";
 const read=(db,name,filter,params)=>db.findRecordsByFilter(name,filter,"id",0,0,params);
@@ -69,8 +69,8 @@ const preview=event=>{
     owned(tx,programId,owner);
     noRehearsal(programId,owner);
     requireFences(tx);
-    const basis=inspect(tx,programId,owner);
     const {authority,receipt}=checkStorage(tx,programId,owner);
+    const basis=authority?inspectSelected(tx,programId,owner).basis:inspect(tx,programId,owner);
     if(authority){
       validateStored(basis,authority,receipt);
       result=publicResult(basis,receipt,authority);
@@ -93,8 +93,8 @@ const confirm=event=>{
     owned(tx,programId,owner);
     noRehearsal(programId,owner);
     requireFences(tx);
-    const basis=inspect(tx,programId,owner);
     const {authority,receipt}=checkStorage(tx,programId,owner);
+    const basis=authority?inspectSelected(tx,programId,owner).basis:inspect(tx,programId,owner);
     if(basis.basisHash!==input.expectedBasisHash)fail("Native V2 activation preview is stale.");
     if(rows(tx,"paideuo_v2_revisions",programId).some(r=>r.getString("operation_id")===input.operationId))
       fail("Operation ID already belongs to a program revision.");
@@ -122,4 +122,16 @@ const confirm=event=>{
   });
   return event.json(replayed?200:201,{...result,replayed});
 };
-module.exports={preview,confirm,statements};
+// Verify an already selected publication inside the caller's read/write transaction.
+// Does not return execution permission or treat initial-activation eligibility as
+// a prerequisite for reading persisted results.
+const readSelection=(db,programId,owner)=>{
+  owned(db,programId,owner);
+  const {authority,receipt}=checkStorage(db,programId,owner);
+  if(!authority)return null;
+  requireFences(db);
+  const {basis,plan}=inspectSelected(db,programId,owner);
+  validateStored(basis,authority,receipt);
+  return {basis,plan,authorityId:authority.id,activationReceiptId:receipt.id};
+};
+module.exports={preview,confirm,statements,readSelection};
