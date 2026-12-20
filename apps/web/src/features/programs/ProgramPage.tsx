@@ -15,6 +15,9 @@ import {
 import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ClientResponseError } from "pocketbase";
+import { apiRequest } from "../../lib/api/request";
+import { inspectAnchor } from "./nativeProgramModel";
 import { Link as RouterLink, useParams } from "react-router";
 import { useSession } from "../auth/session";
 import { SavedReviews } from "../reviews/SavedReviews";
@@ -90,6 +93,21 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     { status: runtime.status, enabled: runtime.data?.enabled },
     { status: published.status, count: published.data?.length ?? 0 },
   );
+  const anchor = useQuery({
+    queryKey: [...programKeys.owner(ownerId), "v2-anchor", program.id],
+    queryFn: async ({ signal }) => {
+      try {
+        return inspectAnchor(await apiRequest<unknown>(
+          `/api/paideuo/programs/${encodeURIComponent(program.id)}/v2/anchor`, "GET", undefined, signal,
+        ), program.id);
+      } catch (error) {
+        if (error instanceof ClientResponseError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    enabled: mode === "legacy" && !program.scheduled,
+    retry: false,
+  });
   const editable = isProgramEditable(program.status);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -160,6 +178,31 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
       <ProgramTargets ownerId={ownerId} program={program} />
       <SavedReviews ownerId={ownerId} programId={program.id} />
+    </Stack>
+  );
+
+  if (!program.scheduled && (anchor.isPending || anchor.isError)) return (
+    <Panel gap="3">
+      <Heading as="h2" size="xl">{program.name}</Heading>
+      <Notice role={anchor.isError ? "alert" : "status"}>
+        {anchor.isError ? "Schedule anchor is unavailable. Editing is disabled until it can be verified." :
+          "Checking V2 schedule anchor…"}
+      </Notice>
+      {anchor.isError && <Button alignSelf="start" onClick={() => void anchor.refetch()}>Retry</Button>}
+    </Panel>
+  );
+  if (!program.scheduled && anchor.data) return (
+    <Stack gap="5">
+      <Panel gap="3">
+        <Badge colorPalette="gray" alignSelf="start">V2 draft</Badge>
+        <Heading as="h2" size="2xl">{program.name}</Heading>
+        {program.objective && <Text color="fg.muted">{program.objective}</Text>}
+        <Heading as="h3" size="md">Schedule anchor</Heading>
+        <Text>{anchor.data.startLocalDate} – {anchor.data.endLocalDate}</Text>
+        <Text color="fg.muted">{anchor.data.timezone} · Revision {anchor.data.revision}</Text>
+        <Notice>Draft structure only. No workouts have been scheduled. Cycle and prescription authoring will be available in the next implementation slices.</Notice>
+      </Panel>
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
     </Stack>
   );
 
