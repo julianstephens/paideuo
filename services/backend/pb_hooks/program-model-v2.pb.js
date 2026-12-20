@@ -353,3 +353,16 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-native-create.cjs").create(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/cycle-structure/preview",
+  (event) => require(__hooks + "/program-model-v2-cycle-structure.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/cycle-structure/confirm",
+  (event) => require(__hooks + "/program-model-v2-cycle-structure.cjs").confirm(event),
+  $apis.requireAuth("paideuo_users"),
+);
