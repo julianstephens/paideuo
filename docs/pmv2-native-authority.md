@@ -75,6 +75,43 @@ before accepting new completion evidence so writes cannot create an
 unreviewable workout. Do not invent V1 schedule rows or treat old weekly
 block metrics as native cycle metrics. No additional migration is introduced.
 
+## Slice D: native ordinary runtime and dated consumers
+
+A selected, verified native program becomes runtime-enabled only when every
+sealed execution can be projected into the current calendar and Android
+timer contract, using the same readiness decision for runtime, date-range
+calendar, program-scoped attention, program discovery and date-range
+Analysis. Existing Android Today resolves `v2-runtime:<executionId>` and the
+seal-bound revision through its ordinary V2 runtime/start flow; no
+installation-specific opt-in or fabricated V1 scheduled session is needed.
+The selection receipt itself retains historical disabled flags: the runtime
+endpoint, not the receipt, reports current execution permission.
+
+The validator mirrors the canonical calendar prescription, completion and
+result schemas; source parity is tested. Both individual member prescriptions
+and composed projections must be timer-compatible. Before saving native
+completion evidence, the server validates the full composed projection,
+including the wire shape and cross-member timing, then preserves the existing
+atomic receipt/replay flow. Accepted native completions appear once in the
+dated calendar and metrics. The program list exposes `nativeRuntime`
+separately from `scheduled` so date-range Analysis may select native
+programs without falsely enabling V1 block/review routes.
+
+Intentional compatibility boundaries: a selected publication containing a
+minimal/non-component/rest prescription, routine timing not supported by
+the current offline journal, conflicting first-member versus composed
+optional status, or invalid calendar contract/timezone remains
+non-executable and is not included in ordinary consumers. Do not change
+existing Android persisted prescription JSON to resolve these cases.
+Native cycle/block Analysis, program lifecycle editor, revised schedules,
+and advanced recovery/routine features remain follow-on work. Program-scoped
+attention is available through the existing route; the full native planning
+overview is not redesigned here. Dated Analysis includes native programs;
+legacy block, review and training-load selectors remain V1-schedule scoped.
+
+No migration beyond slice B is introduced. Release remains gated on
+verification/application of migration 75.
+
 ## Remaining slices
 
 1. **Durable initial authority and activation (implemented selection; runtime gated).** Add a private, unique
