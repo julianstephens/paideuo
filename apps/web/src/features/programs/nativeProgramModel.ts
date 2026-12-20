@@ -86,7 +86,7 @@ export const inspectAnchor = (value: unknown, programId: string): ScheduleAnchor
     a.endLocalDate < a.startLocalDate || typeof a.timezone !== "string" ||
     !validTimezone(a.timezone) || typeof a.revision !== "number" ||
     !Number.isSafeInteger(a.revision) || a.revision < 1)
-    throw Error("Invalid V2 schedule anchor.");
+    throw Error("Invalid program dates.");
   return {
     programId, startLocalDate: a.startLocalDate, endLocalDate: a.endLocalDate,
     timezone: a.timezone, revision: a.revision,
