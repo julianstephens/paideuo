@@ -448,11 +448,13 @@ for (const width of [1440, 390]) {
     await page.getByRole("button",{name:"Edit day 1",exact:true}).click();
     await page.getByRole("button",{name:"Training",exact:true}).click();
     await page.getByRole("dialog").getByRole("button",{name:"Close"}).click();
+    if(width<768)await page.getByRole("button",{name:"Select day 2",exact:true}).click();
     await page.getByRole("button",{name:"Edit day 2",exact:true}).click();
     await page.getByRole("button",{name:"Protected rest",exact:true}).click();
     await page.getByRole("button",{name:"Review day changes"}).click();
     await page.getByText("4 affected dates across 2 repeats").waitFor();
     await page.getByRole("button",{name:"Save day pattern"}).click();
+    if(width<768)await page.getByRole("button",{name:"Select day 1",exact:true}).click();
     await page.getByRole("button",{name:"+ Add",exact:true}).click();
     await page.getByLabel("Session name").fill("Board practice");
     await page.getByRole("button",{name:"Review workout changes"}).click();
