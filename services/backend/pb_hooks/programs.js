@@ -18,6 +18,15 @@ const handlePrograms = (event) => {
 
   const editableProgram = (db, programId = id) => requireEditable(ownProgram(db, programId));
 
+  // Native-created drafts use the relative-day authoring path, not the
+  // legacy weekly mutation endpoints. Leave older/migrated programs unchanged.
+  if (id && method !== "GET") {
+    const program = ownProgram(app, id);
+    if (require(__hooks + "/program-model-v2-native-create.cjs").isNativeCreated(app, program.id, owner))
+      throw new ApiError(409, "Native V2 programs must be edited through the V2 workspace.");
+  }
+
+
   const children = (db, collection, relation, parent, sort = "") =>
     find(db, collection, `${relation} = {:parent}`, { parent }, sort);
 
