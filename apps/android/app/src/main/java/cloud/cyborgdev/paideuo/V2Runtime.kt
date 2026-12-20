@@ -43,11 +43,11 @@ private fun V2RuntimeBinding.components(): List<RuntimeComponent> {
     val items = mutableListOf<RuntimeComponent>()
     published.members.sortedBy { it.order }.forEach { member ->
         val components = member.prescriptionSnapshot["components"] as? JsonArray
-            ?: error("This V2 prescription has no executable components.")
+            ?: error("This prescription has no executable components.")
         val seen = mutableSetOf<String>()
         components.forEach { raw ->
-            val component = raw as? JsonObject ?: error("Invalid V2 component.")
-            val key = component.string("key") ?: error("V2 component has no source identity.")
+            val component = raw as? JsonObject ?: error("Invalid workout component.")
+            val key = component.string("key") ?: error("Workout component has no source identity.")
             require(key.isNotBlank() && seen.add(key))
             val position = items.size
             items.add(RuntimeComponent(member, component, key, "v2-component:$position", position))
