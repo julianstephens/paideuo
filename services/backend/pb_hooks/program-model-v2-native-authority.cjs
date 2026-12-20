@@ -9,7 +9,7 @@ const fail=()=>{throw new ApiError(409,"Native V2 activation requires reconcilia
 const same=(a,b)=>serialize(a)===serialize(b);
 const sha=value=>$security.sha256(serialize(value));
 
-const inspect=(db,programId,owner)=>{
+const inspectPublication=(db,programId,owner,initial)=>{
   if(!programId||!owner)throw new NotFoundError("Program not found.");
   const programs=read(db,"paideuo_programs","id = {:programId} && owner = {:owner}",{programId,owner});
   if(programs.length!==1)throw new NotFoundError("Program not found.");
@@ -18,10 +18,10 @@ const inspect=(db,programId,owner)=>{
   // Inspect the entire program, not just rows already scoped to the caller.
   // A malformed foreign-owner row or uncertain storage must not look empty.
   for(const table of ["paideuo_program_schedules","paideuo_v2_cutover_authority",
-    "paideuo_v2_legacy_execution_identities","paideuo_v2_legacy_history",
-    "paideuo_v2_execution_results"]){
+    "paideuo_v2_legacy_execution_identities","paideuo_v2_legacy_history"]){
     if(rows(table).length)fail();
   }
+  if(initial&&rows("paideuo_v2_execution_results").length)fail();
   const scoped=table=>{
     const result=rows(table);
     if(result.some(row=>row.getString("owner")!==owner||row.getString("program")!==programId))fail();
@@ -77,7 +77,12 @@ const inspect=(db,programId,owner)=>{
     programStatus:programs[0].getString("status"),publicationOperationId:operationId,
     executions:ordered.map(row=>({...row,
       snapshotHash:plan.seals.find(seal=>seal.executionId===row.executionId).snapshotHash}))};
-  return {...proof,basisHash:sha(proof),activationEnabled:false,executionEnabled:false,
+  const basis={...proof,basisHash:sha(proof),activationEnabled:false,executionEnabled:false,
     completionEnabled:false,offlineSyncAuthority:"unverified"};
+  return {basis,plan};
 };
-module.exports={inspect};
+const inspect=(db,programId,owner)=>inspectPublication(db,programId,owner,true).basis;
+// Only the verified selected-authority reader may use this path. Results no
+// longer mean an initial activation is eligible; they must be audited separately.
+const inspectSelected=(db,programId,owner)=>inspectPublication(db,programId,owner,false);
+module.exports={inspect,inspectSelected};
