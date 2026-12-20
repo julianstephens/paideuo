@@ -242,21 +242,33 @@ try {
     const lockPath = join(o.dir, ".pmv2-migration-lock");
     mkdirSync(lockPath, { mode: 0o700 });
     lock = lockPath;
-    const authority = readAuthority(dbPath(o.dir), o.programId);
+    // A read-only SQLite connection can create WAL/SHM files. Never open
+    // the live database during rehearsal or inspect the retained rollback copy.
+    temp = mkdtempSync(join(tmpdir(), "paideuo-pmv2-"));
+    stage("create isolated source copy");
+    const source = join(temp, "source");
+    copyData(o.dir, source);
+    stage("validate source authority");
+    const authority = readAuthority(dbPath(source), o.programId);
     if (authority) {
       throw new MigrationAssertion("V2 authority already exists. Refusing to import again; check production runtime instead.");
     }
-    assertNoImport(dbPath(o.dir), o.programId);
-    temp = mkdtempSync(join(tmpdir(), "paideuo-pmv2-"));
-    stage("create stopped backup");
-    const backup = apply ? newPath(o.backupDir) : join(temp, "backup");
-    assert(!inDir(o.dir, backup) && !inDir(backup, o.dir) && !existsSync(backup),
-      "Backup must be a new directory outside the live data directory.");
-    copyData(o.dir, backup);
-    backupReady = apply;
-    let target = o.dir;
-    if (!apply) { target = join(temp, "rehearsal"); copyData(backup, target); }
-    const report = migrate({ sourceDir: backup, targetDir: target, programId: o.programId,
+    assertNoImport(dbPath(source), o.programId);
+    let backup = null, target = o.dir;
+    if (apply) {
+      stage("create stopped backup");
+      backup = newPath(o.backupDir);
+      assert(!inDir(o.dir, backup) && !inDir(backup, o.dir) && !existsSync(backup),
+        "Backup must be a new directory outside the live data directory.");
+      copyData(o.dir, backup);
+      backupReady = true;
+      assert(fingerprint(dbPath(source)) === fingerprint(dbPath(backup)), "Source changed since isolated copy.");
+    } else {
+      stage("create rehearsal target");
+      target = join(temp, "rehearsal");
+      copyData(o.dir, target);
+    }
+    const report = migrate({ sourceDir: source, targetDir: target, programId: o.programId,
       binary: o.binary, temp, stage });
     process.stdout.write(JSON.stringify({ kind: "pmv2_in_place_migration", mode: apply ? "apply" : "dry_run",
       ...report, productionDatabaseModified: apply, productionDatabaseReplaced: false,
