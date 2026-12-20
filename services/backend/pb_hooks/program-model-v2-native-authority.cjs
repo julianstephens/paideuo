@@ -81,8 +81,10 @@ const inspectPublication=(db,programId,owner,initial)=>{
     completionEnabled:false,offlineSyncAuthority:"unverified"};
   return {basis,plan};
 };
-const inspect=(db,programId,owner)=>inspectPublication(db,programId,owner,true).basis;
+const inspectInitial=(db,programId,owner)=>inspectPublication(db,programId,owner,true);
+const inspect=(db,programId,owner)=>inspectInitial(db,programId,owner).basis;
 // Only the verified selected-authority reader may use this path. Results no
 // longer mean an initial activation is eligible; they must be audited separately.
 const inspectSelected=(db,programId,owner)=>inspectPublication(db,programId,owner,false);
-module.exports={inspect,inspectSelected};
+module.exports={inspect,inspectInitial,inspectSelected};
+
