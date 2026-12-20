@@ -52,7 +52,7 @@ const submitTo=(event,rehearsal)=>{
         throw new ApiError(409,"Invalid completion rehearsal evidence.");
     }else {
       const runtime=require(__hooks+"/program-model-v2-runtime.cjs");
-      const access=runtime.access(tx,programId,owner);
+      const access=runtime.access(tx,programId,owner,{snapshot,snapshotHash:publication.getString("snapshot_hash")});
       if(!access.enabled)
         throw new ApiError(409,"V2 completion is disabled pending runtime activation.");
       if(!runtime.validateRuntimeEvidence(input,snapshot))
@@ -111,5 +111,6 @@ const submitTo=(event,rehearsal)=>{
 const submit=event=>submitTo(event,false);
 const submitRehearsal=event=>submitTo(event,true);
 module.exports={submit,submitRehearsal,verifiedEvidence,acknowledgement};
+
 
 

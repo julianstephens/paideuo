@@ -10,7 +10,7 @@ const enabled=(db,programId,owner)=>{
   return scope(programId,owner,env,
     read(db,"paideuo_program_schedules","program = {:programId}",{programId}).length);
 };
-const access=(db,programId,owner)=>{
+const access=(db,programId,owner,completionTarget)=>{
   if(!read(db,"paideuo_programs","id = {:programId} && owner = {:owner}",{programId,owner}).length)
     throw new NotFoundError("Program not found.");
   const cutover=require(__hooks+"/program-model-v2-cutover.cjs");
@@ -29,11 +29,15 @@ const access=(db,programId,owner)=>{
     const selection=reader.read(db,programId,owner);
     if(!selection)throw new ApiError(409,"Native V2 authority requires reconciliation.");
     if(!reader.ready(selection, null))return {programId,enabled:false,completedExecutionIds:[]};
+    if(completionTarget)require("./program-model-v2-successor-assessment.cjs").requireSealedExecution(
+      selection.plan,completionTarget.snapshot,completionTarget.snapshotHash);
     return {programId,enabled:true,completedExecutionIds:[...selection.completed.keys()],native:true};
   }
   if(!authority&&!enabled(db,programId,owner))return {programId,enabled:false,completedExecutionIds:[]};
   const plan=require(__hooks+"/program-model-v2-published-consumer.cjs").inventory(db,programId,owner);
   if(authority)cutover.verify(db,programId,owner,authority,plan);
+  if(completionTarget)require("./program-model-v2-successor-assessment.cjs").requireSealedExecution(
+    plan,completionTarget.snapshot,completionTarget.snapshotHash);
   const completed=read(db,"paideuo_v2_execution_results",
     "program = {:programId} && owner = {:owner}",{programId,owner});
   const ids=completed.map(row=>row.getString("execution"));

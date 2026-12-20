@@ -404,3 +404,84 @@ test("absent, foreign, corrupt or unsupported successors fail closed without alt
     assert.equal(JSON.stringify(f.tables.paideuo_v2_execution_results),results);
   }
 });
+
+const {assessSuccessor,requireSealedExecution}=require("./program-model-v2-successor-assessment.cjs");
+const successorFixture=()=>{
+  const f=completedFixture(true),selection=nativeRead.read(f.db,"program1","owner1");
+  const candidate=structuredClone(selection.plan);
+  const newItem=structuredClone(candidate.items[1]);
+  Object.assign(newItem,{executionId:"new-execution",stagingId:"new-stage",logicalKey:"new-logical",
+    hostIdentity:"new-host",plannedLocalDate:"2027-01-03",revision:2});
+  for(const [i,member] of newItem.members.entries()){
+    member.contributionIdentity="new-contribution-"+i;
+    member.componentKey="new-component-"+i;
+  }
+  const seal=item=>({executionId:item.executionId,snapshotHash:f.digest(item)});
+  candidate.items.push(newItem);candidate.seals.push(seal(newItem));
+  const assess=()=>assessSuccessor({selection,candidate,expectedAuthorityVersion:1,
+    expectedSelectionId:selection.selectionId,todayLocalDate:"2027-01-01"});
+  return {f,selection,candidate,newItem,seal,assess};
+};
+test("successor evidence gate permits additive future membership only, without write permission",()=>{
+  const {selection,candidate,assess}=successorFixture();
+  const original=serialize(candidate),result=assess();
+  assert.equal(result.evidenceEligible,true);
+  assert.equal(result.commitEnabled,false);
+  assert.equal(result.offlineSyncStatus,"unverified");
+  assert.equal(result.successorVersion,2);
+  assert.deepEqual(result.retained.map(r=>[r.executionId,r.completionStatus]),[["execution1","completed"],["execution2","not_received"]]);
+  assert.deepEqual(result.added.map(r=>r.executionId),["new-execution"]);
+  assert.equal(serialize(candidate),original);
+  assert.equal(assess().evidenceHash,result.evidenceHash);
+  assert.ok(!serialize(result).includes("one composed workout"));
+  selection.completed.clear();
+  assert.notEqual(assess().evidenceHash,result.evidenceHash);
+  assert.throws(()=>assessSuccessor({selection,candidate,expectedAuthorityVersion:0,
+    expectedSelectionId:selection.selectionId,todayLocalDate:"2027-01-01"}),/stale/);
+});
+test("successor evidence gate blocks removal of completed and unconfirmed offline executions",()=>{
+  for(const id of ["execution1","execution2"]){
+    const {candidate,assess}=successorFixture();
+    candidate.items=candidate.items.filter(i=>i.executionId!==id);
+    candidate.seals=candidate.seals.filter(i=>i.executionId!==id);
+    const result=assess();
+    assert.equal(result.evidenceEligible,false);
+    assert.ok(result.conflicts.some(c=>c.executionId===id&&c.code===(id==="execution1"?
+      "sealed_execution_completed":"offline_execution_evidence_unverified")));
+  }
+});
+test("successor evidence gate rejects old identity reuse, resealed changes, duplicate members and nonfuture additions",()=>{
+  const code=(change,expected)=>{
+    const x=successorFixture();change(x);
+    assert.ok(x.assess().conflicts.some(c=>c.code===expected),expected);
+  };
+  code(({candidate,seal})=>{
+    candidate.items[1].plannedLocalDate="2027-01-04";
+    candidate.seals[1]=seal(candidate.items[1]);
+  },"sealed_execution_identity_reused");
+  code(({candidate,newItem,seal})=>{
+    // A replacement with a different execution ID still cannot reuse member identity.
+    const removed=candidate.items[1];
+    newItem.members[0].contributionIdentity=removed.members[0].contributionIdentity;
+    candidate.items.splice(1,1);candidate.seals.splice(1,1);candidate.seals[1]=seal(newItem);
+  },"historical_identity_reused");
+  code(({candidate,newItem,seal})=>{newItem.plannedLocalDate="2027-01-01";candidate.seals[2]=seal(newItem);},"new_execution_not_future");
+  code(({candidate,newItem,seal})=>{newItem.revision=1;candidate.seals[2]=seal(newItem);},"successor_execution_revision_invalid");
+  const x=successorFixture();
+  x.newItem.members[0].contributionIdentity=x.candidate.items[0].members[0].contributionIdentity;
+  x.candidate.seals[2]=x.seal(x.newItem);
+  assert.throws(x.assess,/reconciliation/);
+});
+test("runtime completion authority requires exact selected snapshot and seal before accepting or replaying",()=>{
+  const {f,selection,newItem,seal}=successorFixture();
+  const snapshot=selection.plan.items[0],snapshotHash=selection.plan.seals.find(s=>s.executionId===snapshot.executionId).snapshotHash;
+  assert.deepEqual(requireSealedExecution(selection.plan,snapshot,snapshotHash),snapshot);
+  global.__hooks=__dirname;
+  try{
+    assert.equal(access(f.db,"program1","owner1",{snapshot,snapshotHash}).enabled,true);
+    assert.throws(()=>access(f.db,"program1","owner1",{snapshot:newItem,snapshotHash:seal(newItem).snapshotHash}),/not authorized/);
+    const changed=structuredClone(snapshot);changed.plannedLocalDate="2027-01-02";
+    assert.throws(()=>access(f.db,"program1","owner1",{snapshot:changed,snapshotHash:seal(changed).snapshotHash}),/not authorized/);
+    assert.throws(()=>access(f.db,"program1","owner2",{snapshot,snapshotHash}),/not found/);
+  }finally{delete global.__hooks;}
+});

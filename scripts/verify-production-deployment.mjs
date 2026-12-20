@@ -32,6 +32,7 @@ export const requiredHooks = [
   "program-model-v2-native-activation.cjs",
   "program-model-v2-native-read.cjs",
   "program-model-v2-revision-publication.cjs",
+  "program-model-v2-successor-assessment.cjs",
   "program-model-v2-native-projection.cjs",
   "program-model-v2-native-calendar.cjs",
   "program-model-v2-consumer-contract.cjs",
@@ -116,3 +117,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     throw Error("Usage: verify-production-deployment.mjs schema|manifest|routes");
   }
 }
+

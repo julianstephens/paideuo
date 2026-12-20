@@ -213,3 +213,30 @@ schema baseline gate (#234). Rehearse on a restored activated copy before
 deploying dependent hooks, including existing native selections if present.
 Do not downgrade a database with selection history; preserve the stopped
 backup. No production operation is part of this PR.
+
+## Successor evidence and completion authority (slice G)
+
+The normal result submission now checks the exact execution identity, selected
+snapshot and seal against the verified runtime inventory (including migrated
+and disposable runtime paths). A program being enabled does not authorize an
+unselected execution. The existing completion validation and replay contract
+remain unchanged. A future historical completion path must explicitly resolve
+the original sealed execution and its selection receipt, never infer authority
+from a program flag or redirect an old attempt to a replacement execution.
+
+The internal successor evidence assessor accepts only server-derived plans and
+checks the expected selection identity/version, complete exact seals, distinct
+execution/staging/logical/member identities, and accepted completion evidence.
+It binds the current completion evidence fingerprint to the assessment without
+returning result details. A candidate retaining every prior seal unchanged and
+adding only distinct future executions at the successor version clears this
+**evidence gate only**. Removing or modifying any previously exposed execution
+requires explicit reconciliation: an absent server result is not proof that
+the Android journal is empty. Completed and historical executions remain
+protected. The assessor never trusts client-supplied pending-attempt counts.
+
+This is not a schedule/availability/composition validator or a commit route;
+no successor is yet written or selected. Next, integrate an authoritative
+server-derived revision candidate, versioned sealing and atomic selection
+with this gate. Replacements stay blocked until the historical/offline
+completion outcome is implemented. No schema or production operation.
