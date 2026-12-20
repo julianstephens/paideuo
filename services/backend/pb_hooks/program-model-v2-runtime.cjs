@@ -15,6 +15,19 @@ const access=(db,programId,owner)=>{
     throw new NotFoundError("Program not found.");
   const cutover=require(__hooks+"/program-model-v2-cutover.cjs");
   const authority=cutover.marker(db,programId);
+  // A native selection is intentionally not executable yet, including under
+  // the disposable environment opt-in. Both halves of a partial selection
+  // block access; never infer permission from a newly persisted marker.
+  let native=false;
+  for(const table of ["paideuo_v2_native_authority","paideuo_v2_activation_receipts"]){
+    // The original migration rehearsal uses a versioned pre-native schema.
+    try{db.findCollectionByNameOrId(table);}catch{continue;}
+    if(read(db,table,"program = {:programId}",{programId}).length)native=true;
+  }
+  if(native){
+    if(authority)throw new ApiError(409,"V2 authority requires reconciliation.");
+    return {programId,enabled:false,completedExecutionIds:[]};
+  }
   if(!authority&&!enabled(db,programId,owner))return {programId,enabled:false,completedExecutionIds:[]};
   const plan=require(__hooks+"/program-model-v2-published-consumer.cjs").inventory(db,programId,owner);
   if(authority)cutover.verify(db,programId,owner,authority,plan);

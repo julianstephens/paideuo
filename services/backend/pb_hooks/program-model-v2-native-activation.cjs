@@ -1,0 +1,125 @@
+/* oxlint-disable import/no-commonjs */
+const {serialize}=require("./program-model-v2-domain.cjs");
+const {inspect}=require("./program-model-v2-native-authority.cjs");
+const {triggerStatements}=require("./program-model-v2-v1-guard.cjs");
+const table="paideuo_v2_native_authority",receiptsTable="paideuo_v2_activation_receipts";
+const read=(db,name,filter,params)=>db.findRecordsByFilter(name,filter,"id",0,0,params);
+const rows=(db,name,programId)=>read(db,name,"program = {:programId}",{programId});
+const sha=value=>$security.sha256(serialize(value));
+const fail=message=>{throw new ApiError(409,message||"Native V2 authority requires reconciliation.");};
+const shaPattern=/^[a-f0-9]{64}$/;
+const operationPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const fields=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&
+  Object.keys(x).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(x,k));
+const owned=(db,programId,owner)=>{
+  if(!owner||!programId||read(db,"paideuo_programs","id = {:programId} && owner = {:owner}",{programId,owner}).length!==1)
+    throw new NotFoundError("Program not found.");
+};
+const statements=()=>[
+  ...triggerStatements().map(s=>s.replace("pmv2_fence_","pmv2_native_fence_")
+    .replaceAll("paideuo_v2_cutover_authority",table)
+    .replace("V1 workout writes are disabled for this V2 program","V1 workout writes are disabled for this native V2 program")),
+  ...[receiptsTable,table].flatMap(name=>["UPDATE","DELETE"].map(action=>
+    "CREATE TRIGGER pmv2_initial_"+name+"_"+action.toLowerCase()+
+    " BEFORE "+action+" ON "+name+" BEGIN SELECT RAISE(ABORT, 'Native V2 initial authority is immutable'); END")),
+];
+const requireFences=db=>{
+  for(const sql of statements()){
+    const name=sql.split(" ")[2];
+    const row=new DynamicModel({sql:""});
+    try{db.db().newQuery("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name={:name}")
+      .bind({name}).one(row);}catch{fail("Native V2 authority write fences are unavailable.");}
+    if(row.sql!==sql)fail("Native V2 authority write fences require reconciliation.");
+  }
+};
+const checkStorage=(db,programId,owner)=>{
+  const authority=rows(db,table,programId),receipts=rows(db,receiptsTable,programId);
+  if(authority.length!==receipts.length||authority.length>1||
+    [...authority,...receipts].some(r=>r.getString("owner")!==owner||r.getString("program")!==programId))fail();
+  return {authority:authority[0],receipt:receipts[0]};
+};
+const noRehearsal=(programId,owner)=>{
+  if(typeof $os!=="undefined"&&$os.getenv("PAIDEUO_PMV2_RUNTIME_PROGRAM")===programId&&
+    $os.getenv("PAIDEUO_PMV2_RUNTIME_OWNER")===owner)
+    fail("Disable disposable runtime opt-in before initial native selection.");
+};
+const publicResult=(basis,receipt,authority)=>({
+  kind:"v2_native_authority",programId:basis.programId,publicationReceiptId:basis.receiptId,
+  publicationFingerprint:basis.publicationFingerprint,publishedCount:basis.publishedCount,
+  basisHash:basis.basisHash,authorityVersion:1,activationReceiptId:receipt.id,authorityId:authority.id,
+  status:"selected",executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",
+});
+const validateStored=(basis,authority,receipt)=>{
+  let saved;
+  try{saved=JSON.parse(receipt.getString("basis"));}catch{fail();}
+  const operationId=receipt.getString("operation_id");
+  if(!operationPattern.test(operationId)||receipt.getString("request_hash")!==sha({
+    operationId,expectedBasisHash:basis.basisHash,expectedAuthorityVersion:0})||
+    serialize(saved)!==serialize(basis)||receipt.getString("basis_hash")!==basis.basisHash||
+    receipt.getString("publication_fingerprint")!==basis.publicationFingerprint||
+    receipt.getString("publication_receipt")!==basis.receiptId||receipt.getInt("authority_version")!==1||
+    authority.getInt("version")!==1||authority.getString("basis_hash")!==basis.basisHash||
+    authority.getString("publication_receipt")!==basis.receiptId||
+    authority.getString("activation_receipt")!==receipt.id)fail();
+};
+const preview=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  let result;
+  event.app.runInTransaction(tx=>{
+    owned(tx,programId,owner);
+    noRehearsal(programId,owner);
+    requireFences(tx);
+    const basis=inspect(tx,programId,owner);
+    const {authority,receipt}=checkStorage(tx,programId,owner);
+    if(authority){
+      validateStored(basis,authority,receipt);
+      result=publicResult(basis,receipt,authority);
+    }else result={kind:"v2_native_activation_preview",programId,
+      publicationReceiptId:basis.receiptId,publicationFingerprint:basis.publicationFingerprint,
+      publishedCount:basis.publishedCount,basisHash:basis.basisHash,authorityVersion:0,
+      status:"ready",executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
+  });
+  return event.json(200,result);
+};
+const confirm=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  const input=event.requestInfo().body;
+  if(!fields(input,["operationId","expectedBasisHash","expectedAuthorityVersion"])||
+    typeof input.operationId!=="string"||!operationPattern.test(input.operationId)||
+    typeof input.expectedBasisHash!=="string"||!shaPattern.test(input.expectedBasisHash)||
+    input.expectedAuthorityVersion!==0)throw new BadRequestError("Invalid initial native activation request.");
+  let result,replayed=false;
+  event.app.runInTransaction(tx=>{
+    owned(tx,programId,owner);
+    noRehearsal(programId,owner);
+    requireFences(tx);
+    const basis=inspect(tx,programId,owner);
+    const {authority,receipt}=checkStorage(tx,programId,owner);
+    if(basis.basisHash!==input.expectedBasisHash)fail("Native V2 activation preview is stale.");
+    if(rows(tx,"paideuo_v2_revisions",programId).some(r=>r.getString("operation_id")===input.operationId))
+      fail("Operation ID already belongs to a program revision.");
+    if(authority){
+      validateStored(basis,authority,receipt);
+      if(receipt.getString("operation_id")!==input.operationId||receipt.getString("request_hash")!==sha(input))
+        fail("Native V2 authority already selected with different content.");
+      result=publicResult(basis,receipt,authority);replayed=true;return;
+    }
+    const savedReceipt=new Record(tx.findCollectionByNameOrId(receiptsTable),{
+      owner,program:programId,publication_receipt:basis.receiptId,operation_id:input.operationId,
+      request_hash:sha(input),basis_hash:basis.basisHash,publication_fingerprint:basis.publicationFingerprint,
+      authority_version:1,basis,
+    });
+    tx.save(savedReceipt);
+    const savedAuthority=new Record(tx.findCollectionByNameOrId(table),{
+      owner,program:programId,publication_receipt:basis.receiptId,activation_receipt:savedReceipt.id,
+      version:1,basis_hash:basis.basisHash,
+    });
+    tx.save(savedAuthority);
+    const persisted=checkStorage(tx,programId,owner);
+    if(!persisted.authority||persisted.authority.id!==savedAuthority.id||persisted.receipt.id!==savedReceipt.id)fail();
+    validateStored(basis,persisted.authority,persisted.receipt);
+    result=publicResult(basis,persisted.receipt,persisted.authority);
+  });
+  return event.json(replayed?200:201,{...result,replayed});
+};
+module.exports={preview,confirm,statements};

@@ -28,6 +28,8 @@ export const requiredHooks = [
   "calendar.pb.js",
   "program-model-v2.pb.js",
   "program-model-v2-runtime.cjs",
+  "program-model-v2-native-authority.cjs",
+  "program-model-v2-native-activation.cjs",
   "program-model-v2-cutover.cjs",
   "program-model-v2-calendar-read.cjs",
 ];
@@ -58,6 +60,7 @@ export const protectedRoutes = [
   "/api/paideuo/v2/published-programs",
   // The route must reject anonymous requests before looking up a record.
   "/api/paideuo/programs/000000000000000/v2/runtime",
+  "/api/paideuo/programs/000000000000000/v2/activation/preview",
   "/api/paideuo/v1/performance-measurements/definitions",
 ];
 const transient = new Set([502, 503, 504]);

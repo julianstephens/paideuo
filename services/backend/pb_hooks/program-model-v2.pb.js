@@ -332,3 +332,17 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-runtime.cjs").get(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+// Initial native selection is explicit; selecting a publication does not enable execution.
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/activation/preview",
+  (event) => require(__hooks+"/program-model-v2-native-activation.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/activation/confirm",
+  (event) => require(__hooks+"/program-model-v2-native-activation.cjs").confirm(event),
+  $apis.requireAuth("paideuo_users"),
+);

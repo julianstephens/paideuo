@@ -109,3 +109,86 @@ test("missing, altered, duplicate or mismatched publication evidence cannot auth
     assert.throws(f.inspect,/reconciliation|receipt/);
   }
 });
+
+const {preview,confirm,statements}=require("./program-model-v2-native-activation.cjs");
+const {access}=require("./program-model-v2-runtime.cjs");
+const activationSetup=()=>{
+  const f=setup();
+  const table="paideuo_v2_native_authority",receipts="paideuo_v2_activation_receipts";
+  f.tables[table]=[];f.tables[receipts]=[];
+  const triggerSql=new Map(statements().map(sql=>[sql.split(" ")[2],sql]));
+  global.DynamicModel=class{constructor(fields){Object.assign(this,fields);}};
+  global.BadRequestError=class extends Error{};
+  global.Record=class{
+    constructor(collection,fields){this.collectionName=collection.name;this.fields=fields;}
+  };
+  let nextId=0;
+  f.db.findCollectionByNameOrId=name=>({name});
+  f.db.db=()=>({newQuery:()=>({bind:({name})=>({one:row=>{
+    if(!triggerSql.has(name))throw Error("missing fence");
+    row.sql=triggerSql.get(name);
+  }})})});
+  f.db.runInTransaction=fn=>{
+    const backup=Object.fromEntries(Object.entries(f.tables).map(([name,items])=>[name,[...items]]));
+    try{fn(f.db);}catch(error){Object.assign(f.tables,backup);throw error;}
+  };
+  f.db.save=row=>{
+    if(row.collectionName===table&&f.failSave)throw Error("injected authority save failure");
+    row.id="new"+(++nextId);
+    f.tables[row.collectionName].push(f.record(row.id,row.fields));
+  };
+  const event=(body={},owner="owner1")=>({app:f.db,auth:{id:owner},
+    request:{pathValue:()=>"program1"},requestInfo:()=>({body}),
+    json:(status,value)=>({status,value})});
+  const input=()=>({operationId:"activate-1",expectedBasisHash:preview(event()).value.basisHash,expectedAuthorityVersion:0});
+  return Object.assign(f,{event,input,table,receipts,triggerSql});
+};
+test("native selection atomically stores an exact receipt and replays without granting runtime permission",()=>{
+  const f=activationSetup(),input=f.input();
+  assert.equal(confirm(f.event(input)).status,201);
+  const receipt=f.tables[f.receipts][0],authority=f.tables[f.table][0];
+  assert.equal(authority.getString("activation_receipt"),receipt.id);
+  assert.equal(authority.getInt("version"),1);
+  const replay=confirm(f.event(input));
+  assert.equal(replay.status,200);
+  assert.equal(replay.value.replayed,true);
+  assert.equal(replay.value.activationReceiptId,receipt.id);
+  assert.equal(replay.value.executionEnabled,false);
+  assert.equal(preview(f.event()).value.status,"selected");
+  assert.equal(f.tables[f.table].length,1);
+  assert.equal(f.tables[f.receipts].length,1);
+  assert.throws(()=>confirm(f.event({...input,operationId:"other"})),/already selected/);
+  global.__hooks=__dirname;
+  global.$os={getenv:key=>key.endsWith("PROGRAM")?"program1":"owner1"};
+  try{assert.equal(access(f.db,"program1","owner1").enabled,false);}
+  finally{delete global.$os;delete global.__hooks;}
+});
+test("initial activation rechecks owner, input, basis, fences, and existing state before writing",()=>{
+  const f=activationSetup(),input=f.input();
+  assert.throws(()=>confirm(f.event(input,"owner2")),/Program not found/);
+  assert.throws(()=>confirm(f.event({...input,executionEnabled:true})),/Invalid initial/);
+  assert.throws(()=>confirm(f.event({...input,expectedBasisHash:"f".repeat(64)})),/stale/);
+  assert.throws(()=>confirm(f.event({...input,operationId:"publish-1"})),/already belongs/);
+  const name=f.triggerSql.keys().next().value,sql=f.triggerSql.get(name);
+  f.triggerSql.delete(name);
+  assert.throws(()=>confirm(f.event(input)),/fences/);
+  f.triggerSql.set(name,sql+" ");
+  assert.throws(()=>confirm(f.event(input)),/fences/);
+  f.triggerSql.set(name,sql);
+  f.failSave=true;
+  assert.throws(()=>confirm(f.event(input)),/injected/);
+  assert.equal(f.tables[f.receipts].length,0);
+  assert.equal(f.tables[f.table].length,0);
+  f.failSave=false;
+  assert.equal(confirm(f.event(input)).status,201);
+  f.tables[f.receipts][0].fields.request_hash="bad";
+  assert.throws(()=>confirm(f.event(input)),/reconciliation/);
+});
+test("native selection rejects incomplete persisted state and disposable runtime opt-in",()=>{
+  const f=activationSetup(),input=f.input();
+  global.$os={getenv:key=>key.endsWith("PROGRAM")?"program1":"owner1"};
+  try{assert.throws(()=>confirm(f.event(input)),/opt-in/);}
+  finally{delete global.$os;}
+  f.tables[f.receipts].push(f.record("orphan",{program:"program1",owner:"owner1"}));
+  assert.throws(()=>confirm(f.event(input)),/reconciliation/);
+});
