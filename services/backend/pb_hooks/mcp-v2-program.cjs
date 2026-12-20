@@ -9,7 +9,45 @@ const contract=(name,description,properties,required,readOnly)=>({
     openWorldHint:false},
   inputSchema:{type:"object",properties,required,additionalProperties:false},
 });
+const uuid="[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+const uuidSchema={type:"string",pattern:"^"+uuid+"$"};
+const previewHash={type:"string",pattern:"^[a-f0-9]{64}$"};
+const editOperation=prefix=>({type:"string",pattern:"^"+prefix+":"+uuid+"$"});
+const cycleKey={type:"string",pattern:"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"};
+const dayIndex={type:"integer",minimum:1,maximum:365};
+const day={type:"object",properties:{dayIndex,kind:{type:"string",enum:["training","mixed","rest"]},
+  protectedRest:{type:"boolean"}},required:["dayIndex","kind","protectedRest"],additionalProperties:false};
+const workout={type:"object",properties:{key:{type:"string",pattern:"^session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
+  type:{type:"string",const:"workout"},title:{type:"string",minLength:1,maxLength:100},
+  notes:{type:"string",maxLength:1000}},required:["key","type","title","notes"],additionalProperties:false};
+// One descriptor drives discovery, scope gates and dispatch. Every operation
+// delegates to the same owner-scoped handler used by the web REST routes.
+const authoring=new Map();
+const add=(name,description,properties,required,readOnly,hook,action)=>{
+  authoring.set(name,{tool:contract(name,description,properties,required,readOnly),hook,action});
+};
+add("create_native_program","Create a training program with a repeated arbitrary-length microcycle and schedule anchor. Returns its ID; no sessions are scheduled.",
+  {name:{type:"string",minLength:1,maxLength:100},objective:{type:"string",maxLength:10000},
+    startLocalDate:{type:"string",format:"date"},timezone:{type:"string",minLength:1,maxLength:100},
+    microcycleDays:{type:"integer",minimum:1,maximum:365},repeatCount:{type:"integer",minimum:1,maximum:520},operationId:uuidSchema},
+  ["name","startLocalDate","timezone","microcycleDays","repeatCount","operationId"],false,"program-model-v2-native-create.cjs","create");
+add("get_program_schedule_anchor","Read the owned program's authoritative dates, timezone and anchor revision.",
+  {programId:id},["programId"],true,"program-model-v2-anchor.cjs","read");
+const pair=(suffix,description,properties,required,prefix,hook)=>{
+  add("preview_program_"+suffix,description+" Preview only; return the canonical command and preview hash.",
+    {programId:id,...properties},["programId",...required],true,hook,"preview");
+  add("confirm_program_"+suffix,"Confirm the exact reviewed "+suffix.replaceAll("_"," ")+" preview using its canonical command, preview hash and stable operation ID. Retry unchanged after an uncertain outcome.",
+    {programId:id,...properties,previewHash,operationId:editOperation(prefix)},
+    ["programId",...required,"previewHash","operationId"],false,hook,"confirm");
+};
+pair("cycle_structure","Add containing cycles before the first relative-day edit.",
+  {mesocycleKey:cycleKey,macrocycleKey:{anyOf:[cycleKey,{type:"null"}]}},["mesocycleKey"],"hierarchy","program-model-v2-cycle-structure.cjs");
+pair("relative_days","Replace the complete classified day pattern for every repeat of the microcycle; omitted days are unspecified. Protected rest is valid only for rest days.",
+  {cycleKey,days:{type:"array",maxItems:365,items:day}},["cycleKey","days"],"relative-days","program-model-v2-relative-day-authoring.cjs");
+pair("workouts","Replace the ordered draft workout intentions on one training or mixed day. Preserve keys when editing; send an empty list to clear. Unbound intentions are not executable.",
+  {cycleKey,dayIndex,workouts:{type:"array",maxItems:12,items:workout}},["cycleKey","dayIndex","workouts"],"workouts","program-model-v2-workout-authoring.cjs");
 const tools=[
+  ...Array.from(authoring.values(),entry=>entry.tool),
   contract("get_v2_program_graph",
     "Read the canonical V2 model graph for an owned program. Does not flatten cycles or tracks into V1 weeks.",
     {programId:id},["programId"],true),
@@ -32,13 +70,26 @@ const tools=[
       document:{type:"object",additionalProperties:true}},
     ["programId","operationId","document"],false),
 ];
-const readOnly=new Set(["get_v2_program_graph","export_v2_program_draft","export_v2_program_revision_state","export_v2_program_revision_transfer"]);
+const readOnly=new Set(tools.filter(t=>t.annotations.readOnlyHint).map(t=>t.name));
 const names=new Set(tools.map(t=>t.name));
 const validId=value=>typeof value==="string"&&/^[A-Za-z0-9]{15}$/.test(value);
 const validOperation=value=>typeof value==="string"&&
   /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value);
 const run=(event,principal,name,args)=>{
   if(!names.has(name))throw new BadRequestError("Unknown V2 MCP operation.");
+  const entry=authoring.get(name);
+  if(entry){
+    const schema=entry.tool.inputSchema;
+    if(!args||typeof args!=="object"||Array.isArray(args)||
+      Object.keys(args).some(key=>!Object.prototype.hasOwnProperty.call(schema.properties,key))||
+      schema.required.some(key=>!Object.prototype.hasOwnProperty.call(args,key))||
+      (schema.properties.programId&&!validId(args.programId)))
+      throw new BadRequestError("Invalid program authoring arguments.");
+    const {programId,...body}=args;
+    const request={app:event.app,auth:{id:principal.ownerId},request:{pathValue:()=>programId},
+      requestInfo:()=>({body}),json:(status,value)=>({status,value})};
+    return require(__hooks+"/"+entry.hook)[entry.action](request);
+  }
   const expected=["import_v2_program_draft","import_v2_program_revision_transfer"].includes(name)?
     ["programId","operationId","document"]:["programId"];
   if(!args||typeof args!=="object"||Array.isArray(args)||
