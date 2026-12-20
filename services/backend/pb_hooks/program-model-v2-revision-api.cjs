@@ -6,6 +6,8 @@ const { previewRevision } = require(__hooks + "/program-model-v2-revision-previe
 const { active, publicAnchor } = require(__hooks + "/program-model-v2-anchor.cjs");
 const { inspectSessionEvidence } = require(__hooks + "/program-model-v2-execution-evidence.cjs");
 
+const revisionPublication = require(__hooks + "/program-model-v2-revision-publication.cjs");
+
 const rows = (db, table, filter, params) =>
   db.findRecordsByFilter(table, filter, "id", 0, 0, params);
 const ownerProgram = (db, programId, owner) => {
@@ -233,7 +235,8 @@ const assessRevision = (event, todayOverride) => {
       confirmedDraftAmendments: [...amendments].sort((a, b) => a[0].localeCompare(b[0])),
     });
   }
-  const historical = evidenceFor(event.app, source, programId, owner);
+  const publication = revisionPublication.inspect(event.app, programId, owner);
+  const historical = revisionPublication.apply(evidenceFor(event.app, source, programId, owner), publication);
   const today =
     todayOverride ?? require(__hooks + "/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if (!today || !/\d{4}-\d{2}-\d{2}/.test(today))
@@ -292,12 +295,17 @@ const assessRevision = (event, todayOverride) => {
   }
   // Never authorize commit from a preview; a follow-on atomic transaction
   // must re-read all evidence and independently verify the exact hash.
+  const publishedImpact = revisionPublication.impact(publication, body.command.contributionIdentity);
+  if (publishedImpact) {
+    assessment = {...assessment, ready: false, conflicts: [...assessment.conflicts, ...publishedImpact.conflicts]};
+  }
   const previewHash = $security.sha256(
     serialize({
       baseRevision: currentRevision,
       actor: owner,
       command: body.command,
       proposal: assessment.receiptInput ?? null,
+      ...(publishedImpact ? { publishedImpact } : {}),
     }),
   );
   return {
@@ -309,8 +317,14 @@ const assessRevision = (event, todayOverride) => {
     offlineSyncStatus: "unverified",
     affectedContributionIds: assessment.changes.map((c) => c.identity),
     actorId: owner,
+    ...(publishedImpact ? { publicationImpact: publishedImpact } : {}),
   };
 };
-const readOnlyPreview = (event, todayOverride) =>
-  event.json(200, assessRevision(event, todayOverride));
+const readOnlyPreview = (event, todayOverride) => {
+  let result;
+  event.app.runInTransaction(tx => {
+    result=assessRevision({app:tx,auth:event.auth,request:event.request,requestInfo:()=>event.requestInfo()},todayOverride);
+  });
+  return event.json(200,result);
+};
 module.exports = { readOnlyPreview, assessRevision, evidenceFor, protectedDatesFor };
