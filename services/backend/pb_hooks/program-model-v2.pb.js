@@ -346,3 +346,10 @@ routerAdd(
   (event) => require(__hooks+"/program-model-v2-native-activation.cjs").confirm(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/v2/programs",
+  (event) => require(__hooks + "/program-model-v2-native-create.cjs").create(event),
+  $apis.requireAuth("paideuo_users"),
+);
