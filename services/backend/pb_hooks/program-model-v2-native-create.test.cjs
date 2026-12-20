@@ -406,3 +406,58 @@ test("track authoring rejects duplicate and unknown workouts, stale state, rollb
   row.set("prescriptions",[a,b]);
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
 });
+
+
+test("equal-length mesocycle grouping preserves all repeat identities, audits through track authoring and replays across MCP",()=>{
+  const f=setup(),created=f.call({...input,repeatCount:4}).data,id=created.id;
+  const original=snapshot(f.app,id,"owner1");
+  const invalid=[0,3,5,1.5,null,"2"];
+  for(const size of invalid){
+    assert.throws(()=>hierarchy.preview(hierarchyEvent(f,id,{...hierarchyCommand,microcyclesPerMesocycle:size})),{status:400});
+  }
+  const cmd={...hierarchyCommand,microcyclesPerMesocycle:2};
+  const p=hierarchy.preview(hierarchyEvent(f,id,cmd)).data;
+  assert.equal(p.microcycleCount,4);
+  assert.equal(p.mesocycleCount,2);
+  assert.equal(p.microcyclesPerMesocycle,2);
+  assert.equal(p.cycles.find(c=>c.kind==="meso").durationDays,18);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  const req={...cmd,previewHash:p.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000005"};
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_cycle_structure",cmd),p);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>call("confirm_program_cycle_structure",req),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  f.app.failTable="";
+  assert.equal(call("confirm_program_cycle_structure",req).replayed,false);
+  const read=audit(snapshot(f.app,id,"owner1"),id);
+  const containers=read.model.instances.filter(i=>i.cycleKey==="capacity").sort((a,b)=>a.ordinal-b.ordinal);
+  assert.deepEqual(containers.map(i=>[i.key,i.startRelativeDay,i.endRelativeDayExclusive]),[["capacity-1",1,19],["capacity-2",19,37]]);
+  const after=snapshot(f.app,id,"owner1");
+  assert.deepEqual(after.cycle_instances.filter(i=>original.cycle_instances.some(x=>x.id===i.id))
+    .map(i=>[i.id,i.instance_key,i.start_relative_day,i.end_relative_day_exclusive]),
+    original.cycle_instances.map(i=>[i.id,i.instance_key,i.start_relative_day,i.end_relative_day_exclusive]));
+  assert.deepEqual(read.model.instances.filter(i=>i.cycleKey==="initial-microcycle").sort((a,b)=>a.ordinal-b.ordinal).map(i=>i.parentKey),
+    ["capacity-1","capacity-1","capacity-2","capacity-2"]);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.throws(()=>hierarchy.confirm(hierarchyEvent(f,id,{...req,microcyclesPerMesocycle:1})),{status:409});
+  const dr=dayRequest(f,id,[marked(2,"training")],1);
+  dayAuthoring.confirm(hierarchyEvent(f,id,dr));
+  const a=workout(1,"Climbing");
+  workouts.confirm(hierarchyEvent(f,id,workoutRequest(f,id,workoutCommand(2,[a]),1)));
+  trackAuthoring.confirm(hierarchyEvent(f,id,trackRequest(f,id,trackCommand([track(1,"Climbing",[a.key])]),1)));
+  const tracked=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(tracked.tracksEditable,true);
+  const projection=require("./program-model-v2-projection.cjs").projectSchedule({model:tracked.model,
+    program:{key:id,startLocalDate:created.anchor.startLocalDate,endLocalDate:created.anchor.endLocalDate,timezone:created.anchor.timezone}});
+  assert.equal(projection.relativeDayBindings.length,4);
+  assert.equal(projection.prescriptionContributions.length,4);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
+  const micro=f.table("paideuo_v2_cycle_instances").find(i=>i.getString("instance_key")==="initial-microcycle-3");
+  const wrong=f.table("paideuo_v2_cycle_instances").find(i=>i.getString("instance_key")==="capacity-1");
+  micro.set("parent_instance",wrong.id);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});

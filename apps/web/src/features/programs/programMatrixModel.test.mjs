@@ -41,8 +41,8 @@ const matrix = source => buildProgramMatrix(inspectV2PlanState(source, "program"
 test("matrix uses actual repeat identities and inclusive civil dates across a DST change", () => {
   const result = matrix(state());
   assert.deepEqual(result.columns, [
-    { key: "pattern-1", ordinal: 1, start: "2027-03-10", end: "2027-03-17", mesocycle: "capacity", macrocycle: "season" },
-    { key: "pattern-2", ordinal: 2, start: "2027-03-18", end: "2027-03-25", mesocycle: "capacity", macrocycle: "season" },
+    { key: "pattern-1", ordinal: 1, start: "2027-03-10", end: "2027-03-17", mesocycle: "capacity", macrocycle: "season", mesocycleInstance:{key:"capacity-1",ordinal:1}, macrocycleInstance:{key:"season-1",ordinal:1} },
+    { key: "pattern-2", ordinal: 2, start: "2027-03-18", end: "2027-03-25", mesocycle: "capacity", macrocycle: "season", mesocycleInstance:{key:"capacity-1",ordinal:1}, macrocycleInstance:{key:"season-1",ordinal:1} },
   ]);
   assert.equal(result.daysPerCycle, 8);
   assert.equal(result.assignedPerCycle, 1);
@@ -75,4 +75,15 @@ test("bounded matrix windows preserve the final partial page", () => {
   assert.deepEqual(matrixWindow(520, 512), { start: 512, end: 520 });
   assert.deepEqual(matrixWindow(17, 16), { start: 16, end: 17 });
   assert.deepEqual(matrixWindow(2, 8), { start: 1, end: 2 });
+});
+
+test("adjacent mesocycles of the same definition retain distinct phase instances",()=>{
+  const source=state();
+  source.model.cycles.find(c=>c.key==="capacity").durationDays=8;
+  source.model.instances.find(i=>i.key==="capacity-1").endRelativeDayExclusive=9;
+  source.model.instances.push({key:"capacity-2",cycleKey:"capacity",parentKey:"season-1",ordinal:2,startRelativeDay:9,endRelativeDayExclusive:17});
+  source.model.instances.find(i=>i.key==="pattern-2").parentKey="capacity-2";
+  assert.deepEqual(matrix(source).columns.map(c=>c.mesocycleInstance),[{key:"capacity-1",ordinal:1},{key:"capacity-2",ordinal:2}]);
+  source.model.instances.find(i=>i.key==="capacity-2").ordinal=1;
+  assert.throws(()=>matrix(source),/saved cycle instances/);
 });

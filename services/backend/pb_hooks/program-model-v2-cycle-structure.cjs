@@ -1,5 +1,5 @@
 /* oxlint-disable import/no-commonjs */
-// Add a containing mesocycle and optional macrocycle to a native empty draft.
+// Add one or more equal-length mesocycle instances and an optional macrocycle to a native empty draft.
 // The initial anchor, microcycle IDs, instance IDs and relative-day spans stay fixed.
 const {serialize,validateModelGraph}=require("./program-model-v2-domain.cjs");
 const {hydrateV2Graph}=require("./program-model-v2-hydrate.cjs");
@@ -33,11 +33,16 @@ const eligible=source=>source.revisions.length===1&&nativeInitial(source.revisio
 const cycleKey=x=>typeof x==="string"&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(x);
 const command=raw=>{
   if(!raw||typeof raw!=="object"||Array.isArray(raw)||
-    Object.keys(raw).some(k=>!["mesocycleKey","macrocycleKey","operationId","previewHash"].includes(k))||
+    Object.keys(raw).some(k=>!["mesocycleKey","macrocycleKey","microcyclesPerMesocycle","operationId","previewHash"].includes(k))||
     !cycleKey(raw.mesocycleKey)||(raw.macrocycleKey!=null&&!cycleKey(raw.macrocycleKey))||
-    raw.mesocycleKey===raw.macrocycleKey)
+    raw.mesocycleKey===raw.macrocycleKey||
+    (Object.hasOwn(raw,"microcyclesPerMesocycle")&&(!Number.isSafeInteger(raw.microcyclesPerMesocycle)||
+      raw.microcyclesPerMesocycle<1||raw.microcyclesPerMesocycle>520)))
     throw new BadRequestError("Choose distinct valid cycle keys (letters, numbers, dot, underscore or hyphen).");
-  return {mesocycleKey:raw.mesocycleKey,macrocycleKey:raw.macrocycleKey??null};
+  // Keep the historical canonical command (and receipt hashes) byte-for-byte
+  // compatible when the new optional property was not supplied.
+  return {mesocycleKey:raw.mesocycleKey,macrocycleKey:raw.macrocycleKey??null,
+    ...(Object.hasOwn(raw,"microcyclesPerMesocycle")?{microcyclesPerMesocycle:raw.microcyclesPerMesocycle}:{})};
 };
 const horizon=anchor=>Math.round((Date.parse(anchor.endLocalDate+"T00:00:00Z")-
   Date.parse(anchor.startLocalDate+"T00:00:00Z"))/86400000)+1;
@@ -57,36 +62,48 @@ const assertInitial=(before,initial,anchor)=>{
         i.start!==(i.ordinal-1)*c.duration+1||i.end!==i.start+c.duration;
     }))conflict();
 };
-// New container identities supplied by persistence; the old IDs are never replaced.
+// Equal-size groups preserve the existing shared microcycle definition, every
+// existing instance identity and the immutable anchor. No remainder is inferred.
+const grouping=(before,cmd)=>{
+  const count=before.instances.length,per=cmd.microcyclesPerMesocycle??count;
+  if(!Number.isSafeInteger(per)||per<1||count%per!==0)
+    throw new BadRequestError("Choose a number of microcycles per mesocycle that divides the total repeats exactly.");
+  return {per,count:count/per,days:before.cycles[0].duration*per};
+};
+const mesoKey=(cmd,index)=>cmd.mesocycleKey+"-"+(index+1);
 const transform=(before,anchor,cmd,ids)=>{
-  const micro=before.cycles[0],days=horizon(anchor);
+  const micro=before.cycles[0],days=horizon(anchor),group=grouping(before,cmd);
+  const keys=Array.from({length:group.count},(_,n)=>mesoKey(cmd,n));
   if(!micro||cmd.mesocycleKey===micro.key||cmd.macrocycleKey===micro.key||
-    before.instances.some(i=>i.key===cmd.mesocycleKey+"-1"||i.key===cmd.macrocycleKey+"-1"))
+    before.instances.some(i=>keys.includes(i.key)||(cmd.macrocycleKey&&i.key===cmd.macrocycleKey+"-1")))
     throw new BadRequestError("Cycle key conflicts with existing structure.");
-  const definition=(id,key,kind,parent)=>({id,key,kind,parent,position:1,duration:days,offset:0,
+  const definition=(id,key,kind,parent,duration)=>({id,key,kind,parent,position:1,duration,offset:0,
     boundary:"fixed",options:{},objectives:[],policy:{},revision:1});
-  const instance=(id,key,def,parent)=>({id,key:key+"-1",definition:def,parent,ordinal:1,start:1,end:days+1,revision:1});
+  const instance=(id,key,def,parent,ordinal,start,end)=>({id,key,definition:def,parent,ordinal,start,end,revision:1});
   const cycles=[{...micro,parent:ids.meso,revision:micro.revision+1},
-    definition(ids.meso,cmd.mesocycleKey,"meso",ids.macro??"")];
-  const instances=[...before.instances.map(i=>({...i,parent:ids.mesoInstance,revision:micro.revision+1})),
-    instance(ids.mesoInstance,cmd.mesocycleKey,ids.meso,ids.macroInstance??"")];
+    definition(ids.meso,cmd.mesocycleKey,"meso",ids.macro??"",group.days)];
+  const instances=[...before.instances.map(i=>({...i,parent:ids.mesoInstances[Math.floor((i.ordinal-1)/group.per)],revision:micro.revision+1})),
+    ...keys.map((key,n)=>instance(ids.mesoInstances[n],key,ids.meso,ids.macroInstance??"",n+1,n*group.days+1,(n+1)*group.days+1))];
   if(cmd.macrocycleKey){
-    cycles.push(definition(ids.macro,cmd.macrocycleKey,"macro",""));
-    instances.push(instance(ids.macroInstance,cmd.macrocycleKey,ids.macro,""));
+    cycles.push(definition(ids.macro,cmd.macrocycleKey,"macro","",days));
+    instances.push(instance(ids.macroInstance,cmd.macrocycleKey+"-1",ids.macro,"",1,1,days+1));
   }
   return {cycles:cycles.sort(byKey),instances:instances.sort(byKey)};
 };
-const idsFor=(after,cmd)=>({
+const idsFor=(after,before,cmd)=>({
   meso:after.cycles.find(c=>c.key===cmd.mesocycleKey)?.id,
-  mesoInstance:after.instances.find(i=>i.key===cmd.mesocycleKey+"-1")?.id,
+  mesoInstances:Array.from({length:grouping(before,cmd).count},(_,n)=>after.instances.find(i=>i.key===mesoKey(cmd,n))?.id),
   macro:cmd.macrocycleKey?after.cycles.find(c=>c.key===cmd.macrocycleKey)?.id:undefined,
   macroInstance:cmd.macrocycleKey?after.instances.find(i=>i.key===cmd.macrocycleKey+"-1")?.id:undefined,
 });
 const previewFor=(programId,anchor,before,cmd)=>{
   const previewHash=hash({programId,anchor,before,command:cmd});
-  const p=transform(before,anchor,cmd,{meso:"preview-meso",mesoInstance:"preview-meso-instance",
+  const group=grouping(before,cmd);
+  const p=transform(before,anchor,cmd,{meso:"preview-meso",
+    mesoInstances:Array.from({length:group.count},(_,n)=>"preview-meso-instance-"+(n+1)),
     ...(cmd.macrocycleKey?{macro:"preview-macro",macroInstance:"preview-macro-instance"}:{})});
   return {programId,previewHash,durationDays:horizon(anchor),microcycleCount:before.instances.length,
+    mesocycleCount:group.count,microcyclesPerMesocycle:group.per,
     cycles:p.cycles.map(({key,kind,duration})=>({key,kind,durationDays:duration})),command:cmd};
 };
 const auditStructure=(source,programId)=>{
@@ -95,11 +112,15 @@ const auditStructure=(source,programId)=>{
   if(!initial||source.revisions.length!==2||edit?.kind!=="structure_edit"||
     edit.after_state?.kind!=="native_cycle_hierarchy"||!edit.before_state?.structure)conflict();
   const {anchor,structure:before}=edit.before_state;
-  const after=structure(source),cmd=command(edit.after_state.command);
+  const after=structure(source);
+  let cmd,expected,p;
   if(anchor?.programId!==programId||anchor.revision!==1)conflict();
   assertInitial(before,initial,anchor);
-  const expected=transform(before,anchor,cmd,idsFor(after,cmd));
-  const p=previewFor(programId,anchor,before,cmd);
+  try{
+    cmd=command(edit.after_state.command);
+    expected=transform(before,anchor,cmd,idsFor(after,before,cmd));
+    p=previewFor(programId,anchor,before,cmd);
+  }catch{conflict();}
   if(!same(after,expected)||!same(after,edit.after_state.structure)||
     edit.after_state.previewHash!==p.previewHash||edit.request_hash!==hash({operationId:edit.operation_id,previewHash:p.previewHash,command:cmd}))
     conflict();
@@ -160,24 +181,26 @@ const confirm=event=>{
       const row=new Record(db.findCollectionByNameOrId(table),{owner,program:programId,...fields});
       db.save(row);return row;
     };
-    const addContainer=(key,kind,parent,parentInstance)=>{
-      const cycle=save("paideuo_v2_cycles",{key,kind,parent,position:1,duration_days:p.durationDays,
-        start_offset_days:0,boundary_policy:"fixed",boundary_options:{},objectives:[],policy_overrides:{},revision:1});
-      const instance=save("paideuo_v2_cycle_instances",{instance_key:key+"-1",definition:cycle.id,
-        parent_instance:parentInstance,ordinal:1,start_relative_day:1,end_relative_day_exclusive:p.durationDays+1,definition_revision:1});
-      return {cycle:cycle.id,instance:instance.id};
-    };
-    const macro=cmd.macrocycleKey?addContainer(cmd.macrocycleKey,"macro","",""):null;
-    const meso=addContainer(cmd.mesocycleKey,"meso",macro?.cycle??"",macro?.instance??"");
+    const addDefinition=(key,kind,parent,duration)=>save("paideuo_v2_cycles",{key,kind,parent,position:1,duration_days:duration,
+      start_offset_days:0,boundary_policy:"fixed",boundary_options:{},objectives:[],policy_overrides:{},revision:1});
+    const addInstance=(key,definition,parent,ordinal,start,end)=>save("paideuo_v2_cycle_instances",{instance_key:key,definition,
+      parent_instance:parent,ordinal,start_relative_day:start,end_relative_day_exclusive:end,definition_revision:1});
+    const group=grouping(before,cmd);
+    const macro=cmd.macrocycleKey?addDefinition(cmd.macrocycleKey,"macro","",p.durationDays):null;
+    const macroInstance=macro?addInstance(cmd.macrocycleKey+"-1",macro.id,"",1,1,p.durationDays+1):null;
+    const meso=addDefinition(cmd.mesocycleKey,"meso",macro?.id??"",group.days);
+    const mesoInstances=Array.from({length:group.count},(_,n)=>addInstance(mesoKey(cmd,n),meso.id,macroInstance?.id??"",
+      n+1,n*group.days+1,(n+1)*group.days+1));
     const micro=db.findRecordById("paideuo_v2_cycles",before.cycles[0].id);
-    micro.set("parent",meso.cycle);micro.set("revision",2);db.save(micro);
+    micro.set("parent",meso.id);micro.set("revision",2);db.save(micro);
     for(const row of before.instances){
       const instance=db.findRecordById("paideuo_v2_cycle_instances",row.id);
-      instance.set("parent_instance",meso.instance);instance.set("definition_revision",2);db.save(instance);
+      instance.set("parent_instance",mesoInstances[Math.floor((row.ordinal-1)/group.per)].id);
+      instance.set("definition_revision",2);db.save(instance);
     }
     const current=snapshot(db,programId,owner),after=structure(current);
     validateModelGraph(hydrateV2Graph(current,programId));
-    if(!same(after,transform(before,anchor,cmd,idsFor(after,cmd))))conflict();
+    if(!same(after,transform(before,anchor,cmd,idsFor(after,before,cmd))))conflict();
     save("paideuo_v2_revisions",{operation_id:raw.operationId,request_hash:requestHash,kind:"structure_edit",
       before_state:{anchor,structure:before},after_state:{kind:"native_cycle_hierarchy",structure:after,command:cmd,previewHash:p.previewHash},
       affected_ids:[...after.cycles,...after.instances].map(r=>r.id),reason:"Add native cycle hierarchy"});
@@ -187,3 +210,4 @@ const confirm=event=>{
   return event.json(200,{...result,replayed});
 };
 module.exports={preview,confirm,eligible,structure,transform,previewFor,auditStructure,command,owned,assertInitial,nativeInitial};
+

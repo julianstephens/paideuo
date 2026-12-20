@@ -40,8 +40,8 @@ const pair=(suffix,description,properties,required,prefix,hook)=>{
     {programId:id,...properties,previewHash,operationId:editOperation(prefix)},
     ["programId",...required,"previewHash","operationId"],false,hook,"confirm");
 };
-pair("cycle_structure","Add containing cycles before the first relative-day edit.",
-  {mesocycleKey:cycleKey,macrocycleKey:{anyOf:[cycleKey,{type:"null"}]}},["mesocycleKey"],"hierarchy","program-model-v2-cycle-structure.cjs");
+pair("cycle_structure","Add equal-length containing mesocycles before the first relative-day edit. Optional microcyclesPerMesocycle must divide the total repeats exactly; omission creates one mesocycle.",
+  {mesocycleKey:cycleKey,macrocycleKey:{anyOf:[cycleKey,{type:"null"}]},microcyclesPerMesocycle:{type:"integer",minimum:1,maximum:520}},["mesocycleKey"],"hierarchy","program-model-v2-cycle-structure.cjs");
 pair("relative_days","Replace the complete classified day pattern for every repeat of the microcycle; omitted days are unspecified. Protected rest is valid only for rest days.",
   {cycleKey,days:{type:"array",maxItems:365,items:day}},["cycleKey","days"],"relative-days","program-model-v2-relative-day-authoring.cjs");
 pair("workouts","Replace the ordered draft workout intentions on one training or mixed day. Preserve keys when editing; send an empty list to clear. Unbound intentions are not executable.",
@@ -127,3 +127,4 @@ const run=(event,principal,name,args)=>{
     interchange.exportDraft(request):interchange.importDraft(request);
 };
 module.exports={tools,readOnly,names,run};
+

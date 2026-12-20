@@ -100,7 +100,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
             </>}
             {!readOnly && plan.data.hierarchyEditable && (
               <Box hidden={!!matrix && !phaseOpen} display={matrix && !phaseOpen ? "none" : undefined}>
-              <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key}
+              <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key} repeatCount={matrix?.columns.length}
                 onConfirmed={()=>plan.refetch()} />
               </Box>
             )}

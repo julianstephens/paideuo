@@ -258,6 +258,8 @@ for (const width of [1440, 390]) {
     const writes = [];
     let failPlan = false;
     let mismatchDates = false;
+    let grouped = false;
+    const hierarchyCommand = { mesocycleKey: "capacity", macrocycleKey: null, microcyclesPerMesocycle: 1 };
     await page.route(url => url.pathname.startsWith("/api/"), async route => {
       const { pathname } = new URL(route.request().url());
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
@@ -275,17 +277,38 @@ for (const width of [1440, 390]) {
       if (pathname.endsWith("/v2/anchor")) return route.fulfill({ json: {
         programId: id, startLocalDate: "2027-01-04", endLocalDate: mismatchDates ? "2027-01-20" : "2027-01-19", timezone: "UTC", revision: 1,
       } });
+      if (pathname.includes("/v2/cycle-structure/")) {
+        const body = route.request().postDataJSON();
+        const preview = { programId: id, command: hierarchyCommand, previewHash: "b".repeat(64),
+          durationDays: 16, microcycleCount: 2, mesocycleCount: 2, microcyclesPerMesocycle: 1,
+          cycles: [{ key: "initial-microcycle", kind: "micro", durationDays: 8 }, { key: "capacity", kind: "meso", durationDays: 8 }] };
+        if (pathname.endsWith("/preview")) assert.deepEqual(body, hierarchyCommand);
+        else {
+          assert.deepEqual({ ...body, operationId: undefined }, { ...hierarchyCommand, previewHash: preview.previewHash, operationId: undefined });
+          assert.match(body.operationId, /^hierarchy:/);
+          grouped = true;
+        }
+        return route.fulfill({ json: preview });
+      }
       if (pathname.endsWith("/interchange/revision-state")) {
         if (failPlan) return route.fulfill({ status: 404, json: {} });
         return route.fulfill({ json: {
           ...disabled, schemaVersion: 2, kind: "v2_program_revision_state", programId: id,
-          importable: false, revisionCount: 1, receipts: [], stateHash: "a".repeat(64),
-          hierarchyEditable: true, relativeDaysEditable: true,
+          importable: false, revisionCount: grouped ? 2 : 1, receipts: grouped ? [{}] : [], stateHash: (grouped ? "c" : "a").repeat(64),
+          hierarchyEditable: !grouped, relativeDaysEditable: true,
           model: { modelVersion: 2, programKey: id,
-            cycles: [{ key: "initial-microcycle", kind: "micro", durationDays: 8, position: 1 }],
+            cycles: [{ key: "initial-microcycle", kind: "micro", durationDays: 8, position: 1,
+              ...(grouped ? { parentKey: "capacity" } : {}) },
+              ...(grouped ? [{ key: "capacity", kind: "meso", durationDays: 8 }] : [])],
             instances: [
-              { key: "repeat-1", cycleKey: "initial-microcycle", ordinal: 1, startRelativeDay: 1, endRelativeDayExclusive: 9 },
-              { key: "repeat-2", cycleKey: "initial-microcycle", ordinal: 2, startRelativeDay: 9, endRelativeDayExclusive: 17 },
+              { key: "repeat-1", cycleKey: "initial-microcycle", ordinal: 1, startRelativeDay: 1, endRelativeDayExclusive: 9,
+                ...(grouped ? { parentKey: "capacity-1" } : {}) },
+              { key: "repeat-2", cycleKey: "initial-microcycle", ordinal: 2, startRelativeDay: 9, endRelativeDayExclusive: 17,
+                ...(grouped ? { parentKey: "capacity-2" } : {}) },
+              ...(grouped ? [
+                { key: "capacity-1", cycleKey: "capacity", ordinal: 1, startRelativeDay: 1, endRelativeDayExclusive: 9 },
+                { key: "capacity-2", cycleKey: "capacity", ordinal: 2, startRelativeDay: 9, endRelativeDayExclusive: 17 },
+              ] : []),
             ],
             tracks: [], relativeDays: [], contributions: [],
           },
@@ -316,6 +339,18 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Focus on program" }).click();
     assert.equal(await day.inputValue(), "protected_rest");
     assert.deepEqual(writes, []);
+    // The hierarchy form belongs to the Program tab and uses the same reviewed
+    // command as MCP. Confirm only after checking navigation itself wrote nothing.
+    await views.getByRole("button", { name: "Program", exact: true }).click();
+    await page.getByPlaceholder("capacity", { exact: true }).fill("capacity");
+    await page.locator("#authoring-" + id + "-Program select").selectOption("1");
+    await page.getByRole("button", { name: "Preview hierarchy" }).click();
+    await page.getByText("16 days · 2 existing microcycles · 2 mesocycle instances").waitFor();
+    await page.getByRole("button", { name: "Confirm hierarchy" }).click();
+    await matrix.getByRole("columnheader", { name: "capacity · 1", exact: true }).waitFor();
+    await matrix.getByRole("columnheader", { name: "capacity · 2", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Add mesocycle" }).count(), 0);
+    assert.deepEqual(writes, [root+"/"+id+"/v2/cycle-structure/preview", root+"/"+id+"/v2/cycle-structure/confirm"]);
     program.status = "archived";
     await page.reload();
     await page.getByText("This training plan is read-only.").waitFor();

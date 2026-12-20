@@ -4,6 +4,8 @@ import type { V2PlanRead } from "./v2PlanModel.ts";
 export type MatrixColumn = {
   key: string; ordinal: number; start: string; end: string;
   mesocycle: string | null; macrocycle: string | null;
+  mesocycleInstance: { key: string; ordinal: number } | null;
+  macrocycleInstance: { key: string; ordinal: number } | null;
 };
 export type MatrixGroup = {
   key: string | null; name: string;
@@ -37,6 +39,7 @@ export function buildProgramMatrix(plan: V2PlanRead, anchor: ScheduleAnchor) {
     byKey.set(i.key, i);
   }
   const list = [...byKey.values()];
+  if (new Set(list.map(i=>JSON.stringify([i.cycleKey,i.ordinal]))).size!==list.length) return invalid();
   for (const i of list) {
     const def = plan.cycles.find(c => c.key === i.cycleKey)!;
     const parent = i.parentKey ? byKey.get(i.parentKey) : undefined;
@@ -52,6 +55,14 @@ export function buildProgramMatrix(plan: V2PlanRead, anchor: ScheduleAnchor) {
   const repeats = list.filter(i => i.cycleKey === micro.key).sort((a, b) => a.startRelativeDay - b.startRelativeDay);
   if (!repeats.length || repeats.length > 520 || repeats.length * micro.durationDays !== days ||
       repeats.some((i, n) => i.ordinal !== n + 1 || i.startRelativeDay !== n * micro.durationDays + 1)) return invalid();
+  // Each enclosing phase is exactly covered by its children. Avoid merging
+  // adjacent instances of the same definition into a single visual phase.
+  for (const i of list.filter(i=>i.cycleKey!==micro.key)) {
+    const kids=list.filter(child=>child.parentKey===i.key).sort((a,b)=>a.startRelativeDay-b.startRelativeDay);
+    if(!kids.length||kids[0].startRelativeDay!==i.startRelativeDay||
+      kids[kids.length-1].endRelativeDayExclusive!==i.endRelativeDayExclusive||
+      kids.some((child,n)=>n>0&&kids[n-1].endRelativeDayExclusive!==child.startRelativeDay))return invalid();
+  }
   // Each enclosing phase must be represented and used by a real repeat.
   const used = new Set<string>();
   const civil = (relativeDay: number) => new Date(start + (relativeDay - 1) * dayMs).toISOString().slice(0, 10);
@@ -60,7 +71,9 @@ export function buildProgramMatrix(plan: V2PlanRead, anchor: ScheduleAnchor) {
     const macro = meso?.parentKey ? byKey.get(meso.parentKey) : undefined;
     for (const instance of [i, meso, macro]) if (instance) used.add(instance.key);
     return { key: i.key, ordinal: i.ordinal, start: civil(i.startRelativeDay),
-      end: civil(i.endRelativeDayExclusive - 1), mesocycle: meso?.cycleKey ?? null, macrocycle: macro?.cycleKey ?? null };
+      end: civil(i.endRelativeDayExclusive - 1), mesocycle: meso?.cycleKey ?? null, macrocycle: macro?.cycleKey ?? null,
+      mesocycleInstance: meso ? {key:meso.key,ordinal:meso.ordinal}:null,
+      macrocycleInstance: macro ? {key:macro.key,ordinal:macro.ordinal}:null };
   });
   if (used.size !== list.length || plan.cycles.some(c => !list.some(i => i.cycleKey === c.key))) return invalid();
   const assigned = new Set(draft.tracks.flatMap(t => t.workoutKeys));

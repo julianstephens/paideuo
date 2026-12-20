@@ -22,10 +22,14 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
   const bands = (kind: "macrocycle" | "mesocycle") => {
     const spans: { title: string; count: number; key: string }[] = [];
     for (const c of columns) {
-      const title = c[kind] ?? "Unassigned";
+      const instance=kind==="mesocycle"?c.mesocycleInstance:c.macrocycleInstance;
+      const key=instance?.key??"unassigned";
+      const multiple=matrix.columns.some(other=>other[kind]===c[kind]&&
+        (kind==="mesocycle"?other.mesocycleInstance:other.macrocycleInstance)?.key!==instance?.key);
+      const title = (c[kind] ?? "Unassigned")+(multiple&&instance?" · "+instance.ordinal:"");
       const last = spans[spans.length - 1];
-      if (last?.title === title) last.count++;
-      else spans.push({ title, count: 1, key: c.key });
+      if (last?.key === key) last.count++;
+      else spans.push({ title, count: 1, key });
     }
     return spans;
   };
