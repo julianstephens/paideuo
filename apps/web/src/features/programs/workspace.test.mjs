@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectedProgramId, blockWeekSpans } from "./workspace.ts";
+import { selectedProgramId, blockWeekSpans, displayProgramStatus } from "./workspace.ts";
 
 test("explicit program route wins over list filtering and default selection", () => {
   const programs = [
@@ -36,4 +36,14 @@ test("week spans include single-week recovery blocks and follow current order", 
     ],
   );
   assert.deepEqual(blockWeekSpans([]), []);
+});
+
+test("native runtime discovery overrides a legacy draft label, not explicit lifecycle history", () => {
+  const native = { id: "native", status: "draft", nativeRuntime: true };
+  const legacy = { id: "legacy", status: "draft", nativeRuntime: false };
+  assert.equal(displayProgramStatus(native), "active");
+  assert.equal(displayProgramStatus(legacy), "draft");
+  assert.equal(displayProgramStatus({...native, status: "completed"}), "completed");
+  assert.equal(displayProgramStatus({...native, status: "archived"}), "archived");
+  assert.equal(selectedProgramId([legacy, native]), "native");
 });

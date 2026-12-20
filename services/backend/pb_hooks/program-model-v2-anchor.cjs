@@ -68,96 +68,99 @@ const read = (event) => {
   if (!row) throw new NotFoundError("V2 schedule anchor has not been established.");
   return event.json(200, publicAnchor(row));
 };
+const establish = (tx, programId, owner, raw) => {
+  const input = validate(raw);
+  const fingerprint = $security.sha256(serialize(input));
+  const program = own(tx, programId, owner);
+  if (!["draft", "active"].includes(program.getString("status")))
+    throw new BadRequestError("Archived or completed program cannot establish a new anchor.");
+  const existing = active(tx, programId, owner);
+  if (existing) {
+    if (
+      existing.getString("operation_id") !== input.operationId ||
+      existing.getString("request_hash") !== fingerprint
+    )
+      throw new ApiError(
+        409,
+        "A V2 schedule anchor exists; changes require a versioned structural revision.",
+      );
+    return { result: publicAnchor(existing), replayed: true };
+  }
+  const revisions = find(
+    tx,
+    "paideuo_v2_revisions",
+    "program = {:programId} && owner = {:owner}",
+    { programId, owner },
+  );
+  // A persisted source model is authoritative for the draft timezone.
+  const initial = revisions.find((r) => r.getString("kind") === "structure_edit");
+  if (!initial)
+    throw new BadRequestError("Create a V2 draft before establishing its schedule anchor.");
+  if (revisions.length !== 1) {
+    throw new ApiError(409, "Existing V2 revisions need an audited anchor reconciliation.");
+  }
+  const contributions = find(
+    tx,
+    "paideuo_v2_contributions",
+    "program = {:programId} && owner = {:owner}",
+    { programId, owner },
+  );
+  const compositions = find(
+    tx,
+    "paideuo_v2_compositions",
+    "program = {:programId} && owner = {:owner}",
+    { programId, owner },
+  );
+  if (contributions.some((c) => c.getString("state") !== "draft") || compositions.length) {
+    throw new ApiError(409, "Published or composed V2 work needs audited anchor reconciliation.");
+  }
+  const state = JSON.parse(initial.getString("after_state") || "null");
+  const sourceModel = state?.sourceModel;
+  if (
+    !sourceModel ||
+    sourceModel.programKey !== programId ||
+    sourceModel.timezone !== input.timezone
+  )
+    throw new BadRequestError("Scheduling timezone must match the persisted V2 draft.");
+  const instances = find(
+    tx,
+    "paideuo_v2_cycle_instances",
+    "program = {:programId} && owner = {:owner}",
+    { programId, owner },
+  );
+  const span =
+    Math.floor(
+      (Date.parse(input.endLocalDate + "T00:00:00Z") -
+        Date.parse(input.startLocalDate + "T00:00:00Z")) /
+        86400000,
+    ) + 1;
+  if (instances.some((i) => i.getInt("end_relative_day_exclusive") - 1 > span))
+    throw new BadRequestError("Anchor horizon does not contain all V2 cycle instances.");
+  const collection = tx.findCollectionByNameOrId("paideuo_v2_schedule_anchors");
+  const row = new Record(collection, {
+    owner,
+    program: programId,
+    start_local_date: input.startLocalDate,
+    end_local_date: input.endLocalDate,
+    timezone: input.timezone,
+    revision: 1,
+    operation_id: input.operationId,
+    request_hash: fingerprint,
+  });
+  tx.save(row);
+  return { result: publicAnchor(row), replayed: false };
+};
 const create = (event) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   own(event.app, programId, owner);
-  const input = validate(event.requestInfo().body);
-  const fingerprint = $security.sha256(serialize(input));
-  let result,
-    replayed = false;
+  const input = event.requestInfo().body;
+  if (typeof input?.operationId === "string" && input.operationId.startsWith("native-create:"))
+    throw new BadRequestError("This operation ID is reserved for native program creation.");
+  let response;
   event.app.runInTransaction((tx) => {
-    const program = own(tx, programId, owner);
-    if (!["draft", "active"].includes(program.getString("status")))
-      throw new BadRequestError("Archived or completed program cannot establish a new anchor.");
-    const existing = active(tx, programId, owner);
-    if (existing) {
-      if (
-        existing.getString("operation_id") !== input.operationId ||
-        existing.getString("request_hash") !== fingerprint
-      )
-        throw new ApiError(
-          409,
-          "A V2 schedule anchor exists; changes require a versioned structural revision.",
-        );
-      result = publicAnchor(existing);
-      replayed = true;
-      return;
-    }
-    const revisions = find(
-      tx,
-      "paideuo_v2_revisions",
-      "program = {:programId} && owner = {:owner}",
-      { programId, owner },
-    );
-    // A persisted source model is authoritative for the draft timezone.
-    const initial = revisions.find((r) => r.getString("kind") === "structure_edit");
-    if (!initial)
-      throw new BadRequestError("Create a V2 draft before establishing its schedule anchor.");
-    if (revisions.length !== 1) {
-      throw new ApiError(409, "Existing V2 revisions need an audited anchor reconciliation.");
-    }
-    const contributions = find(
-      tx,
-      "paideuo_v2_contributions",
-      "program = {:programId} && owner = {:owner}",
-      { programId, owner },
-    );
-    const compositions = find(
-      tx,
-      "paideuo_v2_compositions",
-      "program = {:programId} && owner = {:owner}",
-      { programId, owner },
-    );
-    if (contributions.some((c) => c.getString("state") !== "draft") || compositions.length) {
-      throw new ApiError(409, "Published or composed V2 work needs audited anchor reconciliation.");
-    }
-    const state = JSON.parse(initial.getString("after_state") || "null");
-    const sourceModel = state?.sourceModel;
-    if (
-      !sourceModel ||
-      sourceModel.programKey !== programId ||
-      sourceModel.timezone !== input.timezone
-    )
-      throw new BadRequestError("Scheduling timezone must match the persisted V2 draft.");
-    const instances = find(
-      tx,
-      "paideuo_v2_cycle_instances",
-      "program = {:programId} && owner = {:owner}",
-      { programId, owner },
-    );
-    const span =
-      Math.floor(
-        (Date.parse(input.endLocalDate + "T00:00:00Z") -
-          Date.parse(input.startLocalDate + "T00:00:00Z")) /
-          86400000,
-      ) + 1;
-    if (instances.some((i) => i.getInt("end_relative_day_exclusive") - 1 > span))
-      throw new BadRequestError("Anchor horizon does not contain all V2 cycle instances.");
-    const collection = tx.findCollectionByNameOrId("paideuo_v2_schedule_anchors");
-    const row = new Record(collection, {
-      owner,
-      program: programId,
-      start_local_date: input.startLocalDate,
-      end_local_date: input.endLocalDate,
-      timezone: input.timezone,
-      revision: 1,
-      operation_id: input.operationId,
-      request_hash: fingerprint,
-    });
-    tx.save(row);
-    result = publicAnchor(row);
+    response = establish(tx, programId, owner, input);
   });
-  return event.json(replayed ? 200 : 201, { ...result, replayed });
+  return event.json(response.replayed ? 200 : 201, { ...response.result, replayed: response.replayed });
 };
-module.exports = { create, read, publicAnchor, active };
+module.exports = { create, read, publicAnchor, active, establish };

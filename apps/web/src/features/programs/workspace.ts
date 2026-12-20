@@ -1,7 +1,11 @@
-import type { Block, ProgramSummary } from "./programs";
+import type { Block, ProgramSummary, ProgramStatus } from "./programs";
+
+// Native runtime discovery is independent of the legacy lifecycle/status field.
+export const displayProgramStatus = (program: ProgramSummary): ProgramStatus =>
+  program.nativeRuntime === true && program.status === "draft" ? "active" : program.status;
 
 export const selectedProgramId = (visible: ProgramSummary[], requested?: string) =>
-  requested ?? (visible.find((p) => p.status === "active") ?? visible[0])?.id;
+  requested ?? (visible.find((p) => displayProgramStatus(p) === "active") ?? visible[0])?.id;
 
 export const blockWeekSpans = (blocks: Block[]) => {
   let next = 1;

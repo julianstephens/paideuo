@@ -6,8 +6,9 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
-import { selectedProgramId } from "./workspace";
+import { displayProgramStatus, selectedProgramId } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
+import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
 import type { ProgramStatus } from "./programs";
@@ -22,7 +23,8 @@ export const ProgramsPage = () => {
 const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const { programId } = useParams();
   const [filter, setFilter] = useState<ProgramStatus | "all">("all");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"native" | "legacy" | null>(null);
+  const [nativeLocked, setNativeLocked] = useState(false);
   const [visited, setVisited] = useState<string[]>([]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -44,12 +46,12 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     mutationFn: programsApi.create,
     onSuccess: async ({ id }) => {
       await queryClient.invalidateQueries({ queryKey: programKeys.list(ownerId) });
-      setCreating(false);
+      setCreating(null);
       setFilter("all");
       void navigate(`/programs/${encodeURIComponent(id)}`);
     },
   });
-  const visible = programs.data?.filter((p) => filter === "all" || p.status === filter) ?? [];
+  const visible = programs.data?.filter((p) => filter === "all" || displayProgramStatus(p) === filter) ?? [];
   const selectedId = selectedProgramId(visible, programId);
   // Keep visited editor panes mounted across selection and filter changes. Local
   // unsaved forms belong to their program, never to the newly selected record.
@@ -70,7 +72,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     <Stack gap="5" minW="0">
       <PageHeader title="Programs" />
       <Text color="fg.muted" mt="-3">
-        Build training cycles, arrange blocks, and prescribe repeatable weekly structure
+        Build native training cycles or manage legacy weekly programs.
       </Text>
       <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
         {(["all", ...statuses] as const).map((status) => (
@@ -89,20 +91,37 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         <Button
           size="sm"
           colorPalette="teal"
-          aria-expanded={creating}
-          disabled={create.isPending}
+          aria-expanded={!!creating}
+          disabled={create.isPending || nativeLocked}
           onClick={() => {
             create.reset();
-            setCreating((open) => !open);
+            setCreating((open) => open ? null : "native");
           }}
         >
           {creating ? "Cancel" : "+ New program"}
         </Button>
+        {!creating && (
+          <Button size="sm" variant="outline" onClick={() => { create.reset(); setCreating("legacy"); }}>
+            New legacy weekly program
+          </Button>
+        )}
       </Flex>
-      {creating && (
+      {creating === "native" && (
+        <Panel gap="4" minW="0">
+          <Heading as="h2" size="lg">Create a training program</Heading>
+          <NativeProgramForm onLockChange={setNativeLocked} onCreated={async (id) => {
+            await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
+            setNativeLocked(false);
+            setCreating(null);
+            setFilter("all");
+            void navigate(`/programs/${encodeURIComponent(id)}`);
+          }} />
+        </Panel>
+      )}
+      {creating === "legacy" && (
         <Panel maxW="xl">
           <Heading as="h2" size="md">
-            New program
+            New legacy weekly program
           </Heading>
           <ProgramForm
             buttonLabel="Create draft"
@@ -124,7 +143,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         </Stack>
       )}
       <Grid
-        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(0, 2fr)" }}
+        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(14rem, 20rem) minmax(0, 1fr)" }}
         gap="4"
         alignItems="start"
       >
@@ -140,12 +159,11 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                 key={program.id}
                 borderWidth="1px"
                 borderRadius="lg"
-                p="5"
-                minH="9rem"
+                p="3"
                 bg={program.id === selectedId ? "teal.subtle" : "bg.panel"}
                 borderColor={program.id === selectedId ? "teal.muted" : "border"}
               >
-                <Stack gap="3">
+                <Stack gap="1">
                   <Flex align="center" gap="2" wrap="wrap">
                     <Heading as="h2" size="md">
                       <Link
@@ -158,21 +176,27 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                         </RouterLink>
                       </Link>
                     </Heading>
-                    <ProgramStatusBadge status={program.status} />
+                    {program.nativeRuntime && displayProgramStatus(program) === "active" ?
+                      <Badge colorPalette="teal">V2 runtime enabled</Badge> :
+                      <ProgramStatusBadge status={displayProgramStatus(program)} />}
                   </Flex>
-                  <Text fontSize="sm" color="fg.muted">
-                    {program.weekCount} {program.weekCount === 1 ? "week" : "weeks"} ·{" "}
-                    {program.blockCount} {program.blockCount === 1 ? "block" : "blocks"}
-                  </Text>
-                  <Text fontSize="xs" color="fg.muted">
-                    {program.scheduled
-                      ? currentWeek && program.status === "active"
+                  {!program.nativeRuntime && (program.blockCount > 0 || program.scheduled) && (
+                    <Text fontSize="sm" color="fg.muted">
+                      {program.weekCount} {program.weekCount === 1 ? "week" : "weeks"} ·{" "}
+                      {program.blockCount} {program.blockCount === 1 ? "block" : "blocks"}
+                    </Text>
+                  )}
+                  {program.nativeRuntime ? (
+                    <Text fontSize="xs" color="fg.muted">Published V2 sessions</Text>
+                  ) : program.scheduled ? (
+                    <Text fontSize="xs" color="fg.muted">
+                      {currentWeek && program.status === "active"
                         ? `Currently scheduled · Week ${currentWeek.position} of block`
-                        : "Scheduled"
-                      : program.status === "draft"
-                        ? "Open to edit training structure"
-                        : "Unscheduled"}
-                  </Text>
+                        : "Scheduled"}
+                    </Text>
+                  ) : program.blockCount > 0 ? (
+                    <Text fontSize="xs" color="fg.muted">Unscheduled weekly program</Text>
+                  ) : null}
                 </Stack>
               </Box>
             );

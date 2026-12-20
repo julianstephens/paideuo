@@ -101,3 +101,28 @@ export function inspectV2PublishedPlan(value: unknown, programId: string): Publi
   return workouts.sort((a,b) => a.plannedLocalDate.localeCompare(b.plannedLocalDate) ||
     a.logicalKey.localeCompare(b.logicalKey));
 }
+
+export type PublishedPlanFilter = "upcoming" | "history" | "all";
+export const PUBLISHED_PAGE_SIZE = 8;
+
+// Presentation only: pagination does not change or omit publication evidence
+// from the validated read model. Dates are compared as displayed civil dates.
+export function publishedPlanPage(
+  workouts: PublishedWorkout[], today: string,
+  requestedFilter: PublishedPlanFilter | undefined, requestedPage: number,
+) {
+  const ordered = [...workouts].sort((a, b) =>
+    a.plannedLocalDate.localeCompare(b.plannedLocalDate) || a.logicalKey.localeCompare(b.logicalKey));
+  const upcoming = ordered.filter(workout => workout.plannedLocalDate >= today);
+  const history = ordered.filter(workout => workout.plannedLocalDate < today);
+  const filter = requestedFilter ?? (upcoming.length ? "upcoming" : "history");
+  const filtered = filter === "upcoming" ? upcoming : filter === "history" ? [...history].reverse() : ordered;
+  const pageCount = Math.ceil(filtered.length / PUBLISHED_PAGE_SIZE);
+  const page = Math.min(Math.max(0, Math.floor(requestedPage)), Math.max(0, pageCount - 1));
+  const start = page * PUBLISHED_PAGE_SIZE;
+  return {
+    filter, page, pageCount, start, total: ordered.length, filteredCount: filtered.length,
+    upcomingCount: upcoming.length, historyCount: history.length,
+    items: filtered.slice(start, start + PUBLISHED_PAGE_SIZE),
+  };
+}
