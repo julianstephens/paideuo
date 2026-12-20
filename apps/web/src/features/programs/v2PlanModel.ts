@@ -22,6 +22,7 @@ export type V2PlanRead = {
   protectedDays: { cycleKey: string; dayIndex: number }[];
   contributions: V2PlanContribution[];
   executable: false;
+  hierarchyEditable: boolean;
 };
 
 const object = (value: unknown): Record<string, unknown> => {
@@ -110,6 +111,9 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
   return {
     programId, revisionCount, stateHash, cycles, tracks, protectedDays,
     contributions, executable: false,
+    hierarchyEditable: data.hierarchyEditable === true && revisionCount === 1 && cycles.length === 1 &&
+      cycles[0]?.kind === "micro" && !cycles[0].parentKey && tracks.length === 0 && contributions.length === 0 &&
+      Array.isArray(model.relativeDays) && model.relativeDays.length === 0,
   };
 };
 
