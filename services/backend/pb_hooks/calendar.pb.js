@@ -328,6 +328,7 @@ routerAdd(
     const { revision } = event.requestInfo().body;
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
       const [completion] = tx.findRecordsByFilter(
         completionCollection,
         "session = {:id}",
@@ -380,6 +381,7 @@ routerAdd(
     if (!dates.parse(scheduledDate)) throw new BadRequestError("Choose a valid calendar date.");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
       const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (statusFor(row, today) !== "planned") {
         throw new BadRequestError("Only planned sessions can be moved.");
@@ -411,6 +413,7 @@ routerAdd(
     const id = event.request.pathValue("id");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
       const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (statusFor(row, today) !== "planned") {
         throw new ApiError(409, "Only planned workouts can be edited.");
@@ -466,6 +469,7 @@ routerAdd(
     event.app.runInTransaction((tx) => {
       const id = event.request.pathValue("id");
       const row = ownSession(tx, id, event.auth.id);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
       const [record] = tx.findRecordsByFilter(completionCollection, "session = {:id}", "", 1, 0, {
         id,
       });

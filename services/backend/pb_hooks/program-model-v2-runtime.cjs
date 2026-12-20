@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
-// Explicit program/owner activation is independent of historical snapshot
-// flags. Until the cutover removes/blocks V1 ownership, V1 schedules win.
+// Persisted cutover is separate from immutable snapshot flags. The temporary
+// environment opt-in remains restricted to V2-only disposable programs.
 const read=(db,table,filter,params)=>db.findRecordsByFilter(table,filter,"id",0,0,params);
 const scope=(programId,owner,env,scheduleCount)=>!!programId&&!!owner&&
   env.program===programId&&env.owner===owner&&scheduleCount===0;
@@ -13,8 +13,11 @@ const enabled=(db,programId,owner)=>{
 const access=(db,programId,owner)=>{
   if(!read(db,"paideuo_programs","id = {:programId} && owner = {:owner}",{programId,owner}).length)
     throw new NotFoundError("Program not found.");
-  if(!enabled(db,programId,owner))return {programId,enabled:false,completedExecutionIds:[]};
+  const cutover=require(__hooks+"/program-model-v2-cutover.cjs");
+  const authority=cutover.marker(db,programId);
+  if(!authority&&!enabled(db,programId,owner))return {programId,enabled:false,completedExecutionIds:[]};
   const plan=require(__hooks+"/program-model-v2-published-consumer.cjs").inventory(db,programId,owner);
+  if(authority)cutover.verify(db,programId,owner,authority,plan);
   const completed=read(db,"paideuo_v2_execution_results",
     "program = {:programId} && owner = {:owner}",{programId,owner});
   const ids=completed.map(row=>row.getString("execution"));
@@ -94,3 +97,4 @@ const validateRuntimeEvidence=(attempt,snapshot)=>{
   });
 };
 module.exports={scope,access,get,validateRuntimeEvidence};
+

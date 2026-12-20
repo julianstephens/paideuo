@@ -32,6 +32,6 @@ jobs:
       - name: V2 unit and mock API tests
         run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs
       - name: Candidate diagnostics and evidence tests
-        run: node --test scripts/pmv2-evidence-parity.test.mjs
+        run: node --test scripts/pmv2-evidence-parity.test.mjs scripts/pmv2-production-cutover.test.mjs
       - name: Real PocketBase V2 persistence and migration rollback
         run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs

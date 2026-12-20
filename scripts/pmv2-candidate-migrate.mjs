@@ -252,6 +252,7 @@ export const restoredV2Migrations=Object.freeze([
   "1760000071_v2_legacy_occurrence_evidence.js",
   "1760000072_v2_legacy_execution_identities.js",
   "1760000073_v2_legacy_history.js",
+  "1760000074_v2_cutover_authority.js",
 ]);
 export const schemaMigrationPlan=(path,available)=>{
   const db=new DatabaseSync(path,{readOnly:true});
@@ -392,3 +393,4 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     process.stdout.write(JSON.stringify(report,null,2)+"\n");
   }catch(error){process.stderr.write(String(error.message)+"\n");process.exitCode=1;}
 }
+

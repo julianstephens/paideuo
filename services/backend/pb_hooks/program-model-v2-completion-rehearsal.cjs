@@ -14,6 +14,8 @@ const requireScope=(event,db,programId,owner)=>{
     throw new ApiError(403,"Completion rehearsal is disabled.");
   if(!read(db,"paideuo_programs","id = {:programId} && owner = {:owner}",{programId,owner}).length)
     throw new NotFoundError("Program not found.");
+  if(require(__hooks+"/program-model-v2-cutover.cjs").marker(db,programId))
+    throw new ApiError(403,"Completion rehearsal is disabled for cutover programs.");
   const schedules=read(db,"paideuo_program_schedules","program = {:programId}",{programId});
   // Exact reviewed publication, legacy history and zero real execution results.
   require(__hooks+"/program-model-v2-migration-observation.cjs")
@@ -44,3 +46,4 @@ const plan=event=>{
   return event.json(200,data);
 };
 module.exports={table,allowedScope,requireScope,fixtureValid,plan};
+
