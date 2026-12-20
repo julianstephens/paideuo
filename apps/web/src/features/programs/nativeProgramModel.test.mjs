@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateNativeProgram, nativeProgramRequest, inspectNativeCreation, inspectAnchor } from "./nativeProgramModel.ts";
+import { validateNativeProgramDetails, validateNativeProgram, nativeProgramRequest, inspectNativeCreation, inspectAnchor } from "./nativeProgramModel.ts";
 const fields = {
   name: " Winter Capacity ", objective: "Build capacity", startLocalDate: "2027-01-01",
   timezone: "America/New_York", microcycleDays: "9", repeatCount: "2",
@@ -31,4 +31,13 @@ test("creation only accepts its returned draft and exact committed anchor", () =
   assert.equal(inspectNativeCreation(response, request).id, "p");
   assert.throws(() => inspectNativeCreation({ ...response, anchor: { ...anchor, endLocalDate: "2027-01-19" } }, request));
   assert.throws(() => inspectAnchor(anchor, "foreign"));
+});
+
+
+test("details validation is independent of initial structure and full creation still requires a valid horizon", () => {
+  const incomplete = { ...fields, microcycleDays: "", repeatCount: "" };
+  assert.deepEqual(validateNativeProgramDetails(incomplete).errors, {});
+  assert.equal(validateNativeProgram(incomplete).input, undefined);
+  const invalid = { ...incomplete, name: "", timezone: "invalid", startLocalDate: "2027-02-29" };
+  assert.deepEqual(Object.keys(validateNativeProgramDetails(invalid).errors).sort(), ["name", "startLocalDate", "timezone"]);
 });
