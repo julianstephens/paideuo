@@ -2478,7 +2478,7 @@ test(
       assert.equal(finalRestState.status,200,JSON.stringify(finalRestState.data));
       assert.deepEqual(finalMcpState,finalRestState.data);
       assert.equal(finalMcpState.revisionCount,5);
-      assert.equal(finalMcpState.workoutsEditable,false);
+      assert.equal(finalMcpState.workoutsEditable,true);
       assert.equal(finalMcpState.tracksEditable,true);
       assert.equal(finalMcpState.model.tracks.length,2);
       assert.deepEqual(finalMcpState.model.contributions,[]);
@@ -2486,6 +2486,25 @@ test(
       const bound=finalMcpState.model.relativeDays.find(d=>d.dayIndex===2).prescriptions;
       assert.deepEqual(bound.map(w=>w.binding.trackKey),trackInput.tracks.map(t=>t.key));
       assert.equal(finalMcpState.executionEnabled,false);
+      assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
+
+      // A saved track need not contain a session. Edit bound intentions and
+      // assignments in one transaction, without creating runtime authority.
+      const emptyTrack={key:"track-00000000-0000-4000-8000-000000000003",name:"Mobility",workoutKeys:[]};
+      const expanded={...trackInput,tracks:[...trackInput.tracks,emptyTrack]};
+      const emptyPreview=await mcpPreview("tracks","/tracks",expanded);
+      await mcpConfirm("tracks","/tracks",expanded,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feaea",emptyPreview.previewHash);
+      const revised={...expanded,dayEdit:{dayIndex:2,workouts:workoutInput.workouts.map((w,i)=>i===0?{...w,title:"Revised climbing"}:w)}};
+      const revisedPreview=await mcpPreview("tracks","/tracks",revised);
+      await mcpConfirm("tracks","/tracks",revised,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feaeb",revisedPreview.previewHash);
+      const revisedState=await author("export_v2_program_revision_state",{programId:native.id},mcpReader);
+      assert.equal(revisedState.revisionCount,7);
+      assert.deepEqual(revisedState.model.tracks.find(t=>t.key===emptyTrack.key).recurrence.dayIndices,[]);
+      assert.equal(revisedState.model.tracks.find(t=>t.key===trackInput.tracks[0].key).prescriptionRules[0].snapshot.title,"Revised climbing");
+      assert.equal(revisedState.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[0].key,workoutInput.workouts[0].key);
+      assert.equal(revisedState.executionEnabled,false);
+      assert.deepEqual(revisedState.model.contributions,[]);
+      await mcpConfirm("tracks","/tracks",trackInput,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",trackPreview.previewHash);
       assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
 
       // Roll back through the first V2 migration on this disposable DB, including
