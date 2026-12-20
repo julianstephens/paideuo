@@ -1,8 +1,17 @@
 import type { ProgramSchedule } from "../calendar/scheduling";
 import type { PrescriptionComponent } from "../prescriptions/components";
 import type { SessionType } from "../templates/templates";
-import { apiRequest } from "../../lib/api/request";
-export { errorMessage } from "../../lib/api/request";
+import { apiRequest, errorMessage as apiErrorMessage } from "../../lib/api/request";
+
+// Model versions are implementation details, not workflow vocabulary.
+export const errorMessage = (error: unknown, fallback: string) => {
+  const raw = apiErrorMessage(error, fallback);
+  const message = (typeof raw === "string" ? raw : fallback)
+    .replace(/\b(?:native\s+)?V2\s+/gi, "")
+    .replace(/\bV1\s+/gi, "weekly-format ")
+    .trim();
+  return message ? message[0].toUpperCase() + message.slice(1) : fallback;
+};
 
 export const statuses = ["draft", "active", "completed", "archived"] as const;
 export type ProgramStatus = (typeof statuses)[number];
