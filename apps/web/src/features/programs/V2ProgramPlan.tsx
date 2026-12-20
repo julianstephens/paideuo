@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
 import { getV2PlanState } from "./v2Plan";
+import { CycleStructureEditor } from "./CycleStructureEditor";
 
 export const V2ProgramPlan = ({ programId, ownerId }: {
   programId: string;
@@ -22,7 +23,7 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
     <Panel gap="4" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
         <Heading as="h3" size="lg">V2 training plan</Heading>
-        <Badge colorPalette="gray">Draft · read only</Badge>
+        <Badge colorPalette="gray">Draft</Badge>
       </Flex>
       {plan.isPending && <Notice role="status">Loading V2 plan…</Notice>}
       {plan.isError && (
@@ -41,7 +42,7 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
           <Stack gap="2">
             <Heading as="h4" size="sm">Cycles</Heading>
             {plan.data.cycles.length === 0 && <Text>No V2 cycles.</Text>}
-            {plan.data.cycles.map((cycle) => (
+            {[...plan.data.cycles].sort((a,b)=>["macro","meso","micro"].indexOf(a.kind)-["macro","meso","micro"].indexOf(b.kind)||(a.position??0)-(b.position??0)||a.key.localeCompare(b.key)).map((cycle) => (
               <Flex key={cycle.key} align="center" justify="space-between" gap="3"
                 p="3" bg="bg.subtle" borderRadius="md">
                 <Stack gap="0">
@@ -54,6 +55,10 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
               </Flex>
             ))}
           </Stack>
+          {plan.data.hierarchyEditable && (
+            <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key}
+              onConfirmed={()=>plan.refetch()} />
+          )}
           {plan.data.protectedDays.length > 0 && (
             <Box>
               <Heading as="h4" size="sm" mb="2">Protected rest days</Heading>

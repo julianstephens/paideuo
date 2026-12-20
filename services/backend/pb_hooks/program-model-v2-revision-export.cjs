@@ -16,6 +16,16 @@ const identity=(row,tracks)=>{
 };
 const audit=(source,programId)=>{
   const revisions=source.revisions;
+  if(Array.isArray(revisions)&&revisions.length===2&&revisions.every(r=>r.kind==="structure_edit")){
+    const evidence=require("./program-model-v2-cycle-structure.cjs").auditStructure(source,programId);
+    let model;
+    try{model=hydrateV2Graph(source,programId);validateModelGraph(model);}
+    catch{throw new ApiError(409,"Stored V2 model needs reconciliation.");}
+    const receipts=[evidence];
+    return {schemaVersion:2,kind:"v2_program_revision_state",programId,importable:false,
+      model,receipts,revisionCount:2,stateHash:hash({programId,model,receipts}),
+      executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
+  }
   if(!Array.isArray(revisions)||revisions.length===0||
     revisions[0].kind!=="structure_edit"||
     revisions.some((r,i)=>i>0&&r.kind!=="reschedule"))
@@ -81,6 +91,8 @@ const audit=(source,programId)=>{
     schemaVersion:2,kind:"v2_program_revision_state",
     programId,importable:false,
     model,receipts:receiptEvidence,
+    ...(revisions[0]?.after_state?.nativeCreationHash&&
+      require("./program-model-v2-cycle-structure.cjs").eligible(source)?{hierarchyEditable:true}:{}),
     revisionCount:revisions.length,
     // Bind both receipts and current graph to a single tamper-evident read.
     stateHash:hash({programId,model,receipts:receiptEvidence}),
