@@ -1425,11 +1425,19 @@ const handlePrograms = (event) => {
       const byScheduleProgram = new Map(
         schedules.map((schedule) => [schedule.getString("program"), schedule]),
       );
+      // Native date-range discovery is not a V1 schedule. Expose readiness
+      // separately so legacy block/review consumers do not infer one.
+      let nativeIds;
+      app.runInTransaction(tx=>{
+        const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
+        nativeIds=new Set(native.read(tx,{owner}).map(session=>session.programId));
+      });
       return event.json(
         200,
-        programs.map((program) =>
-          programData(program, byProgram.get(program.id) || [], byScheduleProgram.get(program.id)),
-        ),
+        programs.map((program) => ({
+          ...programData(program, byProgram.get(program.id) || [], byScheduleProgram.get(program.id)),
+          ...(nativeIds.has(program.id)?{nativeRuntime:true}:{}),
+        })),
       );
     }
     const program = ownProgram(app, id);

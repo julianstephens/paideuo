@@ -5,16 +5,16 @@ const {createHash}=require("node:crypto");
 const {serialize}=require("./program-model-v2-domain.cjs");
 const {inspect}=require("./program-model-v2-native-authority.cjs");
 
-const setup=()=>{
+const setup=(timerReady=false)=>{
   const digest=value=>createHash("sha256").update(value).digest("hex");
   const hash=value=>digest(serialize(value));
   const record=(id,fields)=>({id,fields,getString:key=>typeof fields[key]==="object"?
     JSON.stringify(fields[key]):fields[key]??"",getInt:key=>fields[key]??0});
   const member=(key,order)=>({contributionIdentity:key,componentKey:"v2-member:"+key,
     trackKey:"track-"+order,sourceRuleKey:key,recurrenceOrdinal:1,prescriptionVersion:1,
-    prescriptionSnapshot:{title:key,sessionType:"strength",description:"",notes:"",plannedDurationMin:20,
-      components:[{key:"shared",name:"Pull up",classification:"strength",targets:{sets:1,reps:"5"},
-        routine:{id:"routine"}}]},order,required:true});
+    prescriptionSnapshot:{title:key,sessionType:"strength",description:"",notes:"",plannedDurationMin:20,plannedIntensity:null,
+      components:[{key:"shared",name:"Pull up",instructions:"",durationMin:null,classification:"strength",targets:{sets:1,reps:"5"},
+        ...(!timerReady?{routine:{id:"routine",name:"Routine",round:1}}:{})}]},order,required:true});
   const snapshot=(n)=>({schemaVersion:2,kind:"v2_published_execution",state:"published",
     programId:"program1",executionId:"execution"+n,stagingId:"stage"+n,
     logicalKey:"host:"+n,hostIdentity:"host-"+n,plannedLocalDate:"2027-01-0"+n,
@@ -47,8 +47,12 @@ const setup=()=>{
   };
   const db={findRecordsByFilter:(table,filter,sort,limit,offset,params)=>{
     assert.ok(tables[table],"Unavailable table: "+table);
-    return tables[table].filter(row=>(table==="paideuo_programs"?row.id:row.getString("program"))===params.programId&&
-      (!filter.includes("owner =")||row.getString("owner")===params.owner));
+    return tables[table].filter(row=>{
+      const id=table==="paideuo_programs"?row.id:row.getString("program");
+      return (!params.programId||id===params.programId)&&
+        (!filter.includes("owner =")||row.getString("owner")===params.owner||
+          filter.includes("program.owner")&&tables.paideuo_programs.some(p=>p.id===id&&p.getString("owner")===params.owner));
+    });
   }};
   global.$security={sha256:digest};
   global.ApiError=class extends Error{constructor(status,message){super(message);this.status=status;}};
@@ -114,8 +118,8 @@ test("missing, altered, duplicate or mismatched publication evidence cannot auth
 
 const {preview,confirm,statements}=require("./program-model-v2-native-activation.cjs");
 const {access}=require("./program-model-v2-runtime.cjs");
-const activationSetup=()=>{
-  const f=setup();
+const activationSetup=(timerReady=false)=>{
+  const f=setup(timerReady);
   const table="paideuo_v2_native_authority",receipts="paideuo_v2_activation_receipts";
   f.tables[table]=[];f.tables[receipts]=[];
   const triggerSql=new Map(statements().map(sql=>[sql.split(" ")[2],sql]));
@@ -198,8 +202,8 @@ test("native selection rejects incomplete persisted state and disposable runtime
 const nativeRead=require("./program-model-v2-native-read.cjs");
 const {project}=require("./program-model-v2-native-projection.cjs");
 const {acknowledgement}=require("./program-model-v2-result-integrity.cjs");
-const completedFixture=()=>{
-  const f=activationSetup(),input=f.input();
+const completedFixture=(timerReady=false)=>{
+  const f=activationSetup(timerReady),input=f.input();
   assert.equal(confirm(f.event(input)).status,201);
   const plan=nativeRead.read(f.db,"program1","owner1").plan;
   const published=plan.items[0],snapshotHash=plan.seals.find(s=>s.executionId===published.executionId).snapshotHash;
@@ -209,11 +213,11 @@ const completedFixture=()=>{
     const result={kind:"v2_workout_member_result",components:[{componentKey:"shared",status:"completed",
       actual:{componentKey:"shared",sets:1,reps:String(5-i),strengthSets:[{setNumber:1,reps:String(5-i),load:{value:15+5*i,unit:"lb"}}]}}],
       completion:{completedDate:"2027-01-01",notes:"one composed workout",sessionRpe:8,
-        aerobicMeasurements:[{componentKey:"shared",protocol:{},samples:[{value:i}]}],
-        unavailableMeasurements:[{measurement:{scope:"session",key:"session-rpe"},reason:"unavailable"},
-          {measurement:{scope:"component",componentKey:"shared",key:"load"},reason:"unavailable"}],
+        aerobicMeasurements:timerReady?[]:[{componentKey:"shared",protocol:{},samples:[{value:i}]}],
+        unavailableMeasurements:[{measurement:{scope:"session",field:"rpe"},reason:"unavailable"},
+          {measurement:{scope:"component",componentKey:"shared",field:"load"},reason:"unavailable"}],
         timing:{startedAt:start,stoppedAt:stop,activeDurationMs:120000,sections:[
-          {startedAt:start+i*60000,stoppedAt:start+(i+1)*60000,activeDurationMs:60000,target:{kind:"component",key:"shared"}}]}}};
+          {startedAt:start+i*60000,stoppedAt:start+(i+1)*60000,activeDurationMs:60000,label:"Pull up",target:{kind:"component",key:"shared"}}]}}};
     return {componentKey:member.componentKey,contributionIdentity:member.contributionIdentity,result,resultHash:digest(result)};
   });
   // Result array order is independent of publication member order.
@@ -282,4 +286,40 @@ test("projection refuses incomplete timer prescriptions and globally overlapping
   const overlap=structuredClone(f.attempt);
   overlap.componentResults[0].result.completion.timing.sections[0].startedAt-=30000;
   assert.throws(()=>project(f.published,overlap),/reconciliation/);
+});
+
+const nativeCalendar=require("./program-model-v2-native-calendar.cjs");
+test("ordinary native runtime and dated consumers agree without disposable opt-in",()=>{
+  const f=completedFixture(true);
+  const selection=nativeRead.read(f.db,"program1","owner1");
+  const sessions=nativeRead.ready(selection,"Native program");
+  assert.ok(sessions,"fully formed timer-compatible plan must become executable");
+  global.__hooks=__dirname;
+  try{
+    assert.deepEqual(access(f.db,"program1","owner1"),{
+      programId:"program1",enabled:true,completedExecutionIds:["execution1"],native:true});
+  }finally{delete global.__hooks;}
+  assert.equal(nativeCalendar.read(f.db,{owner:"owner1",start:"2027-01-01",end:"2027-01-01"}).length,1);
+  const next=nativeCalendar.read(f.db,{owner:"owner1",programId:"program1",start:"2027-01-02",end:"2027-01-02"});
+  assert.deepEqual(next.map(s=>[s.id,s.status]),[["v2-runtime:execution2","planned"]]);
+  assert.deepEqual(nativeCalendar.read(f.db,{owner:"owner2"}),[]);
+  assert.deepEqual(nativeCalendar.attention(next,()=>"2027-01-03").map(s=>s.id),["v2-runtime:execution2"]);
+  nativeRead.assertResult(f.published,f.attempt);
+  const invalid=structuredClone(f.attempt);
+  delete invalid.componentResults[0].result.completion.timing.sections[0].label;
+  assert.throws(()=>nativeRead.assertResult(f.published,invalid),/reconciliation/);
+});
+test("incompatible timer publications remain selected but cannot enter ordinary consumers",()=>{
+  const f=activationSetup(),input=f.input();
+  assert.equal(confirm(f.event(input)).status,201);
+  const selection=nativeRead.read(f.db,"program1","owner1");
+  assert.equal(nativeRead.ready(selection,"Native program"),null,"routine timing is unsupported");
+  assert.deepEqual(nativeCalendar.read(f.db,{owner:"owner1"}),[]);
+  const p=structuredClone(selection);
+  for(const item of p.plan.items)for(const m of item.members)delete m.prescriptionSnapshot.components[0].routine;
+  p.plan.items[0].members[0].prescriptionSnapshot.optional=true;
+  assert.equal(nativeRead.ready(p,"Native program"),null,"first member optional disagrees with aggregate");
+  p.plan.items[0].members[0].prescriptionSnapshot.optional=false;
+  delete p.plan.items[1].members[0].prescriptionSnapshot.description;
+  assert.equal(nativeRead.ready(p,"Native program"),null,"generated prescription contract must hold");
 });

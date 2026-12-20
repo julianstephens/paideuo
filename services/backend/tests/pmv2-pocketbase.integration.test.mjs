@@ -2120,14 +2120,68 @@ test(
       assert.equal(selectionReplay.data.replayed,true);
       assert.equal(selectionReplay.data.activationReceiptId,selected.data.activationReceiptId);
       assert.equal((await http("POST",activationUrl+"/confirm",{...selection,operationId:"different"},ownerToken)).status,409);
-      assert.equal((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
+        {programId:stagingId,enabled:true,completedExecutionIds:[]});
+      const nativeCalendarPath="/api/paideuo/calendar?start=2027-01-06&end=2027-01-06&summary=true";
+      const nativeSessionId="v2-runtime:"+submission.executionId;
+      const nativeCalendarBefore=await http("GET",nativeCalendarPath,undefined,ownerToken);
+      assert.equal(nativeCalendarBefore.status,200,JSON.stringify(nativeCalendarBefore.data));
+      const nativePlanned=nativeCalendarBefore.data.sessions.filter(s=>s.id===nativeSessionId);
+      assert.equal(nativePlanned.length,1);
+      assert.equal(nativePlanned[0].status,"planned");
+      assert.equal(nativePlanned[0].revision,"v2-runtime:"+stagingId+":"+submission.snapshotHash);
+      assert.equal(nativePlanned[0].prescription.components[0].key,"v2-component:0");
+      const otherCalendar=await http("GET",nativeCalendarPath,undefined,otherToken);
+      assert.equal(otherCalendar.status,200);
+      assert.ok(!otherCalendar.data.sessions.some(s=>s.id===nativeSessionId));
+      const discovery=await http("GET","/api/paideuo/programs",undefined,ownerToken);
+      assert.equal(discovery.status,200,JSON.stringify(discovery.data));
+      assert.equal(discovery.data.find(p=>p.id===stagingId).nativeRuntime,true);
+      assert.equal(discovery.data.find(p=>p.id===stagingId).scheduled,false);
       assert.equal((await http("POST",completionUrl,submission,ownerToken)).status,409);
+      const nativeStop=Date.parse(submission.finishedAt),nativeStart=nativeStop-submission.elapsedMs;
+      const nativeResult={kind:"v2_workout_member_result",components:[{componentKey:"strength-a",status:"completed",
+        actual:{componentKey:"strength-a",sets:1,strengthSets:[{setNumber:1,load:{value:15,unit:"lb"},reps:"5",rpe:7,
+          recordedAt:nativeStart+1000}]}}],
+        completion:{completedDate:"2027-01-06",notes:"Native selection workout",sessionRpe:8,aerobicMeasurements:[],
+          timing:{startedAt:nativeStart,stoppedAt:nativeStop,activeDurationMs:submission.elapsedMs,sections:[
+            {label:"Pull up",startedAt:nativeStart,stoppedAt:nativeStop,activeDurationMs:submission.elapsedMs,
+              target:{kind:"component",key:"strength-a"}}]}}};
+      const nativeHash=value=>createHash("sha256").update(domain.serialize(value)).digest("hex");
+      const nativeAttempt={...submission,operationId:"complete:"+submission.attemptId,componentResults:[
+        {...submission.componentResults[0],result:nativeResult,resultHash:nativeHash(nativeResult)}]};
+      const unreviewable=structuredClone(nativeAttempt);
+      delete unreviewable.componentResults[0].result.completion.timing.sections[0].label;
+      unreviewable.componentResults[0].resultHash=nativeHash(unreviewable.componentResults[0].result);
+      assert.equal((await http("POST",completionUrl,unreviewable,ownerToken)).status,409);
+      const nativeAccepted=await http("POST",completionUrl,nativeAttempt,ownerToken);
+      assert.equal(nativeAccepted.status,201,JSON.stringify(nativeAccepted.data));
+      const nativeReplay=await http("POST",completionUrl,nativeAttempt,ownerToken);
+      assert.equal(nativeReplay.status,200,JSON.stringify(nativeReplay.data));
+      assert.equal(nativeReplay.data.receiptId,nativeAccepted.data.receiptId);
+      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data.completedExecutionIds,
+        [submission.executionId]);
+      const nativeReview=await http("GET",nativeCalendarPath,undefined,ownerToken);
+      assert.equal(nativeReview.status,200,JSON.stringify(nativeReview.data));
+      const reviews=nativeReview.data.sessions.filter(s=>s.id===nativeSessionId);
+      assert.equal(reviews.length,1);
+      assert.equal(reviews[0].status,"completed");
+      assert.equal(reviews[0].completion.actualDurationMin,5);
+      assert.equal(reviews[0].componentResults[0].componentKey,"v2-component:0");
+      assert.equal(reviews[0].componentResults[0].strengthSets[0].reps,"5");
+      const nativeMetrics=await http("GET","/api/paideuo/v1/metrics?view=custom&start=2027-01-06&end=2027-01-06&analysis=true&program="+stagingId,
+        undefined,ownerToken);
+      assert.equal(nativeMetrics.status,200,JSON.stringify(nativeMetrics.data));
+      assert.equal(nativeMetrics.data.total.measuredRpe,1);
+      assert.equal(nativeMetrics.data.total.averageRpe,8);
       const privateRead=await http("GET","/api/collections/paideuo_v2_native_authority/records",undefined,ownerToken);
       assert.ok([403,404].includes(privateRead.status));
       const selectedDb=new DatabaseSync(join(activationDir,"data.db"));
       try{
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,1);
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,1);
+        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_program_schedules WHERE program=?").get(stagingId).n,0);
+        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results WHERE program=?").get(stagingId).n,1);
         assert.throws(()=>selectedDb.prepare("UPDATE paideuo_programs SET name='changed' WHERE id=?").run(stagingId),/V1 workout writes/);
       }finally{selectedDb.close();}
       // Selected runtime must not report ordinary disabled state for corrupt
@@ -2143,7 +2197,7 @@ test(
         }finally{selectedFenceDb.exec(fence.sql);}
         const restoredRuntime=await http("GET",stageEndpoint+"/runtime",undefined,ownerToken);
         assert.equal(restoredRuntime.status,200);
-        assert.equal(restoredRuntime.data.enabled,false);
+        assert.equal(restoredRuntime.data.enabled,true);
       }finally{selectedFenceDb.close();}
       await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
       serverOutput="";

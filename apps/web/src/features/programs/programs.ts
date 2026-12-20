@@ -15,6 +15,7 @@ export type ProgramSummary = ProgramFields & {
   blockCount: number;
   weekCount: number;
   scheduled: boolean;
+  nativeRuntime?: boolean;
 };
 export type BlockFields = { name: string; objective: string; durationWeeks: number };
 export type Block = BlockFields & { id: string; position: number };

@@ -204,6 +204,13 @@ routerAdd(
            (session.prescription.components ?? []).some(c => !c.optional &&
              (c.targets?.requiredMeasurements?.length || c.samplingProtocol?.requiredCueMeasurements?.length)));
       });
+      // No program parameter means standalone workouts, not every program.
+      if(program){
+        const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
+        const projected=native.read(tx,{owner:params.owner,programId:program});
+        result.push(...native.attention(projected,timezone=>calendarTodayIn(timezone,now)).map(native.enrich));
+        result.sort((a,b)=>a.scheduledDate.localeCompare(b.scheduledDate));
+      }
     });
     return event.json(200, result);
   },
@@ -301,6 +308,15 @@ routerAdd(
           prescription: JSON.parse(row.getString("prescription_snapshot")),
         });
       });
+      const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
+      for(const session of native.read(tx,{owner:params.owner,start,end})){
+        if(!todayByTimezone.has(session.timezone))
+          todayByTimezone.set(session.timezone,calendarTodayIn(session.timezone,now));
+        sessions.push(native.enrich(session));
+      }
+      if(new Set(sessions.map(session=>session.id)).size!==sessions.length)
+        throw new ApiError(409,"Calendar execution identities require reconciliation.");
+      sessions.sort((a,b)=>a.scheduledDate.localeCompare(b.scheduledDate));
       result = includeSummary
         ? {
             sessions,
