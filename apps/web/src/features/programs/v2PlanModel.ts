@@ -20,6 +20,8 @@ export type V2PlanRead = {
   cycles: V2PlanCycle[];
   tracks: string[];
   protectedDays: { cycleKey: string; dayIndex: number }[];
+  relativeDays: { cycleKey: string; dayIndex: number; kind: "training" | "mixed" | "rest"; protectedRest: boolean }[];
+  relativeDaysEditable: boolean;
   contributions: V2PlanContribution[];
   executable: false;
   hierarchyEditable: boolean;
@@ -86,15 +88,20 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
   if (cycles.length !== cycleKeys.size) throw new Error("Duplicate V2 cycle.");
   const tracks = items(model.tracks).map((t) => string(t.key));
   if (tracks.length !== new Set(tracks).size) throw new Error("Duplicate V2 track.");
-  const protectedDays = items(model.relativeDays).filter((d) => d.protectedRest === true).map((d) => {
-    const cycleKey = string(d.cycleKey);
-    const dayIndex = integer(d.dayIndex);
-    const cycle = cycles.find((c) => c.key === cycleKey);
-    if (!cycle || dayIndex < 1 || dayIndex > cycle.durationDays || d.kind !== "rest") {
-      throw new Error("Protected rest day references an invalid cycle.");
+  const rawDays = items(model.relativeDays);
+  const relativeDays: V2PlanRead['relativeDays'] = rawDays.map((d) => {
+    const cycleKey = string(d.cycleKey), dayIndex = integer(d.dayIndex), kind = d.kind;
+    const cycle = cycles.find(c => c.key === cycleKey);
+    if (!cycle || dayIndex < 1 || dayIndex > cycle.durationDays ||
+        !(kind === "training" || kind === "rest" || kind === "mixed") ||
+        (d.protectedRest === true && kind !== "rest")) {
+      throw new Error(d.protectedRest === true ? "Protected rest day references an invalid cycle." : "Relative day references an invalid cycle.");
     }
-    return { cycleKey, dayIndex };
+    return { cycleKey, dayIndex, kind, protectedRest: d.protectedRest === true };
   });
+  if(new Set(relativeDays.map(d=>d.cycleKey+":"+d.dayIndex)).size!==relativeDays.length)
+    throw new Error("Duplicate relative day.");
+  const protectedDays = relativeDays.filter(d=>d.protectedRest).map(({cycleKey,dayIndex})=>({cycleKey,dayIndex}));
   const contributions = items(model.contributions).map((c) => {
     const trackKey = string(c.trackKey);
     if (!tracks.includes(trackKey)) throw new Error("Contribution references an unknown track.");
@@ -109,7 +116,11 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
     throw new Error("Duplicate V2 contribution.");
   }
   return {
-    programId, revisionCount, stateHash, cycles, tracks, protectedDays,
+    programId, revisionCount, stateHash, cycles, tracks, protectedDays, relativeDays,
+    relativeDaysEditable: data.relativeDaysEditable === true && cycles.filter(c=>c.kind==="micro").length===1 &&
+      tracks.length===0 && contributions.length===0 && rawDays.every(d=>
+        cycles.find(c=>c.kind==="micro")?.key===d.cycleKey && d.recoveryAssignment==null &&
+        (d.prescriptions==null || (Array.isArray(d.prescriptions)&&d.prescriptions.length===0))),
     contributions, executable: false,
     hierarchyEditable: data.hierarchyEditable === true && revisionCount === 1 && cycles.length === 1 &&
       cycles[0]?.kind === "micro" && !cycles[0].parentKey && tracks.length === 0 && contributions.length === 0 &&
