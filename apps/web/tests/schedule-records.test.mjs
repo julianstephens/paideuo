@@ -76,7 +76,7 @@ after(async () => {
   await server?.close();
 });
 
-const openSchedule = async (t, path, { width = 1440, timerDrafts = {} } = {}) => {
+const openSchedule = async (t, path, { width = 1440, timerDrafts = {}, healthStatus } = {}) => {
   const page = await browser.newPage({
     viewport: { width, height: 900 },
     timezoneId: "UTC",
@@ -105,6 +105,8 @@ const openSchedule = async (t, path, { width = 1440, timerDrafts = {} } = {}) =>
       const { pathname } = new URL(route.request().url());
       const method = route.request().method();
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (healthStatus && pathname === "/api/paideuo/v1/google-health" && method === "GET")
+        return route.fulfill({ json: healthStatus });
       if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
       if (method !== "GET") {
         const body = route.request().postDataJSON();
@@ -142,6 +144,7 @@ const openSchedule = async (t, path, { width = 1440, timerDrafts = {} } = {}) =>
             trainingWeeks: [],
           },
         });
+      if (healthStatus) return route.fulfill({ status: 404, json: {} });
       return route.fulfill({ json: pathname.endsWith("/check-ins") ? [] : {} });
     },
   );
@@ -274,4 +277,57 @@ test("a planned legacy link can recover an open browser timing draft and save it
     await page.evaluate((key) => localStorage.getItem(key), legacyKey(planned.id)),
     null,
   );
+});
+
+const recoveryStatus = {
+  timezone: "America/New_York",
+  categories: Object.fromEntries(
+    ["sleep", "restingHeartRate", "hrv", "weightImport", "weightExport"].map((category) => [
+      category,
+      { enabled: true, granted: true, available: true, state: "success", lastSuccess: null },
+    ]),
+  ),
+};
+const connectedHealth = {
+  connected: true,
+  autoSync: { enabled: true, delayMinutes: 5 },
+  recovery: recoveryStatus,
+};
+
+test("connected Google Health keeps daily recovery preferences visible when server sync is unavailable", async (t) => {
+  const { page, writes } = await openSchedule(t, "/settings", {
+    healthStatus: { ...connectedHealth, available: false },
+  });
+  await page.getByText("Connected (sync unavailable)", { exact: true }).waitFor();
+  await page.getByText(/Restore the server configuration before syncing or reconnecting/).waitFor();
+  await page.getByRole("heading", { name: "Recovery and weight" }).waitFor();
+  assert.equal(await page.getByLabel("Sync timezone").inputValue(), "America/New_York");
+  assert.equal(await page.getByLabel("Sync timezone").isDisabled(), true);
+  for (const name of ["sleep", "resting heart rate", "heart rate variability", "import weight", "export weight"]) {
+    assert.equal(await page.getByRole("button", { name: "Turn off " + name, exact: true }).isDisabled(), true);
+  }
+  assert.equal(await page.getByRole("button", { name: "Sync now", exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Save auto-sync settings" }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Reconnect Google Health" }).count(), 0);
+  assert.deepEqual(writes, []);
+});
+
+test("configured Google Health shows actionable recovery settings", async (t) => {
+  const { page, writes } = await openSchedule(t, "/settings", {
+    healthStatus: { ...connectedHealth, available: true },
+  });
+  await page.getByRole("heading", { name: "Recovery and weight" }).waitFor();
+  assert.equal(await page.getByLabel("Sync timezone").isEnabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Turn off sleep" }).isEnabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Sync now", exact: true }).isEnabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Reconnect Google Health" }).isEnabled(), true);
+  assert.deepEqual(writes, []);
+});
+
+test("connected Google Health explains missing recovery payload instead of silently hiding settings", async (t) => {
+  const { page } = await openSchedule(t, "/settings", {
+    healthStatus: { connected: true, available: true, autoSync: connectedHealth.autoSync },
+  });
+  await page.getByText(/Recovery and weight settings were not returned by the server/).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Recovery and weight" }).count(), 0);
 });
