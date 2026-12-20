@@ -293,3 +293,36 @@ test("workout authoring rejects rest, unclassified days, unsafe binding, duplica
   f.table("paideuo_v2_relative_days").find(r=>r.getInt("day_index")===2).set("prescriptions",[workout(3,"Forged")]);
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
 });
+
+test("MCP native authoring uses identical handlers, receipts and cross-channel replay",()=>{
+  const adapter=require("./mcp-v2-program.cjs");
+  const f=setup(),principal={ownerId:"owner1"};
+  const mcp=(name,args,owner=principal)=>adapter.run({app:f.app,auth:{id:"ignored"}},owner,name,args).value;
+  const created=mcp("create_native_program",input),id=created.id;
+  assert.equal(f.call().data.id,id);
+  assert.deepEqual(mcp("get_program_schedule_anchor",{programId:id}),created.anchor);
+  const wrap={programId:id,...hierarchyCommand};
+  const hp=mcp("preview_program_cycle_structure",wrap);
+  assert.deepEqual(hp,hierarchy.preview(hierarchyEvent(f,id,hierarchyCommand)).data);
+  const hr={...wrap,previewHash:hp.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000001"};
+  mcp("confirm_program_cycle_structure",hr);
+  const rest={...hr};delete rest.programId;
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,rest)).data.replayed,true);
+  const d={programId:id,...dayBody([marked(2,"training"),marked(4,"rest",true)])};
+  const dp=mcp("preview_program_relative_days",d);
+  const dr={...d,previewHash:dp.previewHash,operationId:"relative-days:00000000-0000-4000-8000-000000000001"};
+  mcp("confirm_program_relative_days",dr);
+  const cmd=workoutCommand(2,[workout(1,"Strength")]),args={programId:id,...cmd};
+  const wp=mcp("preview_program_workouts",args);
+  assert.deepEqual(wp,workouts.preview(hierarchyEvent(f,id,cmd)).data);
+  const wr={...args,previewHash:wp.previewHash,operationId:"workouts:00000000-0000-4000-8000-000000000001"};
+  mcp("confirm_program_workouts",wr);
+  assert.equal(mcp("confirm_program_workouts",wr).replayed,true);
+  const body={...wr};delete body.programId;
+  assert.equal(workouts.confirm(hierarchyEvent(f,id,body)).data.replayed,true);
+  assert.throws(()=>mcp("preview_program_workouts",args,{ownerId:"other"}),NotFoundError);
+  assert.throws(()=>mcp("confirm_program_workouts",{...wr,ownerId:"other"}),BadRequestError);
+  assert.throws(()=>mcp("confirm_program_workouts",{...wr,previewHash:"0".repeat(64)}),{status:409});
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).revisionCount,4);
+  assert.equal(f.table("paideuo_v2_published_executions").length,0);
+});
