@@ -133,7 +133,15 @@ const create = (event) => {
 
 // Scoped marker for the new native-only draft path. Do not reinterpret older
 // migrated/authoring anchors or modify their existing authority.
-const isNativeCreated = (db, programId, owner) => find(db, "paideuo_v2_schedule_anchors",
+const isNativeCreated = (db, programId, owner) => {
+  // An exported V1-only schema has neither collection. A partial V2 schema
+  // is not evidence that native authority is absent; refuse edits instead.
+  const anchorsExist = db.hasTable("paideuo_v2_schedule_anchors");
+  const revisionsExist = db.hasTable("paideuo_v2_revisions");
+  if (!anchorsExist && !revisionsExist) return false;
+  if (!anchorsExist || !revisionsExist)
+    throw new ApiError(409, "V2 draft schema is incomplete; apply the required migrations.");
+  return find(db, "paideuo_v2_schedule_anchors",
   "program = {:programId} && owner = {:owner}", { programId, owner })
   .some((row) => {
     const operation = row.getString("operation_id");
@@ -149,4 +157,5 @@ const isNativeCreated = (db, programId, owner) => find(db, "paideuo_v2_schedule_
       } catch { return false; }
     });
   });
+};
 module.exports = { create, normalize, modelFor, isNativeCreated };
