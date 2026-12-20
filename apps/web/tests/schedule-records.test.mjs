@@ -107,6 +107,9 @@ const openSchedule = async (t, path, { width = 1440, timerDrafts = {}, healthSta
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
       if (healthStatus && pathname === "/api/paideuo/v1/google-health" && method === "GET")
         return route.fulfill({ json: healthStatus });
+      // Nutrition category listing uses POST as a read-only API operation.
+      if (healthStatus && pathname === "/api/paideuo/v1/nutrition/categories/list" && method === "POST")
+        return route.fulfill({ json: [] });
       if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
       if (method !== "GET") {
         const body = route.request().postDataJSON();
