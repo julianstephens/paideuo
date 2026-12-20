@@ -3,7 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
-import { apiRequest, errorMessage } from "../../lib/api/request";
+import { apiRequest } from "../../lib/api/request";
+import { errorMessage } from "./programs";
 import { inspectWorkoutPreview, normalizedWorkouts, sameWorkouts } from "./workoutAuthoringModel";
 import type { DraftWorkout, WorkoutCommand, WorkoutPreview } from "./workoutAuthoringModel";
 
