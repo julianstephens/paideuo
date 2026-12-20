@@ -110,6 +110,11 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
     if(patternChanges.length)preview.mutate({kind:"days",command});
     else if(dirty&&workoutCommand)preview.mutate({kind:"workouts",command:workoutCommand});
   };
+  const savePattern=()=>{
+    const edit:Edit|undefined=patternChanges.length?{kind:"days",command}:
+      dirty&&workoutCommand?{kind:"workouts",command:workoutCommand}:undefined;
+    if(edit)preview.mutate(edit,{onSuccess:validated=>confirm.mutate(validated)});
+  };
   const renderCell=(index:number,row:{key:string;name:string;workoutKeys:Set<string>})=>{
     const c=cards[index-1];
     if(c.kind==="protected_rest"||c.kind==="rest")return <Text fontSize="sm" color="fg.muted">Rest</Text>;
@@ -243,6 +248,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
     </Stack>
     {onManageTracks&&<Button size="sm" colorPalette="teal" variant="ghost" alignSelf="start" onClick={onManageTracks} disabled={locked||dirty||!!patternChanges.length}>+ Add training track</Button>}
     {workoutsEditable&&<Text fontSize="xs" color="fg.muted">Save session intentions before assigning them to tracks. A session without a track is not counted in the timeline.</Text>}
+    {preview.isError&&!dialogOpen&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview draft changes.")}</Notice>}
     <Flex position="sticky" bottom="0" bg="bg.panel" py="3" px="3" borderTopWidth="1px" justify="space-between" align="center" gap="3" wrap="wrap" zIndex={3}>
       <Text fontSize="sm" color="fg.muted">{patternChanges.length||dirty?"Unsaved draft changes":"Editing shared pattern · "+repeatCount+" repeats"}</Text>
       <Flex gap="2">
@@ -250,8 +256,9 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
           onClick={()=>setChoices(old=>({...old,...Object.fromEntries(cards.filter(c=>c.kind==="unspecified").map(c=>[c.day,"training" as const]))}))}>Mark remaining days training</Button>}
         {(patternChanges.length>0||dirty)&&<Button size="sm" variant="outline" disabled={busy}
           onClick={()=>{setLocal(undefined);setActiveKey(undefined);setChoices(Object.fromEntries(initialDays.map(d=>[d.dayIndex,choiceFor(d)])));setEditor("closed");}}>Discard changes</Button>}
+        <Button size="sm" variant="outline" disabled={busy||(!patternChanges.length&&!dirty)||(!patternChanges.length&&!workoutCommand)} onClick={reviewChanges}>Preview impact</Button>
         <Button size="sm" colorPalette="teal" disabled={busy||(!patternChanges.length&&!dirty)||(!patternChanges.length&&!workoutCommand)}
-          loading={preview.isPending} onClick={reviewChanges}>Save pattern</Button>
+          loading={preview.isPending||confirm.isPending} onClick={savePattern}>Save pattern</Button>
       </Flex>
     </Flex>
     <Dialog.Root open={dialogOpen} onOpenChange={event=>{if(!event.open)closeEditor();}} closeOnEscape={!busy&&!uncertain}
