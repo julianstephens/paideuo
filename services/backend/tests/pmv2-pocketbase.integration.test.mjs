@@ -2284,6 +2284,43 @@ test(
       assert.equal(resultRow.status,200,JSON.stringify(resultRow.data));
       assert.deepEqual(resultRow.data.evidence,attempt);
 
+      // Native create must go through the real authenticated HTTP and PocketBase transaction.
+      const nativeCreateUrl = "/api/paideuo/v2/programs";
+      const nativeCreateInput = {
+        name: "Native creation HTTP regression",
+        objective: "Relative-day draft",
+        startLocalDate: "2027-01-01",
+        timezone: "America/New_York",
+        microcycleDays: 9,
+        repeatCount: 2,
+        operationId: "f6cee809-1a50-49f1-9b09-a6dd9f5e7acc",
+      };
+      const nativeCreated = await http("POST", nativeCreateUrl, nativeCreateInput, ownerToken);
+      assert.equal(nativeCreated.status, 201, JSON.stringify(nativeCreated.data));
+      assert.equal(nativeCreated.data.status, "draft");
+      assert.equal(nativeCreated.data.modelVersion, 2);
+      const newNativeEndpoint = "/api/paideuo/programs/" + nativeCreated.data.id;
+      const newAnchor = await http("GET", newNativeEndpoint + "/v2/anchor", undefined, ownerToken);
+      assert.equal(newAnchor.status, 200, JSON.stringify(newAnchor.data));
+      assert.deepEqual(newAnchor.data, nativeCreated.data.anchor);
+      assert.equal(newAnchor.data.endLocalDate, "2027-01-18");
+      assert.equal(newAnchor.data.revision, 1);
+      const newReplay = await http("POST", nativeCreateUrl, nativeCreateInput, ownerToken);
+      assert.equal(newReplay.status, 200, JSON.stringify(newReplay.data));
+      assert.equal(newReplay.data.id, nativeCreated.data.id);
+      assert.equal(newReplay.data.replayed, true);
+      assert.equal((await http("POST", nativeCreateUrl, {...nativeCreateInput, repeatCount: 3}, ownerToken)).status, 409);
+      assert.equal((await http("GET", newNativeEndpoint + "/v2/anchor", undefined, otherToken)).status, 404);
+      const newLegacy = await http("GET", newNativeEndpoint, undefined, ownerToken);
+      assert.equal(newLegacy.status, 200, JSON.stringify(newLegacy.data));
+      assert.equal((await http("PATCH", newNativeEndpoint, {name: "Invalid legacy edit"}, ownerToken)).status, 409);
+      const newRuntime = await http("GET", newNativeEndpoint + "/v2/runtime", undefined, ownerToken);
+      assert.equal(newRuntime.status, 200, JSON.stringify(newRuntime.data));
+      assert.equal(newRuntime.data.enabled, false);
+      const newPublished = await http("GET", newNativeEndpoint + "/v2/published-executions", undefined, ownerToken);
+      assert.equal(newPublished.status, 200, JSON.stringify(newPublished.data));
+      assert.deepEqual(newPublished.data.items, []);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
