@@ -326,3 +326,83 @@ test("MCP native authoring uses identical handlers, receipts and cross-channel r
   assert.equal(audit(snapshot(f.app,id,"owner1"),id).revisionCount,4);
   assert.equal(f.table("paideuo_v2_published_executions").length,0);
 });
+
+const trackAuthoring=require("./program-model-v2-track-authoring.cjs");
+const track=(n,name,workoutKeys)=>({key:"track-00000000-0000-4000-8000-"+String(n).padStart(12,"0"),name,workoutKeys});
+const trackCommand=tracks=>({cycleKey:"initial-microcycle",tracks});
+const trackRequest=(f,id,cmd,n)=>({...cmd,previewHash:trackAuthoring.preview(hierarchyEvent(f,id,cmd)).data.previewHash,
+  operationId:"tracks:00000000-0000-4000-8000-"+String(n).padStart(12,"0")});
+const seedTrackDraft=()=>{
+  const f=setup(),id=f.call().data.id;
+  const dr=dayRequest(f,id,[marked(2,"training"),marked(4,"rest",true),marked(7,"mixed")],1);
+  dayAuthoring.confirm(hierarchyEvent(f,id,dr));
+  const a=workout(1,"Climbing"),b=workout(2,"Strength"),c=workout(3,"Technique");
+  const wr=workoutRequest(f,id,workoutCommand(2,[a,b]),1);
+  workouts.confirm(hierarchyEvent(f,id,wr));
+  workouts.confirm(hierarchyEvent(f,id,workoutRequest(f,id,workoutCommand(7,[c]),2)));
+  return {f,id,dr,wr,a,b,c};
+};
+test("independent tracks preserve workout identities and create explicit recurrence rules without contributions",()=>{
+  const {f,id,dr,wr,a,b,c}=seedTrackDraft(),original=snapshot(f.app,id,"owner1");
+  const first=trackCommand([track(1,"Climbing",[a.key,c.key]),track(2,"Strength",[b.key])]);
+  const p=trackAuthoring.preview(hierarchyEvent(f,id,first)).data;
+  assert.equal(p.boundWorkouts,3);assert.equal(p.unboundWorkouts,0);assert.equal(p.repeatCount,2);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  const req=trackRequest(f,id,first,1),stale=trackRequest(f,id,trackCommand([track(1,"Climbing",[a.key])]),2);
+  assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,first,"owner2")),NotFoundError);
+  trackAuthoring.confirm(hierarchyEvent(f,id,req));
+  const read=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(read.tracksEditable,true);assert.equal(read.workoutsEditable,false);
+  const climb=read.model.tracks.find(t=>t.name==="Climbing");
+  assert.deepEqual(climb.recurrence.dayIndices,[2,7]);
+  assert.deepEqual(climb.prescriptionRules.map(r=>r.key),[a.key,c.key]);
+  assert.deepEqual(read.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[1].binding,{trackKey:first.tracks[1].key,ruleKey:b.key});
+  const projection=require("./program-model-v2-projection.cjs").projectSchedule({model:read.model,
+    program:{key:id,startLocalDate:"2027-01-01",endLocalDate:"2027-01-18",timezone:"America/New_York"}});
+  assert.equal(projection.relativeDayBindings.length,6);
+  assert.equal(projection.prescriptionContributions.length,6);
+  assert.equal(projection.conflicts.some(c=>["unbound_relative_day_prescription","missing_bound_contribution","ambiguous_bound_contribution"].includes(c.code)),false);
+  assert.throws(()=>trackAuthoring.confirm(hierarchyEvent(f,id,stale)),{status:409});
+  const climbId=f.table("paideuo_v2_tracks").find(t=>t.getString("name")==="Climbing").id;
+  const changed=trackCommand([track(1,"Technique",[c.key]),track(2,"Strength",[a.key,b.key])]);
+  trackAuthoring.confirm(hierarchyEvent(f,id,trackRequest(f,id,changed,3)));
+  const updated=f.table("paideuo_v2_tracks").find(t=>t.getString("name")==="Technique");
+  assert.equal(updated.id,climbId);assert.equal(updated.getInt("revision"),2);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.equal(workouts.confirm(hierarchyEvent(f,id,wr)).data.replayed,true);
+  assert.equal(dayAuthoring.confirm(hierarchyEvent(f,id,dr)).data.replayed,true);
+  assert.deepEqual(snapshot(f.app,id,"owner1").relative_days.map(d=>d.id),original.relative_days.map(d=>d.id));
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
+  const clear=trackRequest(f,id,trackCommand([]),4);
+  trackAuthoring.confirm(hierarchyEvent(f,id,clear));
+  const cleared=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(cleared.model.tracks.length,0);
+  assert.equal(cleared.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[0].binding,undefined);
+  assert.equal(cleared.tracksEditable,true);assert.equal(cleared.workoutsEditable,false);
+});
+test("track authoring rejects duplicate and unknown workouts, stale state, rollback and forged bindings; MCP agrees",()=>{
+  const {f,id,a,b}=seedTrackDraft();
+  for(const cmd of [trackCommand([track(1,"Climbing",[])]),trackCommand([track(1,"A",[a.key]),track(2,"B",[a.key])]),
+    trackCommand([track(1,"A",[workout(99,"Unknown").key])]),trackCommand([track(1,"A",[a.key]),track(2,"a",[b.key])])]){
+    assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,cmd)),{status:400});
+  }
+  const cmd=trackCommand([track(1,"Climbing",[a.key])]),req=trackRequest(f,id,cmd,1);
+  const original=snapshot(f.app,id,"owner1");
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>trackAuthoring.confirm(hierarchyEvent(f,id,req)),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  f.app.failTable="";
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_tracks",cmd),trackAuthoring.preview(hierarchyEvent(f,id,cmd)).data);
+  assert.equal(call("confirm_program_tracks",req).replayed,false);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.throws(()=>workouts.preview(hierarchyEvent(f,id,workoutCommand(2,[a]))),{status:409});
+  f.table("paideuo_v2_tracks")[0].set("priority",99);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+  f.table("paideuo_v2_tracks")[0].set("priority",0);
+  const row=f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===2);
+  row.set("prescriptions",[a,b]);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
