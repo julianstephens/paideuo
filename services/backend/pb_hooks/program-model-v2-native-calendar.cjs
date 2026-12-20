@@ -4,7 +4,7 @@
 const reader=require("./program-model-v2-native-read.cjs");
 const fail=()=>{throw new ApiError(409,"Native V2 calendar requires reconciliation.");};
 const read=(db,{owner,programId,start,end})=>{
-  const tables=["paideuo_v2_native_authority","paideuo_v2_activation_receipts"];
+  const tables=["paideuo_v2_native_authority","paideuo_v2_activation_receipts","paideuo_v2_publication_selections"];
   const installed=tables.filter(table=>{
     try{db.findCollectionByNameOrId(table);return true;}catch{return false;}
   });
@@ -50,3 +50,4 @@ const attention=(sessions,todayFor)=>sessions.filter(session=>{
       (c.targets?.requiredMeasurements?.length||c.samplingProtocol?.requiredCueMeasurements?.length)));
 });
 module.exports={read,enrich,attention};
+
