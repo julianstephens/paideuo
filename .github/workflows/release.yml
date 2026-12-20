@@ -14,6 +14,10 @@ on:
         description: Deploy PocketBase hooks even if no backend changes are detected
         type: boolean
         default: false
+      skip_schema_sync:
+        description: Skip PocketBase collection import for an already migrated database
+        type: boolean
+        default: false
 
 env:
   REGISTRY: ghcr.io
@@ -287,8 +291,12 @@ jobs:
       # Merge this repository's paideuo_* schema with live definitions.
       # Other projects' collections are excluded from the import payload.
       # Preserve fields and indexes present only on the server.
+      - name: Report explicit schema synchronization bypass
+        if: inputs.skip_schema_sync == true || vars.PB_SKIP_SCHEMA_SYNC == 'true'
+        run: echo "PocketBase collection import explicitly skipped; deploying hooks without changing schema."
+
       - name: Merge Paideuo collections into shared PocketBase
-        if: steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true
+        if: (steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true) && inputs.skip_schema_sync != true && vars.PB_SKIP_SCHEMA_SYNC != 'true'
         env:
           PB_SCHEMA_URL: ${{ vars.PB_SCHEMA_URL || 'https://pocketbase.cyborgdev.cloud' }}
           PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
