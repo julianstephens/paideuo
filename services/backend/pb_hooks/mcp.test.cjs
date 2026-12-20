@@ -401,7 +401,7 @@ test("native authoring MCP advertises exact scope and reviewed confirmation cont
   const oauthReader={...reader,type:"user",oauthScopes:new Set(["programs:read"])};
   const list=handle(event({jsonrpc:"2.0",id:1,method:"tools/list"}),{oauthScope:"paideuo:mcp",oauthGrantScopes:["programs:read"]});
   const advertised=list.value.result.tools;
-  for(const suffix of ["cycle_structure","relative_days","workouts"]){
+  for(const suffix of ["cycle_structure","relative_days","workouts","tracks"]){
     const preview=advertised.find(t=>t.name==="preview_program_"+suffix);
     const confirm=advertised.find(t=>t.name==="confirm_program_"+suffix);
     assert.equal(preview.annotations.readOnlyHint,true);
