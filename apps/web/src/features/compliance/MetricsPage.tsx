@@ -104,7 +104,10 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const view = recovery ? (savedPeriod ?? "weekly") : requestedView;
   const requiresProgram = view === "block" || view === "program";
   const dated = view === "weekly" || view === "custom";
-  const selectedProgram = scheduled.find(({ id }) => id === requestedProgram);
+  const availablePrograms = dated
+    ? (programs.data?.filter((p) => p.scheduled || p.nativeRuntime) ?? [])
+    : scheduled;
+  const selectedProgram = availablePrograms.find(({ id }) => id === requestedProgram);
   const program =
     selectedProgram ??
     (dated ? undefined : (scheduled.find((p) => p.status === "active") ?? scheduled[0]));
@@ -197,7 +200,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
           {programs.isPending ? "Loading program…" : "Selected program"}
         </option>
       )}
-      {scheduled.map(({ id, name }) => (
+      {availablePrograms.map(({ id, name }) => (
         <option key={id} value={id}>
           {name}
         </option>
