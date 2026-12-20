@@ -76,6 +76,21 @@ additive inventory).
 Use a separate copy of the activated output for local testing, so local smoke
 results never enter production. Serve with the current repo hooks, migration
 74 applied, and the same isolated backend settings as previous rehearsals.
+For a restored collection-import schema, use an empty migrations directory
+when serving the already migrated candidate. `--automigrate=false` alone
+does not prevent replay of old migration files.
+
+```powershell
+# Set this to a separate copy of the activated output.
+$TestData = "$Work\activated-test"
+$EmptyMigrations = "$Work\serve-migrations"
+New-Item -ItemType Directory -Path $EmptyMigrations -ErrorAction Stop
+pocketbase serve --http=127.0.0.1:8090 --dir="$TestData" --hooksDir="services/backend/pb_hooks" --migrationsDir="$EmptyMigrations" --automigrate=false
+```
+
+Keep your existing external integration isolation settings. For production,
+likewise do not replay V1 migration history against a restored database.
+
 Remove temporary runtime/observation/completion-rehearsal environment variables.
 Sign in as the owner and select GPP under Settings > Published plans. Runtime
 must be enabled without environment opt-in, and a real workout must complete

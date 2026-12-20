@@ -2681,8 +2681,12 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       const cutoverPort=await freePort(),cutoverBase="http://127.0.0.1:"+cutoverPort;
       const env={...process.env};
       for(const name of Object.keys(env))if(name.startsWith("PAIDEUO_PMV2_"))delete env[name];
+      // Restored collection-import schemas have no V1 migration journal.
+      // --automigrate=false does not prevent replay of files in migrationsDir.
+      const cutoverServeMigrations=join(home,"cutover-serve-migrations");
+      mkdirSync(cutoverServeMigrations);
       const cutoverServer=spawn("pocketbase",["serve","--http=127.0.0.1:"+cutoverPort,
-        "--dir="+cutoverDir,"--migrationsDir="+migrations,"--hooksDir="+hooks,"--automigrate=false"],
+        "--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+hooks,"--automigrate=false"],
         {cwd:root,stdio:["ignore","pipe","pipe"],env});
       let cutoverOutput="";
       for(const stream of [cutoverServer.stdout,cutoverServer.stderr])
