@@ -1,3 +1,7 @@
+## v1.0.0
+
+- Add v2 programming
+
 ## v0.16.1
 
 - Fix bug where android workouts won't sync
