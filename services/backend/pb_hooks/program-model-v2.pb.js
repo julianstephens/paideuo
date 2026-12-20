@@ -393,3 +393,17 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-workout-authoring.cjs").confirm(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/tracks/preview",
+  (event) => require(__hooks + "/program-model-v2-track-authoring.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/tracks/confirm",
+  (event) => require(__hooks + "/program-model-v2-track-authoring.cjs").confirm(event),
+  $apis.requireAuth("paideuo_users"),
+);
