@@ -15,9 +15,8 @@ const access=(db,programId,owner)=>{
     throw new NotFoundError("Program not found.");
   const cutover=require(__hooks+"/program-model-v2-cutover.cjs");
   const authority=cutover.marker(db,programId);
-  // A native selection is intentionally not executable yet, including under
-  // the disposable environment opt-in. Both halves of a partial selection
-  // block access; never infer permission from a newly persisted marker.
+  // Native selection is distinct from migrated authority and disposable opt-in.
+  // Both halves of partial or incompatible selection block access.
   let native=false;
   for(const table of ["paideuo_v2_native_authority","paideuo_v2_activation_receipts"]){
     // The original migration rehearsal uses a versioned pre-native schema.
@@ -26,11 +25,11 @@ const access=(db,programId,owner)=>{
   }
   if(native){
     if(authority)throw new ApiError(409,"V2 authority requires reconciliation.");
-    // Check selected authority and every stored completion before returning any
-    // runtime state. Consumer integration still gates execution in this slice.
-    const selection=require(__hooks+"/program-model-v2-native-read.cjs").read(db,programId,owner);
+    const reader=require(__hooks+"/program-model-v2-native-read.cjs");
+    const selection=reader.read(db,programId,owner);
     if(!selection)throw new ApiError(409,"Native V2 authority requires reconciliation.");
-    return {programId,enabled:false,completedExecutionIds:[]};
+    if(!reader.ready(selection, null))return {programId,enabled:false,completedExecutionIds:[]};
+    return {programId,enabled:true,completedExecutionIds:[...selection.completed.keys()],native:true};
   }
   if(!authority&&!enabled(db,programId,owner))return {programId,enabled:false,completedExecutionIds:[]};
   const plan=require(__hooks+"/program-model-v2-published-consumer.cjs").inventory(db,programId,owner);
@@ -45,7 +44,8 @@ const access=(db,programId,owner)=>{
 const get=event=>{
   let result;
   event.app.runInTransaction(tx=>{
-    result=access(tx,event.request.pathValue("programId"),event.auth.id);
+    const {programId,enabled,completedExecutionIds}=access(tx,event.request.pathValue("programId"),event.auth.id);
+    result={programId,enabled,completedExecutionIds};
   });
   return event.json(200,result);
 };
