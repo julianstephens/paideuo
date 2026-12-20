@@ -17,13 +17,17 @@ const identity=(row,tracks)=>{
 const audit=(source,programId)=>{
   const revisions=source.revisions;
   if(Array.isArray(revisions)&&revisions.some(r=>r.after_state?.kind==="native_relative_days")){
-    const {receipts}=require("./program-model-v2-relative-day-authoring.cjs").auditDays(source,programId);
+    const workoutLedger=revisions.some(r=>r.after_state?.kind==="native_day_workouts");
+    const state=workoutLedger
+      ?require("./program-model-v2-workout-authoring.cjs").auditWorkouts(source,programId)
+      :require("./program-model-v2-relative-day-authoring.cjs").auditDays(source,programId);
+    const {receipts}=state;
     let model;
     try{model=hydrateV2Graph(source,programId);validateModelGraph(model);}
     catch{throw new ApiError(409,"Stored V2 model needs reconciliation.");}
     return {schemaVersion:2,kind:"v2_program_revision_state",programId,importable:false,
       model,receipts,revisionCount:revisions.length,stateHash:hash({programId,model,receipts}),
-      relativeDaysEditable:true,executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
+      relativeDaysEditable:!workoutLedger,workoutsEditable:model.relativeDays.some(d=>!d.protectedRest&&["training","mixed"].includes(d.kind)),executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
   }
   if(Array.isArray(revisions)&&revisions.length===2&&revisions.every(r=>r.kind==="structure_edit")){
     const evidence=require("./program-model-v2-cycle-structure.cjs").auditStructure(source,programId);
