@@ -298,6 +298,70 @@ for (const width of [1440, 768, 390, 320]) {
   });
 }
 
+test("details-first workspace appends independent phases and authors a session inside the selected phase", async t=>{
+  const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:"UTC",locale:"en-US",colorScheme:"dark"});
+  t.after(()=>page.close());page.setDefaultTimeout(15000);
+  await page.addInitScript(auth=>localStorage.setItem("pocketbase_auth",JSON.stringify(auth)),auth);
+  const id="phase-draft",root="/api/paideuo/programs",program={id,name:"Climbing Performance",description:"",objective:"",status:"draft",weekCount:0,blockCount:0,scheduled:false};
+  const plan={programId:id,startLocalDate:"2027-01-04",endLocalDate:null,timezone:"UTC",phases:[],patterns:{},revision:1,stateHash:"a".repeat(64)};
+  const commands=[];
+  await page.route(url=>url.pathname.startsWith("/api/"),async route=>{
+    const {pathname}=new URL(route.request().url());
+    if(pathname.endsWith("/auth-refresh")) return route.fulfill({json:auth});
+    if(pathname===root)return route.fulfill({json:[program]});
+    if(pathname===root+"/"+id)return route.fulfill({json:{...program,blocks:[],schedule:null,pendingScheduleChanges:false}});
+    if(pathname.endsWith("/v2/runtime"))return route.fulfill({json:{programId:id,enabled:false,completedExecutionIds:[]}});
+    if(pathname.endsWith("/v2/published-executions"))return route.fulfill({json:{executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",schemaVersion:2,kind:"v2_published_execution_collection",programId:id,items:[],seals:[]}});
+    if(pathname.endsWith("/v2/phase-plan"))return route.fulfill({json:plan});
+    if(pathname.includes("/v2/mesocycles/")){
+      const body=route.request().postDataJSON(),index=plan.phases.length+1,elapsed=plan.phases.reduce((n,p)=>n+p.durationDays,0);
+      const date=n=>new Date(Date.parse(plan.startLocalDate+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
+      const {name,microcycleDays,repeatCount,startingPattern}=body,durationDays=microcycleDays*repeatCount;
+      const phase={key:"phase-"+index,index,name,microcycleDays,repeatCount,durationDays,startRelativeDay:elapsed+1,startLocalDate:date(elapsed),endLocalDate:date(elapsed+durationDays-1)};
+      if(pathname.endsWith("/preview"))return route.fulfill({json:{phase,command:{name,microcycleDays,repeatCount,startingPattern},previewHash:"b".repeat(64)}});
+      assert.match(body.operationId,/^phase-append:/);commands.push(body);
+      plan.phases.push(phase);plan.endLocalDate=phase.endLocalDate;plan.revision++;
+      return route.fulfill({json:{...plan,replayed:false}});
+    }
+    if(pathname.includes("/v2/phase-pattern/")){
+      const body=route.request().postDataJSON(),command={phaseKey:body.phaseKey,days:body.days,tracks:body.tracks};
+      if(pathname.endsWith("/preview"))return route.fulfill({json:{command,previewHash:"c".repeat(64),repeatCount:2}});
+      assert.match(body.operationId,/^phase-pattern:/);
+      plan.patterns[body.phaseKey]={days:body.days,tracks:body.tracks};plan.revision++;
+      return route.fulfill({json:plan});
+    }
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto(origin+"/programs/"+id);
+  await page.getByRole("button",{name:"Add first mesocycle"}).click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("Phase name").fill("Base");
+  await dialog.getByLabel("Microcycle length (days)").fill("8");
+  await dialog.getByLabel("Number of repeats").fill("2");
+  await dialog.getByRole("button",{name:"Add mesocycle",exact:true}).click();
+  await page.getByRole("columnheader",{name:"Base",exact:true}).waitFor();
+  await page.getByRole("button",{name:"Cycle 1",exact:true}).click();
+  await page.getByRole("button",{name:"+ Add training track",exact:true}).click();
+  await dialog.getByLabel("Track name").fill("Climbing");
+  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  await page.getByRole("button",{name:"Climbing",exact:true}).waitFor();
+  await page.getByRole("row").filter({has:page.getByRole("button",{name:"Climbing",exact:true})}).getByRole("button",{name:"+ Add session",exact:true}).first().click();
+  await dialog.getByLabel("Session name").fill("Technique");
+  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  await page.getByRole("button",{name:"Technique",exact:true}).waitFor();
+  await page.getByRole("button",{name:"Program timeline",exact:true}).click();
+  await page.getByRole("button",{name:"+ Add mesocycle",exact:true}).click();
+  await dialog.getByLabel("Phase name").fill("Performance");
+  await dialog.getByLabel("Microcycle length (days)").fill("9");
+  await dialog.getByLabel("Number of repeats").fill("1");
+  assert.equal(await dialog.getByLabel("Start",{exact:true}).inputValue(),"After Base · 2027-01-20");
+  await dialog.getByRole("button",{name:"Add mesocycle",exact:true}).click();
+  await page.getByRole("columnheader",{name:"Performance",exact:true}).waitFor();
+  assert.equal(commands.length,2);
+  assert.equal(plan.endLocalDate,"2027-01-28");
+  assert.equal(plan.patterns["phase-1"].days[0].workouts[0].title,"Technique");
+  assert.equal(plan.patterns["phase-2"],undefined);
+});
 for (const width of [1440, 390]) {
   test(`native draft authoring views retain local inputs at ${width}px`, async (t) => {
     const page = await browser.newPage({
