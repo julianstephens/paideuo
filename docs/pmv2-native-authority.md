@@ -17,7 +17,7 @@ Existing migrated authority continues through the existing verified cutover path
 An unrelated V1 program is unchanged. Missing, contradictory, corrupt or
 unavailable authority evidence is not permission and must not fall back to V1.
 
-## Slice A: initial native activation basis (this change)
+## Slice A: initial native activation basis
 
 The internal `program-model-v2-native-authority.cjs` inspector accepts an
 authenticated owner and program inside a caller-owned PocketBase transaction.
@@ -35,9 +35,17 @@ as a credential or signature. It identifies what was inspected, not the
 state of offline clients, activation permission or current authored draft.
 No schema, endpoints, consumers, write fences or runtime access are changed.
 
+## Slice B: durable initial authority selection
+
+Implemented separately from execution eligibility. Migration `1760000075_v2_native_authority.js` creates private native authority and activation receipt collections with unique program indexes, immutable initial rows and native-only SQLite fences over the existing V1 graph. It does not replace or rewrite any migrated authority or fences. A nonempty native schema cannot be reversed through migration down.
+
+Authenticated `GET /api/paideuo/programs/{programId}/v2/activation/preview` returns the exact basis hash and initial authority version 0. `POST /api/paideuo/programs/{programId}/v2/activation/confirm` accepts exactly `operationId`, `expectedBasisHash`, and `expectedAuthorityVersion: 0`. The transaction re-reads the publication, verifies deployed SQLite fence definitions, persists both rows, verifies their persisted linkage and supports identical receipt replay. The response is `status: selected`, with `executionEnabled: false` and `completionEnabled: false`. A selected program cannot be made executable via disposable environment opt-in. The selection is immutable until a later reviewed revision migration. No V1 program status update or client consumer change is performed.
+
+This is the **first post-cutover schema migration**. The release schema guard must now block until it is explicitly reviewed, rehearsed and applied to a stopped production backup copy. Do not allow the regular collection import or replay older migrations. Use the production-compatible executable with a migration directory containing only `1760000075_v2_native_authority.js`, and an empty hooks directory during the stopped migration. Keep the real hook mount unchanged. Verify all old cutover authority and evidence, original fences, unrelated V1 and other project data, and the new empty authority tables before applying to stopped production. Advance `PB_REVIEWED_SCHEMA_REF` to the reviewed release commit only after successful application and verification. Keep `PB_SKIP_SCHEMA_SYNC=true`. Existing production runtime does not require selecting migrated GPP again.
+
 ## Remaining slices
 
-1. **Durable initial authority and activation.** Add a private, unique
+1. **Durable initial authority and activation (implemented selection; runtime gated).** Add a private, unique
    owner/program authority record and append-only activation receipt with
    explicit operation ID, active publication receipt reference and optimistic
    authority version. Native migration must work on a restored activated
@@ -73,8 +81,8 @@ No schema, endpoints, consumers, write fences or runtime access are changed.
 
 ## Release boundary
 
-Slice A is hook-only. Do not advance the reviewed schema baseline for it.
-The first authority schema migration must pass #234's explicit restored
+Slice A was hook-only. Slice B is additive schema work.
+The authority schema migration must pass #234's explicit restored
 activated-data rehearsal before deploying dependent hooks or clients.
 Verify the original GPP partition and runtime authority, other projects'
 collections, unrelated V1 programs and existing receipt replays. No
