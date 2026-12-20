@@ -11,7 +11,7 @@ import { inspectWorkoutPreview, normalizedWorkouts, sameWorkouts } from "./worko
 import type { DraftWorkout, WorkoutCommand, WorkoutPreview } from "./workoutAuthoringModel";
 import type { TrackDraft, TrackWorkout } from "./trackAuthoringModel";
 import type { MatrixColumn } from "./programMatrixModel";
-import { canvasDays, canAuthorWorkout, dayDate, dayPage } from "./microcycleCanvasModel";
+import { canvasDays, canAuthorWorkout, dayDate } from "./microcycleCanvasModel";
 
 type Edit = {kind:"days";command:RelativeDayCommand}|{kind:"workouts";command:WorkoutCommand};
 type Review = ({kind:"days";preview:RelativeDayPreview}|{kind:"workouts";preview:WorkoutPreview})&{operationId:string};
@@ -21,10 +21,9 @@ type Props = { programId:string;cycleKey:string;durationDays:number;initialDays:
   repeatCount:number;onConfirmed:()=>Promise<unknown>;onManageTracks?:()=>void;onManagePhase?:()=>void };
 const dayColor=(kind:DayChoice)=>kind==="protected_rest"?"orange":kind==="rest"?"gray":kind==="unspecified"?"gray":"teal";
 const displayKind=(kind:DayChoice)=>kind==="unspecified"?"Unplanned":dayOptions.find(o=>o.value===kind)?.label??kind;
-const pageSize=8;
 
 export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,workouts,tracks,
-  dayEditable,workoutsEditable,hierarchyEditable,selectedDay,onSelectDay,column,repeatCount,onConfirmed,onManageTracks,onManagePhase}:Props)=>{
+  dayEditable,workoutsEditable,selectedDay,onSelectDay,column,repeatCount,onConfirmed,onManageTracks}:Props)=>{
   const [choices,setChoices]=useState<Record<number,DayChoice>>(()=>Object.fromEntries(initialDays.map(d=>[d.dayIndex,choiceFor(d)])));
   const [local,setLocal]=useState<{day:number;list:DraftWorkout[]}>();
   const day=Math.min(Math.max(local?.day??selectedDay,1),durationDays);
@@ -80,9 +79,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
   try{const normalized=normalizedWorkouts(list);if(!sameWorkouts(normalized,saved))workoutCommand={cycleKey,dayIndex:day,workouts:normalized};}
   catch{ /* An empty title is an unsaved draft, never a server command. */ }
   const cards=canvasDays(durationDays,initialDays,workouts,tracks,choices,day,local?.day===day?list:undefined,column?.ordinal);
-  const page=dayPage(day,pageSize),visible=cards.slice(page*pageSize,(page+1)*pageSize);
   const selectedCard=cards[day-1];
-  const goPage=(delta:number)=>select(Math.min(durationDays,Math.max(1,(page+delta)*pageSize+1)));
   const openDay=(index:number)=>{if(locked||(dirty&&index!==day))return;select(index);setEditor("day");};
   const openSession=(index:number,key:string)=>{if(locked||(dirty&&index!==day))return;select(index);setActiveKey(key);setEditor("session");};
   const addSession=(index:number)=>{
@@ -97,8 +94,6 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
   const assignedKeys=new Set(tracks.flatMap(t=>t.workoutKeys));
   const rows=[...tracks.map(t=>({key:t.key,name:t.name,workoutKeys:new Set(t.workoutKeys)})),
     {key:"unassigned",name:"Unassigned sessions",workoutKeys:new Set(workouts.filter(w=>!assignedKeys.has(w.key)).map(w=>w.key))}];
-  const dayKind=(index:number)=>cards[index-1]?.kind??"unspecified";
-  const visibleDays=cards.slice(page*pageSize,(page+1)*pageSize);
   const canAddOn=(index:number)=>workoutsEditable&&!patternChanges.length&&
     canAuthorWorkout(initialDays.find(d=>d.dayIndex===index),true,false);
   const showReview=!!review;
@@ -130,7 +125,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
       {!placed.length&&row.key!=="unassigned"&&<Text fontSize="xs" color="fg.muted" textAlign="center">—</Text>}
     </Stack>;
   };
-  const editorBody=showReview?<Stack gap="3">
+  const editorBody=review?<Stack gap="3">
     <Text fontSize="sm" color="fg.muted">Review the changes before saving them to the draft.</Text>
     {review.kind==="days"?<>
       <Text fontWeight="medium">{review.preview.affectedOccurrences} affected dates across {repeatCount} repeats</Text>
@@ -240,7 +235,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
     </Flex>
     <Dialog.Root open={dialogOpen} onOpenChange={event=>{if(!event.open)closeEditor();}} closeOnEscape={!busy&&!uncertain}
       closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
-      <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
+      <Portal><Dialog.Backdrop/><Dialog.Positioner justifyContent={editor==="session"&&!showReview?"flex-end":"center"}><Dialog.Content maxW="100vw" w={editor==="session"&&!showReview?"440px":undefined} minH={editor==="session"&&!showReview?"100dvh":undefined} borderRadius={editor==="session"&&!showReview?"0":undefined}>
         <Dialog.Header><Dialog.Title>{showReview?"Review draft changes":editor==="day"?"Day "+day+" · Day type":active?.title||"Session editor"}</Dialog.Title></Dialog.Header>
         <Dialog.Body><Stack gap="3">{editorBody}</Stack></Dialog.Body>
       </Dialog.Content></Dialog.Positioner></Portal>
