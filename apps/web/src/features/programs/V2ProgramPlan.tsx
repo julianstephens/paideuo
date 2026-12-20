@@ -25,26 +25,24 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
   return (
     <Panel gap="4" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
-        <Heading as="h3" size="lg">V2 training plan</Heading>
+        <Heading as="h3" size="lg">Training plan</Heading>
         <Badge colorPalette="gray">Draft</Badge>
       </Flex>
-      {plan.isPending && <Notice role="status">Loading V2 plan…</Notice>}
+      {plan.isPending && <Notice role="status">Loading training plan…</Notice>}
       {plan.isError && (
         <Notice role="alert">
-          V2 planning data cannot be displayed safely. The existing weekly editor does not
-          represent this plan. {plan.error instanceof ClientResponseError
-            ? plan.error.response?.message || "" : ""}
+          The training plan could not be verified. Editing is disabled until it can be loaded safely.
         </Notice>
       )}
       {plan.data && (
         <Stack gap="4">
           <Text fontSize="sm" color="fg.muted">
-            V2 revision {plan.data.revisionCount} · {plan.data.tracks.length} independent tracks.
+            Revision {plan.data.revisionCount} · {plan.data.tracks.length} independent tracks.
             This view does not schedule or execute workouts.
           </Text>
           <Stack gap="2">
             <Heading as="h4" size="sm">Cycles</Heading>
-            {plan.data.cycles.length === 0 && <Text>No V2 cycles.</Text>}
+            {plan.data.cycles.length === 0 && <Text>No cycles.</Text>}
             {[...plan.data.cycles].sort((a,b)=>["macro","meso","micro"].indexOf(a.kind)-["macro","meso","micro"].indexOf(b.kind)||(a.position??0)-(b.position??0)||a.key.localeCompare(b.key)).map((cycle) => (
               <Flex key={cycle.key} align="center" justify="space-between" gap="3"
                 p="3" bg="bg.subtle" borderRadius="md">
