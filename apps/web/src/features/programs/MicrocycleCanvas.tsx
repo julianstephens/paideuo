@@ -229,7 +229,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
         </Table.Body>
       </Table.Root>
     </Box>
-    <Stack display={{base:"flex",md:"none"}} gap="3" aria-label="Focused day planner">
+    <Stack display={{base:"flex",md:"none"}} gap="3" role="group" aria-label="Focused day planner">
       <Grid templateColumns="repeat(4,minmax(0,1fr))" gap="1">
         {cards.map(c=><Button key={c.day} size="sm" variant={c.day===day?"solid":"outline"}
           colorPalette={c.day===day?"teal":"gray"} aria-pressed={c.day===day}
