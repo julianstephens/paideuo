@@ -135,6 +135,8 @@ const exportTransfer=event=>{
     const current=audit(source,programId);
     const finalPlacements=placements(current.model);
     const receipts=current.receipts;
+    if(receipts.some(r=>r.kind!=="reschedule"))
+      throw new ApiError(409,"Cycle hierarchy revisions require structural interchange support.");
     validateAnchor(anchor,initialModel);
     if(receipts.length&&!anchor)
       throw new ApiError(409,"Confirmed moves require an authoritative schedule anchor.");
