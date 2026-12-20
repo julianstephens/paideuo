@@ -12,7 +12,9 @@ const setup=()=>{
     JSON.stringify(fields[key]):fields[key]??"",getInt:key=>fields[key]??0});
   const member=(key,order)=>({contributionIdentity:key,componentKey:"v2-member:"+key,
     trackKey:"track-"+order,sourceRuleKey:key,recurrenceOrdinal:1,prescriptionVersion:1,
-    prescriptionSnapshot:{title:key},order,required:true});
+    prescriptionSnapshot:{title:key,sessionType:"strength",description:"",notes:"",plannedDurationMin:20,
+      components:[{key:"shared",name:"Pull up",classification:"strength",targets:{sets:1,reps:"5"},
+        routine:{id:"routine"}}]},order,required:true});
   const snapshot=(n)=>({schemaVersion:2,kind:"v2_published_execution",state:"published",
     programId:"program1",executionId:"execution"+n,stagingId:"stage"+n,
     logicalKey:"host:"+n,hostIdentity:"host-"+n,plannedLocalDate:"2027-01-0"+n,
@@ -191,4 +193,93 @@ test("native selection rejects incomplete persisted state and disposable runtime
   finally{delete global.$os;}
   f.tables[f.receipts].push(f.record("orphan",{program:"program1",owner:"owner1"}));
   assert.throws(()=>confirm(f.event(input)),/reconciliation/);
+});
+
+const nativeRead=require("./program-model-v2-native-read.cjs");
+const {project}=require("./program-model-v2-native-projection.cjs");
+const {acknowledgement}=require("./program-model-v2-result-integrity.cjs");
+const completedFixture=()=>{
+  const f=activationSetup(),input=f.input();
+  assert.equal(confirm(f.event(input)).status,201);
+  const plan=nativeRead.read(f.db,"program1","owner1").plan;
+  const published=plan.items[0],snapshotHash=plan.seals.find(s=>s.executionId===published.executionId).snapshotHash;
+  const digest=value=>createHash("sha256").update(serialize(value)).digest("hex");
+  const start=Date.parse("2027-01-01T12:00:00Z"),stop=start+120000;
+  const evidence=published.members.map((member,i)=>{
+    const result={kind:"v2_workout_member_result",components:[{componentKey:"shared",status:"completed",
+      actual:{componentKey:"shared",sets:1,reps:String(5-i),strengthSets:[{setNumber:1,reps:String(5-i),load:{value:15+5*i,unit:"lb"}}]}}],
+      completion:{completedDate:"2027-01-01",notes:"one composed workout",sessionRpe:8,
+        aerobicMeasurements:[{componentKey:"shared",protocol:{},samples:[{value:i}]}],
+        unavailableMeasurements:[{measurement:{scope:"session",key:"session-rpe"},reason:"unavailable"},
+          {measurement:{scope:"component",componentKey:"shared",key:"load"},reason:"unavailable"}],
+        timing:{startedAt:start,stoppedAt:stop,activeDurationMs:120000,sections:[
+          {startedAt:start+i*60000,stoppedAt:start+(i+1)*60000,activeDurationMs:60000,target:{kind:"component",key:"shared"}}]}}};
+    return {componentKey:member.componentKey,contributionIdentity:member.contributionIdentity,result,resultHash:digest(result)};
+  });
+  // Result array order is independent of publication member order.
+  const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:"program1",executionId:published.executionId,
+    logicalKey:published.logicalKey,executionRevision:1,attemptId:"attempt-1",operationId:"complete:attempt-1",
+    state:"finished",snapshotHash,finishedAt:new Date(stop).toISOString(),elapsedMs:120000,componentResults:evidence.reverse()};
+  const fields={owner:"owner1",program:"program1",execution:published.executionId,publication:"publication1",
+    attempt_id:attempt.attemptId,operation_id:attempt.operationId,execution_revision:1,snapshot_hash:snapshotHash,
+    evidence:attempt,request_hash:digest(attempt),acknowledgement:acknowledgement(attempt,"result1","accepted")};
+  f.tables.paideuo_v2_execution_results.push(f.record("result1",fields));
+  return Object.assign(f,{published,attempt,fields,digest});
+};
+test("selected publication revalidates authority and retained results without initial activation eligibility",()=>{
+  const f=completedFixture();
+  assert.throws(f.inspect,/reconciliation/);
+  const selected=nativeRead.read(f.db,"program1","owner1");
+  assert.equal(selected.completed.size,1);
+  assert.equal(preview(f.event()).value.status,"selected");
+  const replay=confirm(f.event({operationId:"activate-1",expectedAuthorityVersion:0,expectedBasisHash:selected.basis.basisHash}));
+  assert.equal(replay.status,200);
+  assert.equal(replay.value.replayed,true);
+  assert.deepEqual(selected.completed.get(f.published.executionId),f.attempt);
+  assert.throws(()=>nativeRead.read(f.db,"program1","owner2"),/not found/);
+  const sessions=nativeRead.sessions(selected,"Native program");
+  assert.equal(sessions.length,2);
+  const completed=sessions[0],next=sessions[1];
+  assert.equal(completed.id,"v2-runtime:"+f.published.executionId);
+  assert.equal(completed.status,"completed");
+  assert.equal(next.status,"planned");
+  assert.equal(next.completion,null);
+  assert.equal(completed.completion.actualDurationMin,2);
+  assert.equal(completed.completion.sessionRpe,8);
+  assert.equal(completed.prescription.plannedDurationMin,40);
+  assert.equal(completed.prescription.title,"climb-1 / strength-1");
+  assert.deepEqual(completed.prescription.components.map(c=>c.key),["v2-component:0","v2-component:1"]);
+  assert.deepEqual(completed.prescription.components.map(c=>c.routine.id),["v2-routine:0:routine","v2-routine:1:routine"]);
+  assert.deepEqual(completed.componentResults.map(c=>c.reps),["5","4"]);
+  assert.deepEqual(completed.componentResults.map(c=>c.strengthSets[0].load.value),[15,20]);
+  assert.deepEqual(completed.completion.aerobicMeasurements.map(c=>c.componentKey),["v2-component:0","v2-component:1"]);
+  assert.deepEqual(completed.completion.timing.sections.map(c=>c.target.key),["v2-component:0","v2-component:1"]);
+  assert.equal(completed.completion.unavailableMeasurements.length,3);
+  assert.equal(f.published.members[0].prescriptionSnapshot.components[0].key,"shared");
+  assert.equal(f.attempt.componentResults[0].result.components[0].componentKey,"shared");
+});
+test("native read fails closed on incomplete selection, corrupt fences, foreign or tampered completion receipts",()=>{
+  for(const mutate of [
+    f=>f.tables[f.receipts].pop(),
+    f=>{f.tables[f.table][0].fields.publication_receipt="wrong";},
+    f=>f.triggerSql.delete(f.triggerSql.keys().next().value),
+    f=>{f.fields.owner="foreign";},
+    f=>{f.fields.publication="other";},
+    f=>{f.fields.execution_revision=2;},
+    f=>{f.fields.request_hash="bad";},
+    f=>{f.fields.acknowledgement.receiptId="other";},
+    f=>f.tables.paideuo_v2_execution_results.push(f.record("duplicate",f.fields)),
+  ]){
+    const f=completedFixture();mutate(f);
+    assert.throws(()=>nativeRead.read(f.db,"program1","owner1"),/reconciliation|fences/);
+  }
+});
+test("projection refuses incomplete timer prescriptions and globally overlapping member intervals",()=>{
+  const f=completedFixture();
+  const bad=structuredClone(f.published);
+  delete bad.members[0].prescriptionSnapshot.components;
+  assert.throws(()=>project(bad),/reconciliation/);
+  const overlap=structuredClone(f.attempt);
+  overlap.componentResults[0].result.completion.timing.sections[0].startedAt-=30000;
+  assert.throws(()=>project(f.published,overlap),/reconciliation/);
 });

@@ -1,0 +1,58 @@
+/* oxlint-disable import/no-commonjs */
+// The native reader is independent of the migrated V1 schedule partition.
+// It never grants runtime permission. The caller owns the transaction.
+const {serialize}=require("./program-model-v2-domain.cjs");
+const {readSelection}=require("./program-model-v2-native-activation.cjs");
+const {verifiedEvidence}=require("./program-model-v2-result-integrity.cjs");
+const {validateAck}=require("./program-model-v2-completion-protocol.cjs");
+const fail=()=>{throw new ApiError(409,"Native V2 completion history requires reconciliation.");};
+const json=(record,field)=>JSON.parse(record.getString(field));
+const digest=value=>$security.sha256(serialize(value));
+const read=(db,programId,owner)=>{
+  const selection=readSelection(db,programId,owner);
+  if(!selection)return null;
+  const snapshots=new Map(selection.plan.items.map(item=>[item.executionId,item]));
+  const seals=new Map(selection.plan.seals.map(item=>[item.executionId,item.snapshotHash]));
+  const publications=new Map(selection.basis.executions.map(item=>[item.executionId,item.publicationId]));
+  const completed=new Map(),operations=new Set(),attempts=new Set();
+  // Do not hide malformed foreign-owner rows behind the owner filter.
+  const rows=db.findRecordsByFilter("paideuo_v2_execution_results",
+    "program = {:programId}","id",0,0,{programId});
+  for(const row of rows){
+    try{
+      const id=row.getString("execution"),published=snapshots.get(id),seal=seals.get(id);
+      const attempt=json(row,"evidence"),ack=json(row,"acknowledgement");
+      if(!published||completed.has(id)||!row.id||
+        row.getString("owner")!==owner||row.getString("program")!==programId||
+        row.getString("publication")!==publications.get(id)||
+        row.getString("attempt_id")!==attempt.attemptId||row.getString("operation_id")!==attempt.operationId||
+        row.getInt("execution_revision")!==published.revision||
+        row.getString("request_hash")!==digest(attempt)||row.getString("snapshot_hash")!==seal||
+        operations.has(attempt.operationId)||attempts.has(attempt.attemptId))fail();
+      verifiedEvidence(attempt,published,seal,value=>$security.sha256(value));
+      // Lazy require avoids a cycle through runtime.access.
+      if(!require("./program-model-v2-runtime.cjs").validateRuntimeEvidence(attempt,published))fail();
+      const decision=validateAck(attempt,ack,published);
+      if(ack.status!=="accepted"||decision.decision!=="safe_to_mark_synced"||decision.receiptId!==row.id)fail();
+      // Reject evidence that cannot be represented as one ordinary review.
+      require("./program-model-v2-native-projection.cjs").project(published,attempt);
+      completed.set(id,attempt);
+      operations.add(attempt.operationId);
+      attempts.add(attempt.attemptId);
+    }catch{fail();}
+  }
+  return {...selection,completed};
+};
+// Produces one calendar identity per sealed execution, without inventing a V1
+// schedule/session. A future consumer must still gate execution availability.
+const sessions=(selection,programName)=>{
+  const seals=new Map(selection.plan.seals.map(seal=>[seal.executionId,seal.snapshotHash]));
+  return selection.plan.items.map(item=>({
+    id:"v2-runtime:"+item.executionId,programId:item.programId,programName,
+    scheduledDate:item.plannedLocalDate,originalDate:item.plannedLocalDate,
+    timezone:item.timezone,manuallyMoved:false,
+    revision:"v2-runtime:"+item.programId+":"+seals.get(item.executionId),
+    ...require("./program-model-v2-native-projection.cjs").project(item,selection.completed.get(item.executionId)),
+  }));
+};
+module.exports={read,sessions};

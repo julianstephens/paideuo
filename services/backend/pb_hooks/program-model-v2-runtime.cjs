@@ -26,6 +26,10 @@ const access=(db,programId,owner)=>{
   }
   if(native){
     if(authority)throw new ApiError(409,"V2 authority requires reconciliation.");
+    // Check selected authority and every stored completion before returning any
+    // runtime state. Consumer integration still gates execution in this slice.
+    const selection=require(__hooks+"/program-model-v2-native-read.cjs").read(db,programId,owner);
+    if(!selection)throw new ApiError(409,"Native V2 authority requires reconciliation.");
     return {programId,enabled:false,completedExecutionIds:[]};
   }
   if(!authority&&!enabled(db,programId,owner))return {programId,enabled:false,completedExecutionIds:[]};
