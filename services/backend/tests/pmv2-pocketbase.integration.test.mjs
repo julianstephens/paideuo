@@ -2357,6 +2357,31 @@ test(
       assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
       assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
 
+      // Relative-day patterns are repeated by definition, with no executable sessions.
+      const dayEndpoint=newNativeEndpoint+"/v2/relative-days";
+      const dayInput={cycleKey:"initial-microcycle",days:[
+        {dayIndex:2,kind:"training",protectedRest:false},
+        {dayIndex:4,kind:"rest",protectedRest:true}]};
+      assert.equal((await http("POST",dayEndpoint+"/preview",dayInput,otherToken)).status,404);
+      const dayPreview=await http("POST",dayEndpoint+"/preview",dayInput,ownerToken);
+      assert.equal(dayPreview.status,200,JSON.stringify(dayPreview.data));
+      assert.equal(dayPreview.data.affectedOccurrences,4);
+      assert.equal(dayPreview.data.changes[1].lastDate,"2027-01-13");
+      const dayRequest={...dayInput,previewHash:dayPreview.data.previewHash,
+        operationId:"relative-days:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
+      assert.equal((await http("POST",dayEndpoint+"/confirm",{...dayRequest,previewHash:"0".repeat(64)},ownerToken)).status,409);
+      const daysCommitted=await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken);
+      assert.equal(daysCommitted.status,200,JSON.stringify(daysCommitted.data));
+      const dayState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
+      assert.equal(dayState.status,200,JSON.stringify(dayState.data));
+      assert.equal(dayState.data.revisionCount,3);
+      assert.deepEqual(dayState.data.model.relativeDays.map(({dayIndex,kind,protectedRest})=>({dayIndex,kind,protectedRest})).sort((a,b)=>a.dayIndex-b.dayIndex),dayInput.days);
+      assert.equal((await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken)).data.replayed,true);
+      assert.equal((await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken)).data.replayed,true);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
+      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.

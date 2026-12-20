@@ -75,3 +75,12 @@ test("the hierarchy editor is exposed only for an eligible initial empty draft",
   assert.equal(inspectV2PlanState({...base,hierarchyEditable:true,revisionCount:1,receipts:[],
     model:{...base.model,tracks:[],contributions:[],relativeDays:[]}},"program-1").hierarchyEditable,true);
 });
+
+test("relative-day authoring requires an eligible draft without contributions or prescriptions",()=>{
+  const source=sample();
+  assert.equal(inspectV2PlanState({...source,relativeDaysEditable:true},"program-1").relativeDaysEditable,false);
+  const draft={...source,relativeDaysEditable:true,model:{...source.model,tracks:[],contributions:[]}};
+  assert.equal(inspectV2PlanState(draft,"program-1").relativeDaysEditable,true);
+  assert.deepEqual(inspectV2PlanState(draft,"program-1").relativeDays.map(d=>d.kind),["rest","training"]);
+  assert.throws(()=>inspectV2PlanState({...draft,model:{...draft.model,relativeDays:[draft.model.relativeDays[0],draft.model.relativeDays[0]]}},"program-1"),/Duplicate relative day/);
+});

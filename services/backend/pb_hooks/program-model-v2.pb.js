@@ -366,3 +366,16 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-cycle-structure.cjs").confirm(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/relative-days/preview",
+  (event) => require(__hooks + "/program-model-v2-relative-day-authoring.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/relative-days/confirm",
+  (event) => require(__hooks + "/program-model-v2-relative-day-authoring.cjs").confirm(event),
+  $apis.requireAuth("paideuo_users"),
+);
