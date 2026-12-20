@@ -1,3 +1,7 @@
+## v0.16.1
+
+- Fix bug where android workouts won't sync
+
 ## v0.16.0
 
 - Add support for Fitbit enriched daily check-ins
