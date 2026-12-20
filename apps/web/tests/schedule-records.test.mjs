@@ -257,6 +257,7 @@ for (const width of [1440, 390]) {
     const disabled = { executionEnabled: false, completionEnabled: false, offlineSyncAuthority: "unverified" };
     const writes = [];
     let failPlan = false;
+    let mismatchDates = false;
     await page.route(url => url.pathname.startsWith("/api/"), async route => {
       const { pathname } = new URL(route.request().url());
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
@@ -272,7 +273,7 @@ for (const width of [1440, 390]) {
         ...disabled, schemaVersion: 2, kind: "v2_published_execution_collection", programId: id, items: [], seals: [],
       } });
       if (pathname.endsWith("/v2/anchor")) return route.fulfill({ json: {
-        programId: id, startLocalDate: "2027-01-04", endLocalDate: "2027-01-11", timezone: "UTC", revision: 1,
+        programId: id, startLocalDate: "2027-01-04", endLocalDate: mismatchDates ? "2027-01-20" : "2027-01-19", timezone: "UTC", revision: 1,
       } });
       if (pathname.endsWith("/interchange/revision-state")) {
         if (failPlan) return route.fulfill({ status: 404, json: {} });
@@ -282,6 +283,10 @@ for (const width of [1440, 390]) {
           hierarchyEditable: true, relativeDaysEditable: true,
           model: { modelVersion: 2, programKey: id,
             cycles: [{ key: "initial-microcycle", kind: "micro", durationDays: 8, position: 1 }],
+            instances: [
+              { key: "repeat-1", cycleKey: "initial-microcycle", ordinal: 1, startRelativeDay: 1, endRelativeDayExclusive: 9 },
+              { key: "repeat-2", cycleKey: "initial-microcycle", ordinal: 2, startRelativeDay: 9, endRelativeDayExclusive: 17 },
+            ],
             tracks: [], relativeDays: [], contributions: [],
           },
         } });
@@ -292,7 +297,13 @@ for (const width of [1440, 390]) {
     const views = page.getByRole("group", { name: "Authoring views" });
     await views.getByRole("button", { name: "Program", exact: true }).waitFor();
     assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
-    await views.getByRole("button", { name: "Microcycle", exact: true }).click();
+    const matrix = page.getByRole("table", { name: "Program matrix" });
+    await matrix.getByText("No workouts in this pattern yet.").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await page.getByRole("button", { name: "Add mesocycle" }).click();
+    await page.getByRole("heading", { name: "Add cycle hierarchy" }).waitFor();
+    await matrix.getByRole("button", { name: "Open microcycle 2, 2027-01-12 to 2027-01-19" }).click();
+    await page.getByText("Cycle 2 · 2027-01-12 – 2027-01-19").waitFor();
     const day = page.locator("#authoring-" + id + "-Microcycle select").first();
     await day.selectOption("protected_rest");
     await views.getByRole("button", { name: "Calendar", exact: true }).click();
@@ -312,6 +323,11 @@ for (const width of [1440, 390]) {
     await page.getByText("No classified days.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Preview day changes" }).count(), 0);
     program.status = "draft";
+    mismatchDates = true;
+    await page.reload();
+    await page.getByText("The program matrix could not be verified", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
+    mismatchDates = false;
     failPlan = true;
     await page.reload();
     await page.getByText("The training plan could not be verified.", { exact: false }).waitFor();
@@ -444,4 +460,5 @@ test("a planned legacy link can recover an open browser timing draft and save it
     null,
   );
 });
+
 

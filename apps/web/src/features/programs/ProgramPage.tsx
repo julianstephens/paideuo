@@ -200,7 +200,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         <Text color="fg.muted" overflowWrap="anywhere">{anchor.data.startLocalDate} – {anchor.data.endLocalDate} · {anchor.data.timezone}</Text>
         <Notice>{program.status === "draft" ? "Draft · Changes are not published to the calendar." : "This training plan is read-only."}</Notice>
       </Panel>
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} nativeDraft readOnly={program.status !== "draft"} />
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} nativeDraft anchor={anchor.data} readOnly={program.status !== "draft"} />
     </Stack>
   );
 
@@ -527,6 +527,7 @@ const BlockForm = ({ ownerId, pending, error, onSave }: BlockFormProps) => {
     </form>
   );
 };
+
 
 
 

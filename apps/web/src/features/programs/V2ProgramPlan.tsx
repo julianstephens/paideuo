@@ -8,12 +8,17 @@ import { ProgrammingTrackEditor } from "./ProgrammingTrackEditor";
 import { WorkoutPrescriptionEditor } from "./WorkoutPrescriptionEditor";
 import { RelativeDayEditor } from "./RelativeDayEditor";
 import { CycleStructureEditor } from "./CycleStructureEditor";
+import { ProgramMatrix } from "./ProgramMatrix";
+import { buildProgramMatrix } from "./programMatrixModel";
+import type { MatrixColumn } from "./programMatrixModel";
+import type { ScheduleAnchor } from "./nativeProgramModel";
 
-export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnly = false }: {
+export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnly = false, anchor }: {
   programId: string;
   ownerId: string;
   nativeDraft?: boolean;
   readOnly?: boolean;
+  anchor?: ScheduleAnchor;
 }) => {
   const plan = useQuery({
     queryKey: ["programs", ownerId, "v2-plan", programId],
@@ -22,6 +27,21 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
   });
 
   const [view, setView] = useState<"Program" | "Microcycle" | "Calendar">("Program");
+
+  const [phaseOpen, setPhaseOpen] = useState(false);
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const [selectedCycle, setSelectedCycle] = useState<string>();
+  const openCycle = (column: MatrixColumn) => {
+    setSelectedCycle(column.key);
+    setView("Microcycle");
+  };
+  let matrix: ReturnType<typeof buildProgramMatrix> = null;
+  let matrixError = false;
+  if (nativeDraft && anchor && plan.data) {
+    try { matrix = buildProgramMatrix(plan.data, anchor); }
+    catch { matrixError = true; }
+  }
+  const focusedCycle = matrix?.columns.find(c => c.key === selectedCycle);
 
   // A program without a V2 draft has no revision-state endpoint to display.
   if (!nativeDraft && plan.isError && plan.error instanceof ClientResponseError &&
@@ -41,7 +61,8 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
           <Button size="sm" variant="outline" onClick={() => void plan.refetch()}>Retry</Button>
         </Notice>
       )}
-      {plan.isSuccess && plan.data && (
+      {matrixError && <Notice role="alert">The program matrix could not be verified against the saved dates. Editing is disabled until the plan can be reconciled.</Notice>}
+      {plan.isSuccess && plan.data && !matrixError && (
         <Stack gap="4">
           <Flex role="group" aria-label="Authoring views" gap="2" wrap="wrap">
             {(["Program", "Microcycle", "Calendar"] as const).map(tab => (
@@ -55,6 +76,10 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
               ambiguous confirmation retry belongs to this draft and section. */}
           <Stack id={"authoring-" + programId + "-Program"} gap="4"
             hidden={view !== "Program"} display={view !== "Program" ? "none" : undefined}>
+            {matrix ? <ProgramMatrix matrix={matrix} onOpenCycle={openCycle} phaseOpen={phaseOpen} tracksOpen={tracksOpen}
+              onAddPhase={!readOnly && plan.data.hierarchyEditable ? () => setPhaseOpen(prev => !prev) : undefined}
+              onManageTracks={!readOnly && plan.data.tracksEditable ? () => setTracksOpen(prev => !prev) : undefined} /> : <>
+            {nativeDraft && <Notice>The saved plan does not support the shared-pattern matrix. The available planning details are shown below.</Notice>}
             <Text fontSize="sm" color="fg.muted">{plan.data.cycles.length} cycles · {plan.data.tracks.length} independent tracks</Text>
             <Stack gap="2">
               <Heading as="h4" size="sm">Cycles</Heading>
@@ -72,19 +97,28 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
                 </Flex>
               ))}
             </Stack>
+            </>}
             {!readOnly && plan.data.hierarchyEditable && (
+              <Box hidden={!!matrix && !phaseOpen} display={matrix && !phaseOpen ? "none" : undefined}>
               <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key}
                 onConfirmed={()=>plan.refetch()} />
+              </Box>
             )}
             {!readOnly && plan.data.tracksEditable && micro && (
+              <Box hidden={!!matrix && !tracksOpen} display={matrix && !tracksOpen ? "none" : undefined}>
               <ProgrammingTrackEditor key={"tracks:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
                 initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
                 workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()} />
+              </Box>
             )}
-            {!readOnly && <Button alignSelf="start" variant="outline" onClick={() => setView("Microcycle")}>Open microcycle</Button>}
+            {!matrix && !readOnly && <Button alignSelf="start" variant="outline" onClick={() => setView("Microcycle")}>Open microcycle</Button>}
           </Stack>
           <Stack id={"authoring-" + programId + "-Microcycle"} gap="4"
             hidden={view !== "Microcycle"} display={view !== "Microcycle" ? "none" : undefined}>
+            {focusedCycle && <Box bg="bg.subtle" p="3" borderRadius="md">
+              <Text fontWeight="medium">Cycle {focusedCycle.ordinal} · {focusedCycle.start} – {focusedCycle.end}</Text>
+              <Text fontSize="sm" color="fg.muted">This is the shared training pattern. Any confirmed changes apply to every repeat.</Text>
+            </Box>}
             {!readOnly && plan.data.relativeDaysEditable && micro && (
               <RelativeDayEditor key={"days:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
                 durationDays={micro.durationDays} initialDays={plan.data.relativeDays.filter(d=>d.cycleKey===micro.key)}
@@ -107,7 +141,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
               </Box>
             )}
             {!readOnly && plan.data.tracksEditable && <Button variant="outline" alignSelf="start"
-              onClick={() => setView("Program")}>Manage programming tracks</Button>}
+              onClick={() => { setTracksOpen(true); setView("Program"); }}>Manage programming tracks</Button>}
             {(!plan.data.workoutsEditable || readOnly) && plan.data.trackDraft.workouts.length > 0 && (
               <Stack gap="1">
                 <Heading as="h4" size="sm">Saved workouts</Heading>
@@ -143,4 +177,5 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
     </Panel>
   );
 };
+
 
