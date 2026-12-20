@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Dialog, Flex, Heading, Input, Portal, Stack, Table, Text, Textarea } from "@chakra-ui/react";
+import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, Portal, Stack, Table, Text, Textarea } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
@@ -196,8 +196,8 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
       </Flex>
     </Flex>
     <Text fontSize="sm" color="fg.muted">Select a day header to change its type. Protected rest prevents training placement.</Text>
-    <Box borderWidth="1px" borderRadius="md" overflowX="auto" maxW="100%" aria-label="Microcycle day grid">
-      <Table.Root size="sm" style={{minWidth:Math.max(760,durationDays*140+187)}}>
+    <Box display={{base:"none",md:"block"}} borderWidth="1px" borderRadius="md" overflowX="auto" maxW="100%" aria-label="Microcycle day grid">
+      <Table.Root size="sm" aria-label="Microcycle day grid" style={{minWidth:Math.max(760,durationDays*140+187)}}>
         <Table.Header><Table.Row>
           <Table.ColumnHeader position="sticky" left="0" zIndex={2} minW="187px" bg="bg.panel">Training track</Table.ColumnHeader>
           {cards.map(c=><Table.ColumnHeader key={c.day} minW="134px" textAlign="center" bg="bg.panel">
@@ -221,6 +221,23 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
         </Table.Body>
       </Table.Root>
     </Box>
+    <Stack display={{base:"flex",md:"none"}} gap="3" aria-label="Focused day planner">
+      <Grid templateColumns="repeat(4,minmax(0,1fr))" gap="1">
+        {cards.map(c=><Button key={c.day} size="sm" variant={c.day===day?"solid":"outline"}
+          colorPalette={c.day===day?"teal":"gray"} aria-pressed={c.day===day}
+          aria-label={"Select day "+c.day} disabled={locked||(dirty&&c.day!==day)}
+          onClick={()=>select(c.day)}>Day {c.day}</Button>)}
+      </Grid>
+      <Flex align="center" justify="space-between" gap="2">
+        <Heading as="h5" size="sm">Day {day} · {dayDate(column?.start,day)??"Relative day"}</Heading>
+        <Button size="sm" variant="outline" aria-label={"Edit day "+day}
+          disabled={locked||!dayEditable} onClick={()=>openDay(day)}>{displayKind(selectedCard.kind)} ▾</Button>
+      </Flex>
+      {rows.map(row=><Box key={row.key} borderWidth="1px" borderRadius="md" p="3" bg="bg.panel">
+        <Text fontSize="sm" fontWeight="semibold" mb="2">{row.name}</Text>
+        {renderCell(day,row)}
+      </Box>)}
+    </Stack>
     {workoutsEditable&&<Text fontSize="xs" color="fg.muted">Save session intentions before assigning them to tracks. A session without a track is not counted in the timeline.</Text>}
     <Flex position="sticky" bottom="0" bg="bg.panel" py="3" px="3" borderTopWidth="1px" justify="space-between" align="center" gap="3" wrap="wrap" zIndex={3}>
       <Text fontSize="sm" color="fg.muted">{patternChanges.length||dirty?"Unsaved draft changes":"Editing shared pattern · "+repeatCount+" repeats"}</Text>
