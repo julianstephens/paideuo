@@ -86,7 +86,6 @@ class MainActivity : ComponentActivity() {
                     app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
                     LogWriteJournal(app.database.logWrites(), origin),
                     publishedDatabase = app.database,
-                    rehearsalIdentity = if (isV2DeviceRehearsalAllowed(BuildConfig.DEBUG, origin)) V2InstallationIdentity(app) else null,
                     isOffline = {
                         val connectivity = app.getSystemService(ConnectivityManager::class.java)
                         val network = connectivity.activeNetwork
@@ -268,12 +267,7 @@ private fun Train(
                             val workout = planner.startV2(ownerId, programId, executionId)
                             nav.openTrainWorkout(workout.scheduledDate, workout.sessionId, resume = true)
                         },
-                        rehearse = if (planner.deviceRehearsalAvailable) {
-                            { programId, action -> planner.deviceRehearsal(ownerId, programId, action) }
-                        } else null,
-                        rehearseCompletion = if (planner.deviceRehearsalAvailable) {
-                            { programId, action, draft -> planner.completionRehearsal(ownerId, programId, action, draft) }
-                        } else null)
+                    )
                 }
             }
             composable(TrainTab.Meals.route) {
@@ -589,9 +583,9 @@ private fun Workout(
             messages = messages,
             error = action?.error,
             recordedProgress = recordedProgress,
-            onImportHeartRate = onImportHeartRate.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
-            onHeartRateSync = onHeartRateSync.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
-            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { execution?.isV2Runtime != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onImportHeartRate = onImportHeartRate.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateSync = onHeartRateSync.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
         )
         return
     }

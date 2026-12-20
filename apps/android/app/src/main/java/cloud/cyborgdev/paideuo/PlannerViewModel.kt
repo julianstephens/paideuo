@@ -59,7 +59,6 @@ internal class PlannerViewModel(
     journal: LogWriteJournal,
     private val isOffline: () -> Boolean = { false },
     private val publishedDatabase: ScheduleDatabase? = null,
-    private val rehearsalIdentity: V2InstallationIdentity? = null,
 ) : ViewModel() {
     private val mutableSession = MutableStateFlow<SessionState>(SessionState.Checking)
     val session = mutableSession.asStateFlow()
@@ -153,32 +152,6 @@ internal class PlannerViewModel(
         if (active == saved) mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
     }
 
-    val deviceRehearsalAvailable: Boolean
-        get() = isV2DeviceRehearsalAllowed(BuildConfig.DEBUG, origin) &&
-            publishedDatabase != null && rehearsalIdentity != null
-
-    suspend fun deviceRehearsal(ownerId: String, programId: String, action: V2RehearsalAction): V2RehearsalStatus {
-        check(deviceRehearsalAvailable)
-        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
-        val result = V2DeviceRehearsal(api, checkNotNull(publishedDatabase),
-            checkNotNull(rehearsalIdentity)).run(
-                ExecutionAccount(origin, ownerId), programId, auth.token, action)
-        check(active == auth)
-        return result
-    }
-
-    suspend fun completionRehearsal(
-        ownerId: String, programId: String, action: V2CompletionRehearsalAction,
-        draft: V2CompletionRehearsalDraft?,
-    ): V2CompletionRehearsalStatus {
-        check(deviceRehearsalAvailable)
-        val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
-        val result = V2CompletionRehearsal(api, checkNotNull(publishedDatabase)).run(
-            ExecutionAccount(origin, ownerId), programId, auth.token, action, draft)
-        check(active == auth)
-        return result
-    }
-
     suspend fun publishedPrograms(ownerId: String): V2PublishedProgramIndex {
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val result = api.v2PublishedPrograms(auth.token)
@@ -203,7 +176,7 @@ internal class PlannerViewModel(
         return inspectV2PublishedPlan(programId, envelope, attempts).copy(runtime = access)
     }
 
-    suspend fun startV2(ownerId: String, programId: String, executionId: String): WorkoutExecution {
+    suspend fun startV2(ownerId: String, programId: String, executionId: String, expectedDate: String? = null, expectedSeal: String? = null): WorkoutExecution {
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val account = ExecutionAccount(origin, ownerId)
         val access = api.v2RuntimeAccess(auth.token, programId)
@@ -214,6 +187,8 @@ internal class PlannerViewModel(
         inspectV2PublishedPlan(programId, envelope, emptyList())
         val published = envelope.items.single { it.executionId == executionId }
         val seal = envelope.seals.single { it.executionId == executionId }
+        check(expectedDate == null || published.plannedLocalDate == expectedDate) { "Refresh this workout before starting." }
+        check(expectedSeal == null || seal.snapshotHash == expectedSeal) { "Refresh this workout before starting." }
         check(active == auth)
         val execution = executions.openV2(account, V2RuntimeBinding(published, seal))
         return if (execution.state == ExecutionState.ready)
@@ -247,6 +222,15 @@ internal class PlannerViewModel(
 
     fun changeExecution(sessionId: String, executionId: String?, state: ExecutionState, date: String) {
         executeWorkoutAction(sessionId) { account ->
+            if (executionId == null && sessionId.startsWith("v2-runtime:")) {
+                check(state == ExecutionState.active)
+                val workout = repository.cached(ScheduleDay(origin, account.ownerId, date))
+                    .single { it.sessionId == sessionId && it.status == "planned" }
+                val revision = checkNotNull(workout.revision).split(":")
+                check(revision.size == 3 && revision[0] == "v2-runtime")
+                startV2(account.ownerId, revision[1], sessionId.removePrefix("v2-runtime:"), date, revision[2])
+                return@executeWorkoutAction
+            }
             val id = executionId ?: executions.open(account, sessionId, date).id
             executions.transition(account, id, state, selectForExecution = true)
         }
@@ -359,7 +343,7 @@ internal class PlannerViewModel(
     private suspend fun syncSavedWorkout(account: ExecutionAccount, id: String) {
         val auth = checkNotNull(active)
         val execution = checkNotNull(executions.read(account, id))
-        if (execution.isV2Runtime) {
+        val date = if (execution.isV2Runtime) {
             try {
                 V2RuntimeSync(api, executions).submit(account, id, auth.token)
             } catch (_: IOException) {
@@ -370,9 +354,8 @@ internal class PlannerViewModel(
                 if (failure.isExpiredSession()) throw failure
                 error("V2 completion was not accepted. Your original workout is saved. Retry sync or review the server.")
             }
-            return
-        }
-        val date = workoutSync.submit(account, id, auth.token) ?: return
+            LocalDate.parse(execution.scheduledDate)
+        } else workoutSync.submit(account, id, auth.token) ?: return
         if (mutableSchedule.value.date == date) {
             load(date)
         } else {

@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -21,8 +20,6 @@ internal fun V2PublishedPlansScreen(
     loadPlan: suspend (String) -> V2PublishedReview,
     onBack: () -> Unit,
     startWorkout: (suspend (String, String) -> Unit)? = null,
-    rehearse: (suspend (String, V2RehearsalAction) -> V2RehearsalStatus)? = null,
-    rehearseCompletion: (suspend (String, V2CompletionRehearsalAction, V2CompletionRehearsalDraft?) -> V2CompletionRehearsalStatus)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var starting by remember(ownerId) { mutableStateOf(false) }
@@ -51,16 +48,6 @@ internal fun V2PublishedPlansScreen(
     PaideuoScreen(header = { PaideuoHeader("Settings", onBack) }) {
         PaideuoTitle("Published plans", "V2", if (detail?.runtime?.enabled == true) "Workout execution available" else "Read only · workout execution is disabled")
         if (startError) Text("Could not start this V2 workout. Check connection and finish any open workout.", color = MaterialTheme.colorScheme.error)
-        if (rehearse != null) selected?.let { programId ->
-            key(ownerId, programId) {
-                V2DeviceRehearsalPanel { action -> rehearse(programId, action) }
-            }
-        }
-        if (rehearseCompletion != null) selected?.let { programId ->
-            key(ownerId, programId, "completion-rehearsal") {
-                V2CompletionRehearsalPanel { action, draft -> rehearseCompletion(programId, action, draft) }
-            }
-        }
         if (indexError) {
             Text("Published plans unavailable.", color = MaterialTheme.colorScheme.error)
             WorkoutSecondaryButton("Retry") { refresh++ }

@@ -23,7 +23,7 @@ import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
 import { V2ProgramPlan } from "./V2ProgramPlan";
-import { V2PublishedPlan } from "./V2PublishedPlan";
+import { V2PublishedPlan, useV2RuntimeAccess } from "./V2PublishedPlan";
 import { blockWeekSpans } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
@@ -82,6 +82,7 @@ export const ProgramDetail = ({
 };
 
 const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string }) => {
+  const runtime = useV2RuntimeAccess(program.id, ownerId);
   const editable = isProgramEditable(program.status);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -117,6 +118,18 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     [ids[index], ids[destination]] = [ids[destination], ids[index]];
     reorder.mutate(ids);
   };
+
+  if (runtime.data?.enabled) return (
+    <Stack gap="5">
+      <Heading as="h2" size="2xl">{program.name}</Heading>
+      <Notice>V2 execution is active. Published prescriptions are read only; record workouts in Android Today.</Notice>
+      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
+      {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
+      <ProgramTargets ownerId={ownerId} program={program} />
+      <SavedReviews ownerId={ownerId} programId={program.id} />
+    </Stack>
+  );
 
   return (
     <>

@@ -315,6 +315,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
 
     suspend fun open(account: ExecutionAccount, session: String, date: String): WorkoutExecution =
         database.withTransaction {
+            check(!session.startsWith("v2-runtime:") && !session.startsWith("v2-history:")) { "Use the V2 workout journal." }
             dao.session(account.origin, account.ownerId, session)?.let { return@withTransaction it }
             check(dao.unfinished(account.origin, account.ownerId) == null) { "Finish the open workout first." }
             val workout = database.workouts().readDay(account.origin, account.ownerId, date)

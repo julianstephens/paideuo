@@ -7,9 +7,7 @@ review, Room storage and normal V2 result endpoint.
 Runtime access is explicitly scoped to **one owner and one V2-only program**.
 The server checks that the program has no V1 schedule, verifies the sealed
 publication, and checks authorization again on every completion POST. It never
-rewrites sealed snapshot flags. GPP still has a V1 schedule and is intentionally
-blocked until the separate cutover PR. Do not delete its schedule to work around
-this guard. No change to production deployment configuration is required now.
+rewrites sealed snapshot flags. For GPP, use the separate [production cutover guide](pmv2-production-cutover.md); do not delete its V1 schedule or set test environment variables to bypass authority.
 
 ## Test once with a disposable V2-only program
 

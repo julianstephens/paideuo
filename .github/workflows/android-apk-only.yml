@@ -1,0 +1,105 @@
+name: Build production APK only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PAIDEUO_KEYSTORE_PASSWORD: ${{ secrets.PAIDEUO_KEYSTORE_PASSWORD }}
+      PAIDEUO_KEY_ALIAS: ${{ secrets.PAIDEUO_KEY_ALIAS }}
+      PAIDEUO_KEY_PASSWORD: ${{ secrets.PAIDEUO_KEY_PASSWORD }}
+    steps:
+      - name: Check out release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+
+      - name: Restore signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PAIDEUO_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${KEYSTORE_BASE64}" ]]; then
+            echo "PAIDEUO_KEYSTORE_BASE64 is not configured."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="${RUNNER_TEMP}/paideuo-release.jks"
+
+          printf '%s' "${KEYSTORE_BASE64}" \
+            | base64 --decode \
+            > "${KEYSTORE_PATH}"
+
+          echo "PAIDEUO_KEYSTORE_PATH=${KEYSTORE_PATH}" \
+            >> "${GITHUB_ENV}"
+
+      - name: Make Gradle wrapper executable
+        working-directory: apps/android
+        run: chmod +x ./gradlew
+
+      - name: Run tests
+        working-directory: apps/android
+        run: ./gradlew test
+
+      - name: Build signed release APK
+        working-directory: apps/android
+        run: ./gradlew :app:assembleRelease
+
+      - name: Prepare release files
+        id: release_files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK_DIR="apps/android/app/build/outputs/apk/release"
+          SOURCE_APK="${APK_DIR}/app-release.apk"
+          RELEASE_APK="paideuo-${GITHUB_SHA:0:12}.apk"
+          CHECKSUM_FILE="${RELEASE_APK}.sha256"
+
+          if [[ ! -s "${SOURCE_APK}" ]]; then
+            echo "::error::Signed release APK not found at ${SOURCE_APK}"
+            ls -la "${APK_DIR}" || true
+            exit 1
+          fi
+
+          # Never publish an unsigned artifact (including a copied *-unsigned.apk).
+          # Android's SDK signature verifier checks the actual APK contents.
+          APKSIGNER="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
+          if [[ ! -x "${APKSIGNER}" ]]; then
+            echo "::error::Android SDK apksigner missing: ${APKSIGNER}"
+            exit 1
+          fi
+          "${APKSIGNER}" verify --verbose --print-certs --min-sdk-version 26 "${SOURCE_APK}"
+
+          cp "${SOURCE_APK}" "${RELEASE_APK}"
+          sha256sum "${RELEASE_APK}" > "${CHECKSUM_FILE}"
+
+          echo "apk=${RELEASE_APK}" >> "${GITHUB_OUTPUT}"
+          echo "checksum=${CHECKSUM_FILE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paideuo-production-apk
+          path: |
+            ${{ steps.release_files.outputs.apk }}
+            ${{ steps.release_files.outputs.checksum }}
+          if-no-files-found: error
+          retention-days: 7

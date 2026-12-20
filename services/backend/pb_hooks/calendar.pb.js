@@ -116,13 +116,16 @@ routerAdd(
       tx.expandRecords(rows, ["schedule.program"], null);
       const now = new DateTime();
       const todayByTimezone = new Map();
+      const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, params.owner);
       const candidates = rows.flatMap((row) => {
         const prescription = JSON.parse(row.getString("prescription_snapshot") || "{}");
         const status = statusFor(row);
-        if (status === "rest" || prescription.optional) return [];
         const schedule = row.expandedOne("schedule");
         const sourceProgram = schedule?.expandedOne("program");
         const timezone = (schedule ?? row).getString("timezone");
+        if (v2.activated(sourceProgram?.id))
+          return [{ row, prescription, status, timezone, sourceProgram }];
+        if (status === "rest" || prescription.optional) return [];
         if (!todayByTimezone.has(timezone))
           todayByTimezone.set(timezone, calendarTodayIn(timezone, now));
         if (status === "planned") {
@@ -179,7 +182,7 @@ routerAdd(
           results.get(id).push(resultData(record));
         }
       }
-      result = candidates.map(({ row, prescription, status, timezone, sourceProgram }) => ({
+      result = candidates.map(({ row, prescription, status, timezone, sourceProgram }) => v2.project(row, {
         id: row.id,
         programId: sourceProgram?.id ?? null,
         programName: sourceProgram?.getString("name") ?? null,
@@ -189,7 +192,18 @@ routerAdd(
         manuallyMoved: row.getBool("manually_moved"),
         ...state(row, completionData(completions.get(row.id)), status, results.get(row.id) ?? []),
         prescription,
-      }));
+      })).filter(session => {
+        if (!v2.activated(session.programId)) return true;
+        if (session.status === "rest" || session.prescription.optional) return false;
+        if (session.status === "planned") {
+          const today = calendarTodayIn(session.timezone, now);
+          return today && session.scheduledDate < today;
+        }
+        return session.status === "completed" &&
+          (session.prescription.requiredMeasurements?.length ||
+           (session.prescription.components ?? []).some(c => !c.optional &&
+             (c.targets?.requiredMeasurements?.length || c.samplingProtocol?.requiredCueMeasurements?.length)));
+      });
     });
     return event.json(200, result);
   },
@@ -262,6 +276,7 @@ routerAdd(
       tx.expandRecords(rows, ["schedule.program"], null);
       const now = new DateTime();
       const todayByTimezone = new Map();
+      const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, params.owner);
       const sessions = rows.map((row) => {
         const schedule = row.expandedOne("schedule");
         const program = schedule?.expandedOne("program");
@@ -269,7 +284,7 @@ routerAdd(
         if (!todayByTimezone.has(timezone)) {
           todayByTimezone.set(timezone, calendarTodayIn(timezone, now));
         }
-        return {
+        return v2.project(row, {
           id: row.id,
           programId: program?.id ?? null,
           programName: program?.getString("name") ?? null,
@@ -284,7 +299,7 @@ routerAdd(
             resultsBySession.get(row.id) ?? [],
           ),
           prescription: JSON.parse(row.getString("prescription_snapshot")),
-        };
+        });
       });
       result = includeSummary
         ? {

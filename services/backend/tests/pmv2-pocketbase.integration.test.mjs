@@ -2670,8 +2670,18 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(cutover.v2AuthorityPersisted,true);
       assert.equal(cutover.publishedExecutionCount,1);
       assert.equal(cutover.legacyHistoryCount,1);
+      const {retiredCollections}=await import("../../../scripts/pmv2-retire-observations.mjs");
+      assert.deepEqual([...cutover.retiredObservationCollections].sort(),
+        retiredCollections.filter(n=>n!=="paideuo_v2_rehearsal_results").sort());
       const cutoverDb=new DatabaseSync(join(cutoverDir,"data.db"));
       try{
+        for(const name of retiredCollections){
+          assert.equal(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name),undefined);
+          assert.equal(cutoverDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name),undefined);
+        }
+        for(const name of ["paideuo_v2_execution_results","paideuo_v2_published_executions",
+          "paideuo_v2_legacy_history","paideuo_v2_legacy_execution_identities","paideuo_v2_cutover_authority"])
+          assert.ok(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name));
         assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_scheduled_sessions SET status='skipped' WHERE id=?").run(id(12)),
           /V1 workout writes are disabled/);
         assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_session_completions SET notes='changed' WHERE id=?").run(id(9)),
@@ -2716,11 +2726,50 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(published.status,200);
         assert.equal(published.data.items[0].executionId,id(12));
         assert.equal(published.data.executionEnabled,false);
+        const day="/api/paideuo/calendar?start=2026-12-01&end=2026-12-01";
+        const beforeCalendar=await http("GET",day,undefined,token);
+        assert.equal(beforeCalendar.status,200,JSON.stringify(beforeCalendar.data));
+        const beforeSessions=Array.isArray(beforeCalendar.data)?beforeCalendar.data:beforeCalendar.data.sessions;
+        const history=beforeSessions.find(s=>s.id==="v2-history:"+id(8));
+        assert.equal(history.completion.actualDurationMin,55);
+        assert.equal(beforeSessions.find(s=>s.id==="v2-runtime:"+id(12)).status,"planned");
+        assert.equal(beforeSessions.length,2);
+        const item=published.data.items[0],seal=published.data.seals[0];
+        const startedAt=Date.parse("2026-12-01T12:00:00Z"),stoppedAt=startedAt+600000;
+        const result={kind:"v2_workout_member_result",components:[],completion:{
+          completedDate:"2026-12-01",notes:"Migrated workout",sessionRpe:7,aerobicMeasurements:[],
+          timing:{startedAt,stoppedAt,activeDurationMs:600000,sections:[]}}};
+        const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:id(2),
+          executionId:item.executionId,logicalKey:item.logicalKey,executionRevision:item.revision,
+          attemptId:"migrated-actual-1",operationId:"complete:migrated-actual-1",state:"finished",
+          snapshotHash:seal.snapshotHash,finishedAt:new Date(stoppedAt).toISOString(),elapsedMs:600000,
+          componentResults:item.members.map(m=>({componentKey:m.componentKey,contributionIdentity:m.contributionIdentity,
+            result,resultHash:createHash("sha256").update(domain.serialize(result)).digest("hex")}))};
+        const complete=v2+"/executions/"+item.executionId+"/completion";
+        const accepted=await http("POST",complete,attempt,token);
+        assert.equal(accepted.status,201,JSON.stringify(accepted.data));
+        const replay=await http("POST",complete,attempt,token);
+        assert.equal(replay.status,200,JSON.stringify(replay.data));
+        assert.equal(replay.data.receiptId,accepted.data.receiptId);
+        const afterCalendar=await http("GET",day,undefined,token);
+        assert.equal(afterCalendar.status,200,JSON.stringify(afterCalendar.data));
+        const afterSessions=Array.isArray(afterCalendar.data)?afterCalendar.data:afterCalendar.data.sessions;
+        assert.equal(afterSessions.length,2);
+        assert.deepEqual(afterSessions.find(s=>s.id===history.id),history);
+        const actual=afterSessions.find(s=>s.id==="v2-runtime:"+id(12));
+        assert.equal(actual.status,"completed");
+        assert.equal(actual.completion.actualDurationMin,10);
+        assert.equal(actual.completion.notes,"Migrated workout");
         const denied=await http("PATCH","/api/paideuo/calendar/sessions/"+id(12)+"/execution",
           {action:"skip",revision:"old-client"},token);
         assert.equal(denied.status,409,JSON.stringify(denied.data));
         assert.match(denied.data.message,/V1 workout writes are disabled/);
         assert.equal((await http("GET",v2+"/completion-rehearsal/plan",undefined,token)).status,403);
+        for(const path of [v2+"/devices/declared",v2+"/device-sync/preflight",
+          "/api/paideuo/v2/devices/account-inventory"])
+          assert.equal((await http("GET",path,undefined,token)).status,403);
+        assert.equal((await http("POST",v2+"/devices/declare",{},token)).status,403);
+        assert.equal((await http("POST",v2+"/receipt-parity/preview",{},token)).status,403);
       }finally{
         if(cutoverServer.exitCode===null){
           cutoverServer.kill("SIGTERM");

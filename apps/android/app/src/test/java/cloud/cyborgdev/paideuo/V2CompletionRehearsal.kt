@@ -1,20 +1,9 @@
 package cloud.cyborgdev.paideuo
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -182,59 +171,5 @@ internal class V2CompletionRehearsal(
         return V2CompletionRehearsalStatus(local.size, local.count { it.state == "pending" },
             last?.state, last?.let { rehearsalDigest(it.payloadJson) }, draft, status,
             discarded, parity, drained, rejected)
-    }
-}
-
-@Composable
-internal fun V2CompletionRehearsalPanel(
-    run: suspend (V2CompletionRehearsalAction, V2CompletionRehearsalDraft?) -> V2CompletionRehearsalStatus,
-) {
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf<V2CompletionRehearsalDraft?>(null) }
-    var status by remember { mutableStateOf<V2CompletionRehearsalStatus?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    PaideuoPanel {
-        Text("Offline completion rehearsal", style = MaterialTheme.typography.titleMedium)
-        Text("Disposable candidate · synthetic result evidence only. Execution, completion and cutover remain disabled.")
-        draft?.let { Text("Prepared: ${it.published.plannedLocalDate} · ${it.attempt.componentResults.size} components. Disconnect before saving.") }
-        V2CompletionRehearsalAction.entries.forEach { action ->
-            OutlinedButton(enabled = !busy && (action != V2CompletionRehearsalAction.SAVE || draft != null) &&
-                (action != V2CompletionRehearsalAction.PREPARE || draft == null), onClick = {
-                busy = true
-                error = null
-                status = null
-                scope.launch {
-                    try {
-                        val result = run(action, draft)
-                        status = result
-                        if (action == V2CompletionRehearsalAction.PREPARE) draft = result.draft
-                        if (action == V2CompletionRehearsalAction.SAVE) draft = null
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) {
-                        val reason = when (e) {
-                            is HttpException -> "HTTP ${e.code()}"
-                            is IOException -> "Network or local I/O failed"
-                            else -> "Protocol or local journal validation failed"
-                        }
-                        error = "${action.label}: $reason. Inspect journal before retrying."
-                    } finally { busy = false }
-                }
-            }) { Text(action.label) }
-        }
-        if (busy) Text("Working…")
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        status?.let { s ->
-            Text("Local attempts: ${s.localCount}; pending: ${s.pendingCount}; latest: ${s.latestState ?: "none"}")
-            s.latestPayloadDigest?.let { Text("Latest payload SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
-            s.ackStatus?.let { Text("Receipt status: $it") }
-            if (s.discardedAcknowledgement) Text("Server acknowledgement discarded before local commit.")
-            s.drained?.let { Text("Newly acknowledged attempts: $it") }
-            s.conflictsRejected?.let { Text("Conflicting submissions rejected: $it") }
-            s.parity?.let { r ->
-                Text("Server receipts: ${r.serverReceiptCount}; unverifiable: ${r.unverifiableServerReceiptCount}; server-only: ${r.serverReceiptsNotRepresentedCount}")
-                Text("Parity: pending ${r.results.count { it.status == "matched_pending" }}; acknowledged ${r.results.count { it.status == "matched_acknowledged" }}; unmatched ${r.results.count { !it.status.startsWith("matched_") }}")
-            }
-        }
     }
 }

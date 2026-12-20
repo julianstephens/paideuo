@@ -1,6 +1,6 @@
 {
   "name": "paideuo",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -41,6 +41,3 @@
   },
   "packageManager": "pnpm@11.25.0"
 }
-
-
-

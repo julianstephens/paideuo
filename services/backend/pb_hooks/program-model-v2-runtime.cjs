@@ -56,7 +56,7 @@ const resultValid=(result,member,attempt)=>{
   if(!fields(result,["kind","components","completion"])||result.kind!=="v2_workout_member_result"||
     !Array.isArray(result.components)||!Array.isArray(member.prescriptionSnapshot.components))return false;
   const keys=member.prescriptionSnapshot.components.map(c=>c?.key);
-  if(!keys.length||!keys.every(key)||!unique(keys)||result.components.length!==keys.length||
+  if(!keys.every(key)||!unique(keys)||result.components.length!==keys.length||
     !result.components.every((c,i)=>fields(c,["componentKey","status","actual"])&&c.componentKey===keys[i]&&
       ["completed","skipped"].includes(c.status)&&(c.actual==null||actualValid(c.actual,c.componentKey))))return false;
   const completion=result.completion,timing=completion?.timing;

@@ -44,7 +44,6 @@ private fun V2RuntimeBinding.components(): List<RuntimeComponent> {
     published.members.sortedBy { it.order }.forEach { member ->
         val components = member.prescriptionSnapshot["components"] as? JsonArray
             ?: error("This V2 prescription has no executable components.")
-        require(components.isNotEmpty()) { "This V2 prescription has no executable components." }
         val seen = mutableSetOf<String>()
         components.forEach { raw ->
             val component = raw as? JsonObject ?: error("Invalid V2 component.")

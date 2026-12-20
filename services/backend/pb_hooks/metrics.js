@@ -209,6 +209,7 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
   }
   const now = new DateTime();
   const oneOffToday = new Map();
+  const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, params.owner);
   return rows.map((row) => {
     const snapshot = JSON.parse(row.getString("prescription_snapshot"));
     const completion = bySession.get(row.id);
@@ -219,7 +220,7 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
       if (!oneOffToday.has(timezone)) oneOffToday.set(timezone, todayIn(timezone, now));
       today = oneOffToday.get(timezone);
     }
-    return {
+    const projected = v2.project(row, {
       id: row.id,
       scheduledDate: row.getString("scheduled_date"),
       today,
@@ -231,7 +232,10 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
       completion,
       prescription: snapshot,
       componentResults: resultsBySession.get(row.id),
-    };
+    });
+    return {...projected, planned:projected.prescription.plannedDurationMin??null,
+      plannedIntensity:projected.prescription.plannedIntensity??null,
+      actual:projected.completion?.actualDurationMin??null};
   });
 };
 
@@ -289,7 +293,7 @@ const compareBlocks = (event, query) => {
         const sessions = readSessions(
           tx,
           (prefix) => `${prefix}schedule = {:scheduleId}`,
-          { scheduleId: schedule.id },
+          { scheduleId: schedule.id, owner },
           new Map([[schedule.id, todayFor(schedule)]]),
         );
         const { blocks } = sourceGroups(
