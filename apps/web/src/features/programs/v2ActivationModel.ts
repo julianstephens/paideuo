@@ -16,7 +16,7 @@ export type ActivationRequest = {
 };
 
 const fail = (): never => {
-  throw Error("Invalid V2 activation preview.");
+  throw Error("Invalid activation preview.");
 };
 const key = (value: unknown) =>
   typeof value === "string" && value.trim().length > 0 ? value : fail();
