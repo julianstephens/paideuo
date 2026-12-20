@@ -366,6 +366,8 @@ for (const width of [1440, 390]) {
     const views = page.getByRole("group", { name: "Authoring views" });
     await views.getByRole("button", { name: "Program", exact: true }).waitFor();
     assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
+    await page.getByRole("heading",{name:"Program timeline"}).waitFor();
+    assert.equal(await page.getByRole("heading",{name:"Training plan"}).count(),0);
     const matrix = page.getByRole("table", { name: "Program matrix" });
     await matrix.getByText("No training sessions yet. Open a cycle to build the training pattern.").waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
@@ -374,6 +376,9 @@ for (const width of [1440, 390]) {
     await page.getByRole("heading", { name: "Add cycle hierarchy" }).waitFor();
     await matrix.getByRole("button", { name: "Open microcycle 2, 2027-01-12 to 2027-01-19" }).click();
     await page.getByRole("heading", {name:"Microcycle 2",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Save pattern",exact:true}).waitFor();
+    if(width<768)await page.getByRole("group",{name:"Focused day planner"}).waitFor();
+    else await page.getByRole("table",{name:"Microcycle day grid"}).waitFor();
     await page.getByRole("button",{name:"Edit day 1",exact:true}).click();
     const day = page.getByRole("button",{name:"Protected rest",exact:true});
     await day.click();
