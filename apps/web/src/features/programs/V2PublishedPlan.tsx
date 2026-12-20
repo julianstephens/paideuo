@@ -56,11 +56,11 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
   return (
     <Panel gap="3" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
-        <Heading as="h3" size="lg">Published V2 plan</Heading>
+        <Heading as="h3" size="lg">Published plan</Heading>
         <Badge colorPalette="gray">Read only</Badge>
       </Flex>
       {plan.isPending ? <Notice role="status">Loading published plan…</Notice> : plan.isError ? (
-        <Notice role="alert">Published plan unavailable or inconsistent. No V2 workouts can be started.</Notice>
+        <Notice role="alert">Published plan unavailable or inconsistent. No workouts can be started.</Notice>
       ) : (
         <Stack gap="3">
           <Flex gap="3" wrap="wrap" align="center" fontSize="sm" color="fg.muted">
