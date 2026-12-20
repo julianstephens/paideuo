@@ -18,12 +18,13 @@ type Review = ({kind:"days";preview:RelativeDayPreview}|{kind:"workouts";preview
 type Props = { programId:string;cycleKey:string;durationDays:number;initialDays:DayClassification[];
   workouts:TrackWorkout[];tracks:TrackDraft[];dayEditable:boolean;workoutsEditable:boolean;
   hierarchyEditable:boolean;selectedDay:number;onSelectDay:(day:number)=>void;column?:MatrixColumn;
-  repeatCount:number;onConfirmed:()=>Promise<unknown>;onManageTracks?:()=>void;onManagePhase?:()=>void };
+  repeatCount:number;onConfirmed:()=>Promise<unknown>;onManageTracks?:()=>void;onManagePhase?:()=>void;
+  onPreviousCycle?:()=>void;onNextCycle?:()=>void };
 const dayColor=(kind:DayChoice)=>kind==="protected_rest"?"orange":kind==="rest"?"gray":kind==="unspecified"?"gray":"teal";
 const displayKind=(kind:DayChoice)=>kind==="unspecified"?"Unplanned":dayOptions.find(o=>o.value===kind)?.label??kind;
 
 export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,workouts,tracks,
-  dayEditable,workoutsEditable,selectedDay,onSelectDay,column,repeatCount,onConfirmed,onManageTracks}:Props)=>{
+  dayEditable,workoutsEditable,selectedDay,onSelectDay,column,repeatCount,onConfirmed,onManageTracks,onPreviousCycle,onNextCycle}:Props)=>{
   const [choices,setChoices]=useState<Record<number,DayChoice>>(()=>Object.fromEntries(initialDays.map(d=>[d.dayIndex,choiceFor(d)])));
   const [local,setLocal]=useState<{day:number;list:DraftWorkout[]}>();
   const day=Math.min(Math.max(local?.day??selectedDay,1),durationDays);
@@ -92,6 +93,8 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
     setLocal({day:index,list:[...before,w]});onSelectDay(index);setActiveKey(w.key);setEditor("session");
   };
   const assignedKeys=new Set(tracks.flatMap(t=>t.workoutKeys));
+  const trackColors=["teal","purple","orange","blue","pink"] as const;
+  const tone=(key:string)=>trackColors[Math.max(0,tracks.findIndex(t=>t.key===key))%trackColors.length];
   const rows=[...tracks.map(t=>({key:t.key,name:t.name,workoutKeys:new Set(t.workoutKeys)})),
     {key:"unassigned",name:"Unassigned sessions",workoutKeys:new Set(workouts.filter(w=>!assignedKeys.has(w.key)).map(w=>w.key))}];
   const canAddOn=(index:number)=>workoutsEditable&&!patternChanges.length&&
@@ -113,7 +116,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
     const placed=c.workouts.filter(w=>row.key==="unassigned"?
       !tracks.some(t=>t.workoutKeys.includes(w.key)):row.workoutKeys.has(w.key));
     return <Stack gap="1" minW="0">
-      {placed.map(w=><Button key={w.key} size="sm" variant="subtle" colorPalette={w.omitted?"gray":"teal"}
+      {placed.map(w=><Button key={w.key} size="sm" variant="subtle" colorPalette={w.omitted?"gray":tone(row.key)}
         width="100%" minH="9" height="auto" px="2" py="2" justifyContent="start" textAlign="start"
         whiteSpace="normal" disabled={locked||(dirty&&index!==day)}
         onClick={()=>openSession(index,w.key)} aria-label={"Edit "+w.title+" on day "+index}>
@@ -187,12 +190,12 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
   return <Stack gap="3" minW="0">
     <Flex justify="space-between" align="center" gap="2" wrap="wrap">
       <Stack gap="1">
-        <Heading as="h4" size="md">{column?"Microcycle "+column.ordinal:"Microcycle pattern"}</Heading>
+        <Heading as="h4" size="md">{column?(column.mesocycle?column.mesocycle.replace(/[-_]/g," ")+" · ":"")+"Microcycle "+column.ordinal:"Microcycle pattern"}</Heading>
         <Text fontSize="sm" color="fg.muted">{column?column.start+" – "+column.end:durationDays+" days"} · {repeatCount} repeats · Shared day pattern</Text>
       </Stack>
       <Flex gap="2">
-        {column&&<Button size="xs" variant="outline" disabled={column.ordinal===1||locked||dirty} onClick={()=>onSelectDay(1)}>Day 1</Button>}
-        {onManageTracks&&<Button size="sm" variant="ghost" disabled={locked||dirty||!!patternChanges.length} onClick={onManageTracks}>+ Add training track</Button>}
+        {column&&<Button size="sm" variant="outline" disabled={!onPreviousCycle||locked||dirty||!!patternChanges.length} onClick={onPreviousCycle}>‹ Previous</Button>}
+        {column&&<Button size="sm" variant="outline" disabled={!onNextCycle||locked||dirty||!!patternChanges.length} onClick={onNextCycle}>Next cycle ›</Button>}
       </Flex>
     </Flex>
     <Text fontSize="sm" color="fg.muted">Select a day header to change its type. Protected rest prevents training placement.</Text>
@@ -211,7 +214,7 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
         <Table.Body>
           {rows.map(row=><Table.Row key={row.key}>
             <Table.Cell position="sticky" left="0" zIndex={1} bg="bg.panel" minW="187px">
-              <Text fontWeight="semibold">{row.name}</Text>
+              <Flex gap="2" align="center"><Box w="2" h="2" bg={row.key==="unassigned"?"gray.500":tone(row.key)+".500"} borderRadius="sm"/><Text fontWeight="semibold">{row.name}</Text></Flex>
               {row.key==="unassigned"&&<Text fontSize="xs" color="fg.muted">Assign via tracks</Text>}
             </Table.Cell>
             {cards.map(c=><Table.Cell key={c.day} verticalAlign="middle" minW="134px" bg={c.kind==="protected_rest"?"bg.muted":undefined}>
@@ -234,10 +237,11 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
           disabled={locked||!dayEditable} onClick={()=>openDay(day)}>{displayKind(selectedCard.kind)} ▾</Button>
       </Flex>
       {rows.map(row=><Box key={row.key} borderWidth="1px" borderRadius="md" p="3" bg="bg.panel">
-        <Text fontSize="sm" fontWeight="semibold" mb="2">{row.name}</Text>
+        <Flex gap="2" align="center" mb="2"><Box w="2" h="2" bg={row.key==="unassigned"?"gray.500":tone(row.key)+".500"} borderRadius="sm"/><Text fontSize="sm" fontWeight="semibold">{row.name}</Text></Flex>
         {renderCell(day,row)}
       </Box>)}
     </Stack>
+    {onManageTracks&&<Button size="sm" colorPalette="teal" variant="ghost" alignSelf="start" onClick={onManageTracks} disabled={locked||dirty||!!patternChanges.length}>+ Add training track</Button>}
     {workoutsEditable&&<Text fontSize="xs" color="fg.muted">Save session intentions before assigning them to tracks. A session without a track is not counted in the timeline.</Text>}
     <Flex position="sticky" bottom="0" bg="bg.panel" py="3" px="3" borderTopWidth="1px" justify="space-between" align="center" gap="3" wrap="wrap" zIndex={3}>
       <Text fontSize="sm" color="fg.muted">{patternChanges.length||dirty?"Unsaved draft changes":"Editing shared pattern · "+repeatCount+" repeats"}</Text>
