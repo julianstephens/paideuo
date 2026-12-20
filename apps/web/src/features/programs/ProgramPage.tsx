@@ -165,16 +165,14 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       <Heading as="h2" size="2xl">{program.name}</Heading>
       <V2Activation programId={program.id} ownerId={ownerId} publishedCount={published.data?.length ?? 0} />
       <V2PublishedPlan programId={program.id} ownerId={ownerId} />
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
     </Stack>
   );
 
   if (mode === "active") return (
     <Stack gap="5">
       <Heading as="h2" size="2xl">{program.name}</Heading>
-      <Notice>V2 execution is active. Published prescriptions are read only; record workouts in Android Today.</Notice>
+      <Text fontSize="sm" color="fg.muted">V2 runtime enabled · Record workouts in Android Today.</Text>
       <V2PublishedPlan programId={program.id} ownerId={ownerId} />
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
       {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
       <ProgramTargets ownerId={ownerId} program={program} />
       <SavedReviews ownerId={ownerId} programId={program.id} />
