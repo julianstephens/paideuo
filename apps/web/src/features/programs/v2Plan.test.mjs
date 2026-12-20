@@ -68,3 +68,10 @@ test("web V2 plan rejects duplicate contributions and protected days outside cyc
     },
   }, "program-1"), /Protected rest day/);
 });
+
+test("the hierarchy editor is exposed only for an eligible initial empty draft",()=>{
+  const base=sample();
+  assert.equal(inspectV2PlanState({...base,hierarchyEditable:true},"program-1").hierarchyEditable,false);
+  assert.equal(inspectV2PlanState({...base,hierarchyEditable:true,revisionCount:1,receipts:[],
+    model:{...base.model,tracks:[],contributions:[],relativeDays:[]}},"program-1").hierarchyEditable,true);
+});
