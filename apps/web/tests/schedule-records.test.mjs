@@ -436,7 +436,7 @@ for (const width of [1440, 390]) {
     await views.getByRole("button",{name:"Microcycle",exact:true}).click();
     await views.getByRole("button",{name:"Program",exact:true}).click();
     await omitted.waitFor();
-    await page.getByRole("button",{name:"Review changes",exact:true}).click();
+    await page.getByRole("button",{name:"Preview impact",exact:true}).click();
     await page.getByText("Workout assignments across all cycles: 2 → 1").waitFor();
     await page.getByRole("button",{name:"Save changes",exact:true}).click();
     await page.getByRole("button",{name:"Edit distribution",exact:true}).waitFor();
