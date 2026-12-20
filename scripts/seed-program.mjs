@@ -1,10 +1,12 @@
-import { randomUUID } from "node:crypto";
-import { setTimeout } from "node:timers/promises";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import PocketBase, { ClientResponseError } from "pocketbase";
+import { ClientResponseError } from "pocketbase";
+import domain from "../services/backend/pb_hooks/program-model-v2-domain.cjs";
+import { authenticateSeed } from "./seed-auth.mjs";
+import { nutritionPost } from "./seed-nutrition.mjs";
 
 const program = {
-  name: "Climbing Performance · 8-Week Project Cycle",
+  name: "Climbing Performance · 8-Week Project Cycle (V2)",
   objective: "Build repeatable climbing volume, then turn it into higher-quality project attempts.",
   description:
     "For an intermediate climber training three days a week. Keep the days between sessions free of hard climbing. Use familiar terrain and end a session early if movement quality drops or pain develops.",
@@ -178,7 +180,7 @@ const blocks = [
 ];
 
 const historyProgram = {
-  name: "Climbing Performance · Previous Foundation Cycle",
+  name: "Climbing Performance · Previous Foundation Cycle (V2)",
   objective: "Build a base of easy climbing mileage and establish a sustainable training rhythm.",
   description: "The training cycle leading into the current eight-week project cycle.",
 };
@@ -367,15 +369,6 @@ const hybridComponents = (index, template, recovery, easy) => {
   ];
 };
 
-const componentFields = (components) =>
-  components.map(({ name, instructions, durationMin, targets, routine }) => ({
-    name,
-    instructions,
-    durationMin,
-    targets: targets ?? null,
-    ...(routine ? { routine } : {}),
-  }));
-
 const templateDefaults = (template, index) => {
   const [, main] = hybridComponents(index, template, false, false);
   return {
@@ -400,12 +393,33 @@ const seedRoutines = async (pb) => {
   }
 };
 
-const matchesTemplate = (record, template) =>
-  record.description === template.description &&
-  record.sessionType === template.sessionType &&
-  record.plannedDurationMin === template.plannedDurationMin &&
-  record.plannedIntensity === (template.plannedIntensity ?? null) &&
-  isDeepStrictEqual(componentFields(record.components), componentFields(template.components));
+const seedTemplates = async (pb) => {
+  const path = "/api/paideuo/templates";
+  const existing = await pb.send(path);
+  const defaults = templates.map(templateDefaults);
+  const [technique, strength] = defaults;
+  strength.components = [
+    ...strength.components.slice(0, -1),
+    ...routineRounds(stabilityRoutine, stabilityRoutine.components, 2),
+  ];
+  const hybrid = hybridComponents(0, technique, false, false);
+  for (const fields of [
+    ...defaults,
+    {
+      ...technique,
+      name: hybridTemplateName,
+      components: hybrid,
+      plannedDurationMin: hybrid.reduce(
+        (total, component) => total + (component.durationMin ?? 0),
+        0,
+      ),
+    },
+  ]) {
+    if (!existing.some(({ name }) => name === fields.name)) {
+      await pb.send(path, { method: "POST", body: fields });
+    }
+  }
+};
 
 const localDate = (timezone) => {
   const formatter = new Intl.DateTimeFormat("en", {
@@ -448,31 +462,75 @@ const completionNotes = [
   "Longer rests helped keep the last attempts sharp.",
 ];
 
-const recordHistory = async (pb, program, today, durationDays) => {
-  const { startDate } = program.schedule;
-  const end = shiftDate(startDate, durationDays - 1);
-  const calendarPath = "/api/paideuo/calendar";
-  const rows = await rangeQuery(pb, calendarPath, startDate, end, 42);
-  const sessions = rows.filter(({ programId }) => programId === program.id);
-  for (const [index, session] of sessions.entries()) {
-    const { id, revision, status, scheduledDate, prescription } = session;
-    if (status !== "planned" || scheduledDate >= today) continue;
-    const action = [5, 13, 20].includes(index) ? "skip" : "complete";
-    const actualDurationMin =
-      (prescription.plannedDurationMin ?? 45) + [-10, 0, 5, -5, 10, 0, 5][index % 7];
-    const baseRpe = { easy: 3, moderate: 5, hard: 7 }[prescription.plannedIntensity] ?? 5;
+const recordHistory = async (pb, program, today) => {
+  const path = `/api/paideuo/programs/${program.id}/v2`;
+  const { completedExecutionIds } = await pb.send(path + "/runtime");
+  const completed = new Set(completedExecutionIds);
+  const { items, seals } = await pb.send(path + "/published-executions");
+  const hashes = new Map(seals.map(({ executionId, snapshotHash }) => [executionId, snapshotHash]));
+
+  for (const [index, execution] of items.entries()) {
+    const { executionId, logicalKey, revision, plannedLocalDate, members } = execution;
+    if (completed.has(executionId) || plannedLocalDate >= today || [5, 13, 20].includes(index)) {
+      continue;
+    }
+    const prescription = members[0].prescriptionSnapshot;
+    const minutes = prescription.plannedDurationMin + [-10, 0, 5, -5, 10, 0, 5][index % 7];
+    const baseRpe = { easy: 3, moderate: 5, hard: 7 }[prescription.plannedIntensity];
+    const elapsedMs = minutes * 60_000;
+    const stoppedAt = Date.parse(plannedLocalDate + "T17:00:00Z");
+    const attemptId = `seed-project-cycle:${executionId}`;
     const completion = {
-      completedDate: scheduledDate,
-      actualDurationMin: Math.max(0, actualDurationMin),
-      sessionRpe: baseRpe + [-1, 0, 1, 0, 2, 0, -1][index % 7],
+      completedDate: plannedLocalDate,
       notes: completionNotes[index % completionNotes.length],
+      sessionRpe: baseRpe + [-1, 0, 1, 0, 2, 0, -1][index % 7],
+      aerobicMeasurements: [],
+      timing: {
+        startedAt: stoppedAt - elapsedMs,
+        stoppedAt,
+        activeDurationMs: elapsedMs,
+        sections: [],
+      },
     };
-    await pb.send(`${calendarPath}/sessions/${id}/execution`, {
-      method: "PATCH",
-      body: { action, revision, ...(action === "complete" ? { completion } : {}) },
+    const componentResults = members.map(
+      ({ componentKey, contributionIdentity, prescriptionSnapshot }) => {
+        const result = {
+          kind: "v2_workout_member_result",
+          components: prescriptionSnapshot.components.map(({ key }) => ({
+            componentKey: key,
+            status: "completed",
+          })),
+          completion,
+        };
+        return {
+          componentKey,
+          contributionIdentity,
+          resultHash: createHash("sha256").update(domain.serialize(result)).digest("hex"),
+          result,
+        };
+      },
+    );
+    await pb.send(`${path}/executions/${executionId}/completion`, {
+      method: "POST",
+      body: {
+        schemaVersion: 2,
+        kind: "v2_completion_attempt",
+        programId: program.id,
+        executionId,
+        logicalKey,
+        executionRevision: revision,
+        state: "finished",
+        snapshotHash: hashes.get(executionId),
+        attemptId,
+        operationId: `complete:${attemptId}`,
+        finishedAt: new Date(stoppedAt).toISOString(),
+        elapsedMs,
+        componentResults,
+      },
     });
   }
-  return (await rangeQuery(pb, calendarPath, startDate, end, 42)).filter(
+  const { startLocalDate, endLocalDate } = program.anchor;
+  return (await rangeQuery(pb, "/api/paideuo/calendar", startLocalDate, endLocalDate, 42)).filter(
     ({ programId }) => programId === program.id,
   );
 };
@@ -537,290 +595,270 @@ const seedCheckIns = async (pb, start, end, sessions) => {
   return created;
 };
 
-const backfillScheduledRoutines = async (pb, program, planBlocks) => {
-  const calendarPath = "/api/paideuo/calendar";
-  const { startDate, timezone } = program.schedule;
-  const days = planBlocks.reduce((total, block) => total + block.weeks.length * 7, 0);
-  const today = localDate(timezone);
-  const end = shiftDate(startDate, days - 1);
-  if (end < today) return;
-  const sessions = await rangeQuery(
-    pb,
-    calendarPath,
-    startDate < today ? today : startDate,
-    end,
-    42,
-  );
-  for (const { id, programId, status, prescription, revision } of sessions) {
-    if (programId !== program.id || status !== "planned") continue;
-    const index = slots.findIndex(({ label }) => label === prescription.title);
-    if (index !== 0 && index !== 1) continue;
-    const template = templates[index];
-    if (
-      prescription.description !== template.description ||
-      prescription.sessionType !== template.sessionType ||
-      prescription.components.some(({ routine }) => routine)
-    )
-      continue;
+const trainingDays = slots.map(({ weekday }) => weekday);
+const planDuration = (planBlocks) =>
+  planBlocks.reduce((total, block) => total + block.weeks.length * 7, 0);
 
-    for (const recovery of [false, true]) {
-      const updated = hybridComponents(index, template, recovery, recovery);
-      const legacy =
-        index === 0
-          ? updated.map(({ routine, ...component }) => component)
-          : [...updated.slice(0, 2), template.components[2]];
-      if (!isDeepStrictEqual(componentFields(prescription.components), componentFields(legacy))) {
-        continue;
-      }
+const buildModel = (programId, planBlocks, startLocalDate, timezone) => {
+  const model = {
+    modelVersion: 2,
+    programKey: programId,
+    timezone,
+    cycles: [],
+    instances: [],
+    relativeDays: [],
+    tracks: [],
+    contributions: [],
+  };
+  const addCycle = ({
+    key,
+    kind,
+    position,
+    durationDays,
+    startOffsetDays,
+    offset,
+    parentKey,
+    objectives,
+  }) => {
+    model.cycles.push({
+      key,
+      kind,
+      position,
+      durationDays,
+      startOffsetDays,
+      parentKey,
+      objectives,
+    });
+    model.instances.push({
+      key: key + ":1",
+      cycleKey: key,
+      ordinal: 1,
+      ...(parentKey ? { parentKey: parentKey + ":1" } : {}),
+      startRelativeDay: offset + 1,
+      endRelativeDayExclusive: offset + durationDays + 1,
+    });
+  };
 
-      const current = prescription.components;
-      const finish = current.at(-1);
-      // Preserve custom targets and settings on an edited stability component.
-      if (index === 1 && (finish.optional || finish.classification || finish.durationMax != null)) {
-        break;
-      }
-      const components =
-        index === 0
-          ? current.map((component, position) => ({
-              ...component,
-              ...(updated[position].routine ? { routine: updated[position].routine } : {}),
-            }))
-          : [...current.slice(0, 2), ...updated.slice(2)];
-      await pb.send(`${calendarPath}/sessions/${id}/prescription`, {
-        method: "PATCH",
-        body: { revision, prescription: { ...prescription, components } },
-      });
-      break;
-    }
-  }
-};
-
-const seedProgram = async (pb, fields, planBlocks, startDate, timezone) => {
-  const programsPath = "/api/paideuo/programs";
-  const templatesPath = "/api/paideuo/templates";
-  const post = (path, body) => pb.send(path, { method: "POST", body });
-  const patch = (path, body) => pb.send(path, { method: "PATCH", body });
-
-  const programs = await pb.send(programsPath);
-  const seeded =
-    programs.find(({ name }) => name === fields.name) ?? (await post(programsPath, fields));
-  const programPath = `${programsPath}/${seeded.id}`;
-  const currentProgram = await pb.send(programPath);
-  if (currentProgram.schedule) {
-    await backfillScheduledRoutines(pb, currentProgram, planBlocks);
-    return currentProgram;
-  }
-
-  const library = await pb.send(templatesPath);
-  let hybridTemplate = library.find(({ name }) => name === hybridTemplateName);
-  const legacyDefaults = templates.map(templateDefaults);
-  const defaults = legacyDefaults.map((template, index) =>
-    index === 1
-      ? {
-          ...template,
-          components: [
-            ...template.components.slice(0, -1),
-            ...routineRounds(stabilityRoutine, stabilityRoutine.components, 2),
-          ],
-        }
-      : template,
-  );
-  const baselines = [];
-  for (const [index, fields] of defaults.entries()) {
-    const existing = library.find(({ name }) => name === fields.name);
-    if (!existing) {
-      baselines.push(await post(templatesPath, fields));
-      continue;
-    }
-    if (
-      matchesTemplate(existing, templates[index]) ||
-      (index === 1 && matchesTemplate(existing, legacyDefaults[index]))
-    ) {
-      await patch(`${templatesPath}/${existing.id}`, { ...fields, updated: existing.updated });
-    }
-    baselines.push(existing);
-  }
-
-  for (const { name, objective, weeks } of planBlocks) {
-    const block =
-      currentProgram.blocks.find((item) => item.name === name) ??
-      (await post(`${programPath}/blocks`, { name, objective, durationWeeks: weeks.length }));
-    const blockPath = `${programPath}/blocks/${block.id}`;
-    const detail = await pb.send(blockPath);
-    const plannedSlots = [];
-    for (const [index, fields] of slots.entries()) {
-      const slot =
-        detail.slots.find(
-          (item) => item.weekday === fields.weekday && item.label === fields.label,
-        ) ?? (await post(`${blockPath}/slots`, fields));
-      if (!slot.baselineName) {
-        await patch(`${blockPath}/slots/${slot.id}/baseline`, { templateId: baselines[index].id });
-      }
-      plannedSlots.push({ id: slot.id, label: fields.label });
-    }
-    await post(`${blockPath}/initialize-weeks`);
-
-    for (const week of detail.weeks) {
-      const plan = weeks[week.position - 1];
-      if (!plan) continue;
-      const [label, focus, notes] = plan;
-      const recovery = week.position === weeks.length;
-      const weekPath = `${blockPath}/weeks/${week.id}`;
-      if (!week.label && !week.focus && week.weekType === "normal") {
-        await patch(weekPath, { label, focus, weekType: recovery ? "recovery" : "normal" });
-      }
-
-      for (const [index, slot] of plannedSlots.entries()) {
-        const cellPath = `${weekPath}/cells/${slot.id}`;
-        const { prescription, revision } = await pb.send(cellPath);
-        const template = templates[index];
-        const easy = recovery && (index !== 2 || name === planBlocks[0].name);
-        const plannedIntensity = easy ? "easy" : index === 2 ? "hard" : "moderate";
-        const seededCell =
-          prescription &&
-          ((prescription.title === template.name &&
-            !prescription.notes &&
-            (matchesTemplate(prescription, template) ||
-              matchesTemplate(prescription, legacyDefaults[index]) ||
-              matchesTemplate(prescription, defaults[index]))) ||
-            (prescription.title === slot.label &&
-              prescription.notes === notes[index] &&
-              matchesTemplate(prescription, { ...template, plannedIntensity })));
-
-        const source =
-          index === 0 && name === planBlocks[1].name && !recovery && hybridTemplate
-            ? hybridTemplate
-            : template;
-        const insertTemplate = source === hybridTemplate;
-        const components = insertTemplate
-          ? componentFields(source.components)
-          : hybridComponents(index, source, recovery, easy);
-        const fields = {
-          title: slot.label,
-          description: source.description,
-          sessionType: source.sessionType,
-          plannedDurationMin: insertTemplate
-            ? source.plannedDurationMin
-            : components.reduce((total, component) => total + (component.durationMin ?? 0), 0),
-          plannedIntensity: insertTemplate ? source.plannedIntensity : plannedIntensity,
-          notes: notes[index],
-        };
-
-        if (seededCell) {
-          await patch(cellPath, { ...fields, revision, components });
-        }
-
-        if (!hybridTemplate && index === 0 && name === planBlocks[0].name && week.position === 1) {
-          const current = seededCell ? await pb.send(cellPath) : { prescription, revision };
-          if (
-            current.prescription &&
-            Object.entries(fields).every(([key, value]) => current.prescription[key] === value) &&
-            isDeepStrictEqual(
-              componentFields(current.prescription.components),
-              componentFields(components),
-            )
-          ) {
-            const { id } = await post(`${cellPath}/template`, {
-              name: hybridTemplateName,
-              revision: current.revision,
-            });
-            hybridTemplate = (await pb.send(templatesPath)).find((entry) => entry.id === id);
-          }
-        }
-      }
-    }
-  }
-
-  const schedulePath = `${programPath}/schedule`;
-  const dates = { startDate, timezone };
-  const { revision } = await post(`${schedulePath}/preview`, dates);
-  await post(schedulePath, { ...dates, revision });
-  return pb.send(programPath);
-};
-
-const nutritionPost = async (pb, operation, body) => {
-  const path = `/api/paideuo/v1/nutrition/${operation}`;
-  const maxRetries = 3;
-  for (let retries = 0; ; retries++) {
-    try {
-      return await pb.send(path, { method: "POST", body });
-    } catch (error) {
-      if (
-        !(error instanceof ClientResponseError) ||
-        error.status !== 429 ||
-        retries === maxRetries
-      ) {
-        throw error;
-      }
-      console.log("Nutrition rate limit reached. Retrying in 60 seconds.");
-      await setTimeout(60_000);
-    }
-  }
-};
-
-const seedMacroTargets = async (pb, program, macros, { includeOverrides = false } = {}) => {
-  const post = (operation, body) => nutritionPost(pb, operation, body);
-  const programId = program.id;
-  const prefix = `seed-project-cycle:${programId}`;
-  const externalId = prefix + ":macros";
-  const { items } = await post("plans/list", { programId, limit: 1 });
-  let [plan] = items;
-  if (plan && plan.externalId !== externalId) return;
-
-  plan ??= await post("plans/create", {
-    programId,
-    externalId,
-    operationId: randomUUID(),
-    data: { active: true, macros },
+  addCycle({
+    key: "cycle",
+    kind: "macro",
+    position: 1,
+    durationDays: planDuration(planBlocks),
+    offset: 0,
   });
-
-  if (!includeOverrides) return;
-  const firstBlock = program.blocks[0];
-  if (firstBlock?.name !== blocks[0].name) return;
-  const block = await pb.send(`/api/paideuo/programs/${programId}/blocks/${firstBlock.id}`);
-  const weekTwo = block.weeks.find(({ position }) => position === 2);
-  const deload = block.weeks.find(({ position }) => position === 4);
-  const examples = [["block", { kind: "block", blockId: block.id }, { macros: { protein: 140 } }]];
-  if (weekTwo) {
-    examples.push(
-      ["week-two", { kind: "week", weekId: weekTwo.id }, { macros: { protein: 150 } }],
-      [
-        "week-two-tuesday",
-        { kind: "weekday", weekId: weekTwo.id, weekday: 2 },
-        { macros: { carbohydrate: 320 } },
-      ],
-      [
-        "date-exception",
-        { kind: "date", date: shiftDate(program.schedule.startDate, 8) },
-        { macros: { protein: 165 } },
-      ],
-    );
+  let blockOffset = 0;
+  for (const [blockIndex, { name, objective, weeks }] of planBlocks.entries()) {
+    const blockKey = `block-${blockIndex + 1}`;
+    addCycle({
+      key: blockKey,
+      kind: "meso",
+      position: blockIndex + 1,
+      durationDays: weeks.length * 7,
+      startOffsetDays: blockOffset,
+      offset: blockOffset,
+      parentKey: "cycle",
+      objectives: [name, objective],
+    });
+    for (const [weekIndex, [label, focus, notes]] of weeks.entries()) {
+      const key = `${blockKey}-week-${weekIndex + 1}`;
+      const offset = blockOffset + weekIndex * 7;
+      addCycle({
+        key,
+        kind: "micro",
+        position: weekIndex + 1,
+        durationDays: 7,
+        startOffsetDays: weekIndex * 7,
+        offset,
+        parentKey: blockKey,
+        objectives: [label, focus],
+      });
+      const track = {
+        key,
+        name: label,
+        scopeCycleKey: key,
+        temporalBasis: "cycle_relative",
+        recurrence: { kind: "each_cycle_instance", dayIndices: trainingDays },
+        prescriptionRules: [],
+      };
+      model.tracks.push(track);
+      const recovery = weekIndex === weeks.length - 1;
+      for (const [index, { weekday: dayIndex, label: title }] of slots.entries()) {
+        const template = templates[index];
+        const easy = recovery && (index !== 2 || blockIndex === 0);
+        const components = hybridComponents(index, template, recovery, easy).map(
+          // Native runtime accepts component timing targets. Keep the round
+          // instructions available through the reusable routine library.
+          ({ routine, ...component }, position) => ({
+            ...component,
+            key: `component-${position + 1}`,
+            ...(routine ? { name: `${component.name} · Round ${routine.round}` } : {}),
+          }),
+        );
+        const snapshot = {
+          title,
+          description: template.description,
+          sessionType: template.sessionType,
+          notes: notes[index],
+          plannedIntensity: easy ? "easy" : index === 2 ? "hard" : "moderate",
+          plannedDurationMin: components.reduce(
+            (total, { durationMin }) => total + (durationMin ?? 0),
+            0,
+          ),
+          components,
+        };
+        const ruleKey = `day-${dayIndex}`;
+        const date = shiftDate(startLocalDate, offset + dayIndex - 1);
+        track.prescriptionRules.push({ key: ruleKey, version: 1, when: { dayIndex }, snapshot });
+        model.contributions.push({
+          trackKey: key,
+          ruleKey,
+          ordinal: 1,
+          cycleInstanceKey: key + ":1",
+          relativeDayIndex: dayIndex,
+          originalLocalDate: date,
+          plannedLocalDate: date,
+          prescriptionVersion: 1,
+          prescriptionSnapshot: snapshot,
+        });
+        model.relativeDays.push({
+          cycleKey: key,
+          dayIndex,
+          kind: "training",
+          prescriptions: [{ key: ruleKey, type: "workout", binding: { trackKey: key, ruleKey } }],
+        });
+      }
+      for (const dayIndex of [1, 3, 5, 7]) {
+        model.relativeDays.push({ cycleKey: key, dayIndex, kind: "rest", protectedRest: true });
+      }
+    }
+    blockOffset += weeks.length * 7;
   }
-  if (deload) examples.push(["deload", { kind: "week", weekId: deload.id }, { active: false }]);
+  return model;
+};
 
-  const existing = [];
-  let after;
-  do {
-    const page = await post("targets/list", { planId: plan.id, limit: 100, after });
-    existing.push(...page.items);
-    after = page.next;
-  } while (after);
+const seedProgram = async (pb, fields, planBlocks, startLocalDate, timezone) => {
+  const programsPath = "/api/paideuo/programs";
+  const programs = await pb.send(programsPath);
+  const matches = programs.filter(({ name }) => name === fields.name);
+  if (matches.length > 1 || matches.some(({ scheduled }) => scheduled)) {
+    throw new Error(`Multiple or legacy matches for ${fields.name}.`);
+  }
+  const { id } = matches[0] ?? (await pb.send(programsPath, { method: "POST", body: fields }));
+  const path = `${programsPath}/${id}/v2`;
+  const seedOperation = (step) => `seed-project-cycle:v2:${id}:${step}`;
+  const get = (route = "") => pb.send(path + route);
+  const write = (method, route, step, body) =>
+    pb.send(path + route, { method, body: { ...body, operationId: seedOperation(step) } });
+  const optional = async (route) => {
+    try {
+      return await get(route);
+    } catch (error) {
+      if (error instanceof ClientResponseError && error.status === 404) return null;
+      throw error;
+    }
+  };
 
-  for (const [key, selector, fields] of examples) {
-    const externalId = `${prefix}:${key}`;
-    if (
-      existing.some(
-        (item) => item.externalId === externalId || isDeepStrictEqual(item.data.selector, selector),
-      )
-    )
-      continue;
-    await post("targets/create", {
-      planId: plan.id,
-      externalId,
-      operationId: randomUUID(),
-      data: { selector, ...fields },
+  const graph = await get();
+  const initial = graph.revisions.find(
+    ({ operation_id }) => operation_id === seedOperation("draft"),
+  );
+  if (!initial && graph.revisions.length)
+    throw new Error(`An independent V2 plan exists for ${fields.name}.`);
+  const model =
+    initial?.after_state.sourceModel ?? buildModel(id, planBlocks, startLocalDate, timezone);
+  if (!initial) await write("POST", "/draft", "draft", { model });
+
+  // Recover the original dates from the saved draft if the first run stopped
+  // before anchoring. Current command-line defaults apply only to new drafts.
+  const first = model.contributions[0];
+  const draftStart = shiftDate(first.originalLocalDate, 1 - first.relativeDayIndex);
+  const anchor =
+    (await optional("/anchor")) ??
+    (await write("POST", "/anchor", "anchor", {
+      startLocalDate: draftStart,
+      endLocalDate: shiftDate(draftStart, model.cycles[0].durationDays - 1),
+      timezone: model.timezone,
+    }));
+
+  if (!(await get("/published-executions")).items.length) {
+    if (!(await get("/execution-staging")).items.length) {
+      if (!(await optional("/availability"))) {
+        const weekly = slots.map(({ weekday }) => ({
+          weekday,
+          windows: [
+            {
+              key: `training-${weekday}`,
+              start: "17:00",
+              end: "19:00",
+              capacityMinutes: 120,
+              equipment: [],
+            },
+          ],
+        }));
+        await write("PUT", "/availability", "availability", {
+          expectedRevision: 0,
+          spec: { timezone: anchor.timezone, weekly, exceptions: [] },
+        });
+      }
+      if (!(await optional("/composition-bindings"))) {
+        const { prescriptionContributions } = await pb.send(path + "/preview", {
+          method: "POST",
+          body: {},
+        });
+        const bindings = prescriptionContributions.map(
+          ({ identity, plannedLocalDate, prescriptionSnapshot }) => ({
+            contributionIdentity: identity,
+            mode: "standalone",
+            windowKey: `training-${dateValue(plannedLocalDate).getUTCDay() || 7}`,
+            order: 0,
+            durationMinutes: prescriptionSnapshot.plannedDurationMin,
+            equipment: [],
+          }),
+        );
+        await write("PUT", "/composition-bindings", "bindings", { expectedRevision: 0, bindings });
+      }
+      const { publication, revisionHash } = await pb.send(path + "/preview", {
+        method: "POST",
+        body: {},
+      });
+      if (!publication.ready) {
+        const reasons = [...publication.conflicts, ...publication.unknown].map(({ code }) => code);
+        throw new Error(`V2 publication blocked for ${fields.name} (${reasons.join(", ")}).`);
+      }
+      await write("POST", "/publication/stage-draft", "stage", { revisionHash });
+    }
+    const reservation = await get("/execution-reservations/preview");
+    if (reservation.ready) {
+      await write("POST", "/execution-reservations/reserve", "reserve", {
+        expectedStagingHash: reservation.stagingHash,
+      });
+    }
+    const { fingerprint } = await get("/publication/preview-commit");
+    await write("POST", "/publication/commit", "publish", { expectedFingerprint: fingerprint });
+  }
+
+  const activation = await get("/activation/preview");
+  if (activation.status === "ready" && activation.runtimeCompatible) {
+    await write("POST", "/activation/confirm", "activate", {
+      expectedBasisHash: activation.basisHash,
+      expectedAuthorityVersion: activation.authorityVersion,
     });
   }
+  if (!(await get("/runtime")).enabled)
+    throw new Error(`Native V2 runtime is unavailable for ${fields.name}.`);
+  return { id, anchor };
+};
+
+const seedMacroTargets = async (pb, program, macros) => {
+  const { items } = await nutritionPost(pb, "plans/list", { programId: program.id, limit: 1 });
+  if (items.length) return;
+  const externalId = `seed-project-cycle:${program.id}:macros`;
+  await nutritionPost(pb, "plans/create", {
+    programId: program.id,
+    externalId,
+    operationId: externalId,
+    data: { active: true, macros },
+  });
 };
 
 const sampleMeals = [
@@ -919,6 +957,7 @@ const seedMeals = async (pb, program, dates, today, { varyPortions = false } = {
       const key = `seed-project-cycle:${program.id}:${date}:${meal.toLowerCase()}`;
       const originalPlan = {
         programId: program.id,
+        timezone: program.anchor.timezone,
         date,
         meal,
         order,
@@ -975,61 +1014,40 @@ const seedMeals = async (pb, program, dates, today, { varyPortions = false } = {
 };
 
 const seed = async () => {
-  const { TEST_EMAIL, TEST_PASSWORD, POCKETBASE_URL = "http://127.0.0.1:8090" } = process.env;
-  if (!TEST_EMAIL || !TEST_PASSWORD) {
-    throw new Error("Set TEST_EMAIL and TEST_PASSWORD for an existing paideuo_users account.");
-  }
-
-  const pb = new PocketBase(POCKETBASE_URL);
-  await pb.collection("paideuo_users").authWithPassword(TEST_EMAIL, TEST_PASSWORD);
-  await seedRoutines(pb);
+  const pb = await authenticateSeed();
   const timezone = process.env.SEED_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const currentWeek = mondayOf(localDate(timezone));
-  const active = await seedProgram(
-    pb,
-    program,
-    blocks,
-    process.env.SEED_START_DATE ?? currentWeek,
-    timezone,
-  );
+  const requestedStart = process.env.SEED_START_DATE ?? currentWeek;
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(requestedStart) ||
+    dateValue(requestedStart).getUTCDay() !== 1 ||
+    shiftDate(requestedStart, 0) !== requestedStart
+  ) {
+    throw new Error("SEED_START_DATE must be a Monday in YYYY-MM-DD format.");
+  }
+  await seedRoutines(pb);
+  await seedTemplates(pb);
+  const active = await seedProgram(pb, program, blocks, requestedStart, timezone);
+  await seedMacroTargets(pb, active, { calories: 2400, protein: 130, carbohydrate: 290, fat: 80 });
 
-  await seedMacroTargets(
-    pb,
-    active,
-    { calories: 2400, protein: 130, carbohydrate: 290, fat: 80 },
-    { includeOverrides: true },
-  );
-
-  const today = localDate(active.schedule.timezone);
+  const today = localDate(active.anchor.timezone);
   const thisWeek = mondayOf(today);
-  const historyEnd = active.schedule.startDate < thisWeek ? active.schedule.startDate : thisWeek;
-  const durationDays = historyBlocks.reduce((total, block) => total + 7 * block.weeks.length, 0);
-  const historyStart = shiftDate(historyEnd, -durationDays);
+  const activeStart = active.anchor.startLocalDate;
+  const activeEnd = active.anchor.endLocalDate;
+  const historyEnd = activeStart < thisWeek ? activeStart : thisWeek;
+  const historyStart = shiftDate(historyEnd, -planDuration(historyBlocks));
   const history = await seedProgram(
     pb,
     historyProgram,
     historyBlocks,
     historyStart,
-    active.schedule.timezone,
+    active.anchor.timezone,
   );
   await seedMacroTargets(pb, history, { calories: 2200, protein: 120, carbohydrate: 250, fat: 80 });
-  const historyToday = localDate(history.schedule.timezone);
-  const historicalSessions = await recordHistory(pb, history, historyToday, durationDays);
-  if (
-    history.status === "active" &&
-    historicalSessions.length &&
-    historicalSessions.every(({ status }) => status !== "planned")
-  ) {
-    await pb.send(`/api/paideuo/programs/${history.id}/complete`, { method: "POST" });
-  }
+  const historyToday = localDate(history.anchor.timezone);
+  const historicalSessions = await recordHistory(pb, history, historyToday);
 
-  const previousStart = history.schedule.startDate;
-  const previousEnd = shiftDate(previousStart, durationDays - 1);
-  const activeStart = active.schedule.startDate;
-  const activeEnd = shiftDate(
-    activeStart,
-    blocks.reduce((total, block) => total + 7 * block.weeks.length, 0) - 1,
-  );
+  const { startLocalDate: previousStart, endLocalDate: previousEnd } = history.anchor;
   const firstTwoWeeksEnd = shiftDate(activeStart, 13);
   const currentWeekEnd = shiftDate(thisWeek, 6);
   const sampleEnd = currentWeekEnd > firstTwoWeeksEnd ? currentWeekEnd : firstTwoWeeksEnd;
@@ -1061,7 +1079,7 @@ const seed = async () => {
   console.log(`Added ${createdCheckIns} daily check-ins through ${today}.`);
   console.log("Sample meal plans and food logs are available in Nutrition and Calendar.");
   console.log(
-    `Active program: /programs/${active.id} · Calendar: /?date=${active.schedule.startDate}&program=${active.id}`,
+    `Active program: /programs/${active.id} · Calendar: /?date=${activeStart}&program=${active.id}`,
   );
   console.log(
     `Previous cycle: /programs/${history.id} · Calendar: /?date=${previousStart}&program=${history.id}`,
