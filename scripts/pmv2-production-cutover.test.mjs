@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import fence from "../services/backend/pb_hooks/program-model-v2-v1-guard.cjs";
 import {installAuthority,parseArgs} from "./pmv2-production-cutover.mjs";
+import {retirementInventory,retirementMigration,retiredCollections,retainedFingerprint} from "./pmv2-retire-observations.mjs";
 
 const id=n=>String(n).padStart(15,"0");
 const fixture=()=>{
@@ -52,4 +53,30 @@ test("activation requires explicit acknowledgement and all paths",()=>{
   const args=["--snapshot","s","--candidate","c","--program",id(1),"--source-attachments","ss","--candidate-attachments","cs","--output-dir","out"];
   assert.throws(()=>parseArgs(args),/confirm-stopped-and-synced/);
   assert.equal(parseArgs([...args,"--confirm-stopped-and-synced"]).programId,id(1));
+});
+
+test("observation retirement allowlists only empty unreferenced collections",()=>{
+  using db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE _collections (id TEXT, name TEXT, fields TEXT)");
+  const add=(name,fields=[])=>{
+    db.prepare("INSERT INTO _collections VALUES (?,?,?)").run(name,name,JSON.stringify(fields));
+    db.exec("CREATE TABLE "+name+" (id TEXT)");
+  };
+  add("paideuo_v2_execution_results");
+  for(const name of retiredCollections)add(name);
+  assert.deepEqual(retirementInventory(db),{removed:[...retiredCollections].sort(),
+    retained:["paideuo_v2_execution_results"]});
+  const before=retainedFingerprint(db,["paideuo_v2_execution_results"]);
+  db.exec("INSERT INTO paideuo_v2_execution_results VALUES ('actual')");
+  assert.notEqual(retainedFingerprint(db,["paideuo_v2_execution_results"]),before);
+  db.exec("DELETE FROM paideuo_v2_execution_results");
+  assert.equal(retainedFingerprint(db,["paideuo_v2_execution_results"]),before);
+  const name=retiredCollections[0];
+  db.exec("INSERT INTO "+name+" VALUES ('evidence')");
+  assert.throws(()=>retirementInventory(db),/contains records/);
+  db.exec("DELETE FROM "+name);
+  db.prepare("UPDATE _collections SET fields=? WHERE name='paideuo_v2_execution_results'")
+    .run(JSON.stringify([{type:"relation",collectionId:name}]));
+  assert.throws(()=>retirementInventory(db),/referenced by a retained collection/);
+  assert.throws(()=>retirementMigration(["paideuo_v2_execution_results"]),/Invalid retirement allowlist/);
 });

@@ -15,6 +15,7 @@ import {buildCandidatePayload,rehearseCandidate} from "./pmv2-candidate-migrate.
 import {buildLegacyIdentityClaims} from "./pmv2-legacy-identity-claims.mjs";
 import {buildPublicationReconciliation} from "./pmv2-publication-plan.mjs";
 import {fingerprint,inspectCandidateSemanticParity} from "./pmv2-candidate-semantic-parity.mjs";
+import {retireObservations} from "./pmv2-retire-observations.mjs";
 
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const hash=x=>createHash("sha256").update(domain.serialize(x)).digest("hex");
@@ -88,6 +89,8 @@ export const prepareCutover=({sourcePath,candidatePath,programId,sourceStorage,c
       "Candidate semantic parity did not pass.");
     assert(fingerprint(sourcePath)===originalHash&&fingerprint(candidatePath)===originalHash,
       "Input database changed; discard output.");
+    onStage("retire empty observation collections");
+    const retiredObservationCollections=retireObservations(outputDir,temp);
     onStage("install persisted authority and V1 fences");
     const db=new DatabaseSync(outputPath);
     try{
@@ -99,6 +102,7 @@ export const prepareCutover=({sourcePath,candidatePath,programId,sourceStorage,c
     return {kind:"pmv2_cutover_candidate",programId,ownerId:payload.owner,sourceDatabaseHash:originalHash,
       candidateDatabaseHash:fingerprint(outputPath),semanticParityHash:audit.semanticParityHash,
       publishedExecutionCount:audit.publishedExecutionCount,legacyHistoryCount:audit.legacyHistoryCount,
+      retiredObservationCollections,
       v2AuthorityPersisted:true,v1WritesFenced:true,productionDeployed:false};
   }finally{rmSync(temp,{recursive:true,force:true});}
 };

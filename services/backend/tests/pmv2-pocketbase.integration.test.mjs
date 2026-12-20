@@ -2670,8 +2670,18 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       assert.equal(cutover.v2AuthorityPersisted,true);
       assert.equal(cutover.publishedExecutionCount,1);
       assert.equal(cutover.legacyHistoryCount,1);
+      const {retiredCollections}=await import("../../../scripts/pmv2-retire-observations.mjs");
+      assert.deepEqual([...cutover.retiredObservationCollections].sort(),
+        retiredCollections.filter(n=>n!=="paideuo_v2_rehearsal_results").sort());
       const cutoverDb=new DatabaseSync(join(cutoverDir,"data.db"));
       try{
+        for(const name of retiredCollections){
+          assert.equal(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name),undefined);
+          assert.equal(cutoverDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name),undefined);
+        }
+        for(const name of ["paideuo_v2_execution_results","paideuo_v2_published_executions",
+          "paideuo_v2_legacy_history","paideuo_v2_legacy_execution_identities","paideuo_v2_cutover_authority"])
+          assert.ok(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name));
         assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_scheduled_sessions SET status='skipped' WHERE id=?").run(id(12)),
           /V1 workout writes are disabled/);
         assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_session_completions SET notes='changed' WHERE id=?").run(id(9)),
@@ -2755,6 +2765,11 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(denied.status,409,JSON.stringify(denied.data));
         assert.match(denied.data.message,/V1 workout writes are disabled/);
         assert.equal((await http("GET",v2+"/completion-rehearsal/plan",undefined,token)).status,403);
+        for(const path of [v2+"/devices/declared",v2+"/device-sync/preflight",
+          "/api/paideuo/v2/devices/account-inventory"])
+          assert.equal((await http("GET",path,undefined,token)).status,403);
+        assert.equal((await http("POST",v2+"/devices/declare",{},token)).status,403);
+        assert.equal((await http("POST",v2+"/receipt-parity/preview",{},token)).status,403);
       }finally{
         if(cutoverServer.exitCode===null){
           cutoverServer.kill("SIGTERM");

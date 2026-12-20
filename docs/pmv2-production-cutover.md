@@ -4,7 +4,7 @@ The activated GPP program uses sealed V2 prescriptions and completion receipts
 in the ordinary calendar, Android Today, and metrics. Merging the consumer
 change is not a production activation. Complete the smoke test below before
 reopening access. No further synthetic rehearsal or manually
-transcribed migration hashes are required.
+transcribed migration hashes are required. This is the supported operator runbook; earlier staged rehearsal documents are superseded.
 
 ## 1. Before the maintenance window
 
@@ -58,16 +58,47 @@ if ($LASTEXITCODE -ne 0) { throw 'Cutover failed; do not deploy the output.' }
 The command uses the exact same migration and independent semantic audit as
 the prior rehearsals, derives the dependent hashes automatically, and requires
 the two source DB files to be byte-identical. It creates a new output directory
-and never changes either input. It adds one private program/owner authority
+and never changes either input. After the semantic audit, it removes empty migration-only observation collections (see below), checks retained records and fields against their pre-cleanup fingerprints, and adds one private program/owner authority
 record plus database-level V1 fences in a single transaction. Existing V1
-records and immutable publication flags stay unchanged. The compatible consumer selects V2 only for activated programs; other programs retain V1. The result must contain v2AuthorityPersisted: true and
-v1WritesFenced: true. Compare published/history counts with the **fresh**
+records and immutable publication flags stay unchanged. The compatible consumer selects V2 only for activated programs; other programs retain V1. The result must contain `v2AuthorityPersisted: true` and
+`v1WritesFenced: true`, and list `retiredObservationCollections`. Compare published/history counts with the **fresh**
 source; do not require the old 154/68 counts.
 
 A failed output is not usable. Fix the reported stage locally and use a new
 directory. Do not rerun migration or semantic auditing against an activated
 output (its new authority row is intentionally outside the rehearsal's
 additive inventory).
+
+### Collection cleanup
+
+The stopped-copy command removes five device-observation collections that were
+used to assess migration readiness but never grant real execution authority:
+
+- `paideuo_v2_device_sync_reports`
+- `paideuo_v2_device_registry`
+- `paideuo_v2_device_lifecycle`
+- `paideuo_v2_device_credentials`
+- `paideuo_v2_device_roster_assertions`
+
+The separate synthetic `paideuo_v2_rehearsal_results` collection is also
+removed if present and empty. No source data is modified. The cleanup refuses
+to proceed if **any** of these collections contains records (including records
+for other programs), or if retained collections depend on them. If this occurs,
+stop and reconcile the observation evidence from the backup; do not delete rows
+to force activation.
+
+The command retains all V1 historical, nutrition, recovery, measurement and
+integration collections, as well as the V2 authoring graph, revision ledger,
+staging, reservations, publication seals, identity claims, historical evidence,
+actual completion receipts and cutover authority. Empty authoring/staging
+tables are not redundant: current draft and publication paths use them.
+
+Observation schemas and historical migrations remain available for disposable
+regression tests. On the activated output the observation API returns 403;
+the Android app no longer includes interactive synthetic rehearsal panels.
+Neither Android installation identity files nor local Room rows are erased.
+The retirement migration is recorded only on the stopped output; do not replay
+old collection creation migrations or add rehearsal storage to production.
 
 ## 3. Local smoke test and final deployment
 

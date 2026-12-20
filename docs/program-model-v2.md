@@ -2,7 +2,7 @@
 
 **Status:** Proposed design contract for review · **Version:** 0.2.0 · **Issue:** [#124](https://github.com/julianstephens/paideuo/issues/124) · **Updated:** 2026-12-14
 
-This document defines V2 semantics; it does **not** claim that the schema, API, or scheduling engine implements them. Implementation belongs to #125–#136. The target runtime is V2-only after a one-time, verified migration of the existing GPP history. No permanent V1 compatibility layer is planned. References: [V1 program reference](program-reference.md), [workout reference](workout-reference.md), [analysis contracts](planning-analysis.md), [decisions](program-model-v2-decisions.md), and [canonical fixtures](examples/program-model-v2-fixtures.json).
+This is the domain and temporal contract, not a checklist of currently deployed behavior. The first production cutover is scoped to the migrated GPP program; V1 continues for other programs and preserved historical evidence. See the [production cutover](pmv2-production-cutover.md) for actual deployment and runtime boundaries, the [decisions](program-model-v2-decisions.md) for design rationale, and the [canonical fixtures](examples/program-model-v2-fixtures.json) for examples.
 
 ## 1. Non-negotiable boundaries
 
@@ -152,7 +152,7 @@ The date values above illustrate identity and date divergence; actual projection
 
 ## 7. One-time migration and V2-only cutover
 
-**Inventory constraint:** the connected Paideuo application was queried on December 14, 2026. It exposes one active GPP program with 15 configured weeks, 229 scheduled workout occurrences (42 completed, 187 planned), and nutrition data. There are five completed pre-GPP workouts. See [observed app inventory](program-model-v2-data-inventory.md). Therefore **the first two weeks do not represent the full stored footprint**. This application-level inventory cannot prove that orphaned rows, deleted records, attachments or unsynced Android evidence do not exist. Database-level inventory, backup and parity checks remain mandatory. Any out-of-inventory rows must block destructive cutover.
+**Inventory constraint:** use the entire fresh stopped database and storage inventory, not a date range or the number of workouts completed so far. Prior rehearsal counts are not production truth. Database-level backup, parity and dated identity checks remain mandatory; unknown records must block destructive conversion.
 
 | Existing persisted source                      | Required V2 outcome                                                    | Evidence / cutover validation                                                                                                                     |
 | ---------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |

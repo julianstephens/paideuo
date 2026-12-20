@@ -28,7 +28,7 @@ PocketBase defaults to `backend/pb_data`. If `services/backend/pb_data/data.db` 
 Open the [PocketBase dashboard](http://127.0.0.1:8090/_/) and follow the superuser setup instructions printed by PocketBase on first launch. In the dashboard, create a record with an email and password in the `paideuo_users` collection. Open [http://localhost:5173](http://localhost:5173) and sign in with that account.
 
 For auth implementation and troubleshooting conventions, see
-[PocketBase and React Development Notes](docs/pocketbase-auth-development.md).
+[Paideuo documentation](docs/index.md).
 
 For athlete-facing instructions, see the [Android app guide](docs/android-app.md). For developer setup and smoke tests, see [Paideuo for Android](apps/android/README.md).
 
