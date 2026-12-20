@@ -146,8 +146,10 @@ const confirm=event=>{
     const {source,anchor}=owned(db,programId,owner);
     const prior=source.revisions.find(r=>r.operation_id===raw.operationId);
     if(prior){
-      const receipt=auditStructure(source,programId);
-      if(prior.request_hash!==requestHash||receipt.operationId!==raw.operationId||
+      const receipt=source.revisions.some(r=>r.after_state?.kind==="native_relative_days")
+        ?require("./program-model-v2-relative-day-authoring.cjs").auditDays(source,programId,anchor).receipts.find(r=>r.operationId===raw.operationId)
+        :auditStructure(source,programId);
+      if(prior.request_hash!==requestHash||receipt?.operationId!==raw.operationId||
         !same(prior.before_state.anchor,anchor))conflict();
       result=previewFor(programId,anchor,prior.before_state.structure,cmd);
       replayed=true;return;
@@ -184,4 +186,4 @@ const confirm=event=>{
   });
   return event.json(200,{...result,replayed});
 };
-module.exports={preview,confirm,eligible,structure,transform,previewFor,auditStructure,command};
+module.exports={preview,confirm,eligible,structure,transform,previewFor,auditStructure,command,owned,assertInitial,nativeInitial};
