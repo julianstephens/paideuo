@@ -40,6 +40,27 @@ const pair=(suffix,description,properties,required,prefix,hook)=>{
     {programId:id,...properties,previewHash,operationId:editOperation(prefix)},
     ["programId",...required,"previewHash","operationId"],false,hook,"confirm");
 };
+add("create_program_details","Create a draft with program details only; append named mesocycles separately.",
+  {name:{type:"string",minLength:1,maxLength:100},objective:{type:"string",maxLength:10000},
+    startLocalDate:{type:"string",format:"date"},timezone:{type:"string",minLength:1,maxLength:100},operationId:uuidSchema},
+  ["name","startLocalDate","timezone","operationId"],false,"program-model-v2-phase-plan.cjs","create");
+add("get_program_phase_plan","Read the owned draft's ordered mesocycles and derived dates.",
+  {programId:id},["programId"],true,"program-model-v2-phase-plan.cjs","read");
+pair("mesocycle","Append an independent named phase after the current draft horizon.",
+  {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
+    repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",const:"empty"}},
+  ["name","microcycleDays","repeatCount","startingPattern"],"phase-append","program-model-v2-phase-plan.cjs");
+const phasePattern={phaseKey:cycleKey,days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
+  workouts:{type:"array",maxItems:12,items:workout}},required:["dayIndex","kind","protectedRest","workouts"],additionalProperties:false}},
+  tracks:{type:"array",maxItems:24,items:{type:"object",properties:{key:cycleKey,name:{type:"string",minLength:1,maxLength:100},
+    workoutKeys:{type:"array",items:workout.properties.key},repeatAssignments:{type:"array",items:{type:"object",properties:{
+      workoutKey:workout.properties.key,ordinals:{type:"array",minItems:1,items:{type:"integer",minimum:1,maximum:520}}},required:["workoutKey","ordinals"],additionalProperties:false}}},
+    required:["key","name","workoutKeys"],additionalProperties:false}}};
+add("preview_program_phase_pattern","Preview the complete day, session and track pattern for one phase.",
+  {programId:id,...phasePattern},["programId","phaseKey","days","tracks"],true,"program-model-v2-phase-plan.cjs","previewPattern");
+add("confirm_program_phase_pattern","Save the exact reviewed phase pattern atomically. Omitted days or tracks are removed only from this phase.",
+  {programId:id,...phasePattern,previewHash,operationId:editOperation("phase-pattern")},["programId","phaseKey","days","tracks","previewHash","operationId"],false,
+  "program-model-v2-phase-plan.cjs","confirmPattern");
 pair("cycle_structure","Add equal-length containing mesocycles before the first relative-day edit. Optional microcyclesPerMesocycle must divide the total repeats exactly; omission creates one mesocycle.",
   {mesocycleKey:cycleKey,macrocycleKey:{anyOf:[cycleKey,{type:"null"}]},microcyclesPerMesocycle:{type:"integer",minimum:1,maximum:520}},["mesocycleKey"],"hierarchy","program-model-v2-cycle-structure.cjs");
 pair("relative_days","Replace the complete classified day pattern for every repeat of the microcycle; omitted days are unspecified. Protected rest is valid only for rest days.",

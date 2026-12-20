@@ -2507,6 +2507,39 @@ test(
       await mcpConfirm("tracks","/tracks",trackInput,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",trackPreview.previewHash);
       assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
 
+      // Details-only creation and genuine independent phase append through the same REST/MCP authority.
+      const phaseDetails={name:"Independent phase authoring",objective:"Plan",startLocalDate:"2027-01-04",timezone:"America/New_York",operationId:"7e455673-1fb0-4bb3-8ab2-d947170feae9"};
+      const phaseCreated=await http("POST","/api/paideuo/v2/programs/details",phaseDetails,ownerToken);
+      assert.equal(phaseCreated.status,201,JSON.stringify(phaseCreated.data));
+      const phasedId=phaseCreated.data.id,phaseRoot="/api/paideuo/programs/"+phasedId+"/v2";
+      assert.equal((await author("create_program_details",phaseDetails)).id,phasedId);
+      assert.equal((await http("GET",phaseRoot+"/anchor",undefined,ownerToken)).status,404);
+      const createPhase=async(name,microcycleDays,repeatCount,operationId)=>{
+        const command={name,microcycleDays,repeatCount,startingPattern:"empty"};
+        const p=await author("preview_program_mesocycle",{programId:phasedId,...command},mcpReader);
+        const result=await http("POST",phaseRoot+"/mesocycles/confirm",{...command,previewHash:p.previewHash,operationId},ownerToken);
+        assert.equal(result.status,200,JSON.stringify(result.data));
+        return result.data;
+      };
+      const basePhase=await createPhase("Base",8,4,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feae9");
+      assert.equal(basePhase.endLocalDate,"2027-02-04");
+      const phasePattern={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[workoutInput.workouts[0]]}],
+        tracks:[{key:"track-00000000-0000-4000-8000-000000000009",name:"Climbing",workoutKeys:[workoutInput.workouts[0].key]}]};
+      const phasePreview=await http("POST",phaseRoot+"/phase-pattern/preview",phasePattern,ownerToken);
+      assert.equal(phasePreview.status,200,JSON.stringify(phasePreview.data));
+      const phaseSaved=await author("confirm_program_phase_pattern",{programId:phasedId,...phasePattern,previewHash:phasePreview.data.previewHash,
+        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feae9"});
+      assert.equal(phaseSaved.patterns["phase-1"].tracks[0].name,"Climbing");
+      const buildPhase=await createPhase("Build",9,2,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feaea");
+      assert.equal(buildPhase.phases[1].startLocalDate,"2027-02-05");
+      assert.equal(buildPhase.endLocalDate,"2027-02-22");
+      assert.deepEqual(buildPhase.patterns["phase-1"],phaseSaved.patterns["phase-1"]);
+      assert.deepEqual(await author("get_program_phase_plan",{programId:phasedId},mcpReader),
+        (await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).data);
+      assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,otherToken)).status,404);
+      assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",phaseRoot+"/published-executions",undefined,ownerToken)).data.items,[]);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.

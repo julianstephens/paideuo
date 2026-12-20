@@ -240,9 +240,9 @@ for (const width of [1440, 390]) {
 }
 
 // Dedicated creation view follows the desktop/tablet/narrow Figma layout.
-// Neither navigation step nor field validation may create a partial draft.
+// Invalid details must not create a draft; a valid submission creates no cycle.
 for (const width of [1440, 768, 390, 320]) {
-  test(`program creation separates details and structure at ${width}px`, async (t) => {
+  test(`program creation saves details without a synthetic microcycle at ${width}px`, async (t) => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "UTC", locale: "en-US", colorScheme: "dark" });
     t.after(() => page.close());
     page.setDefaultTimeout(15000);
@@ -255,13 +255,12 @@ for (const width of [1440, 768, 390, 320]) {
       const { pathname } = new URL(route.request().url());
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
       if (pathname === "/api/paideuo/programs") return route.fulfill({ json: [] });
-      if (pathname === "/api/paideuo/v2/programs" && route.request().method() === "POST") {
+      if (pathname === "/api/paideuo/v2/programs/details" && route.request().method() === "POST") {
         const request = route.request().postDataJSON();
         requests.push(request);
         if (requests.length === 1) return route.fulfill({status:503,json:{message:"Temporary failure"}});
         created = true;
-        return route.fulfill({json:{id:programId,modelVersion:2,status:"draft",microcycleDays:8,repeatCount:3,replayed:true,
-          anchor:{programId,startLocalDate:"2027-01-04",endLocalDate:"2027-01-27",timezone:"America/New_York",revision:1}}});
+        return route.fulfill({json:{id:programId,modelVersion:2,status:"draft",replayed:true,startLocalDate:"2027-01-04",timezone:"America/New_York"}});
       }
       return route.fulfill({ status: 404, json: {} });
     });
@@ -271,7 +270,7 @@ for (const width of [1440, 768, 390, 320]) {
     assert.equal(await page.getByRole("group",{name:"Filter programs"}).count(),0);
     assert.equal(await page.getByRole("heading",{name:"Programs",exact:true}).count(),0);
     assert.equal(await page.getByLabel(/Microcycle length/).count(),0);
-    const next=page.getByRole("button",{name:"Continue to structure →",exact:true});
+    const next=page.getByRole("button",{name:"Create draft →",exact:true});
     await next.click();
     await page.getByText("1 field needs attention",{exact:true}).waitFor();
     assert.equal(await page.locator('input[name="name"]').evaluate(el=>document.activeElement===el),true);
@@ -285,29 +284,16 @@ for (const width of [1440, 768, 390, 320]) {
     await page.locator('input[name="timezone"]').fill("America/New_York");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
     await next.click();
-    await page.getByRole("heading",{name:"Program structure",exact:true}).waitFor();
-    assert.deepEqual(requests,[]);
-    await page.locator('input[name="microcycleDays"]').fill("8");
-    await page.locator('input[name="repeatCount"]').fill("3");
-    await page.getByText("2027-01-04 – 2027-01-27",{exact:true}).waitFor();
-    await page.getByRole("button",{name:"Back",exact:true}).click();
-    assert.equal(await page.locator('input[name="name"]').inputValue(),"Winter Capacity");
-    assert.equal(await page.locator('textarea[name="objective"]').inputValue(),"Build strength and technique");
-    await next.click();
-    assert.equal(await page.locator('input[name="microcycleDays"]').inputValue(),"8");
-    assert.equal(await page.locator('input[name="repeatCount"]').inputValue(),"3");
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
-    await page.getByRole("button",{name:"Create draft →",exact:true}).click();
     await page.getByRole("button",{name:"Retry creation",exact:true}).waitFor();
-    assert.equal(await page.getByRole("button",{name:"Back",exact:true}).isDisabled(),true);
-    assert.equal(await page.locator('input[name="repeatCount"]').isDisabled(),true);
+    assert.equal(await page.getByRole("button",{name:"Cancel",exact:true}).isDisabled(),true);
+    assert.equal(await page.locator('input[name="name"]').isDisabled(),true);
     assert.equal(created,false);
     await page.getByRole("button",{name:"Retry creation",exact:true}).click();
     await page.waitForURL("**/programs/"+programId);
     assert.equal(requests.length,2);
     assert.deepEqual(requests[0],requests[1]);
     assert.deepEqual({...requests[0],operationId:undefined},{name:"Winter Capacity",objective:"Build strength and technique",
-      startLocalDate:"2027-01-04",timezone:"America/New_York",microcycleDays:8,repeatCount:3,operationId:undefined});
+      startLocalDate:"2027-01-04",timezone:"America/New_York",operationId:undefined});
     assert.equal(created,true);
   });
 }

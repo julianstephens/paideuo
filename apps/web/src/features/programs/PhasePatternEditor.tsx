@@ -1,0 +1,135 @@
+import { Badge, Box, Button, Dialog, Flex, Heading, Input, NativeSelect, Portal, Stack, Table, Text, Textarea, useBreakpointValue } from "@chakra-ui/react";
+import { useMutation } from "@tanstack/react-query";
+import { ClientResponseError } from "pocketbase";
+import { useState } from "react";
+import { FormField, Notice } from "../../components/ui";
+import { apiRequest } from "../../lib/api/request";
+import { errorMessage } from "./programs";
+import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
+
+export type PhaseWorkout={key:string;type:"workout";title:string;notes:string};
+export type PhaseDay={dayIndex:number;kind:"training"|"mixed"|"rest";protectedRest:boolean;workouts:PhaseWorkout[]};
+export type PhaseTrack={key:string;name:string;workoutKeys:string[];repeatAssignments?:{workoutKey:string;ordinals:number[]}[]};
+export type PhasePattern={days:PhaseDay[];tracks:PhaseTrack[]};
+type Command=PhasePattern&{phaseKey:string};
+const emptyPattern:PhasePattern={days:[],tracks:[]};
+const dayLabel=(d:PhaseDay|undefined)=>!d?"Unplanned":d.protectedRest?"Protected rest":d.kind==="rest"?"Rest":d.kind==="mixed"?"Mixed":"Training";
+export const PhasePatternEditor=({plan,phase,ordinal,onConfirmed,onBack}:{plan:PhasePlan;phase:Phase;ordinal:number;onConfirmed:()=>Promise<unknown>;onBack:()=>void})=>{
+  const current=plan.patterns[phase.key]??emptyPattern;
+  const [draft,setDraft]=useState<PhasePattern>(current);
+  const [dialog,setDialog]=useState<"day"|"track"|"session"|null>(null);
+  const [selectedDay,setSelectedDay]=useState(1);
+  const [activeKey,setActiveKey]=useState("");
+  const [repeatText,setRepeatText]=useState("");
+  const [pending,setPending]=useState<(Command&{operationId:string;previewHash:string})>();
+  const [uncertain,setUncertain]=useState(false);
+  const root="/api/paideuo/programs/"+encodeURIComponent(plan.programId)+"/v2/phase-pattern";
+  const save=useMutation({retry:false,mutationFn:async()=>{
+    let request=pending;
+    if(!request){
+      const command:Command={phaseKey:phase.key,days:draft.days,tracks:draft.tracks.map(t=>{
+        const {repeatAssignments,...rest}=t;
+        const selection=(repeatAssignments??[]).filter(r=>t.workoutKeys.includes(r.workoutKey)&&r.workoutKey!==activeKey);
+        if(dialog==="session"&&t.workoutKeys.includes(activeKey)&&repeatText.trim())selection.push({workoutKey:activeKey,ordinals:repeatText.split(",").map(x=>Number(x.trim()))});
+        else if(dialog!=="session")return t;
+        return {...rest,...(selection.length?{repeatAssignments:selection}:{})};
+      })};
+      const preview=await apiRequest<{command:Command;previewHash:string;repeatCount:number}>(root+"/preview","POST",command);
+      if(preview.command.phaseKey!==phase.key||preview.repeatCount!==phase.repeatCount||! /^[a-f0-9]{64}$/.test(preview.previewHash))
+        throw Error("Phase changed; refresh and try again.");
+      request={...preview.command,operationId:"phase-pattern:"+crypto.randomUUID(),previewHash:preview.previewHash};setPending(request);
+    }
+    const result=await apiRequest<PhasePlan>(root+"/confirm","POST",request);
+    if(result.programId!==plan.programId||!result.patterns?.[phase.key])throw Error("Saved phase could not be verified.");
+    return result;
+  },onSuccess:async()=>{await onConfirmed();setDialog(null);setPending(undefined);setUncertain(false);},
+  onError:e=>{const rejected=e instanceof ClientResponseError&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
+    setUncertain(!rejected);if(rejected)setPending(undefined);}});
+  const locked=save.isPending||uncertain;
+  const day=draft.days.find(d=>d.dayIndex===selectedDay);
+  const active=day?.workouts.find(w=>w.key===activeKey);
+  const track=draft.tracks.find(t=>t.key===activeKey);
+  const open=(kind:typeof dialog,index=1,key="")=>{setDraft(current);setSelectedDay(index);setActiveKey(key);setRepeatText(current.tracks.flatMap(t=>t.repeatAssignments??[]).find(r=>r.workoutKey===key)?.ordinals.join(", ")??"");setDialog(kind);save.reset();};
+  const close=()=>{if(!locked){setDialog(null);setDraft(current);setPending(undefined);save.reset();}};
+  const changeDay=(choice:string)=>{
+    if(day?.workouts.length&&["rest","protected","unplanned"].includes(choice))return;
+    setDraft(old=>({...old,days:[...old.days.filter(d=>d.dayIndex!==selectedDay),...(choice==="unplanned"?[]:[{dayIndex:selectedDay,
+      kind:(choice==="protected"?"rest":choice) as PhaseDay["kind"],protectedRest:choice==="protected",workouts:day?.workouts??[]}])].sort((a,b)=>a.dayIndex-b.dayIndex)}));
+  };
+  const addSession=(index:number,trackKey="")=>{
+    const w:PhaseWorkout={key:"session-"+crypto.randomUUID(),type:"workout",title:"",notes:""};
+    const d=current.days.find(x=>x.dayIndex===index)??{dayIndex:index,kind:"training" as const,protectedRest:false,workouts:[]};
+    setDraft({...current,days:[...current.days.filter(x=>x.dayIndex!==index),{...d,workouts:[...d.workouts,w]}].sort((a,b)=>a.dayIndex-b.dayIndex),
+      tracks:current.tracks.map(t=>t.key===trackKey?{...t,workoutKeys:[...t.workoutKeys,w.key]}:t)});
+    setSelectedDay(index);setActiveKey(w.key);setRepeatText("");setDialog("session");save.reset();
+  };
+  const patchSession=(patch:Partial<PhaseWorkout>)=>setDraft(old=>({...old,days:old.days.map(d=>d.dayIndex===selectedDay?{...d,workouts:d.workouts.map(w=>w.key===activeKey?{...w,...patch}:w)}:d)}));
+  const removeSession=()=>{setDraft(old=>({...old,days:old.days.map(d=>({...d,workouts:d.workouts.filter(w=>w.key!==activeKey)})),
+    tracks:old.tracks.map(t=>({...t,workoutKeys:t.workoutKeys.filter(k=>k!==activeKey),repeatAssignments:t.repeatAssignments?.filter(r=>r.workoutKey!==activeKey)}))}));setActiveKey("");};
+  const addTrack=()=>{const t:PhaseTrack={key:"track-"+crypto.randomUUID(),name:"",workoutKeys:[]};setDraft({...current,tracks:[...current.tracks,t]});
+    setActiveKey(t.key);setDialog("track");save.reset();};
+  const rows=[...current.tracks,{key:"",name:"Unassigned",workoutKeys:current.days.flatMap(d=>d.workouts.filter(w=>!current.tracks.some(t=>t.workoutKeys.includes(w.key))).map(w=>w.key))}];
+  const repeatValues=repeatText.trim()?repeatText.split(",").map(x=>Number(x.trim())):[];
+  const valid=repeatValues.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=phase.repeatCount)&&new Set(repeatValues).size===repeatValues.length&&draft.days.every(d=>d.workouts.every(w=>w.title.trim()))&&draft.tracks.every(t=>t.name.trim())&&
+    new Set(draft.tracks.map(t=>t.name.trim().toLowerCase())).size===draft.tracks.length;
+  const [dayOffset,setDayOffset]=useState(0);
+  const pageSize=useBreakpointValue({base:1,md:8})??1;
+  const dayIndices=Array.from({length:Math.min(pageSize,phase.microcycleDays-dayOffset)},(_,i)=>dayOffset+i+1);
+  return <Stack gap="4" minW="0">
+    <Flex justify="space-between" align="center" wrap="wrap" gap="2"><Stack gap="1"><Heading size="md">{phase.name} · Microcycle {ordinal}</Heading>
+      <Text fontSize="sm" color="fg.muted">{phase.microcycleDays} days · Changes apply to all {phase.repeatCount} repeats of this phase</Text></Stack>
+      <Flex gap="2" wrap="wrap"><Button variant="outline" onClick={onBack}>Program timeline</Button><Button colorPalette="teal" onClick={addTrack}>+ Add training track</Button></Flex></Flex>
+    <Text fontSize="sm" color="fg.muted">Training tracks group related sessions, such as climbing or strength. Select a day to change its type, or add a session directly to a track.</Text>
+    {phase.microcycleDays>pageSize&&<Flex gap="2"><Button size="xs" disabled={!dayOffset} onClick={()=>setDayOffset(Math.max(0,dayOffset-pageSize))}>Previous days</Button>
+      <Button size="xs" disabled={dayOffset+pageSize>=phase.microcycleDays} onClick={()=>setDayOffset(dayOffset+pageSize)}>Next days</Button></Flex>}
+    <Box overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%">
+      <Table.Root size="sm" style={{minWidth:180+dayIndices.length*135}} aria-label="Microcycle matrix">
+        <Table.Header><Table.Row><Table.ColumnHeader minW="180px">Training track</Table.ColumnHeader>
+          {dayIndices.map(i=><Table.ColumnHeader key={i} textAlign="center"><Button size="sm" variant="ghost" onClick={()=>open("day",i)}>Day {i}</Button>
+            <Badge>{dayLabel(current.days.find(d=>d.dayIndex===i))}</Badge></Table.ColumnHeader>)}</Table.Row></Table.Header>
+        <Table.Body>{rows.map(t=><Table.Row key={t.key}><Table.Cell>{t.key?<Button variant="ghost" onClick={()=>open("track",1,t.key)}>{t.name}</Button>:t.name}</Table.Cell>
+          {dayIndices.map(i=>{const d=current.days.find(x=>x.dayIndex===i),items=d?.workouts.filter(w=>t.workoutKeys.includes(w.key))??[];
+            return <Table.Cell key={i} textAlign="center"><Stack gap="1">{items.map(w=><Button key={w.key} variant="subtle" colorPalette="teal" size="sm" onClick={()=>open("session",i,w.key)}>{w.title}</Button>)}
+              {d?.kind==="rest"?<Text color="fg.muted">Rest</Text>:<Button size="xs" variant="outline" disabled={(d?.workouts.length??0)>=12} onClick={()=>addSession(i,t.key)}>+ Add session</Button>}</Stack></Table.Cell>;})}
+        </Table.Row>)}</Table.Body>
+      </Table.Root>
+    </Box>
+    <Dialog.Root open={dialog!==null} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
+      <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
+        <Dialog.Header><Dialog.Title>{dialog==="day"?"Day "+selectedDay+" · Day type":dialog==="track"?"Training track":"Session editor"}</Dialog.Title></Dialog.Header>
+        <Dialog.Body><Stack gap="3">
+          {dialog==="day"&&<FormField htmlFor="phase-day-type">Day type<NativeSelect.Root disabled={locked}><NativeSelect.Field id="phase-day-type"
+            value={!day?"unplanned":day.protectedRest?"protected":day.kind} onChange={e=>changeDay(e.target.value)}>
+            <option value="unplanned" disabled={!!day?.workouts.length}>Unplanned</option><option value="training">Training</option><option value="mixed">Mixed</option>
+            <option value="rest" disabled={!!day?.workouts.length}>Rest</option><option value="protected" disabled={!!day?.workouts.length}>Protected rest</option>
+          </NativeSelect.Field><NativeSelect.Indicator/></NativeSelect.Root></FormField>}
+          {dialog==="session"&&active&&<>
+            <FormField htmlFor="phase-session-title">Session name<Input id="phase-session-title" value={active.title} onChange={e=>patchSession({title:e.target.value})} maxLength={100} disabled={locked}/></FormField>
+            <FormField htmlFor="phase-session-notes">Planning notes<Textarea id="phase-session-notes" value={active.notes} onChange={e=>patchSession({notes:e.target.value})} maxLength={1000} disabled={locked}/></FormField>
+            <FormField htmlFor="phase-session-track">Training track<NativeSelect.Root disabled={locked}><NativeSelect.Field id="phase-session-track"
+              value={draft.tracks.find(t=>t.workoutKeys.includes(active.key))?.key??""} onChange={e=>setDraft(old=>({...old,tracks:old.tracks.map(t=>({...t,
+                workoutKeys:[...t.workoutKeys.filter(k=>k!==active.key),...(t.key===e.target.value?[active.key]:[])]}))}))}>
+              <option value="">Unassigned</option>{draft.tracks.map(t=><option key={t.key} value={t.key}>{t.name}</option>)}
+            </NativeSelect.Field><NativeSelect.Indicator/></NativeSelect.Root></FormField>
+            {phase.repeatCount>1&&draft.tracks.some(t=>t.workoutKeys.includes(active.key))&&<FormField htmlFor="phase-session-repeats">Include in repeats
+              <Input id="phase-session-repeats" value={repeatText} placeholder="All repeats" onChange={e=>setRepeatText(e.target.value)} disabled={locked}/>
+              <Text fontSize="xs" color="fg.muted">Leave blank for all repeats, or enter cycle numbers separated by commas (1–{phase.repeatCount}).</Text>
+            </FormField>}
+            <Button alignSelf="start" variant="outline" colorPalette="red" disabled={locked} onClick={removeSession}>Remove session</Button>
+          </>}
+          {dialog==="session"&&!active&&<Text>Session will be removed when you save.</Text>}
+          {dialog==="track"&&track&&<>
+            <FormField htmlFor="phase-track-name">Track name<Input id="phase-track-name" value={track.name} disabled={locked} maxLength={100}
+              onChange={e=>setDraft(old=>({...old,tracks:old.tracks.map(t=>t.key===activeKey?{...t,name:e.target.value}:t)}))}/></FormField>
+            <Text fontSize="sm" color="fg.muted">Tracks group related sessions in this phase.</Text>
+            <Button alignSelf="start" variant="outline" colorPalette="red" disabled={locked} onClick={()=>setDraft(old=>({...old,tracks:old.tracks.filter(t=>t.key!==activeKey)}))}>Remove track</Button>
+          </>}
+          {dialog==="track"&&!track&&<Text>Sessions in this track will become unassigned.</Text>}
+          {save.isError&&<Notice role="alert">{uncertain?"The save outcome is unknown. Retry without changing the pattern.":errorMessage(save.error,"Unable to save the pattern.")}</Notice>}
+        </Stack></Dialog.Body>
+        <Dialog.Footer><Button variant="outline" onClick={close} disabled={locked}>Cancel</Button><Button colorPalette="teal"
+          loading={save.isPending} disabled={!valid||save.isPending||(!uncertain&&JSON.stringify(draft)===JSON.stringify(current)&&repeatText===(current.tracks.flatMap(t=>t.repeatAssignments??[]).find(r=>r.workoutKey===activeKey)?.ordinals.join(", ")??""))} onClick={()=>save.mutate()}>{uncertain?"Retry save":"Save changes"}</Button></Dialog.Footer>
+      </Dialog.Content></Dialog.Positioner></Portal>
+    </Dialog.Root>
+  </Stack>;
+};

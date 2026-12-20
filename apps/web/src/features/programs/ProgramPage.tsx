@@ -25,6 +25,8 @@ import { ProgramScheduling } from "../calendar/ProgramScheduling";
 import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
+import { PhaseProgramWorkspace, inspectPhasePlan } from "./PhaseProgramWorkspace";
+import type { PhasePlan } from "./PhaseProgramWorkspace";
 import { V2ProgramPlan } from "./V2ProgramPlan";
 import { V2PublishedPlan, useV2PublishedPlan, useV2RuntimeAccess } from "./V2PublishedPlan";
 import { V2Activation } from "./V2Activation";
@@ -108,6 +110,15 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     enabled: mode === "legacy" && !program.scheduled,
     retry: false,
   });
+  const phasePlan = useQuery({
+    queryKey:[...programKeys.owner(ownerId),"phase-plan",program.id],
+    queryFn:async({signal})=>{
+      try{return inspectPhasePlan(await apiRequest<PhasePlan>(`/api/paideuo/programs/${encodeURIComponent(program.id)}/v2/phase-plan`,"GET",undefined,signal),program.id);}
+      catch(e){if(e instanceof ClientResponseError&&e.status===404)return null;throw e;}
+    },
+    enabled:mode==="legacy"&&!program.scheduled&&program.status==="draft",
+    retry:false,
+  });
   const editable = isProgramEditable(program.status);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -182,6 +193,13 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     </Stack>
   );
 
+  if (!program.scheduled && program.status==="draft" && (phasePlan.isPending||phasePlan.isError)) return (
+    <Panel gap="3"><Heading as="h2" size="xl">{program.name}</Heading>
+      <Notice role={phasePlan.isError?"alert":"status"}>{phasePlan.isError?"Draft phase plan is unavailable. Editing is disabled.":"Checking draft phases…"}</Notice>
+      {phasePlan.isError&&<Button onClick={()=>void phasePlan.refetch()}>Retry</Button>}
+    </Panel>
+  );
+  if(phasePlan.data)return <PhaseProgramWorkspace plan={phasePlan.data} name={program.name} objective={program.objective} onConfirmed={sync}/>;
   if (!program.scheduled && (anchor.isPending || anchor.isError)) return (
     <Panel gap="3">
       <Heading as="h2" size="xl">{program.name}</Heading>

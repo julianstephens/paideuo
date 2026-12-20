@@ -1,4 +1,4 @@
-import { Box, Button, Grid, Heading, Input, Stack, Text, Textarea } from "@chakra-ui/react";
+import { Button, Grid, Heading, Input, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useId, useRef, useState } from "react";
@@ -7,8 +7,10 @@ import { FormField, Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
 import { localToday, dateKey } from "../calendar/dates";
-import { inspectNativeCreation, nativeProgramRequest, validateNativeProgram, validateNativeProgramDetails } from "./nativeProgramModel";
-import type { NativeProgramFields, NativeProgramRequest } from "./nativeProgramModel";
+import { validateNativeProgramDetails } from "./nativeProgramModel";
+import type { NativeProgramFields } from "./nativeProgramModel";
+
+type DetailsRequest = Omit<NativeProgramFields, "microcycleDays" | "repeatCount"> & { operationId: string };
 
 export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
   onCreated: (id: string) => Promise<void>;
@@ -20,21 +22,22 @@ export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
     microcycleDays: "9", repeatCount: "1",
   }));
-  const [step, setStep] = useState<"details" | "structure">("details");
   const [submitted, setSubmitted] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const previous = useRef<NativeProgramRequest | undefined>(undefined);
-  const title = useRef<HTMLHeadingElement | null>(null);
+  const previous = useRef<DetailsRequest | undefined>(undefined);
   const id = useId();
   const details = validateNativeProgramDetails(fields);
-  const validation = validateNativeProgram(fields);
-  const errors = step === "details" ? details.errors : validation.errors;
+  const errors = details.errors;
   const errorCount = submitted ? Object.keys(errors).length : 0;
   const [zones] = useState(() => [...new Set(["UTC", fields.timezone,
     ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [])])].sort());
   const create = useMutation({
-    mutationFn: async (request: NativeProgramRequest) =>
-      inspectNativeCreation(await apiRequest<unknown>("/api/paideuo/v2/programs", "POST", request), request),
+    mutationFn: async (request: DetailsRequest) => {
+      const result = await apiRequest<{id:string;status:string;startLocalDate:string;timezone:string}>("/api/paideuo/v2/programs/details", "POST", request);
+      if (!result.id || result.status !== "draft" || result.startLocalDate !== request.startLocalDate || result.timezone !== request.timezone)
+        throw Error("Created draft does not match the requested details.");
+      return result;
+    },
     retry: false,
     onSuccess: async ({ id }) => { await onCreated(id); },
     onError: (error) => {
@@ -57,14 +60,6 @@ export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
       {fieldError(key) || helper}
     </Text>
   );
-  const navigateStep = (next: typeof step) => {
-    setSubmitted(false);
-    setStep(next);
-    create.reset();
-    // The heading remains mounted across steps, giving keyboard users a
-    // predictable focus target instead of leaving focus on a removed button.
-    title.current?.focus();
-  };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitted(true);
@@ -75,40 +70,33 @@ export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
       if (field instanceof HTMLElement) field.focus();
       return;
     }
-    if (step === "details") {
-      navigateStep("structure");
-      return;
-    }
-    if (!validation.input) return;
-    previous.current = nativeProgramRequest(validation.input, previous.current, () => crypto.randomUUID());
+    const input = {name:details.name,objective:details.objective,startLocalDate:fields.startLocalDate,timezone:fields.timezone};
+    if (!previous.current || Object.entries(input).some(([key,value]) => previous.current?.[key as keyof DetailsRequest] !== value))
+      previous.current = {...input,operationId:crypto.randomUUID()};
     onLockChange(true);
     create.mutate(previous.current);
   };
   return (
     <Stack gap="5" minW="0" aria-label="Create a training program">
       <Stack gap="3">
-        <Heading ref={title} tabIndex={-1} as="h1" fontSize={{ base: "2xl", md: "32px" }} lineHeight="1.25" fontWeight="bold">
-          {step === "details" ? "Create a training program" : "Program structure"}
+        <Heading as="h1" fontSize={{ base: "2xl", md: "32px" }} lineHeight="1.25" fontWeight="bold">
+          Create a training program
         </Heading>
         <Text fontSize="sm" color="fg.muted">
-          {step === "details" ? "Define your training objective and schedule anchor before configuring cycles and tracks."
-            : "Set your initial training pattern independently of calendar weeks."}
-        </Text>
-        <Text fontSize="sm" color="teal.fg" fontWeight="medium" aria-live="polite">
-          {step === "details" ? "Step 1 of 2 · Program details" : "Step 2 of 2 · Initial structure"}
+          Set your training objective and start date. Add training phases in the program builder.
         </Text>
       </Stack>
       <form noValidate onSubmit={submit}>
         <Grid templateColumns={{ base: "minmax(0, 1fr)", xl: "minmax(0, 2.2fr) minmax(0, 1fr)" }} gap="5" alignItems="start">
           <Panel gap="4" p="5">
-            <Heading as="h2" size="md">{step === "details" ? "Program details" : "Initial training pattern"}</Heading>
+            <Heading as="h2" size="md">Program details</Heading>
             {errorCount > 0 && (
               <Stack role="alert" bg="bg.inset" borderWidth="1px" borderColor="red.fg" borderRadius="md" p="3" gap="1">
                 <Text fontSize="sm" fontWeight="semibold" color="red.fg">{errorCount} {errorCount === 1 ? "field needs" : "fields need"} attention</Text>
                 <Text fontSize="sm" color="fg.muted">Your entries are preserved; no draft was saved.</Text>
               </Stack>
             )}
-            {step === "details" ? <>
+            <>
               <FormField minW="0" htmlFor={id + "name"}>
                 Program name *
                 <Input {...fieldProps("name")} required maxLength={100} minH="11"
@@ -136,27 +124,7 @@ export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
                   {hint("timezone", "IANA timezone")}
                 </FormField>
               </Grid>
-            </> : <>
-              <Stack gap="1" bg="bg.inset" borderWidth="1px" borderRadius="md" p="3">
-                <Text fontWeight="semibold" overflowWrap="anywhere">{fields.name.trim()}</Text>
-                <Text fontSize="sm" color="fg.muted">{fields.startLocalDate} · {fields.timezone}</Text>
-              </Stack>
-              <Grid templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }} gap="3">
-                <FormField minW="0" htmlFor={id + "microcycleDays"}>
-                  Microcycle length (days) *
-                  <Input {...fieldProps("microcycleDays")} type="number" required min={1} max={365} step={1} minH="11"
-                    onChange={event => change("microcycleDays", event.target.value)} />
-                  {hint("microcycleDays", "Length of one repeating training pattern")}
-                </FormField>
-                <FormField minW="0" htmlFor={id + "repeatCount"}>
-                  Number of repeats *
-                  <Input {...fieldProps("repeatCount")} type="number" required min={1} max={520} step={1} minH="11"
-                    onChange={event => change("repeatCount", event.target.value)} />
-                  {hint("repeatCount", "Sets the initial program horizon")}
-                </FormField>
-              </Grid>
-              <Text fontSize="sm" color="fg.muted">Choose the initial pattern here. Optional phases, day types and training tracks are configured in the program builder.</Text>
-            </>}
+            </>
             {create.isError && <Notice role="alert">
               {uncertain ? "The outcome is unknown. Retry the unchanged request to avoid creating a duplicate."
                 : errorMessage(create.error, "Unable to create the draft.")}
@@ -167,9 +135,9 @@ export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
             </Stack>
             <Grid templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }} gap="3">
               <Button type="button" variant="outline" minH="11" disabled={locked}
-                onClick={() => step === "details" ? onCancel() : navigateStep("details")}>{step === "details" ? "Cancel" : "Back"}</Button>
+                onClick={onCancel}>Cancel</Button>
               <Button type="submit" colorPalette="teal" minH="11" loading={create.isPending} disabled={create.isPending}>
-                {uncertain ? "Retry creation" : step === "details" ? "Continue to structure →" : "Create draft →"}
+                {uncertain ? "Retry creation" : "Create draft →"}
               </Button>
             </Grid>
           </Panel>
@@ -179,19 +147,8 @@ export const NativeProgramForm = ({ onCreated, onLockChange, onCancel }: {
               <Text fontSize="sm" color="fg.muted">Errors appear beside the affected fields. Correct them before continuing.</Text>
               <Text fontSize="sm" color="fg.muted">No draft was created.</Text>
             </> : <>
-              <Heading as="h2" size="md">Initial structure</Heading>
-              <Stack gap="3">
-                <Box><Text fontSize="xs" color="fg.muted">Macrocycle</Text><Text fontSize="sm">Optional · add in builder</Text></Box>
-                <Box><Text fontSize="xs" color="fg.muted">Mesocycle</Text><Text fontSize="sm">Optional · add in builder</Text></Box>
-                <Box><Text fontSize="xs" color="fg.muted">Microcycle</Text>
-                  <Text fontSize="sm">{step === "details" ? "Choose length and repeats next" : validation.endLocalDate
-                    ? fields.microcycleDays + " days · " + fields.repeatCount + (fields.repeatCount === "1" ? " repeat" : " repeats")
-                    : "Choose a valid length and repeat count"}</Text></Box>
-                {step === "structure" && validation.endLocalDate && <Box>
-                  <Text fontSize="xs" color="fg.muted">Program dates</Text>
-                  <Text fontSize="sm">{fields.startLocalDate} – {validation.endLocalDate}</Text>
-                </Box>}
-              </Stack>
+              <Heading as="h2" size="md">Program structure</Heading>
+              <Text fontSize="sm" color="fg.muted">Add named mesocycles, each with its own microcycle length and repeats. The end date is derived from your phases.</Text>
               <Stack gap="1" borderWidth="1px" bg="bg.inset" borderRadius="md" p="3.5">
                 <Text fontSize="sm" color="teal.fg" fontWeight="medium">Publishing and activation are separate</Text>
                 <Text fontSize="sm" color="fg.muted">Published execution identities remain immutable.</Text>

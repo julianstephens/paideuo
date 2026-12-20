@@ -1,0 +1,139 @@
+import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, Portal, Stack, Table, Text } from "@chakra-ui/react";
+import { useMutation } from "@tanstack/react-query";
+import { ClientResponseError } from "pocketbase";
+import { useState } from "react";
+import { FormField, Notice } from "../../components/ui";
+import { apiRequest } from "../../lib/api/request";
+import { PhasePatternEditor } from "./PhasePatternEditor";
+import type { PhasePattern } from "./PhasePatternEditor";
+import { errorMessage } from "./programs";
+
+export type Phase = { key:string; index:number; name:string; microcycleDays:number; repeatCount:number; durationDays:number;
+  startLocalDate:string; endLocalDate:string; startRelativeDay:number };
+export type PhasePlan = { programId:string; startLocalDate:string; endLocalDate:string|null; timezone:string; phases:Phase[]; patterns:Record<string,PhasePattern>; revision:number; stateHash:string };
+type Command = { name:string;microcycleDays:number;repeatCount:number;startingPattern:"empty" };
+type Preview = { phase:Phase;command:Command;previewHash:string };
+const addDays=(date:string,days:number)=>new Date(Date.parse(date+"T00:00:00Z")+days*86400000).toISOString().slice(0,10);
+export const inspectPhasePlan=(value:PhasePlan,programId:string):PhasePlan=>{
+  if(!value||value.programId!==programId||!Array.isArray(value.phases)||!Number.isSafeInteger(value.revision)||value.revision<value.phases.length+1||!value.patterns||typeof value.patterns!=="object"||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value.startLocalDate)||typeof value.timezone!=="string"||
+    !/^[a-f0-9]{64}$/.test(value.stateHash))throw Error("Invalid draft phase plan.");
+  let elapsed=0;
+  for(const [i,p] of value.phases.entries()){
+    if(p.index!==i+1||p.key!=="phase-"+p.index||!p.name||!Number.isSafeInteger(p.microcycleDays)||p.microcycleDays<1||
+      !Number.isSafeInteger(p.repeatCount)||p.repeatCount<1||p.durationDays!==p.microcycleDays*p.repeatCount||
+      p.startRelativeDay!==elapsed+1||p.startLocalDate!==addDays(value.startLocalDate,elapsed)||
+      p.endLocalDate!==addDays(value.startLocalDate,elapsed+p.durationDays-1))throw Error("Invalid saved phase dates.");
+    elapsed+=p.durationDays;
+  }
+  if(value.endLocalDate!==(elapsed?addDays(value.startLocalDate,elapsed-1):null))throw Error("Invalid program horizon.");
+  return value;
+};
+export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:PhasePlan;name:string;objective:string;onConfirmed:()=>Promise<unknown>})=>{
+  const [opened,setOpened]=useState(false),[phaseName,setName]=useState(""),[days,setDays]=useState("8"),[repeats,setRepeats]=useState("1");
+  const [pending,setPending]=useState<(Command&{previewHash:string;operationId:string})>();
+  const [uncertain,setUncertain]=useState(false);
+  const [offset,setOffset]=useState(0);
+  const [selected,setSelected]=useState<{key:string;ordinal:number}>();
+  const base="/api/paideuo/programs/"+encodeURIComponent(plan.programId)+"/v2/mesocycles";
+  const start=plan.endLocalDate?addDays(plan.endLocalDate,1):plan.startLocalDate;
+  const duration=Number(days)*Number(repeats);
+  const total=plan.phases.reduce((sum,p)=>sum+p.durationDays,0);
+  const count=plan.phases.reduce((sum,p)=>sum+p.repeatCount,0);
+  const valid=!!phaseName.trim()&&phaseName.trim().length<=100&&Number.isSafeInteger(Number(days))&&Number(days)>=1&&Number(days)<=365&&
+    Number.isSafeInteger(Number(repeats))&&Number(repeats)>=1&&count+Number(repeats)<=520&&total+duration<=3650;
+  const end=valid?addDays(start,duration-1):null;
+  const save=useMutation({retry:false,mutationFn:async()=>{
+    let request=pending;
+    if(!request){
+      const command:Command={name:phaseName.trim(),microcycleDays:Number(days),repeatCount:Number(repeats),startingPattern:"empty"};
+      const preview=await apiRequest<Preview>(base+"/preview","POST",command);
+      if(preview.phase.startLocalDate!==start||preview.phase.endLocalDate!==end||preview.phase.name!==command.name||
+        preview.phase.microcycleDays!==command.microcycleDays||preview.phase.repeatCount!==command.repeatCount||
+        !/^[a-f0-9]{64}$/.test(preview.previewHash))throw Error("The draft changed. Reload the timeline before adding the phase.");
+      request={...command,previewHash:preview.previewHash,operationId:"phase-append:"+crypto.randomUUID()};
+      setPending(request);
+    }
+    const result=inspectPhasePlan(await apiRequest<PhasePlan>(base+"/confirm","POST",request),plan.programId);
+    if(!result.phases.some(p=>p.index===plan.phases.length+1&&p.name===request.name&&p.startLocalDate===start&&p.endLocalDate===end))
+      throw Error("Saved phase does not match the preview.");
+    return result;
+  },onSuccess:async()=>{await onConfirmed();setPending(undefined);setUncertain(false);setOpened(false);setName("");},
+  onError:e=>{const rejected=e instanceof ClientResponseError&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
+    setUncertain(!rejected);if(rejected)setPending(undefined);}});
+  const locked=save.isPending||uncertain;
+  const columns=plan.phases.flatMap(p=>Array.from({length:p.repeatCount},(_,i)=>({phase:p,ordinal:i+1,start:addDays(p.startLocalDate,i*p.microcycleDays)})));
+  const visible=columns.slice(offset,offset+8);
+  const bands=visible.reduce<{phase:Phase;count:number}[]>((a,c)=>{const last=a.at(-1);if(last?.phase.key===c.phase.key)last.count++;else a.push({phase:c.phase,count:1});return a;},[]);
+  const close=()=>{if(!locked){setOpened(false);setPending(undefined);save.reset();}};
+  const selectedPhase=plan.phases.find(p=>p.key===selected?.key);
+  const groups=[...new Set(plan.phases.flatMap(p=>(plan.patterns[p.key]?.tracks??[]).map(t=>t.name)))];
+  const sessions=(p:Phase,trackName:string,ordinal?:number)=>{const pattern=plan.patterns[p.key];
+    const assigned=pattern?.tracks.filter(t=>t.name===trackName).flatMap(t=>t.workoutKeys.filter(k=>ordinal==null||(t.repeatAssignments?.find(r=>r.workoutKey===k)?.ordinals.includes(ordinal)??true)))??[];
+    return pattern?.days.flatMap(d=>d.workouts.filter(w=>assigned.includes(w.key)))??[];};
+  const titles=(group:string)=>[...new Set(plan.phases.flatMap(p=>sessions(p,group).map(w=>w.title)))];
+  const totals=(p:Phase,ordinal:number)=>groups.reduce((n,g)=>n+sessions(p,g,ordinal).length,0);
+  return <Stack gap="5" minW="0">
+    <Stack gap="1"><Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{name}</Heading><Badge colorPalette="teal">Draft</Badge></Flex>
+      {objective&&<Text color="fg.muted">{objective}</Text>}
+      <Text color="fg.muted" fontSize="sm">{plan.startLocalDate}{plan.endLocalDate?" – "+plan.endLocalDate:" · End date not set"} · {plan.timezone}</Text></Stack>
+    <Flex gap="2" borderBottomWidth="1px" pb="2">
+      <Button variant={!selected?"subtle":"ghost"} onClick={()=>setSelected(undefined)}>Program</Button>
+      <Button variant={selected?"subtle":"ghost"} disabled={!plan.phases.length} onClick={()=>setSelected({key:plan.phases[0].key,ordinal:1})}>Microcycle</Button>
+    </Flex>
+    {selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
+    <Flex align="center" justify="space-between" gap="3" wrap="wrap">
+      <Heading size="md">Program timeline</Heading>
+      <Button variant="outline" onClick={()=>setOpened(true)}>+ Add mesocycle</Button>
+    </Flex>
+    {!columns.length?<Stack borderWidth="1px" borderRadius="md" p="5" align="start">
+      <Heading size="sm">No training phases yet</Heading><Text color="fg.muted">Add a mesocycle to define the first repeating training pattern.</Text>
+      <Button colorPalette="teal" onClick={()=>setOpened(true)}>Add first mesocycle</Button>
+    </Stack>:<>
+      <Flex justify="space-between" wrap="wrap" gap="2"><Text fontSize="sm" color="fg.muted">{columns.length} microcycles · {plan.phases.length} mesocycles</Text>
+      {columns.length>8&&<Flex gap="2"><Button size="xs" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-8))}>Previous cycles</Button><Button size="xs" disabled={offset+8>=columns.length} onClick={()=>setOffset(offset+8)}>Next cycles</Button></Flex>}</Flex>
+      <Box overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%">
+        <Table.Root size="sm" aria-label="Program matrix" style={{minWidth:visible.length*125+200}}>
+          <Table.Header><Table.Row><Table.ColumnHeader>Training sessions</Table.ColumnHeader>
+            {bands.map(b=><Table.ColumnHeader key={b.phase.key} colSpan={b.count} bg="teal.subtle" textAlign="center">{b.phase.name}</Table.ColumnHeader>)}
+          </Table.Row><Table.Row><Table.ColumnHeader>Microcycles</Table.ColumnHeader>
+            {visible.map((c,i)=><Table.ColumnHeader key={c.phase.key+"-"+c.ordinal} textAlign="center"><Button size="sm" variant="ghost" onClick={()=>setSelected({key:c.phase.key,ordinal:c.ordinal})}>Cycle {offset+i+1}</Button><Text fontSize="xs" color="fg.muted">{c.start} · {c.phase.microcycleDays} days</Text></Table.ColumnHeader>)}
+          </Table.Row></Table.Header>
+          <Table.Body>
+            {!groups.length&&<Table.Row><Table.Cell colSpan={visible.length+1}>Select a cycle to add training tracks and sessions.</Table.Cell></Table.Row>}
+            {groups.map(group=><PhaseGroup key={group} name={group} titles={titles(group)} visible={visible} sessions={sessions} onOpen={(key,ordinal)=>setSelected({key,ordinal})}/>)}
+            <Table.Row><Table.Cell fontWeight="semibold">Total assignments</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center">{totals(c.phase,c.ordinal)}</Table.Cell>)}</Table.Row>
+          </Table.Body>
+        </Table.Root>
+      </Box>
+
+    </>}
+    </>}
+    <Dialog.Root open={opened} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
+      <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
+        <Dialog.Header><Stack gap="1"><Dialog.Title>Add mesocycle</Dialog.Title><Text color="fg.muted" fontSize="sm">Define the next training phase and its repeated cycles.</Text></Stack></Dialog.Header>
+        <Dialog.Body><Stack gap="4">
+          <FormField htmlFor="phase-name">Phase name<Input id="phase-name" value={phaseName} maxLength={100} onChange={e=>setName(e.target.value)} disabled={locked}/></FormField>
+          <FormField htmlFor="phase-start">Start<Input id="phase-start" readOnly value={plan.phases.length?"After "+plan.phases.at(-1)?.name+" · "+start:start}/></FormField>
+          <Grid templateColumns={{base:"1fr",sm:"repeat(2,minmax(0,1fr))"}} gap="3">
+            <FormField htmlFor="phase-days">Microcycle length (days)<Input id="phase-days" type="number" min={1} max={365} value={days} onChange={e=>setDays(e.target.value)} disabled={locked}/></FormField>
+            <FormField htmlFor="phase-repeats">Number of repeats<Input id="phase-repeats" type="number" min={1} max={520} value={repeats} onChange={e=>setRepeats(e.target.value)} disabled={locked}/></FormField>
+          </Grid>
+          <FormField htmlFor="phase-pattern">Starting pattern<Input id="phase-pattern" value="Create empty pattern" readOnly/></FormField>
+          {end&&<Stack bg="teal.subtle" borderRadius="md" p="3" gap="1"><Text fontWeight="medium">{start} – {end} · {duration} days</Text><Text fontSize="sm" color="fg.muted">{repeats} × {days}-day microcycles</Text></Stack>}
+          {save.isError&&<Notice role="alert">{uncertain?"The outcome is unknown. Retry unchanged to avoid adding a duplicate phase.":errorMessage(save.error,"Unable to add the mesocycle.")}</Notice>}
+        </Stack></Dialog.Body>
+        <Dialog.Footer><Button variant="outline" onClick={close} disabled={locked}>Cancel</Button>
+          <Button colorPalette="teal" disabled={!valid||save.isPending} loading={save.isPending} onClick={()=>save.mutate()}>{uncertain?"Retry phase":"Add mesocycle"}</Button></Dialog.Footer>
+      </Dialog.Content></Dialog.Positioner></Portal>
+    </Dialog.Root>
+  </Stack>;
+};
+
+const PhaseGroup=({name,titles,visible,sessions,onOpen}:{name:string;titles:string[];visible:{phase:Phase;ordinal:number}[];
+  sessions:(p:Phase,name:string,ordinal?:number)=>{title:string}[];onOpen:(key:string,ordinal:number)=>void})=><>
+  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" colSpan={visible.length+1}>{name}</Table.Cell></Table.Row>
+  {titles.map(title=><Table.Row key={title}><Table.Cell>{title}</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center">
+    <Button size="sm" variant="subtle" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
+  </Table.Cell>)}</Table.Row>)}
+</>;

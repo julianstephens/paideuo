@@ -16,6 +16,13 @@ const identity=(row,tracks)=>{
 };
 const audit=(source,programId)=>{
   const revisions=source.revisions;
+  if(Array.isArray(revisions)&&revisions.some(r=>r.operation_id.startsWith("phase-details:"))){
+    const a=require("./program-model-v2-phase-plan.cjs").audit(source,programId);
+    return {schemaVersion:2,kind:"v2_program_revision_state",programId,importable:false,
+      model:a.model,receipts:revisions.map(r=>({operationId:r.operation_id,requestHash:r.request_hash,kind:r.kind})),
+      phasePlan:a.state,revisionCount:revisions.length,stateHash:a.state.stateHash,
+      executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified"};
+  }
   if(Array.isArray(revisions)&&revisions.some(r=>r.after_state?.kind==="native_relative_days")){
     const workoutLedger=revisions.some(r=>r.after_state?.kind==="native_day_workouts");
     const trackLedger=revisions.some(r=>r.after_state?.kind==="native_cycle_tracks");
