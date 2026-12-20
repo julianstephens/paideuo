@@ -57,10 +57,11 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
   return <Stack gap="3" minW="0">
     {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
       phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
+      onAssignWorkout={onManageTracks&&!locked?(key)=>{setSelectedWorkout(key);if(!tracksOpen)onManageTracks();}:undefined}
       distributionMode={distributionMode} distributionLocked={locked}
       onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
       onToggleRepeat={(key,ordinal)=>{if(!locked&&repeatCount)setTracks(old=>toggleWorkoutRepeat(old,key,ordinal,repeatCount));}}/>}
-    {dirty&&<Notice>Unsaved track or distribution changes. Preview and confirm to save.</Notice>}
+    {dirty&&<Notice>Unsaved training distribution changes. Review to save.</Notice>}
     <Box hidden={!!matrix&&!tracksOpen} display={matrix&&!tracksOpen?"none":undefined}>
     <Stack gap="3" borderTopWidth="1px" pt="3">
     <Heading as="h4" size="sm">Programming tracks</Heading>
@@ -105,7 +106,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     </Stack></Box>
     {tracks.some(t=>!t.name.trim()||!t.workoutKeys.length)&&<Notice>Each track needs a name and at least one assigned workout.</Notice>}
     {!review&&(!matrix||tracksOpen||distributionMode||dirty)&&<Flex gap="2" wrap="wrap">
-      <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={()=>{if(command)preview.mutate(command);}}>Preview tracks</Button>
+      <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={()=>{if(command)preview.mutate(command);}}>Review changes</Button>
       {dirty&&<Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button>}
     </Flex>}
     {preview.isError&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview tracks.")}</Notice>}
@@ -120,7 +121,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
       <Notice>Only draft track rules and workout assignments change. No sessions are scheduled or published.</Notice>
       {confirm.isError&&<Notice role="alert">{uncertain?"The outcome is unknown. Retry the same confirmation.":errorMessage(confirm.error,"Unable to confirm tracks.")}</Notice>}
       <Flex gap="2" wrap="wrap">
-        <Button size="sm" colorPalette="teal" disabled={busy} loading={confirm.isPending} onClick={()=>confirm.mutate(review)}>{uncertain?"Retry confirmation":"Confirm tracks"}</Button>
+        <Button size="sm" colorPalette="teal" disabled={busy} loading={confirm.isPending} onClick={()=>confirm.mutate(review)}>{uncertain?"Retry confirmation":"Save changes"}</Button>
         <Button size="sm" variant="outline" disabled={busy||uncertain} onClick={()=>{setReview(undefined);setUncertain(false);preview.reset();confirm.reset();}}>Cancel preview</Button>
       </Flex>
     </Stack>}
