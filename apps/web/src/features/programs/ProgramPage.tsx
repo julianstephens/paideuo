@@ -198,7 +198,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         <Heading as="h3" size="md">Schedule anchor</Heading>
         <Text>{anchor.data.startLocalDate} – {anchor.data.endLocalDate}</Text>
         <Text color="fg.muted">{anchor.data.timezone} · Revision {anchor.data.revision}</Text>
-        <Notice>Draft structure only. No workouts have been scheduled. Cycle and prescription authoring will be available in the next implementation slices.</Notice>
+        <Notice>Draft structure only. No workouts have been scheduled. Add cycle hierarchy below; relative-day and prescription authoring follow in subsequent slices.</Notice>
       </Panel>
       <V2ProgramPlan programId={program.id} ownerId={ownerId} />
     </Stack>
