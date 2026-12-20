@@ -2122,6 +2122,23 @@ test(
       assert.equal((await http("POST",activationUrl+"/confirm",{...selection,operationId:"different"},ownerToken)).status,409);
       assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
         {programId:stagingId,enabled:true,completedExecutionIds:[]});
+      // A sealed native source must never be reclassified as an editable draft.
+      const nativeRevisionUrl=stageEndpoint+"/revisions/preview";
+      const nativeCommand={kind:"postpone",contributionIdentity:submission.componentResults[0].contributionIdentity,postponeDays:1};
+      const revisionBase=await http("POST",nativeRevisionUrl,{},ownerToken);
+      assert.equal(revisionBase.status,200,JSON.stringify(revisionBase.data));
+      assert.equal((await http("POST",nativeRevisionUrl,{},otherToken)).status,404);
+      const nativeRevisionInput={command:nativeCommand,expectedRevision:revisionBase.data.baseRevision};
+      const revisionImpact=await http("POST",nativeRevisionUrl,nativeRevisionInput,ownerToken);
+      assert.equal(revisionImpact.status,200,JSON.stringify(revisionImpact.data));
+      assert.equal(revisionImpact.data.ready,false);
+      assert.equal(revisionImpact.data.commitEnabled,false);
+      assert.equal(revisionImpact.data.publicationImpact.affectedExecution.executionId,submission.executionId);
+      assert.equal(revisionImpact.data.publicationImpact.affectedExecution.snapshotHash,submission.snapshotHash);
+      assert.ok(revisionImpact.data.conflicts.some(c=>c.code==="offline_execution_evidence_unverified"));
+      const deniedDraft=await http("POST",stageEndpoint+"/revisions/confirm-draft",{
+        ...nativeRevisionInput,operationId:"blocked-native-move",previewHash:revisionImpact.data.previewHash},ownerToken);
+      assert.equal(deniedDraft.status,409);
       const nativeCalendarPath="/api/paideuo/calendar?start=2027-01-06&end=2027-01-06&summary=true";
       const nativeSessionId="v2-runtime:"+submission.executionId;
       const nativeCalendarBefore=await http("GET",nativeCalendarPath,undefined,ownerToken);
@@ -2156,6 +2173,14 @@ test(
       assert.equal((await http("POST",completionUrl,unreviewable,ownerToken)).status,409);
       const nativeAccepted=await http("POST",completionUrl,nativeAttempt,ownerToken);
       assert.equal(nativeAccepted.status,201,JSON.stringify(nativeAccepted.data));
+      const staleNativeRevision=await http("POST",nativeRevisionUrl,nativeRevisionInput,ownerToken);
+      assert.equal(staleNativeRevision.status,200);
+      assert.ok(staleNativeRevision.data.conflicts.some(c=>c.code==="stale_revision"));
+      const completedImpact=await http("POST",nativeRevisionUrl,{
+        ...nativeRevisionInput,expectedRevision:staleNativeRevision.data.baseRevision},ownerToken);
+      assert.equal(completedImpact.status,200,JSON.stringify(completedImpact.data));
+      assert.equal(completedImpact.data.publicationImpact.affectedExecution.completionStatus,"completed");
+      assert.ok(completedImpact.data.conflicts.some(c=>c.code==="sealed_execution_completed"));
       const nativeReplay=await http("POST",completionUrl,nativeAttempt,ownerToken);
       assert.equal(nativeReplay.status,200,JSON.stringify(nativeReplay.data));
       assert.equal(nativeReplay.data.receiptId,nativeAccepted.data.receiptId);
