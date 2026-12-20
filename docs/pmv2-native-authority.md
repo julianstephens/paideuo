@@ -1,0 +1,82 @@
+# Native V2 authority — implementation contract (#235)
+
+The initial GPP cutover marker proves a specific migrated partition. Do not
+reinterpret it as a mutable active-revision pointer or alter its 149/73
+historical proof to accommodate new publications.
+
+## Separate responsibilities
+
+| State | Responsibility |
+| --- | --- |
+| Draft, stage, reservation | Authoring and candidate execution identities. No permission to execute. |
+| Immutable publication receipt and execution seals | Evidence of the exact committed publication, including ordered members, prescriptions and logical/execution identities. |
+| Current authority | Owner/program-scoped server state selecting the active publication and execution eligibility. Never derive from an environment flag, a client preview or the presence of a published row. |
+| Execution results | Append-only evidence and idempotent completion receipts bound to the exact execution and sealed prescription actually used. |
+
+Existing migrated authority continues through the existing verified cutover path.
+An unrelated V1 program is unchanged. Missing, contradictory, corrupt or
+unavailable authority evidence is not permission and must not fall back to V1.
+
+## Slice A: initial native activation basis (this change)
+
+The internal `program-model-v2-native-authority.cjs` inspector accepts an
+authenticated owner and program inside a caller-owned PocketBase transaction.
+It is deliberately not a route or authorization decision. It verifies the
+single ordinary publication with the existing production inventory, plus the
+exact receipt request fingerprint, publication mapping and affected IDs.
+It rejects prior migration markers, V1 schedules, legacy claims/history,
+existing completion receipts, foreign-owner program records and missing
+storage. A native program with several members per execution is supported
+by the sealed snapshot inventory; no projection or flattening is added.
+
+The deterministic basis hash binds the initial publication, execution seals,
+owner, program and lifecycle status. The caller must not interpret this hash
+as a credential or signature. It identifies what was inspected, not the
+state of offline clients, activation permission or current authored draft.
+No schema, endpoints, consumers, write fences or runtime access are changed.
+
+## Remaining slices
+
+1. **Durable initial authority and activation.** Add a private, unique
+   owner/program authority record and append-only activation receipt with
+   explicit operation ID, active publication receipt reference and optimistic
+   authority version. Native migration must work on a restored activated
+   production database and an empty database; preserve the existing marker
+   and V1 fences. Use a distinct migration from the original V2 cutover.
+   Authenticated activation must re-read the basis inside the write
+   transaction, reject conflicting existing authority, ensure the source
+   publication is still the intended active plan, verify all write fences,
+   and atomically persist the authority and receipt. Identical retries
+   return the original receipt; altered operation-ID reuse fails. Expose
+   no runtime eligibility until ordinary consumer and completion paths
+   support the selected authority. Treat rehearsal environment opt-ins as
+   disposable only, not a way to enable production.
+2. **Ordinary native consumers.** Use verified authority for runtime,
+   discovery, calendar and Android Today; project dated execution without a
+   fabricated V1 schedule. Preserve each member and its components, one
+   execution identity, and existing offline receipt behavior. Keep migrated
+   calendar/history and unrelated V1 reads unchanged. Enable execution only
+   after real PocketBase and Android/web integration checks.
+3. **Successive publication/revision authority.** Retain original publication
+   receipts and sealed snapshots; persist versioned selection of current
+   future execution membership separately from historical receipts. Explicit
+   preview/confirm with optimistic authority and schedule revisions, unique
+   operation IDs, transactionally selected current plan and append-only
+   supersession history. Never re-use an execution identity for incompatible
+   prescription/evidence; protect started, completed and pending offline
+   evidence; stale client attempts must receive explicit conflicts, not
+   silent loss or duplication. Coordinate #127 and #131 before enabling
+   edits to hosted/published executions.
+4. **Authoring and lifecycle UI (#128).** Use authenticated publish/activate
+   and revision flows; distinguish draft, published and active states,
+   pending or conflicted actions, and immutable execution history.
+
+## Release boundary
+
+Slice A is hook-only. Do not advance the reviewed schema baseline for it.
+The first authority schema migration must pass #234's explicit restored
+activated-data rehearsal before deploying dependent hooks or clients.
+Verify the original GPP partition and runtime authority, other projects'
+collections, unrelated V1 programs and existing receipt replays. No
+production schema sync, rerun of the original import, or direct database edit
+is authorized by this document.
