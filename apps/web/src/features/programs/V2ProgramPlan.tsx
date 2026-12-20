@@ -48,6 +48,12 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
       plan.error.status === 404) return null;
 
   const micro = plan.data?.cycles.find(c=>c.kind==="micro");
+  const trackEditor=!readOnly&&plan.data?.tracksEditable&&micro?<ProgrammingTrackEditor
+    key={"tracks:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
+    initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
+    workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()}
+    matrix={matrix??undefined} onOpenCycle={openCycle} tracksOpen={tracksOpen}
+    onManageTracks={()=>setTracksOpen(prev=>!prev)}/>:null;
   return (
     <Panel gap="4" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
@@ -76,7 +82,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
               ambiguous confirmation retry belongs to this draft and section. */}
           <Stack id={"authoring-" + programId + "-Program"} gap="4"
             hidden={view !== "Program"} display={view !== "Program" ? "none" : undefined}>
-            {matrix ? <ProgramMatrix matrix={matrix} onOpenCycle={openCycle} phaseOpen={phaseOpen} tracksOpen={tracksOpen}
+            {matrix ? trackEditor??<ProgramMatrix matrix={matrix} onOpenCycle={openCycle} phaseOpen={phaseOpen} tracksOpen={tracksOpen}
               onAddPhase={!readOnly && plan.data.hierarchyEditable ? () => setPhaseOpen(prev => !prev) : undefined}
               onManageTracks={!readOnly && plan.data.tracksEditable ? () => setTracksOpen(prev => !prev) : undefined} /> : <>
             {nativeDraft && <Notice>The saved plan does not support the shared-pattern matrix. The available planning details are shown below.</Notice>}
@@ -104,20 +110,14 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
                 onConfirmed={()=>plan.refetch()} />
               </Box>
             )}
-            {!readOnly && plan.data.tracksEditable && micro && (
-              <Box hidden={!!matrix && !tracksOpen} display={matrix && !tracksOpen ? "none" : undefined}>
-              <ProgrammingTrackEditor key={"tracks:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
-                initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
-                workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()} />
-              </Box>
-            )}
+            {!matrix && trackEditor}
             {!matrix && !readOnly && <Button alignSelf="start" variant="outline" onClick={() => setView("Microcycle")}>Open microcycle</Button>}
           </Stack>
           <Stack id={"authoring-" + programId + "-Microcycle"} gap="4"
             hidden={view !== "Microcycle"} display={view !== "Microcycle" ? "none" : undefined}>
             {focusedCycle && <Box bg="bg.subtle" p="3" borderRadius="md">
               <Text fontWeight="medium">Cycle {focusedCycle.ordinal} · {focusedCycle.start} – {focusedCycle.end}</Text>
-              <Text fontSize="sm" color="fg.muted">This is the shared training pattern. Any confirmed changes apply to every repeat.</Text>
+              <Text fontSize="sm" color="fg.muted">This is the shared day pattern. Workout distribution is managed in the program matrix.</Text>
             </Box>}
             {!readOnly && plan.data.relativeDaysEditable && micro && (
               <RelativeDayEditor key={"days:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}

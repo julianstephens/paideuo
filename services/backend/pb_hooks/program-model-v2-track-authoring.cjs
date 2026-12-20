@@ -20,23 +20,41 @@ const normalized=raw=>{
   if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["cycleKey","tracks","operationId","previewHash"].includes(k))||
     typeof raw.cycleKey!=="string"||!Array.isArray(raw.tracks)||raw.tracks.length>24)invalid();
   const tracks=raw.tracks.map(t=>{
-    if(!t||typeof t!=="object"||Array.isArray(t)||Object.keys(t).sort().join(",")!=="key,name,workoutKeys"||
+    if(!t||typeof t!=="object"||Array.isArray(t)||Object.keys(t).some(k=>!["key","name","workoutKeys","repeatAssignments"].includes(k))||
       typeof t.key!=="string"||!trackKey.test(t.key)||typeof t.name!=="string"||!t.name.trim()||t.name.trim().length>100||
       !Array.isArray(t.workoutKeys)||t.workoutKeys.length<1||t.workoutKeys.length>4380||
       t.workoutKeys.some(k=>typeof k!=="string"||!workoutKey.test(k)))invalid();
-    return {key:t.key,name:t.name.trim(),workoutKeys:[...t.workoutKeys].sort()};
+    const repeats=t.repeatAssignments;
+    if(Object.hasOwn(t,"repeatAssignments")&&(!Array.isArray(repeats)||!repeats.length||repeats.length>t.workoutKeys.length))invalid();
+    const repeatAssignments=(repeats??[]).map(r=>{
+      if(!r||typeof r!=="object"||Array.isArray(r)||Object.keys(r).sort().join(",")!=="ordinals,workoutKey"||
+        !t.workoutKeys.includes(r.workoutKey)||!Array.isArray(r.ordinals)||!r.ordinals.length||r.ordinals.length>520||
+        r.ordinals.some(n=>!Number.isSafeInteger(n)||n<1||n>520)||new Set(r.ordinals).size!==r.ordinals.length)invalid();
+      return {workoutKey:r.workoutKey,ordinals:[...r.ordinals].sort((a,b)=>a-b)};
+    }).sort((a,b)=>a.workoutKey.localeCompare(b.workoutKey));
+    if(new Set(repeatAssignments.map(r=>r.workoutKey)).size!==repeatAssignments.length)invalid();
+    return {key:t.key,name:t.name.trim(),workoutKeys:[...t.workoutKeys].sort(),
+      ...(repeatAssignments.length?{repeatAssignments}:{})};
   });
   const assigned=tracks.flatMap(t=>t.workoutKeys);
   if(new Set(tracks.map(t=>t.key)).size!==tracks.length||new Set(tracks.map(t=>t.name.toLowerCase())).size!==tracks.length||
     new Set(assigned).size!==assigned.length)invalid();
   return {cycleKey:raw.cycleKey,tracks:ordered(tracks)};
 };
-const logical=rows=>rows.map(({key,name,workoutKeys})=>({key,name,workoutKeys}));
+// Omission keeps all historical commands, state and receipt hashes unchanged.
+const logical=rows=>rows.map(({key,name,workoutKeys,repeatAssignments})=>({key,name,workoutKeys,
+  ...(repeatAssignments?{repeatAssignments}:{})}));
 const catalog=state=>state.workouts.flatMap(d=>d.workouts.map(p=>({...p,dayIndex:d.dayIndex})));
-const assignments=tracks=>new Map(tracks.flatMap(t=>t.workoutKeys.map(key=>[key,t.key])));
+const assignments=tracks=>new Map(tracks.flatMap(t=>t.workoutKeys.map(key=>[key,t])));
+const selected=(t,key)=>t.repeatAssignments?.find(r=>r.workoutKey===key)?.ordinals;
+const active=(t,key,ordinal)=>selected(t,key)?.includes(ordinal)??true;
+const dateAt=(state,instance,day)=>new Date(Date.parse(state.dayState.anchor.startLocalDate+"T00:00:00Z")+
+  (instance.start+day-2)*86400000).toISOString().slice(0,10);
 const plan=(programId,state,sequence,before,cmd)=>{
   const known=catalog(state);
   if(cmd.cycleKey!==state.dayState.micro.key||!known.length||cmd.tracks.some(t=>t.workoutKeys.some(k=>!known.some(w=>w.key===k))))invalid();
+  const ordinals=new Set(state.dayState.instances.map(i=>i.ordinal));
+  if(cmd.tracks.some(t=>t.repeatAssignments?.some(r=>r.ordinals.some(n=>!ordinals.has(n)))))invalid();
   if(same(logical(before),cmd.tracks))throw new BadRequestError("Make a track change before previewing.");
   const bound=cmd.tracks.reduce((n,t)=>n+t.workoutKeys.length,0);
   return {programId,command:cmd,previewHash:hash({programId,anchor:state.dayState.anchor,workoutReceipts:state.receipts,
@@ -51,16 +69,23 @@ const transition=(before,cmd,ids)=>cmd.tracks.map(t=>{
 });
 const fieldsFor=(t,state)=>{
   const entries=catalog(state).filter(w=>t.workoutKeys.includes(w.key));
+  const dayIndices=[...new Set(entries.map(w=>w.dayIndex))].sort((a,b)=>a-b);
+  // Only omit a whole recurrence slot when every explicitly bound workout on
+  // that day is inactive. Other workouts sharing a track/day keep their rule.
+  const exceptions=state.dayState.instances.flatMap(i=>dayIndices.filter(day=>
+    !entries.some(w=>w.dayIndex===day&&active(t,w.key,i.ordinal))).map(day=>({kind:"omit",date:dateAt(state,i,day)})))
+    .sort((a,b)=>a.date.localeCompare(b.date));
   return {track_key:t.key,name:t.name,scope_cycle:state.dayState.micro.id,temporal_basis:"cycle_relative",
     range_mode:"inherit",start_local_date:"",end_local_date:"",priority:0,
-    recurrence:{kind:"each_cycle_instance",dayIndices:[...new Set(entries.map(w=>w.dayIndex))].sort((a,b)=>a-b)},
-    prescription_rules:entries.map(w=>({key:w.key,version:1,when:{dayIndex:w.dayIndex},snapshot:{title:w.title,notes:w.notes}})),
-    policy_overrides:{},composition_rule:{},exceptions:[],revision:t.revision};
+    recurrence:{kind:"each_cycle_instance",dayIndices},
+    prescription_rules:entries.map(w=>({key:w.key,version:1,when:{dayIndex:w.dayIndex,...(selected(t,w.key)?{ordinals:selected(t,w.key)}:{})},snapshot:{title:w.title,notes:w.notes}})),
+    policy_overrides:{},composition_rule:{},exceptions,revision:t.revision};
 };
 const dayPrescriptions=(state,tracks,dayIndex)=>{
   const map=assignments(tracks);
   return state.workouts.find(d=>d.dayIndex===dayIndex).workouts.map(w=>map.has(w.key)
-    ?{...w,binding:{trackKey:map.get(w.key),ruleKey:w.key}}:w);
+    ?{...w,binding:{trackKey:map.get(w.key).key,ruleKey:w.key,
+      ...(selected(map.get(w.key),w.key)?{activeOrdinals:selected(map.get(w.key),w.key)}:{})}}:w);
 };
 const affected=(state,before,after)=>{
   const ids=new Set();

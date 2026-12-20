@@ -11,11 +11,15 @@ type Props = {
   onManageTracks?: () => void;
   phaseOpen: boolean;
   tracksOpen: boolean;
+  distributionMode?: boolean;
+  distributionLocked?: boolean;
+  onEditDistribution?: () => void;
+  onToggleRepeat?: (key:string,ordinal:number) => void;
 };
 const sticky = { position: "sticky", left: 0, zIndex: 1, bg: "bg.panel" } as const;
 const label = (key: string) => key === "initial-microcycle" ? "Training pattern" : key.replace(/[-_]/g, " ");
 
-export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, tracksOpen }: Props) => {
+export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks, phaseOpen, tracksOpen, distributionMode=false, distributionLocked=false, onEditDistribution, onToggleRepeat }: Props) => {
   const [offset, setOffset] = useState(0);
   const { start, end } = matrixWindow(matrix.columns.length, offset);
   const columns = matrix.columns.slice(start, end);
@@ -37,13 +41,16 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
     <Flex align="start" justify="space-between" wrap="wrap" gap="2">
       <Stack gap="1">
         <Heading as="h4" size="md">Program matrix</Heading>
-        <Text color="fg.muted" fontSize="sm">{matrix.columns.length} microcycles · {matrix.daysPerCycle} days each · {matrix.assignedPerCycle} assigned workouts per cycle</Text>
+        <Text color="fg.muted" fontSize="sm">{matrix.columns.length} microcycles · {matrix.daysPerCycle} days each · {matrix.totalAssignments} workout assignments</Text>
       </Stack>
       <Flex gap="2" wrap="wrap">
         {onAddPhase && <Button size="sm" variant="outline" aria-expanded={phaseOpen} onClick={onAddPhase}>{phaseOpen ? "Hide phase editor" : "Add mesocycle"}</Button>}
+        {onEditDistribution && <Button size="sm" variant={distributionMode?"solid":"outline"} colorPalette="teal"
+          disabled={distributionLocked} aria-pressed={distributionMode} onClick={onEditDistribution}>{distributionMode?"Done editing distribution":"Edit distribution"}</Button>}
         {onManageTracks && <Button size="sm" variant="outline" aria-expanded={tracksOpen} onClick={onManageTracks}>{tracksOpen ? "Hide track editor" : "Manage tracks"}</Button>}
       </Flex>
     </Flex>
+    {distributionMode&&<Text fontSize="sm" color="fg.muted">Select a workout cell to include or omit it in that microcycle. Keep at least one repeat for each assigned workout.</Text>}
     <Flex align="center" justify="space-between" gap="2" wrap="wrap">
       <Text fontSize="sm" color="fg.muted">Cycles {start + 1}–{end} of {matrix.columns.length}</Text>
       <Flex gap="2">
@@ -68,7 +75,7 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
                 aria-label={"Open microcycle " + c.ordinal + ", " + c.start + " to " + c.end}
                 onClick={() => onOpenCycle(c)}>Cycle {c.ordinal}</Button>
               <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">{c.start.slice(5)} – {c.end.slice(5)}</Text>
-              <Text fontSize="xs" color="fg.muted">{matrix.assignedPerCycle} assigned</Text>
+              <Text fontSize="xs" color="fg.muted">{matrix.counts[c.ordinal-1]} assigned</Text>
             </Table.ColumnHeader>)}
           </Table.Row>
         </Table.Header>
@@ -80,21 +87,21 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
             </Stack>
           </Table.Cell></Table.Row>}
           {matrix.groups.map(group => <GroupRows key={group.key ?? "unassigned"} group={group}
-            columns={columns} onOpenCycle={onOpenCycle} />)}
+            columns={columns} onOpenCycle={onOpenCycle} onToggleRepeat={distributionMode?onToggleRepeat:undefined} locked={distributionLocked} />)}
         </Table.Body>
       </Table.Root>
     </Box>
-    <Text fontSize="sm" color="fg.muted">Assignments repeat with the shared microcycle pattern. Counts are saved training intentions, not dated or published sessions.
+    <Text fontSize="sm" color="fg.muted">Counts are training intentions, not dated or published sessions. Each workout can be included in selected repeats of the shared pattern.
       {matrix.unassignedPerCycle > 0 && " Unassigned workouts are excluded from totals."}</Text>
   </Stack>;
 };
 
-const GroupRows = ({ group, columns, onOpenCycle }: { group: Matrix["groups"][number]; columns: MatrixColumn[];
-  onOpenCycle: Props["onOpenCycle"] }) => <>
+const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked }: { group: Matrix["groups"][number]; columns: MatrixColumn[];
+  onOpenCycle: Props["onOpenCycle"]; onToggleRepeat: Props["onToggleRepeat"]; locked:boolean }) => <>
   <Table.Row>
     <Table.Cell {...sticky} fontWeight="semibold">{group.name}</Table.Cell>
     {columns.map(c => <Table.Cell key={c.key} bg="bg.muted" textAlign="center" fontWeight="medium">
-      {group.key === null ? "—" : group.rows.length}
+      {group.key === null ? "—" : group.rows.filter(r=>r.ordinals.includes(c.ordinal)).length}
     </Table.Cell>)}
   </Table.Row>
   {group.rows.map(row => <Table.Row key={row.key}>
@@ -102,10 +109,16 @@ const GroupRows = ({ group, columns, onOpenCycle }: { group: Matrix["groups"][nu
       <Text fontWeight="medium" overflowWrap="anywhere">{row.title}</Text>
       <Text color="fg.muted" fontSize="xs">Day {row.dayIndex}</Text>
     </Table.Cell>
-    {columns.map(c => <Table.Cell key={c.key} textAlign="center" bg={row.assigned ? "teal.subtle" : undefined}>
-      <Button size="xs" variant="ghost" colorPalette={row.assigned ? "teal" : "gray"}
-        aria-label={row.title + ", day " + row.dayIndex + ", cycle " + c.ordinal + ", " + (row.assigned ? "1 assignment" : "unassigned")}
-        onClick={() => onOpenCycle(c)}>{row.assigned ? "1" : "—"}</Button>
-    </Table.Cell>)}
+    {columns.map(c => {
+      const included=row.ordinals.includes(c.ordinal),editing=!!onToggleRepeat&&row.assigned;
+      return <Table.Cell key={c.key} textAlign="center" bg={included ? "teal.subtle" : undefined}>
+        <Button size="xs" variant="ghost" colorPalette={included ? "teal" : "gray"}
+          aria-label={row.title + ", day " + row.dayIndex + ", cycle " + c.ordinal + ", " +
+            (row.assigned ? included ? "1 assignment" : "omitted" : "unassigned")}
+          aria-pressed={editing?included:undefined}
+          disabled={editing&&(locked||(included&&row.ordinals.length===1))}
+          onClick={() => editing?onToggleRepeat?.(row.key,c.ordinal):onOpenCycle(c)}>{row.assigned ? included?"1":"0" : "—"}</Button>
+      </Table.Cell>;
+    })}
   </Table.Row>)}
 </>;

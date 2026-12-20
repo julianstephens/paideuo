@@ -23,3 +23,23 @@ test("review rejects stale or forged bindings and mismatched counts",()=>{
   for(const bad of [{...valid,programId:"foreign"},{...valid,boundWorkouts:2},{...valid,after:[]},{...valid,repeatCount:0}])
     assert.throws(()=>inspectTrackPreview(bad,"p",command,[],workouts));
 });
+
+test("ordinal selections round-trip, reject inconsistent rules and preserve selection when moving tracks", async()=>{
+  const {toggleWorkoutRepeat,moveWorkout,workoutOrdinals}=await import("./trackAuthoringModel.ts");
+  const restricted=toggleWorkoutRepeat(command.tracks,a.key,2,2);
+  assert.deepEqual(restricted[0].repeatAssignments,[{workoutKey:a.key,ordinals:[1]}]);
+  assert.deepEqual(toggleWorkoutRepeat(restricted,a.key,1,2),restricted);
+  assert.deepEqual(toggleWorkoutRepeat(restricted,a.key,2,2),command.tracks);
+  const second={key:"track-00000000-0000-4000-8000-000000000002",name:"Other",workoutKeys:[b.key]};
+  const moved=moveWorkout([...restricted,second],a.key,second.key);
+  assert.deepEqual(workoutOrdinals(moved[1],a.key,2),[1]);
+  const selectedDays=[{...days[0],prescriptions:[{...a,binding:{trackKey:key,ruleKey:a.key,activeOrdinals:[1]}},b]}];
+  const selectedRaw=[{...raw[0],prescriptionRules:[{...raw[0].prescriptionRules[0],when:{dayIndex:2,ordinals:[1]}}]}];
+  assert.deepEqual(inspectTrackDraft(selectedRaw,selectedDays,"micro").tracks,restricted);
+  assert.throws(()=>inspectTrackDraft(raw,selectedDays,"micro"),/Track rules/);
+  assert.throws(()=>normalizeTracks([{...restricted[0],repeatAssignments:[{workoutKey:a.key,ordinals:[3]}]}],[{...a,dayIndex:2}],2));
+  const preview={programId:"p",command:{cycleKey:"micro",tracks:restricted},previewHash:"a".repeat(64),
+    before:command.tracks,after:restricted,boundWorkouts:1,unboundWorkouts:1,repeatCount:2};
+  assert.equal(inspectTrackPreview(preview,"p",preview.command,command.tracks,[{...a,dayIndex:2},{...b,dayIndex:2}],2).repeatCount,2);
+  assert.throws(()=>inspectTrackPreview({...preview,after:command.tracks},"p",preview.command,command.tracks,[{...a,dayIndex:2},{...b,dayIndex:2}],2));
+});

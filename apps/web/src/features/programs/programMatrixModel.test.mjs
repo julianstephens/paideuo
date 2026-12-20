@@ -87,3 +87,18 @@ test("adjacent mesocycles of the same definition retain distinct phase instances
   source.model.instances.find(i=>i.key==="capacity-2").ordinal=1;
   assert.throws(()=>matrix(source),/saved cycle instances/);
 });
+
+test("matrix counts only included repeat assignments and distinguishes omission from unassigned",()=>{
+  const source=state();
+  const workout=source.model.relativeDays.find(d=>d.prescriptions?.length).prescriptions[0];
+  workout.binding.activeOrdinals=[1];
+  source.model.tracks[0].prescriptionRules[0].when.ordinals=[1];
+  const result=matrix(source);
+  assert.deepEqual(result.counts,[1,0]);
+  assert.equal(result.totalAssignments,1);
+  assert.equal(result.unassignedPerCycle,1);
+  assert.deepEqual(result.groups[0].rows[0].ordinals,[1]);
+  workout.binding.activeOrdinals=[3];
+  source.model.tracks[0].prescriptionRules[0].when.ordinals=[3];
+  assert.throws(()=>matrix(source),/saved cycle instances/);
+});

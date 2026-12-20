@@ -1,17 +1,24 @@
-import { Button, Flex, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, Flex, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
-import { inspectTrackPreview, normalizeTracks, sameTracks } from "./trackAuthoringModel";
+import { inspectTrackPreview, normalizeTracks, sameTracks, moveWorkout, toggleWorkoutRepeat, workoutOrdinals } from "./trackAuthoringModel";
+import { ProgramMatrix } from "./ProgramMatrix";
+import { matrixAssignments } from "./programMatrixModel";
+import type { buildProgramMatrix, MatrixColumn } from "./programMatrixModel";
 import type { TrackCommand, TrackDraft, TrackPreview, TrackWorkout } from "./trackAuthoringModel";
 
-export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed}:{
+export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed,matrix,onOpenCycle,tracksOpen=true,onManageTracks}:{
   programId:string;cycleKey:string;initialTracks:TrackDraft[];workouts:TrackWorkout[];workoutsEditable:boolean;onConfirmed:()=>Promise<unknown>;
+  matrix?:NonNullable<ReturnType<typeof buildProgramMatrix>>;onOpenCycle?:(c:MatrixColumn)=>void;
+  tracksOpen?:boolean;onManageTracks?:()=>void;
 })=>{
   const [tracks,setTracks]=useState(initialTracks);
+  const [distributionMode,setDistributionMode]=useState(false);
+  const repeatCount=matrix?.columns.length;
   const [selectedTrack,setSelectedTrack]=useState(initialTracks[0]?.key??"");
   const [selectedWorkout,setSelectedWorkout]=useState(workouts[0]?.key??"");
   const [review,setReview]=useState<{preview:TrackPreview;operationId:string}>();
@@ -22,33 +29,40 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
   const dirty=!sameTracks(initialTracks,tracks);
   let command:TrackCommand|undefined;
   try{
-    const normalized=normalizeTracks(tracks,workouts);
+    const normalized=normalizeTracks(tracks,workouts,repeatCount);
     if(!sameTracks(normalized,initialTracks))command={cycleKey,tracks:normalized};
   }catch{ /* Draft tracks may be empty until assigned. */ }
   const url=`/api/paideuo/programs/${encodeURIComponent(programId)}/v2/tracks`;
   const preview=useMutation({retry:false,mutationFn:async(input:TrackCommand)=>
-    inspectTrackPreview(await apiRequest<unknown>(url+"/preview","POST",input),programId,input,initialTracks,workouts),
+    inspectTrackPreview(await apiRequest<unknown>(url+"/preview","POST",input),programId,input,initialTracks,workouts,repeatCount),
     onSuccess:p=>{setReview({preview:p,operationId:"tracks:"+crypto.randomUUID()});setUncertain(false);}});
   const confirm=useMutation({retry:false,mutationFn:async(input:NonNullable<typeof review>)=>{
     const p=input.preview;
     const confirmed=inspectTrackPreview(await apiRequest<unknown>(url+"/confirm","POST",{
       ...p.command,previewHash:p.previewHash,operationId:input.operationId,
-    }),programId,p.command,initialTracks,workouts);
+    }),programId,p.command,initialTracks,workouts,repeatCount);
     if(confirmed.previewHash!==p.previewHash)throw Error("Confirmation did not match the reviewed tracks.");
     return confirmed;
   },onSuccess:async()=>{setFinished(true);setUncertain(false);await onConfirmed();},
     onError:error=>setUncertain(!(error instanceof ClientResponseError&&error.status>=400&&error.status<500&&error.status!==408&&error.status!==429))});
   const busy=preview.isPending||confirm.isPending||finished,locked=busy||!!review;
   const reset=()=>{setTracks(initialTracks);setSelectedTrack(initialTracks[0]?.key??"");preview.reset();confirm.reset();};
-  const assign=(next:string)=>setTracks(old=>old.map(t=>({...t,workoutKeys:[
-    ...t.workoutKeys.filter(k=>k!==selectedWorkout),...(t.key===next?[selectedWorkout]:[]),
-  ].sort()})));
+  const assign=(next:string)=>setTracks(old=>moveWorkout(old,selectedWorkout,next));
+  const localMatrix=matrix?{...matrix,...matrixAssignments(tracks,workouts,matrix.columns.length)}:undefined;
   const displayWorkout=(w:TrackWorkout)=>`Day ${w.dayIndex} · ${w.title}`;
   const reviewList=(list:TrackDraft[])=>list.length?list.map(t=><Stack key={t.key} gap="0">
     <Text fontSize="sm" fontWeight="medium">{t.name}</Text>
-    <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">{workouts.filter(w=>t.workoutKeys.includes(w.key)).map(displayWorkout).join(" · ")}</Text>
+    <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">{workouts.filter(w=>t.workoutKeys.includes(w.key)).map(w=>displayWorkout(w)+(t.repeatAssignments?.some(r=>r.workoutKey===w.key)?" · Cycles "+workoutOrdinals(t,w.key,repeatCount??520).join(", "):" · All cycles")).join(" / ")}</Text>
   </Stack>):<Text fontSize="sm">No tracks</Text>;
-  return <Stack gap="3" borderTopWidth="1px" pt="3">
+  return <Stack gap="3" minW="0">
+    {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
+      phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks}
+      distributionMode={distributionMode} distributionLocked={locked}
+      onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
+      onToggleRepeat={(key,ordinal)=>{if(!locked&&repeatCount)setTracks(old=>toggleWorkoutRepeat(old,key,ordinal,repeatCount));}}/>}
+    {dirty&&<Notice>Unsaved track or distribution changes. Preview and confirm to save.</Notice>}
+    <Box hidden={!!matrix&&!tracksOpen} display={matrix&&!tracksOpen?"none":undefined}>
+    <Stack gap="3" borderTopWidth="1px" pt="3">
     <Heading as="h4" size="sm">Programming tracks</Heading>
     <Text fontSize="sm" color="fg.muted">Group workouts into independent tracks repeated with this microcycle. Assign each workout to at most one track.</Text>
     {workoutsEditable&&<Notice>Save all workout intentions first. Confirming tracks locks their current titles, notes and day placements in this draft until a later editing feature.</Notice>}
@@ -68,7 +82,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
       <FormField>Track name
         <Input maxLength={100} value={active.name} disabled={locked} onChange={e=>setTracks(old=>old.map(t=>t.key===active.key?{...t,name:e.target.value}:t))}/>
       </FormField>
-      <Text fontSize="xs" color="fg.muted">Repeats on each assigned relative day. Removing a track leaves its workouts unassigned.</Text>
+      <Text fontSize="xs" color="fg.muted">Removing a track leaves its workouts unassigned. Use the program matrix to select repeats.</Text>
       <Button size="sm" variant="outline" colorPalette="red" alignSelf="start" disabled={locked}
         onClick={()=>{const remaining=tracks.filter(t=>t.key!==active.key);setTracks(remaining);setSelectedTrack(remaining[0]?.key??"");}}>Remove track</Button>
     </Stack>}
@@ -88,8 +102,9 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
         </NativeSelect.Field><NativeSelect.Indicator/>
       </NativeSelect.Root>
     </FormField>
+    </Stack></Box>
     {tracks.some(t=>!t.name.trim()||!t.workoutKeys.length)&&<Notice>Each track needs a name and at least one assigned workout.</Notice>}
-    {!review&&<Flex gap="2" wrap="wrap">
+    {!review&&(!matrix||tracksOpen||distributionMode||dirty)&&<Flex gap="2" wrap="wrap">
       <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={()=>{if(command)preview.mutate(command);}}>Preview tracks</Button>
       {dirty&&<Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button>}
     </Flex>}
@@ -97,6 +112,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     {review&&<Stack gap="2" borderWidth="1px" borderRadius="md" p="3">
       <Heading as="h5" size="sm">Review track assignments</Heading>
       <Text fontSize="sm">{review.preview.boundWorkouts} assigned · {review.preview.unboundWorkouts} unassigned · {review.preview.repeatCount} repeats</Text>
+      <Text fontSize="sm">Workout assignments across all cycles: {matrixAssignments(review.preview.before,workouts,review.preview.repeatCount).totalAssignments} → {matrixAssignments(review.preview.after,workouts,review.preview.repeatCount).totalAssignments}</Text>
       <Stack maxH="16rem" overflowY="auto" gap="2" tabIndex={0} aria-label="Reviewed track changes">
         <Text fontSize="sm" fontWeight="semibold">Before</Text>{reviewList(review.preview.before)}
         <Text fontSize="sm" fontWeight="semibold">After</Text>{reviewList(review.preview.after)}

@@ -461,3 +461,53 @@ test("equal-length mesocycle grouping preserves all repeat identities, audits th
   micro.set("parent_instance",wrong.id);
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
 });
+
+test("per-repeat workout selection is previewed, persisted, projected and replayed through the same track authority",()=>{
+  const {f,id,a,b,c}=seedTrackDraft();
+  const base=trackCommand([track(1,"Climbing",[a.key,b.key,c.key])]);
+  const originalRequest=trackRequest(f,id,base,1);
+  trackAuthoring.confirm(hierarchyEvent(f,id,originalRequest));
+  const before=snapshot(f.app,id,"owner1");
+  const changed=structuredClone(base);
+  changed.tracks[0].repeatAssignments=[{workoutKey:a.key,ordinals:[1]},{workoutKey:c.key,ordinals:[2]}];
+  for(const repeats of [[{workoutKey:a.key,ordinals:[]}],[{workoutKey:a.key,ordinals:[3]}],
+    [{workoutKey:a.key,ordinals:[1,1]}],[{workoutKey:"unknown",ordinals:[1]}],
+    [{workoutKey:a.key,ordinals:[1]},{workoutKey:a.key,ordinals:[2]}]]){
+    const invalid=structuredClone(base);invalid.tracks[0].repeatAssignments=repeats;
+    assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,invalid)),{status:400});
+  }
+  const preview=trackAuthoring.preview(hierarchyEvent(f,id,changed)).data;
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);
+  const request={...preview.command,previewHash:preview.previewHash,operationId:"tracks:00000000-0000-4000-8000-000000000008"};
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_tracks",changed),preview);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>call("confirm_program_tracks",request),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);
+  f.app.failTable="";
+  assert.equal(call("confirm_program_tracks",request).replayed,false);
+  const after=snapshot(f.app,id,"owner1"),read=audit(after,id);
+  assert.deepEqual(before.cycle_instances,after.cycle_instances);
+  assert.equal(before.tracks[0].id,after.tracks[0].id);
+  assert.deepEqual(read.model.tracks[0].exceptions,[{kind:"omit",date:"2027-01-07"}]);
+  const projection=require("./program-model-v2-projection.cjs").projectSchedule({model:read.model,
+    program:{key:id,startLocalDate:"2027-01-01",endLocalDate:"2027-01-18",timezone:"America/New_York"}});
+  assert.deepEqual(projection.relativeDayBindings.map(r=>[r.relativePrescriptionKey,r.date]).sort(),
+    [[a.key,"2027-01-02"],[b.key,"2027-01-02"],[b.key,"2027-01-11"],[c.key,"2027-01-16"]].sort());
+  assert.equal(projection.prescriptionContributions.length,4);
+  assert.equal(projection.conflicts.some(c=>c.code.includes("bound_contribution")),false);
+  assert.equal(projection.unknown.some(c=>c.code==="unattributed_recurrence"),false);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,request)).data.replayed,true);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,originalRequest)).data.replayed,true);
+  const oldRule=read.model.tracks[0].prescriptionRules.find(r=>r.key===a.key);
+  oldRule.when.ordinals=[2];
+  assert.throws(()=>require("./program-model-v2-domain.cjs").validateModelGraph(read.model),/active ordinals/);
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
+  const row=f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===2);
+  const prescriptions=structuredClone(row.get("prescriptions"));
+  delete prescriptions[0].binding.activeOrdinals;
+  row.set("prescriptions",prescriptions);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});

@@ -170,6 +170,15 @@ command and its historical receipt hashes. This is available before the first
 relative-day edit only; each mesocycle uses the same microcycle definition.
 Independent phase patterns and unequal grouping are not supported by this command.
 
+Track authoring optionally accepts `repeatAssignments` on each track: a list
+of `{workoutKey, ordinals}` entries selecting a nonempty subset of the actual
+microcycle ordinals for a workout assigned to that track. Omission means every
+repeat. The server persists matching rule selectors and explicit relative-day
+bindings; a whole track/day recurrence is omitted only when every assigned
+workout on that slot is inactive. The remaining contributions retain their
+original identities. Preview/confirm, ownership, replay and revision audit
+are unchanged. No published or migrated data is modified.
+
 For each edit, pass the returned canonical command plus `programId`,
 `previewHash`, and an operation ID with the required prefix and UUID
 (`hierarchy:`, `relative-days:`, `workouts:`, or `tracks:`). Retry the exact same

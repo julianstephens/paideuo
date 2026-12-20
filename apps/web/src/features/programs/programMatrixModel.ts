@@ -1,4 +1,6 @@
 import type { ScheduleAnchor } from "./nativeProgramModel.ts";
+import { workoutOrdinals } from "./trackAuthoringModel.ts";
+import type { TrackDraft, TrackWorkout } from "./trackAuthoringModel.ts";
 import type { V2PlanRead } from "./v2PlanModel.ts";
 
 export type MatrixColumn = {
@@ -9,7 +11,7 @@ export type MatrixColumn = {
 };
 export type MatrixGroup = {
   key: string | null; name: string;
-  rows: { key: string; title: string; dayIndex: number; assigned: boolean }[];
+  rows: { key: string; title: string; dayIndex: number; assigned: boolean; ordinals: number[] }[];
 };
 type Instance = { key: string; cycleKey: string; parentKey?: string; ordinal: number;
   startRelativeDay: number; endRelativeDayExclusive: number };
@@ -76,16 +78,24 @@ export function buildProgramMatrix(plan: V2PlanRead, anchor: ScheduleAnchor) {
       macrocycleInstance: macro ? {key:macro.key,ordinal:macro.ordinal}:null };
   });
   if (used.size !== list.length || plan.cycles.some(c => !list.some(i => i.cycleKey === c.key))) return invalid();
-  const assigned = new Set(draft.tracks.flatMap(t => t.workoutKeys));
-  const groups: MatrixGroup[] = draft.tracks.map(t => ({ key: t.key, name: t.name,
-    rows: draft.workouts.filter(w => t.workoutKeys.includes(w.key)).map(w => ({
-      key: w.key, title: w.title, dayIndex: w.dayIndex, assigned: true,
+  if(draft.tracks.some(t=>t.repeatAssignments?.some(r=>r.ordinals.some(n=>n>columns.length))))return invalid();
+  return {columns,daysPerCycle:micro.durationDays,...matrixAssignments(draft.tracks,draft.workouts,columns.length)};
+}
+
+// Also used by the unsaved editor projection, without touching persisted dates.
+export function matrixAssignments(tracks:TrackDraft[],workouts:TrackWorkout[],count:number){
+  const assigned = new Set(tracks.flatMap(t => t.workoutKeys));
+  const groups: MatrixGroup[] = tracks.map(t => ({ key: t.key, name: t.name||"Untitled track",
+    rows: workouts.filter(w => t.workoutKeys.includes(w.key)).map(w => ({
+      key: w.key, title: w.title, dayIndex: w.dayIndex, assigned: true, ordinals:workoutOrdinals(t,w.key,count),
     })) }));
-  const unassigned = draft.workouts.filter(w => !assigned.has(w.key));
+  const unassigned = workouts.filter(w => !assigned.has(w.key));
   if (unassigned.length) groups.push({ key: null, name: "Unassigned workouts",
-    rows: unassigned.map(w => ({ key: w.key, title: w.title, dayIndex: w.dayIndex, assigned: false })) });
-  return { columns, groups, daysPerCycle: micro.durationDays, assignedPerCycle: assigned.size,
-    unassignedPerCycle: unassigned.length };
+    rows: unassigned.map(w => ({ key: w.key, title: w.title, dayIndex: w.dayIndex, assigned: false, ordinals:[] })) });
+  const counts=Array<number>(count).fill(0);
+  for(const group of groups)for(const row of group.rows)for(const ordinal of row.ordinals)counts[ordinal-1]++;
+  return {groups,assignedPerCycle:assigned.size,counts,totalAssignments:counts.reduce((a,b)=>a+b,0),
+    unassignedPerCycle:unassigned.length};
 }
 
 export const matrixWindow = (count: number, offset: number, size = 8) => {
