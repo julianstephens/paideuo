@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
 import { getV2PlanState } from "./v2Plan";
+import { ProgrammingTrackEditor } from "./ProgrammingTrackEditor";
 import { WorkoutPrescriptionEditor } from "./WorkoutPrescriptionEditor";
 import { RelativeDayEditor } from "./RelativeDayEditor";
 import { CycleStructureEditor } from "./CycleStructureEditor";
@@ -69,6 +70,11 @@ export const V2ProgramPlan = ({ programId, ownerId }: {
             <WorkoutPrescriptionEditor key={"workouts:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
               days={plan.data.workoutDays} dayPatternEditable={plan.data.relativeDaysEditable}
               onConfirmed={()=>plan.refetch()} />
+          )}
+          {plan.data.tracksEditable && micro && (
+            <ProgrammingTrackEditor key={"tracks:"+plan.data.stateHash} programId={programId} cycleKey={micro.key}
+              initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
+              workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()} />
           )}
           {!plan.data.relativeDaysEditable && plan.data.protectedDays.length > 0 && (
             <Box>
