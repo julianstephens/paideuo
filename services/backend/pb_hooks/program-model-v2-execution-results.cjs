@@ -52,10 +52,12 @@ const submitTo=(event,rehearsal)=>{
         throw new ApiError(409,"Invalid completion rehearsal evidence.");
     }else {
       const runtime=require(__hooks+"/program-model-v2-runtime.cjs");
-      if(!runtime.access(tx,programId,owner).enabled)
+      const access=runtime.access(tx,programId,owner);
+      if(!access.enabled)
         throw new ApiError(409,"V2 completion is disabled pending runtime activation.");
       if(!runtime.validateRuntimeEvidence(input,snapshot))
         throw new ApiError(409,"Invalid V2 workout result evidence.");
+      if(access.native)require(__hooks+"/program-model-v2-native-read.cjs").assertResult(snapshot,input);
     }
     try{
       verifiedEvidence(input,snapshot,publication.getString("snapshot_hash"),
