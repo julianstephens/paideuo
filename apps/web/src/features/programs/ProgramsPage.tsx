@@ -1,13 +1,12 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { Notice, PageHeader, Panel, ProgramStatusBadge } from "../../components/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
 import { displayProgramStatus, selectedProgramId } from "./workspace";
-import { ProgramForm } from "./ProgramForm";
 import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
@@ -23,7 +22,7 @@ export const ProgramsPage = () => {
 const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const { programId } = useParams();
   const [filter, setFilter] = useState<ProgramStatus | "all">("all");
-  const [creating, setCreating] = useState<"native" | "legacy" | null>(null);
+  const [creating, setCreating] = useState(false);
   const [nativeLocked, setNativeLocked] = useState(false);
   const [visited, setVisited] = useState<string[]>([]);
   const queryClient = useQueryClient();
@@ -41,15 +40,6 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     queryFn: ({ signal }) => getAnnualPlan(year, false, signal),
     enabled: !!programs.data?.some((p) => p.status === "active" && p.scheduled),
     retry: false,
-  });
-  const create = useMutation({
-    mutationFn: programsApi.create,
-    onSuccess: async ({ id }) => {
-      await queryClient.invalidateQueries({ queryKey: programKeys.list(ownerId) });
-      setCreating(null);
-      setFilter("all");
-      void navigate(`/programs/${encodeURIComponent(id)}`);
-    },
   });
   const visible = programs.data?.filter((p) => filter === "all" || displayProgramStatus(p) === filter) ?? [];
   const selectedId = selectedProgramId(visible, programId);
@@ -72,7 +62,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     <Stack gap="5" minW="0">
       <PageHeader title="Programs" />
       <Text color="fg.muted" mt="-3">
-        Build native training cycles or manage legacy weekly programs.
+        Create and manage training cycles.
       </Text>
       <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
         {(["all", ...statuses] as const).map((status) => (
@@ -92,47 +82,24 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
           size="sm"
           colorPalette="teal"
           aria-expanded={!!creating}
-          disabled={create.isPending || nativeLocked}
+          disabled={nativeLocked}
           onClick={() => {
-            create.reset();
-            setCreating((open) => open ? null : "native");
+            setCreating(open => !open);
           }}
         >
           {creating ? "Cancel" : "+ New program"}
         </Button>
-        {!creating && (
-          <Button size="sm" variant="outline" onClick={() => { create.reset(); setCreating("legacy"); }}>
-            New legacy weekly program
-          </Button>
-        )}
       </Flex>
-      {creating === "native" && (
+      {creating && (
         <Panel gap="4" minW="0">
           <Heading as="h2" size="lg">Create a training program</Heading>
           <NativeProgramForm onLockChange={setNativeLocked} onCreated={async (id) => {
             await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
             setNativeLocked(false);
-            setCreating(null);
+            setCreating(false);
             setFilter("all");
             void navigate(`/programs/${encodeURIComponent(id)}`);
           }} />
-        </Panel>
-      )}
-      {creating === "legacy" && (
-        <Panel maxW="xl">
-          <Heading as="h2" size="md">
-            New legacy weekly program
-          </Heading>
-          <ProgramForm
-            buttonLabel="Create draft"
-            pending={create.isPending}
-            onSave={create.mutate}
-            error={
-              create.isError
-                ? errorMessage(create.error, "Unable to create the program. Try again.")
-                : undefined
-            }
-          />
         </Panel>
       )}
       {programs.isPending && <Notice role="status">Loading programs…</Notice>}
@@ -177,7 +144,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                       </Link>
                     </Heading>
                     {program.nativeRuntime && displayProgramStatus(program) === "active" ?
-                      <Badge colorPalette="teal">V2 runtime enabled</Badge> :
+                      <Badge colorPalette="teal">Active</Badge> :
                       <ProgramStatusBadge status={displayProgramStatus(program)} />}
                   </Flex>
                   {!program.nativeRuntime && (program.blockCount > 0 || program.scheduled) && (
@@ -187,7 +154,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                     </Text>
                   )}
                   {program.nativeRuntime ? (
-                    <Text fontSize="xs" color="fg.muted">Published V2 sessions</Text>
+                    <Text fontSize="xs" color="fg.muted">Published sessions</Text>
                   ) : program.scheduled ? (
                     <Text fontSize="xs" color="fg.muted">
                       {currentWeek && program.status === "active"
@@ -195,7 +162,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                         : "Scheduled"}
                     </Text>
                   ) : program.blockCount > 0 ? (
-                    <Text fontSize="xs" color="fg.muted">Unscheduled weekly program</Text>
+                    <Text fontSize="xs" color="fg.muted">Unscheduled program</Text>
                   ) : null}
                 </Stack>
               </Box>
