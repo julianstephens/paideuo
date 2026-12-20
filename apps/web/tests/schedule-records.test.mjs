@@ -161,6 +161,79 @@ const noLiveControls = async (scope) => {
   );
 };
 
+// A seeded, published V2 program may contain a full season of executions.
+for (const width of [1440, 390]) {
+  test(`published program workspace stays bounded at ${width}px and retains history details`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 }, timezoneId: "UTC", locale: "en-US", colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(auth => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)), auth);
+    const id = "native-seeded";
+    const program = {
+      id, name: "Season training", description: "", objective: "", status: "draft",
+      weekCount: 0, blockCount: 0, scheduled: false, nativeRuntime: true,
+    };
+    const root = "/api/paideuo/programs";
+    const disabled = { executionEnabled: false, completionEnabled: false, offlineSyncAuthority: "unverified" };
+    const items = Array.from({ length: 75 }, (_, i) => ({
+      ...disabled, schemaVersion: 2, kind: "v2_published_execution",
+      programId: id, state: "published", executionId: "execution-" + i,
+      stagingId: "stage-" + i, logicalKey: "logical-" + i, hostIdentity: "host-" + i, revision: 1,
+      plannedLocalDate: new Date(Date.UTC(2026, 11, i + 1)).toISOString().slice(0, 10),
+      timezone: "UTC",
+      members: [{
+        contributionIdentity: "contribution-" + i, componentKey: "member-" + i,
+        trackKey: "strength", sourceRuleKey: "strength-rule", recurrenceOrdinal: i + 1,
+        prescriptionVersion: 1, order: 0, required: true,
+        prescriptionSnapshot: { title: "Strength " + i, sessionType: "strength" },
+      }],
+    }));
+    const published = {
+      ...disabled, schemaVersion: 2, kind: "v2_published_execution_collection",
+      programId: id, items, seals: items.map(({ executionId }) => ({ executionId, snapshotHash: "a".repeat(64) })),
+    };
+    const requests = [];
+    await page.route(url => url.pathname.startsWith("/api/"), async route => {
+      const { pathname } = new URL(route.request().url());
+      requests.push(pathname);
+      if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (pathname === root) return route.fulfill({ json: [program] });
+      if (pathname === root + "/" + id) return route.fulfill({ json: {
+        ...program, blocks: [], schedule: null, pendingScheduleChanges: false,
+      } });
+      if (pathname === root + "/" + id + "/v2/runtime") return route.fulfill({ json: {
+        programId: id, enabled: true, completedExecutionIds: items.slice(0, 13).map(w => w.executionId),
+      } });
+      if (pathname === root + "/" + id + "/v2/published-executions") return route.fulfill({ json: published });
+      return route.fulfill({ status: 404, json: {} });
+    });
+    await page.goto(origin + "/programs/" + id);
+    const list = page.getByRole("list", { name: "Published sessions" });
+    await list.getByText("Strength 13", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 8);
+    assert.equal(await page.getByText("Showing 1–8 of 62", { exact: true }).count(), 1);
+    assert.equal(await page.getByText("0 weeks · 0 blocks", { exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Active", exact: true }).click();
+    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).getByText("V2 runtime enabled", { exact: true }).count(), 1);
+    await page.getByRole("button", { name: "History (13)", exact: true }).click();
+    await list.getByText("Strength 12", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 8);
+    assert.equal(await list.getByText(/Execution:/).count(), 0);
+    await list.getByRole("button", { name: "Show details for Strength 12 on 2026-12-13" }).click();
+    await list.getByText(/Execution: execution-12/).waitFor();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await list.getByText("Strength 0", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 5);
+    assert.equal(await list.getByText(/Execution:/).count(), 0);
+    await page.getByRole("heading", { name: "Nutrition targets" }).waitFor();
+    await page.getByRole("heading", { name: "Saved reviews" }).waitFor();
+    assert.equal(requests.some(path => path.endsWith("/interchange/revision-state")), false);
+  });
+}
+
 test("Schedule keeps planning, daily check-ins and manual backfill without starting a workout", async (t) => {
   const { page, dialog, writes } = await openSchedule(t, "/schedule?view=week&date=" + date);
   await page.getByRole("heading", { name: "Schedule", exact: true }).waitFor();
