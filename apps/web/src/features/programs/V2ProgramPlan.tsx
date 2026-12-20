@@ -56,6 +56,9 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
     initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
     workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()}
     matrix={matrix??undefined} onOpenCycle={openCycle} tracksOpen={tracksOpen}
+    phaseOpen={phaseOpen} onAddPhase={!readOnly&&plan.data.hierarchyEditable?()=>setPhaseOpen(v=>!v):undefined}
+    phaseEditor={matrix&&plan.data.hierarchyEditable?<CycleStructureEditor programId={programId}
+      microcycleKey={micro.key} repeatCount={matrix.columns.length} onConfirmed={async()=>{setPhaseOpen(false);await plan.refetch();}}/>:undefined}
     onManageTracks={()=>setTracksOpen(prev=>!prev)} onBuildPattern={matrix&&plan.data.workoutsEditable?()=>openCycle(matrix.columns[0]):undefined}/>:null;
   return (
     <Panel gap="4" minW="0">
