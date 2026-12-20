@@ -117,17 +117,17 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
   };
   const renderCell=(index:number,row:{key:string;name:string;workoutKeys:Set<string>})=>{
     const c=cards[index-1];
-    if(c.kind==="protected_rest"||c.kind==="rest")return <Text fontSize="sm" color="fg.muted">Rest</Text>;
+    if(c.kind==="protected_rest"||c.kind==="rest")return <Flex minH="72px" align="center" justify="center" bg="bg.muted" borderRadius="sm"><Text fontSize="sm" color="fg.muted">Rest</Text></Flex>;
     const placed=c.workouts.filter(w=>row.key==="unassigned"?
       !tracks.some(t=>t.workoutKeys.includes(w.key)):row.workoutKeys.has(w.key));
     return <Stack gap="1" minW="0">
       {placed.map(w=><Button key={w.key} size="sm" variant="subtle" colorPalette={w.omitted?"gray":tone(row.key)}
-        width="100%" minH="9" height="auto" px="2" py="2" justifyContent="start" textAlign="start"
+        width="100%" minH="72px" height="auto" px="2" py="2" justifyContent="start" textAlign="start"
         whiteSpace="normal" disabled={locked||(dirty&&index!==day)}
         onClick={()=>openSession(index,w.key)} aria-label={"Edit "+w.title+" on day "+index}>
           <Text overflowWrap="anywhere" fontSize="xs">{w.title||"Untitled session"}{w.omitted?" · Omitted":""}</Text>
         </Button>)}
-      {row.key==="unassigned"&&canAddOn(index)&&<Button size="xs" variant="ghost"
+      {row.key==="unassigned"&&canAddOn(index)&&<Button size="xs" variant="outline" width="100%" minH="72px"
         disabled={locked||(dirty&&index!==day)||c.workouts.length>=12}
         onClick={()=>addSession(index)}>+ Add</Button>}
       {!placed.length&&row.key!=="unassigned"&&<Text fontSize="xs" color="fg.muted" textAlign="center">—</Text>}
@@ -223,14 +223,14 @@ export const MicrocycleCanvas=({programId,cycleKey,durationDays,initialDays,work
               <Flex gap="2" align="center"><Box w="2" h="2" bg={row.key==="unassigned"?"gray.500":tone(row.key)+".500"} borderRadius="sm"/><Text fontWeight="semibold">{row.name}</Text></Flex>
               {row.key==="unassigned"&&<Text fontSize="xs" color="fg.muted">Assign via tracks</Text>}
             </Table.Cell>
-            {cards.map(c=><Table.Cell key={c.day} verticalAlign="middle" minW="134px" bg={c.kind==="protected_rest"?"bg.muted":undefined}>
+            {cards.map(c=><Table.Cell key={c.day} verticalAlign="middle" minW="134px" minH="90px">
               {renderCell(c.day,row)}
             </Table.Cell>)}
           </Table.Row>)}
         </Table.Body>
       </Table.Root>
     </Box>
-    <Stack display={{base:"flex",md:"none"}} gap="3" aria-label="Focused day planner">
+    <Stack display={{base:"flex",md:"none"}} gap="3" role="group" aria-label="Focused day planner">
       <Grid templateColumns="repeat(4,minmax(0,1fr))" gap="1">
         {cards.map(c=><Button key={c.day} size="sm" variant={c.day===day?"solid":"outline"}
           colorPalette={c.day===day?"teal":"gray"} aria-pressed={c.day===day}

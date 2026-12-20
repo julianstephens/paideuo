@@ -367,7 +367,7 @@ for (const width of [1440, 390]) {
     await views.getByRole("button", { name: "Program", exact: true }).waitFor();
     assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
     const matrix = page.getByRole("table", { name: "Program matrix" });
-    await matrix.getByText("No workouts in this pattern yet.").waitFor();
+    await matrix.getByText("No training sessions yet. Open a cycle to build the training pattern.").waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.getByRole("button", { name: "+ Add mesocycle" }).click();
     await page.getByRole("dialog").getByRole("button",{name:"Close"}).click();
@@ -402,7 +402,8 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Preview hierarchy" }).click();
     await page.getByText("16 days · 2 existing microcycles · 2 mesocycle instances").waitFor();
     await page.getByRole("button", { name: "Confirm hierarchy" }).click();
-    await page.getByRole("dialog").getByRole("button",{name:"Close"}).click();
+    const phaseClose=page.getByRole("dialog").getByRole("button",{name:"Close"});
+    if(await phaseClose.count())await phaseClose.click();
     await matrix.getByRole("columnheader", { name: "capacity · 1", exact: true }).waitFor();
     await matrix.getByRole("columnheader", { name: "capacity · 2", exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "+ Add mesocycle" }).count(), 0);
@@ -411,7 +412,8 @@ for (const width of [1440, 390]) {
     await page.reload();
     await page.getByText("This training plan is read-only.").waitFor();
     await page.getByRole("group", { name: "Authoring views" }).getByRole("button", { name: "Microcycle", exact: true }).click();
-    await page.getByRole("table",{name:"Microcycle day grid"}).waitFor();
+    if(width<768)await page.getByRole("group",{name:"Focused day planner"}).waitFor();
+    else await page.getByRole("table",{name:"Microcycle day grid"}).waitFor();
     assert.equal(await page.getByRole("button", { name: "Review day changes" }).count(), 0);
     program.status = "draft";
     mismatchDates = true;
@@ -436,7 +438,7 @@ for (const width of [1440, 390]) {
     await views.getByRole("button",{name:"Microcycle",exact:true}).click();
     await views.getByRole("button",{name:"Program",exact:true}).click();
     await omitted.waitFor();
-    await page.getByRole("button",{name:"Review changes",exact:true}).click();
+    await page.getByRole("button",{name:"Preview impact",exact:true}).click();
     await page.getByText("Workout assignments across all cycles: 2 → 1").waitFor();
     await page.getByRole("button",{name:"Save changes",exact:true}).click();
     await page.getByRole("button",{name:"Edit distribution",exact:true}).waitFor();
