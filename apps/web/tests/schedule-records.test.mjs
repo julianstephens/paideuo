@@ -301,6 +301,7 @@ for (const width of [1440, 768, 390, 320]) {
 test("details-first workspace appends independent phases and authors a session inside the selected phase", async t=>{
   const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:"UTC",locale:"en-US",colorScheme:"dark"});
   t.after(()=>page.close());page.setDefaultTimeout(15000);
+  await page.clock.setFixedTime(new Date(now));
   await page.addInitScript(auth=>localStorage.setItem("pocketbase_auth",JSON.stringify(auth)),auth);
   const id="phase-draft",root="/api/paideuo/programs",program={id,name:"Climbing Performance",description:"",objective:"",status:"draft",weekCount:0,blockCount:0,scheduled:false};
   const plan={programId:id,startLocalDate:"2027-01-04",endLocalDate:null,timezone:"UTC",phases:[],patterns:{},revision:1,stateHash:"a".repeat(64)};
