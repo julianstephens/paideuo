@@ -2130,6 +2130,21 @@ test(
         assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,1);
         assert.throws(()=>selectedDb.prepare("UPDATE paideuo_programs SET name='changed' WHERE id=?").run(stagingId),/V1 workout writes/);
       }finally{selectedDb.close();}
+      // Selected runtime must not report ordinary disabled state for corrupt
+      // authority or missing write fences. Restore the fixture's exact SQL.
+      const fenceName="pmv2_native_fence_paideuo_programs_update";
+      const selectedFenceDb=new DatabaseSync(join(activationDir,"data.db"));
+      try{
+        const fence=selectedFenceDb.prepare("SELECT sql FROM sqlite_schema WHERE name=?").get(fenceName);
+        assert.ok(fence);
+        selectedFenceDb.exec("DROP TRIGGER "+fenceName);
+        try{
+          assert.equal((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).status,409);
+        }finally{selectedFenceDb.exec(fence.sql);}
+        const restoredRuntime=await http("GET",stageEndpoint+"/runtime",undefined,ownerToken);
+        assert.equal(restoredRuntime.status,200);
+        assert.equal(restoredRuntime.data.enabled,false);
+      }finally{selectedFenceDb.close();}
       await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
       serverOutput="";
       server=spawn("pocketbase",["serve","--http=127.0.0.1:"+port,"--dir="+dir,
