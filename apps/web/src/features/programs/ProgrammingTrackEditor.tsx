@@ -2,6 +2,7 @@ import { Box, Button, Dialog, Flex, Heading, Input, NativeSelect, Portal, Stack,
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
@@ -11,10 +12,11 @@ import { matrixAssignments } from "./programMatrixModel";
 import type { buildProgramMatrix, MatrixColumn } from "./programMatrixModel";
 import type { TrackCommand, TrackDraft, TrackPreview, TrackWorkout } from "./trackAuthoringModel";
 
-export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed,matrix,onOpenCycle,tracksOpen=true,onManageTracks,onBuildPattern}:{
+export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed,matrix,onOpenCycle,tracksOpen=true,onManageTracks,onBuildPattern,onAddPhase,phaseOpen=false,phaseEditor}:{
   programId:string;cycleKey:string;initialTracks:TrackDraft[];workouts:TrackWorkout[];workoutsEditable:boolean;onConfirmed:()=>Promise<unknown>;
   matrix?:NonNullable<ReturnType<typeof buildProgramMatrix>>;onOpenCycle?:(c:MatrixColumn,dayIndex?:number)=>void;onBuildPattern?:()=>void;
   tracksOpen?:boolean;onManageTracks?:()=>void;
+  onAddPhase?:()=>void;phaseOpen?:boolean;phaseEditor?:ReactNode;
 })=>{
   const [tracks,setTracks]=useState(initialTracks);
   const [distributionMode,setDistributionMode]=useState(false);
@@ -123,7 +125,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
   </>;
   return <Stack gap="3" minW="0">
     {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
-      phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
+      phaseOpen={phaseOpen} onAddPhase={onAddPhase} phaseEditor={phaseEditor} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
       onAssignWorkout={onManageTracks&&!locked?(key)=>{setSelectedWorkout(key);if(!tracksOpen)onManageTracks();}:undefined}
       distributionMode={distributionMode} distributionLocked={locked}
       onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
