@@ -11,15 +11,17 @@ export const useV2RuntimeAccess = (programId: string, ownerId: string) => useQue
   retry: false,
 });
 
-export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; ownerId: string }) => {
-  const runtime = useV2RuntimeAccess(programId, ownerId);
-  const plan = useQuery({
+export const useV2PublishedPlan = (programId: string, ownerId: string) => useQuery({
     queryKey: ["programs", ownerId, "v2-published", programId],
     queryFn: async ({ signal }) => inspectV2PublishedPlan(
       await apiRequest<unknown>(`/api/paideuo/programs/${encodeURIComponent(programId)}/v2/published-executions`,
         "GET", undefined, signal), programId),
     retry: false,
   });
+
+export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; ownerId: string }) => {
+  const runtime = useV2RuntimeAccess(programId, ownerId);
+  const plan = useV2PublishedPlan(programId, ownerId);
   if (plan.data?.length === 0 && !plan.isError) return null;
   return (
     <Panel gap="4" minW="0">
@@ -58,3 +60,4 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
     </Panel>
   );
 };
+
