@@ -6,7 +6,7 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
-import { selectedProgramId } from "./workspace";
+import { displayProgramStatus, selectedProgramId } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
@@ -51,7 +51,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
       void navigate(`/programs/${encodeURIComponent(id)}`);
     },
   });
-  const visible = programs.data?.filter((p) => filter === "all" || p.status === filter) ?? [];
+  const visible = programs.data?.filter((p) => filter === "all" || displayProgramStatus(p) === filter) ?? [];
   const selectedId = selectedProgramId(visible, programId);
   // Keep visited editor panes mounted across selection and filter changes. Local
   // unsaved forms belong to their program, never to the newly selected record.
@@ -143,7 +143,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         </Stack>
       )}
       <Grid
-        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(0, 2fr)" }}
+        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(14rem, 20rem) minmax(0, 1fr)" }}
         gap="4"
         alignItems="start"
       >
@@ -159,12 +159,11 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                 key={program.id}
                 borderWidth="1px"
                 borderRadius="lg"
-                p="5"
-                minH="9rem"
+                p="3"
                 bg={program.id === selectedId ? "teal.subtle" : "bg.panel"}
                 borderColor={program.id === selectedId ? "teal.muted" : "border"}
               >
-                <Stack gap="3">
+                <Stack gap="1">
                   <Flex align="center" gap="2" wrap="wrap">
                     <Heading as="h2" size="md">
                       <Link
@@ -177,21 +176,27 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                         </RouterLink>
                       </Link>
                     </Heading>
-                    <ProgramStatusBadge status={program.status} />
+                    {program.nativeRuntime && displayProgramStatus(program) === "active" ?
+                      <Badge colorPalette="teal">V2 runtime enabled</Badge> :
+                      <ProgramStatusBadge status={displayProgramStatus(program)} />}
                   </Flex>
-                  <Text fontSize="sm" color="fg.muted">
-                    {program.weekCount} {program.weekCount === 1 ? "week" : "weeks"} ·{" "}
-                    {program.blockCount} {program.blockCount === 1 ? "block" : "blocks"}
-                  </Text>
-                  <Text fontSize="xs" color="fg.muted">
-                    {program.scheduled
-                      ? currentWeek && program.status === "active"
+                  {!program.nativeRuntime && (program.blockCount > 0 || program.scheduled) && (
+                    <Text fontSize="sm" color="fg.muted">
+                      {program.weekCount} {program.weekCount === 1 ? "week" : "weeks"} ·{" "}
+                      {program.blockCount} {program.blockCount === 1 ? "block" : "blocks"}
+                    </Text>
+                  )}
+                  {program.nativeRuntime ? (
+                    <Text fontSize="xs" color="fg.muted">Published V2 sessions</Text>
+                  ) : program.scheduled ? (
+                    <Text fontSize="xs" color="fg.muted">
+                      {currentWeek && program.status === "active"
                         ? `Currently scheduled · Week ${currentWeek.position} of block`
-                        : "Scheduled"
-                      : program.status === "draft"
-                        ? "Open to edit training structure"
-                        : "Unscheduled"}
-                  </Text>
+                        : "Scheduled"}
+                    </Text>
+                  ) : program.blockCount > 0 ? (
+                    <Text fontSize="xs" color="fg.muted">Unscheduled weekly program</Text>
+                  ) : null}
                 </Stack>
               </Box>
             );
