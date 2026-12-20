@@ -194,12 +194,12 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   );
   if (!program.scheduled && anchor.data) return (
     <Stack gap="5">
-      <Panel gap="3">
-        <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge>{lifecycle}</Badge></Flex>
+      <Stack gap="2" px={{base:"0",md:"2"}}>
+        <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge colorPalette={program.status==="draft"?"teal":"gray"} textTransform="uppercase">{lifecycle}</Badge></Flex>
         {program.objective && <Text color="fg.muted">{program.objective}</Text>}
-        <Text color="fg.muted" overflowWrap="anywhere">{anchor.data.startLocalDate} – {anchor.data.endLocalDate} · {anchor.data.timezone}</Text>
-        <Notice>{program.status === "draft" ? "Draft · Changes are not published to the calendar." : "This training plan is read-only."}</Notice>
-      </Panel>
+        <Text color="fg.muted" fontSize="sm" overflowWrap="anywhere">{anchor.data.startLocalDate} – {anchor.data.endLocalDate} · {anchor.data.timezone}</Text>
+        {program.status!=="draft"&&<Notice>This training plan is read-only.</Notice>}
+      </Stack>
       <V2ProgramPlan programId={program.id} ownerId={ownerId} nativeDraft anchor={anchor.data} readOnly={program.status !== "draft"} />
     </Stack>
   );
