@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectV2PublishedPlan } from "./v2PublishedPlanModel.ts";
+import { inspectV2PublishedPlan, publishedPlanPage, PUBLISHED_PAGE_SIZE } from "./v2PublishedPlanModel.ts";
 
 const sample = () => ({
   schemaVersion: 2, kind: "v2_published_execution_collection", programId: "p",
@@ -59,4 +59,33 @@ test("migrated sessionType is explicit activity evidence without changing the se
     assert.deepEqual(member.prescriptionSnapshot, snapshot);
     assert.equal(member.recoveryAssignment, null);
   }
+});
+
+test("long published plans show a bounded current/upcoming page and retain all execution IDs across pages", () => {
+  const first = inspectV2PublishedPlan(sample(), "p")[0];
+  const sessions = Array.from({length: 75}, (_, i) => ({
+    ...first,
+    executionId: "execution-" + i,
+    logicalKey: "logical-" + i,
+    plannedLocalDate: new Date(Date.UTC(2027, 0, i+1)).toISOString().slice(0, 10),
+  })).reverse();
+  const original = sessions.map(w => w.executionId);
+  const view = publishedPlanPage(sessions, "2027-02-01", undefined, 0);
+  assert.equal(view.filter, "upcoming");
+  assert.equal(view.total, 75);
+  assert.equal(view.historyCount, 31);
+  assert.equal(view.upcomingCount, 44);
+  assert.equal(view.items.length, PUBLISHED_PAGE_SIZE);
+  assert.equal(view.items[0].plannedLocalDate, "2027-02-01");
+  const history = publishedPlanPage(sessions, "2027-02-01", "history", 0);
+  assert.equal(history.items[0].plannedLocalDate, "2027-01-31");
+  const all = publishedPlanPage(sessions, "2027-02-01", "all", 0);
+  const ids = Array.from({length: all.pageCount}, (_, i) =>
+    publishedPlanPage(sessions, "2027-02-01", "all", i).items.map(w => w.executionId)).flat();
+  assert.equal(ids.length, 75);
+  assert.deepEqual(new Set(ids), new Set(original));
+  assert.deepEqual(sessions.map(w => w.executionId), original);
+  assert.equal(publishedPlanPage(sessions, "2027-05-01", undefined, 0).filter, "history");
+  assert.equal(publishedPlanPage(sessions, "2027-02-01", "all", 999).page, all.pageCount - 1);
+  assert.equal(publishedPlanPage(sessions, "2027-05-01", "upcoming", 9).items.length, 0);
 });
