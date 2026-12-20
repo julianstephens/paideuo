@@ -217,7 +217,9 @@ for (const width of [1440, 390]) {
     assert.equal(await page.getByText("Showing 1–8 of 62", { exact: true }).count(), 1);
     assert.equal(await page.getByText("0 weeks · 0 blocks", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "Active", exact: true }).click();
-    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).getByText("V2 runtime enabled", { exact: true }).count(), 1);
+    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).getByText("Active", { exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: /legacy weekly/i }).count(), 0);
+    assert.equal(await page.getByText(/\bV2\b/i).count(), 0);
     await page.getByRole("button", { name: "History (13)", exact: true }).click();
     await list.getByText("Strength 12", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 8);
