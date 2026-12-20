@@ -1,4 +1,4 @@
-import { Box, Button, Flex, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, Dialog, Flex, Heading, Input, NativeSelect, Portal, Stack, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
@@ -43,7 +43,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     }),programId,p.command,initialTracks,workouts,repeatCount);
     if(confirmed.previewHash!==p.previewHash)throw Error("Confirmation did not match the reviewed tracks.");
     return confirmed;
-  },onSuccess:async()=>{setFinished(true);setUncertain(false);await onConfirmed();},
+  },onSuccess:async()=>{setFinished(true);setUncertain(false);if(matrix&&tracksOpen)onManageTracks?.();await onConfirmed();},
     onError:error=>setUncertain(!(error instanceof ClientResponseError&&error.status>=400&&error.status<500&&error.status!==408&&error.status!==429))});
   const busy=preview.isPending||confirm.isPending||finished,locked=busy||!!review;
   const reset=()=>{setTracks(initialTracks);setSelectedTrack(initialTracks[0]?.key??"");preview.reset();confirm.reset();};
@@ -54,14 +54,9 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     <Text fontSize="sm" fontWeight="medium">{t.name}</Text>
     <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">{workouts.filter(w=>t.workoutKeys.includes(w.key)).map(w=>displayWorkout(w)+(t.repeatAssignments?.some(r=>r.workoutKey===w.key)?" · Cycles "+workoutOrdinals(t,w.key,repeatCount??520).join(", "):" · All cycles")).join(" / ")}</Text>
   </Stack>):<Text fontSize="sm">No tracks</Text>;
-  return <Stack gap="3" minW="0">
-    {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
-      phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
-      onAssignWorkout={onManageTracks&&!locked?(key)=>{setSelectedWorkout(key);if(!tracksOpen)onManageTracks();}:undefined}
-      distributionMode={distributionMode} distributionLocked={locked}
-      onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
-      onToggleRepeat={(key,ordinal)=>{if(!locked&&repeatCount)setTracks(old=>toggleWorkoutRepeat(old,key,ordinal,repeatCount));}}/>}
-    {dirty&&<Notice>Unsaved training distribution changes. Review to save.</Notice>}
+  const dialogOpen=!!matrix&&(tracksOpen||!!review);
+  const closeDialog=()=>{if(busy||uncertain)return;setReview(undefined);preview.reset();confirm.reset();if(tracksOpen)onManageTracks?.();};
+  const editor=<>
     <Box hidden={!!matrix&&!tracksOpen} display={matrix&&!tracksOpen?"none":undefined}>
     <Stack gap="3" borderTopWidth="1px" pt="3">
     <Heading as="h4" size="sm">Programming tracks</Heading>
@@ -125,5 +120,25 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
         <Button size="sm" variant="outline" disabled={busy||uncertain} onClick={()=>{setReview(undefined);setUncertain(false);preview.reset();confirm.reset();}}>Cancel preview</Button>
       </Flex>
     </Stack>}
+  </>;
+  return <Stack gap="3" minW="0">
+    {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
+      phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
+      onAssignWorkout={onManageTracks&&!locked?(key)=>{setSelectedWorkout(key);if(!tracksOpen)onManageTracks();}:undefined}
+      distributionMode={distributionMode} distributionLocked={locked}
+      onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
+      onToggleRepeat={(key,ordinal)=>{if(!locked&&repeatCount)setTracks(old=>toggleWorkoutRepeat(old,key,ordinal,repeatCount));}}/>}
+    {dirty&&<Notice>Unsaved training distribution changes. Review to save.</Notice>}
+    {matrix?<>
+      {!dialogOpen&&dirty&&<Flex gap="2" align="center"><Button size="sm" disabled={!command||busy} onClick={()=>{if(command)preview.mutate(command);}}>Review changes</Button><Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button></Flex>}
+      {!dialogOpen&&preview.isError&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview tracks.")}</Notice>}
+      <Dialog.Root open={dialogOpen} onOpenChange={e=>{if(!e.open)closeDialog();}} closeOnEscape={!busy&&!uncertain} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
+        <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
+          <Dialog.Header><Dialog.Title>{review?"Review track assignments":"Manage tracks"}</Dialog.Title></Dialog.Header>
+          <Dialog.Body><Stack gap="3">{editor}</Stack></Dialog.Body>
+          <Dialog.Footer><Button variant="outline" disabled={busy||uncertain} onClick={closeDialog}>Close</Button></Dialog.Footer>
+        </Dialog.Content></Dialog.Positioner></Portal>
+      </Dialog.Root>
+    </>:editor}
   </Stack>;
 };
