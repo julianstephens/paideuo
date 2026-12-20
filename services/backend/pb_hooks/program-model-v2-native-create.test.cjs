@@ -35,6 +35,7 @@ const setup = () => {
     return tables.get(name);
   };
   const app = {
+    hasTable: () => true,
     findCollectionByNameOrId: (name) => ({ name }),
     findRecordsByFilter: (name, _filter, _sort, _limit, _offset, params) => table(name).filter((row) =>
       (!params.owner || row.getString("owner") === params.owner) &&
@@ -116,4 +117,17 @@ test("native creation never treats a malformed or changed receipt as a fresh req
   assert.throws(() => f.call(), { status: 409 });
   assert.equal(f.table("paideuo_programs").length, 1);
   assert.equal(isNativeCreated(f.app, first.data.id, "owner1"), true);
+});
+
+test("V1-only schema repair remains writable but partial V2 schemas fail closed", () => {
+  const f = setup();
+  f.app.hasTable = () => false;
+  f.app.findRecordsByFilter = () => { throw Error("missing table must not be queried"); };
+  assert.equal(isNativeCreated(f.app, "legacy", "owner1"), false);
+  f.app.hasTable = (name) => name === "paideuo_v2_revisions";
+  assert.throws(() => isNativeCreated(f.app, "legacy", "owner1"), { status: 409 });
+  f.app.hasTable = (name) => name === "paideuo_v2_schedule_anchors";
+  assert.throws(() => isNativeCreated(f.app, "legacy", "owner1"), { status: 409 });
+  f.app.hasTable = () => true;
+  assert.throws(() => isNativeCreated(f.app, "legacy", "owner1"), /missing table/);
 });
