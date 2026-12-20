@@ -96,3 +96,18 @@ test("workout editor is eligible only for supported native-intention days",()=>{
   assert.equal(inspectV2PlanState({...base,workoutsEditable:true},"program-1").workoutsEditable,false);
   assert.throws(()=>inspectV2PlanState({...state,model:{...state.model,relativeDays:[{...state.model.relativeDays[0],prescriptions:[workout]}]}},"program-1"),/Rest days/);
 });
+
+test("native track editor accepts only verified cycle-relative draft source",()=>{
+  const base=sample();
+  const workout={key:"session-00000000-0000-4000-8000-000000000001",type:"workout",title:"Strength",notes:""};
+  const key="track-00000000-0000-4000-8000-000000000001";
+  const state={...base,tracksEditable:true,workoutsEditable:false,model:{...base.model,contributions:[],
+    tracks:[{key,name:"Strength",scopeCycleKey:"nine-day",temporalBasis:"cycle_relative",range:{mode:"inherit"},
+      recurrence:{kind:"each_cycle_instance",dayIndices:[6]},prescriptionRules:[{key:workout.key,version:1,when:{dayIndex:6},snapshot:{title:workout.title,notes:""}}]}],
+    relativeDays:[{...base.model.relativeDays[0],prescriptions:[]},{...base.model.relativeDays[1],prescriptions:[{...workout,binding:{trackKey:key,ruleKey:workout.key}}]}]}};
+  const result=inspectV2PlanState(state,"program-1");
+  assert.equal(result.tracksEditable,true);assert.equal(result.workoutsEditable,false);
+  assert.equal(result.trackDraft.tracks[0].name,"Strength");
+  assert.equal(result.trackDraft.workouts[0].dayIndex,6);
+  assert.throws(()=>inspectV2PlanState({...state,model:{...state.model,tracks:[]}},"program-1"));
+});

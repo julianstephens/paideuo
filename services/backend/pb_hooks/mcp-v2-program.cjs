@@ -46,6 +46,13 @@ pair("relative_days","Replace the complete classified day pattern for every repe
   {cycleKey,days:{type:"array",maxItems:365,items:day}},["cycleKey","days"],"relative-days","program-model-v2-relative-day-authoring.cjs");
 pair("workouts","Replace the ordered draft workout intentions on one training or mixed day. Preserve keys when editing; send an empty list to clear. Unbound intentions are not executable.",
   {cycleKey,dayIndex,workouts:{type:"array",maxItems:12,items:workout}},["cycleKey","dayIndex","workouts"],"workouts","program-model-v2-workout-authoring.cjs");
+pair("tracks","Replace the complete set of named cycle-relative tracks and explicit workout assignments. Each track needs an assigned workout, and workouts may be left unbound. No contributions or sessions are generated.",
+  {cycleKey,tracks:{type:"array",maxItems:24,items:{type:"object",properties:{
+    key:{type:"string",pattern:"^track-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
+    name:{type:"string",minLength:1,maxLength:100},
+    workoutKeys:{type:"array",minItems:1,maxItems:4380,uniqueItems:true,items:workout.properties.key}},
+    required:["key","name","workoutKeys"],additionalProperties:false}}},
+  ["cycleKey","tracks"],"tracks","program-model-v2-track-authoring.cjs");
 const tools=[
   ...Array.from(authoring.values(),entry=>entry.tool),
   contract("get_v2_program_graph",

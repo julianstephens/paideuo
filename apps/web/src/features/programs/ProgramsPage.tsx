@@ -6,7 +6,7 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
-import { displayProgramStatus, selectedProgramId } from "./workspace";
+import { displayProgramStatus, selectedProgramId, showProgramBrowser } from "./workspace";
 import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
@@ -23,6 +23,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const { programId } = useParams();
   const [filter, setFilter] = useState<ProgramStatus | "all">("all");
   const [creating, setCreating] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
   const [nativeLocked, setNativeLocked] = useState(false);
   const [visited, setVisited] = useState<string[]>([]);
   const queryClient = useQueryClient();
@@ -50,6 +51,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const mounted = visited.filter(
     (id) => !programs.isSuccess || programs.data?.some((p) => p.id === id) || id === selectedId,
   );
+  const browserVisible = showProgramBrowser(programId, browseOpen, creating);
   const labels = {
     all: "All programs",
     active: "Active",
@@ -60,11 +62,16 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="5" minW="0">
-      <PageHeader title="Programs" />
-      <Text color="fg.muted" mt="-3">
-        Create and manage training cycles.
-      </Text>
-      <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
+      <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+        <PageHeader title="Programs" />
+        {programId && !creating && (
+          <Button variant="outline" size="sm" aria-expanded={browserVisible}
+            aria-controls="program-browser" onClick={() => setBrowseOpen(open => !open)}>
+            {browserVisible ? "Focus on program" : "Browse programs"}
+          </Button>
+        )}
+      </Flex>
+      {browserVisible && <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
         {(["all", ...statuses] as const).map((status) => (
           <Button
             key={status}
@@ -89,7 +96,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         >
           {creating ? "Cancel" : "+ New program"}
         </Button>
-      </Flex>
+      </Flex>}
       {creating && (
         <Panel gap="4" minW="0">
           <Heading as="h2" size="lg">Create a training program</Heading>
@@ -97,6 +104,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
             await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
             setNativeLocked(false);
             setCreating(false);
+            setBrowseOpen(false);
             setFilter("all");
             void navigate(`/programs/${encodeURIComponent(id)}`);
           }} />
@@ -110,11 +118,11 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         </Stack>
       )}
       <Grid
-        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(14rem, 20rem) minmax(0, 1fr)" }}
+        templateColumns={{ base: "minmax(0, 1fr)", lg: browserVisible && !creating ? "minmax(14rem, 20rem) minmax(0, 1fr)" : "minmax(0, 1fr)" }}
         gap="4"
         alignItems="start"
       >
-        <Stack gap="3" as="nav" aria-label="Programs">
+        <Stack gap="3" as="nav" aria-label="Programs" id="program-browser" hidden={!browserVisible || creating} display={!browserVisible || creating ? "none" : undefined}>
           {programs.isSuccess && visible.length === 0 && <Notice>No programs in this view.</Notice>}
           {visible.map((program) => {
             const currentWeek = plan.data?.programs
@@ -138,7 +146,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                         variant="plain"
                         aria-current={program.id === selectedId ? "page" : undefined}
                       >
-                        <RouterLink to={`/programs/${encodeURIComponent(program.id)}`}>
+                        <RouterLink to={`/programs/${encodeURIComponent(program.id)}`} onClick={() => setBrowseOpen(false)}>
                           {program.name}
                         </RouterLink>
                       </Link>
@@ -169,8 +177,8 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
             );
           })}
         </Stack>
-        <Stack minW="0" gap="4">
-          {programId &&
+        <Stack minW="0" gap="4" hidden={creating} display={creating ? "none" : undefined}>
+          {browserVisible && programId &&
             programs.isSuccess &&
             !visible.some((p) => p.id === programId) &&
             programs.data?.some((p) => p.id === programId) && (
@@ -199,3 +207,4 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     </Stack>
   );
 };
+

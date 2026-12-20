@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
-// Draft-only authored workout intentions. Track/rule binding is deliberately
-// deferred; unbound workouts remain hard composition conflicts.
+// Draft-only workout intentions. The separate track authoring transaction
+// binds these to rules; unbound workouts remain hard composition conflicts.
 const {serialize,validateModelGraph}=require("./program-model-v2-domain.cjs");
 const {hydrateV2Graph}=require("./program-model-v2-hydrate.cjs");
 const {snapshot}=require("./program-model-v2.cjs");
@@ -55,7 +55,7 @@ const plan=(programId,state,sequence,before,cmd)=>{
     firstDate:dateAt(state.instances[0].start+cmd.dayIndex-1),lastDate:dateAt(state.instances[state.instances.length-1].start+cmd.dayIndex-1)};
 };
 const next=(before,cmd)=>before.map(d=>d.dayIndex===cmd.dayIndex?{dayIndex:d.dayIndex,workouts:cmd.workouts}:d);
-const auditWorkouts=(source,programId,liveAnchor)=>{
+const auditWorkoutsBase=(source,programId,liveAnchor)=>{
   if(!source.revisions.some(days.nativeDayReceipt))conflict();
   // Re-audit the earlier day and hierarchy chain against actual row IDs and
   // classifications; only the separately audited prescription field is projected out.
@@ -83,11 +83,16 @@ const auditWorkouts=(source,programId,liveAnchor)=>{
   if(!same(before,currentFor(source,dayState)))conflict();
   return {dayState,receipts,workouts:before,sequence:edits.length+1};
 };
+const hasTracks=source=>source.revisions.some(r=>r.after_state?.kind==="native_cycle_tracks");
+const auditWorkouts=(source,programId,liveAnchor)=>hasTracks(source)
+  ?require("./program-model-v2-track-authoring.cjs").auditTracks(source,programId,liveAnchor).workoutState
+  :auditWorkoutsBase(source,programId,liveAnchor);
 const preview=event=>{
   const programId=event.request.pathValue("programId"),owner=event.auth.id,cmd=normalized(event.requestInfo().body);
   let result;
   event.app.runInTransaction(db=>{
     const {source,anchor}=hierarchy.owned(db,programId,owner);
+    if(hasTracks(source))conflict();
     const state=auditWorkouts(source,programId,anchor);
     result=plan(programId,state.dayState,state.sequence,state.workouts,cmd);
   });
@@ -107,6 +112,7 @@ const confirm=event=>{
       result=plan(programId,state.dayState,prior.before_state.sequence,prior.before_state.workouts,cmd);
       replayed=true;return;
     }
+    if(hasTracks(source))conflict();
     const p=plan(programId,state.dayState,state.sequence,state.workouts,cmd);
     if(p.previewHash!==raw.previewHash)conflict();
     const day=state.dayState.days.find(d=>d.dayIndex===cmd.dayIndex);
@@ -124,4 +130,4 @@ const confirm=event=>{
   });
   return event.json(200,{...result,replayed});
 };
-module.exports={preview,confirm,auditWorkouts,receipt};
+module.exports={preview,confirm,auditWorkouts,auditWorkoutsBase,receipt};

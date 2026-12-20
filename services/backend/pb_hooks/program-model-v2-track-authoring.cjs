@@ -1,0 +1,179 @@
+/* oxlint-disable import/no-commonjs */
+// Native draft cycle-relative tracks. Only source rules and explicit bindings
+// are written; contributions, publication and execution are not materialized.
+const {serialize,validateModelGraph}=require("./program-model-v2-domain.cjs");
+const {hydrateV2Graph}=require("./program-model-v2-hydrate.cjs");
+const {snapshot}=require("./program-model-v2.cjs");
+const hierarchy=require("./program-model-v2-cycle-structure.cjs");
+const workouts=require("./program-model-v2-workout-authoring.cjs");
+const hash=x=>$security.sha256(serialize(x));
+const same=(a,b)=>serialize(a)===serialize(b);
+const conflict=()=>{throw new ApiError(409,"Programming tracks require reconciliation or a new preview.");};
+const invalid=()=>{throw new BadRequestError("Choose distinct named tracks with unique assignments to existing draft workouts.");};
+const trackKey=/^track-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const workoutKey=/^session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const operation=/^tracks:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const digest=/^[a-f0-9]{64}$/;
+const receipt=r=>r?.kind==="structure_edit"&&r.after_state?.kind==="native_cycle_tracks";
+const ordered=xs=>[...xs].sort((a,b)=>a.key.localeCompare(b.key));
+const normalized=raw=>{
+  if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["cycleKey","tracks","operationId","previewHash"].includes(k))||
+    typeof raw.cycleKey!=="string"||!Array.isArray(raw.tracks)||raw.tracks.length>24)invalid();
+  const tracks=raw.tracks.map(t=>{
+    if(!t||typeof t!=="object"||Array.isArray(t)||Object.keys(t).sort().join(",")!=="key,name,workoutKeys"||
+      typeof t.key!=="string"||!trackKey.test(t.key)||typeof t.name!=="string"||!t.name.trim()||t.name.trim().length>100||
+      !Array.isArray(t.workoutKeys)||t.workoutKeys.length<1||t.workoutKeys.length>4380||
+      t.workoutKeys.some(k=>typeof k!=="string"||!workoutKey.test(k)))invalid();
+    return {key:t.key,name:t.name.trim(),workoutKeys:[...t.workoutKeys].sort()};
+  });
+  const assigned=tracks.flatMap(t=>t.workoutKeys);
+  if(new Set(tracks.map(t=>t.key)).size!==tracks.length||new Set(tracks.map(t=>t.name.toLowerCase())).size!==tracks.length||
+    new Set(assigned).size!==assigned.length)invalid();
+  return {cycleKey:raw.cycleKey,tracks:ordered(tracks)};
+};
+const logical=rows=>rows.map(({key,name,workoutKeys})=>({key,name,workoutKeys}));
+const catalog=state=>state.workouts.flatMap(d=>d.workouts.map(p=>({...p,dayIndex:d.dayIndex})));
+const assignments=tracks=>new Map(tracks.flatMap(t=>t.workoutKeys.map(key=>[key,t.key])));
+const plan=(programId,state,sequence,before,cmd)=>{
+  const known=catalog(state);
+  if(cmd.cycleKey!==state.dayState.micro.key||!known.length||cmd.tracks.some(t=>t.workoutKeys.some(k=>!known.some(w=>w.key===k))))invalid();
+  if(same(logical(before),cmd.tracks))throw new BadRequestError("Make a track change before previewing.");
+  const bound=cmd.tracks.reduce((n,t)=>n+t.workoutKeys.length,0);
+  return {programId,command:cmd,previewHash:hash({programId,anchor:state.dayState.anchor,workoutReceipts:state.receipts,
+    days:state.dayState.days,workouts:state.workouts,sequence,before,command:cmd}),
+    before:logical(before),after:cmd.tracks,boundWorkouts:bound,unboundWorkouts:known.length-bound,repeatCount:state.dayState.instances.length};
+};
+const transition=(before,cmd,ids)=>cmd.tracks.map(t=>{
+  const old=before.find(r=>r.key===t.key);
+  const id=old?.id??ids.get(t.key);
+  if(typeof id!=="string"||!id)conflict();
+  return {...t,id,revision:old?old.revision+(same(logical([old])[0],t)?0:1):1};
+});
+const fieldsFor=(t,state)=>{
+  const entries=catalog(state).filter(w=>t.workoutKeys.includes(w.key));
+  return {track_key:t.key,name:t.name,scope_cycle:state.dayState.micro.id,temporal_basis:"cycle_relative",
+    range_mode:"inherit",start_local_date:"",end_local_date:"",priority:0,
+    recurrence:{kind:"each_cycle_instance",dayIndices:[...new Set(entries.map(w=>w.dayIndex))].sort((a,b)=>a-b)},
+    prescription_rules:entries.map(w=>({key:w.key,version:1,when:{dayIndex:w.dayIndex},snapshot:{title:w.title,notes:w.notes}})),
+    policy_overrides:{},composition_rule:{},exceptions:[],revision:t.revision};
+};
+const dayPrescriptions=(state,tracks,dayIndex)=>{
+  const map=assignments(tracks);
+  return state.workouts.find(d=>d.dayIndex===dayIndex).workouts.map(w=>map.has(w.key)
+    ?{...w,binding:{trackKey:map.get(w.key),ruleKey:w.key}}:w);
+};
+const affected=(state,before,after)=>{
+  const ids=new Set();
+  for(const t of [...before,...after]){
+    const a=before.find(x=>x.key===t.key),b=after.find(x=>x.key===t.key);
+    if(!a||!b||!same(a,b))ids.add(t.id);
+  }
+  for(const day of state.dayState.days)
+    if(!same(dayPrescriptions(state,before,day.dayIndex),dayPrescriptions(state,after,day.dayIndex)))ids.add(day.id);
+  return [...ids].sort();
+};
+const verifyStored=(source,state,tracks)=>{
+  if(source.tracks.length!==tracks.length||new Set(tracks.map(t=>t.id)).size!==tracks.length)conflict();
+  for(const t of tracks){
+    const row=source.tracks.find(r=>r.id===t.id),fields=fieldsFor(t,state);
+    if(!row||Object.entries(fields).some(([k,v])=>!same(row[k],v)))conflict();
+  }
+  for(const day of state.dayState.days){
+    const row=source.relative_days.find(r=>r.id===day.id);
+    if(!row||!same(row.prescriptions??[],dayPrescriptions(state,tracks,day.dayIndex)))conflict();
+  }
+};
+const auditTracks=(source,programId,liveAnchor)=>{
+  if(!source.revisions.some(workouts.receipt))conflict();
+  // Strip only the independently audited track layer. The earlier ledger is
+  // still checked against real row IDs, classifications and workout content.
+  const baseline={...source,tracks:[],revisions:source.revisions.filter(r=>!receipt(r)),
+    relative_days:source.relative_days.map(d=>{
+      if(!Array.isArray(d.prescriptions??[]))conflict();
+      return {...d,prescriptions:(d.prescriptions??[]).map(p=>{
+        if(!p||typeof p!=="object"||Array.isArray(p))conflict();
+        const intention={...p};delete intention.binding;return intention;
+      })};
+    })};
+  const state=workouts.auditWorkoutsBase(baseline,programId,liveAnchor);
+  const edits=source.revisions.filter(receipt).sort((a,b)=>a.before_state?.sequence-b.before_state?.sequence);
+  let before=[];
+  const receipts=[...state.receipts],used=new Set(receipts.map(r=>r.operationId));
+  for(const [i,r] of edits.entries()){
+    const prior=r.before_state,after=r.after_state;
+    let cmd,p,expected;
+    try{
+      cmd=normalized(after.command);p=plan(programId,state,i+1,before,cmd);
+      if(!Array.isArray(after.tracks))conflict();
+      expected=transition(before,cmd,new Map(after.tracks.map(t=>[t.key,t.id])));
+    }catch(_){conflict();}
+    if(!prior||prior.sequence!==i+1||!same(prior.anchor,state.dayState.anchor)||!same(prior.tracks,before)||
+      typeof r.operation_id!=="string"||!operation.test(r.operation_id)||used.has(r.operation_id)||
+      !same(after.tracks,expected)||new Set(expected.map(t=>t.id)).size!==expected.length||
+      expected.some(t=>!before.some(b=>b.key===t.key)&&before.some(b=>b.id===t.id))||
+      after.previewHash!==p.previewHash||r.request_hash!==hash({operationId:r.operation_id,previewHash:p.previewHash,command:cmd})||
+      !same(r.affected_ids,affected(state,before,expected)))conflict();
+    receipts.push({operationId:r.operation_id,requestHash:r.request_hash,kind:"structure_edit",previewHash:p.previewHash,sequence:i+1,command:cmd});
+    used.add(r.operation_id);before=expected;
+  }
+  verifyStored(source,state,before);
+  return {workoutState:state,receipts,tracks:before,sequence:edits.length+1};
+};
+const preview=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id,cmd=normalized(event.requestInfo().body);
+  let result;
+  event.app.runInTransaction(db=>{
+    const {source,anchor}=hierarchy.owned(db,programId,owner),state=auditTracks(source,programId,anchor);
+    result=plan(programId,state.workoutState,state.sequence,state.tracks,cmd);
+  });
+  return event.json(200,result);
+};
+const confirm=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id,raw=event.requestInfo().body,cmd=normalized(raw);
+  if(typeof raw.operationId!=="string"||!operation.test(raw.operationId)||typeof raw.previewHash!=="string"||!digest.test(raw.previewHash))invalid();
+  const requestHash=hash({operationId:raw.operationId,previewHash:raw.previewHash,command:cmd});
+  let result,replayed=false;
+  event.app.runInTransaction(db=>{
+    const {source,anchor}=hierarchy.owned(db,programId,owner),state=auditTracks(source,programId,anchor),ws=state.workoutState;
+    const prior=source.revisions.find(r=>r.operation_id===raw.operationId);
+    if(prior){
+      if(!receipt(prior)||prior.request_hash!==requestHash)conflict();
+      result=plan(programId,ws,prior.before_state.sequence,prior.before_state.tracks,cmd);
+      replayed=true;return;
+    }
+    const p=plan(programId,ws,state.sequence,state.tracks,cmd);
+    if(p.previewHash!==raw.previewHash)conflict();
+    const ids=new Map();
+    for(const t of cmd.tracks){
+      const old=state.tracks.find(r=>r.key===t.key);
+      if(old){
+        if(same(logical([old])[0],t))continue;
+        const row=db.findRecordById("paideuo_v2_tracks",old.id);
+        for(const [k,v] of Object.entries(fieldsFor({...t,revision:old.revision+1},ws)))row.set(k,v);
+        db.save(row);
+      }else {
+        const row=new Record(db.findCollectionByNameOrId("paideuo_v2_tracks"),{owner,program:programId,...fieldsFor({...t,revision:1},ws)});
+        db.save(row);ids.set(t.key,row.id);
+      }
+    }
+    const after=transition(state.tracks,cmd,ids);
+    for(const d of ws.dayState.days){
+      const prescriptions=dayPrescriptions(ws,after,d.dayIndex);
+      if(same(prescriptions,dayPrescriptions(ws,state.tracks,d.dayIndex)))continue;
+      const row=db.findRecordById("paideuo_v2_relative_days",d.id);
+      row.set("prescriptions",prescriptions);db.save(row);
+    }
+    for(const t of state.tracks)if(!cmd.tracks.some(x=>x.key===t.key))db.delete(db.findRecordById("paideuo_v2_tracks",t.id));
+    validateModelGraph(hydrateV2Graph(snapshot(db,programId,owner),programId));
+    const edit=new Record(db.findCollectionByNameOrId("paideuo_v2_revisions"),{owner,program:programId,
+      operation_id:raw.operationId,request_hash:requestHash,kind:"structure_edit",
+      before_state:{anchor,sequence:state.sequence,tracks:state.tracks},
+      after_state:{kind:"native_cycle_tracks",command:cmd,previewHash:p.previewHash,tracks:after},
+      affected_ids:affected(ws,state.tracks,after),reason:"Edit draft programming tracks and explicit workout bindings"});
+    db.save(edit);
+    auditTracks(snapshot(db,programId,owner),programId,anchor);
+    result=p;
+  });
+  return event.json(200,{...result,replayed});
+};
+module.exports={preview,confirm,auditTracks,receipt,logical};

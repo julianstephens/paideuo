@@ -1,0 +1,112 @@
+import { Button, Flex, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
+import { useMutation } from "@tanstack/react-query";
+import { ClientResponseError } from "pocketbase";
+import { useState } from "react";
+import { FormField, Notice } from "../../components/ui";
+import { apiRequest } from "../../lib/api/request";
+import { errorMessage } from "./programs";
+import { inspectTrackPreview, normalizeTracks, sameTracks } from "./trackAuthoringModel";
+import type { TrackCommand, TrackDraft, TrackPreview, TrackWorkout } from "./trackAuthoringModel";
+
+export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed}:{
+  programId:string;cycleKey:string;initialTracks:TrackDraft[];workouts:TrackWorkout[];workoutsEditable:boolean;onConfirmed:()=>Promise<unknown>;
+})=>{
+  const [tracks,setTracks]=useState(initialTracks);
+  const [selectedTrack,setSelectedTrack]=useState(initialTracks[0]?.key??"");
+  const [selectedWorkout,setSelectedWorkout]=useState(workouts[0]?.key??"");
+  const [review,setReview]=useState<{preview:TrackPreview;operationId:string}>();
+  const [uncertain,setUncertain]=useState(false),[finished,setFinished]=useState(false);
+  const active=tracks.find(t=>t.key===selectedTrack),workout=workouts.find(w=>w.key===selectedWorkout);
+  const assignment=tracks.find(t=>t.workoutKeys.includes(selectedWorkout))?.key??"";
+  const assignedCount=tracks.reduce((n,t)=>n+t.workoutKeys.length,0);
+  const dirty=!sameTracks(initialTracks,tracks);
+  let command:TrackCommand|undefined;
+  try{
+    const normalized=normalizeTracks(tracks,workouts);
+    if(!sameTracks(normalized,initialTracks))command={cycleKey,tracks:normalized};
+  }catch{ /* Draft tracks may be empty until assigned. */ }
+  const url=`/api/paideuo/programs/${encodeURIComponent(programId)}/v2/tracks`;
+  const preview=useMutation({retry:false,mutationFn:async(input:TrackCommand)=>
+    inspectTrackPreview(await apiRequest<unknown>(url+"/preview","POST",input),programId,input,initialTracks,workouts),
+    onSuccess:p=>{setReview({preview:p,operationId:"tracks:"+crypto.randomUUID()});setUncertain(false);}});
+  const confirm=useMutation({retry:false,mutationFn:async(input:NonNullable<typeof review>)=>{
+    const p=input.preview;
+    const confirmed=inspectTrackPreview(await apiRequest<unknown>(url+"/confirm","POST",{
+      ...p.command,previewHash:p.previewHash,operationId:input.operationId,
+    }),programId,p.command,initialTracks,workouts);
+    if(confirmed.previewHash!==p.previewHash)throw Error("Confirmation did not match the reviewed tracks.");
+    return confirmed;
+  },onSuccess:async()=>{setFinished(true);setUncertain(false);await onConfirmed();},
+    onError:error=>setUncertain(!(error instanceof ClientResponseError&&error.status>=400&&error.status<500&&error.status!==408&&error.status!==429))});
+  const busy=preview.isPending||confirm.isPending||finished,locked=busy||!!review;
+  const reset=()=>{setTracks(initialTracks);setSelectedTrack(initialTracks[0]?.key??"");preview.reset();confirm.reset();};
+  const assign=(next:string)=>setTracks(old=>old.map(t=>({...t,workoutKeys:[
+    ...t.workoutKeys.filter(k=>k!==selectedWorkout),...(t.key===next?[selectedWorkout]:[]),
+  ].sort()})));
+  const displayWorkout=(w:TrackWorkout)=>`Day ${w.dayIndex} · ${w.title}`;
+  const reviewList=(list:TrackDraft[])=>list.length?list.map(t=><Stack key={t.key} gap="0">
+    <Text fontSize="sm" fontWeight="medium">{t.name}</Text>
+    <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">{workouts.filter(w=>t.workoutKeys.includes(w.key)).map(displayWorkout).join(" · ")}</Text>
+  </Stack>):<Text fontSize="sm">No tracks</Text>;
+  return <Stack gap="3" borderTopWidth="1px" pt="3">
+    <Heading as="h4" size="sm">Programming tracks</Heading>
+    <Text fontSize="sm" color="fg.muted">Group workouts into independent tracks repeated with this microcycle. Assign each workout to at most one track.</Text>
+    {workoutsEditable&&<Notice>Save all workout intentions first. Confirming tracks locks their current titles, notes and day placements in this draft until a later editing feature.</Notice>}
+    <Flex gap="2" align="center" wrap="wrap">
+      <Text fontSize="sm">{tracks.length} tracks · {assignedCount} of {workouts.length} workouts assigned</Text>
+      <Button size="sm" variant="outline" disabled={locked||tracks.length>=24}
+        onClick={()=>{const key="track-"+crypto.randomUUID();setTracks(old=>[...old,{key,name:"",workoutKeys:[]}]);setSelectedTrack(key);}}>Add track</Button>
+    </Flex>
+    {tracks.length>0&&<FormField>Track
+      <NativeSelect.Root disabled={locked}>
+        <NativeSelect.Field value={selectedTrack} onChange={e=>setSelectedTrack(e.target.value)}>
+          {tracks.map(t=><option key={t.key} value={t.key}>{t.name||"Untitled track"} · {t.workoutKeys.length} workouts</option>)}
+        </NativeSelect.Field><NativeSelect.Indicator/>
+      </NativeSelect.Root>
+    </FormField>}
+    {active&&<Stack gap="2" borderWidth="1px" borderRadius="md" p="3">
+      <FormField>Track name
+        <Input maxLength={100} value={active.name} disabled={locked} onChange={e=>setTracks(old=>old.map(t=>t.key===active.key?{...t,name:e.target.value}:t))}/>
+      </FormField>
+      <Text fontSize="xs" color="fg.muted">Repeats on each assigned relative day. Removing a track leaves its workouts unassigned.</Text>
+      <Button size="sm" variant="outline" colorPalette="red" alignSelf="start" disabled={locked}
+        onClick={()=>{const remaining=tracks.filter(t=>t.key!==active.key);setTracks(remaining);setSelectedTrack(remaining[0]?.key??"");}}>Remove track</Button>
+    </Stack>}
+    <FormField>Workout
+      <NativeSelect.Root disabled={locked}>
+        <NativeSelect.Field value={selectedWorkout} onChange={e=>setSelectedWorkout(e.target.value)}>
+          {workouts.map(w=><option key={w.key} value={w.key}>{displayWorkout(w)}</option>)}
+        </NativeSelect.Field><NativeSelect.Indicator/>
+      </NativeSelect.Root>
+    </FormField>
+    {workout?.notes&&<Text fontSize="sm" color="fg.muted" whiteSpace="pre-wrap" overflowWrap="anywhere">{workout.notes}</Text>}
+    <FormField>Assigned track
+      <NativeSelect.Root disabled={locked||!tracks.length||!workout}>
+        <NativeSelect.Field value={assignment} onChange={e=>assign(e.target.value)}>
+          <option value="">Unassigned</option>
+          {tracks.map(t=><option key={t.key} value={t.key}>{t.name||"Untitled track"}</option>)}
+        </NativeSelect.Field><NativeSelect.Indicator/>
+      </NativeSelect.Root>
+    </FormField>
+    {tracks.some(t=>!t.name.trim()||!t.workoutKeys.length)&&<Notice>Each track needs a name and at least one assigned workout.</Notice>}
+    {!review&&<Flex gap="2" wrap="wrap">
+      <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={()=>{if(command)preview.mutate(command);}}>Preview tracks</Button>
+      {dirty&&<Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button>}
+    </Flex>}
+    {preview.isError&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview tracks.")}</Notice>}
+    {review&&<Stack gap="2" borderWidth="1px" borderRadius="md" p="3">
+      <Heading as="h5" size="sm">Review track assignments</Heading>
+      <Text fontSize="sm">{review.preview.boundWorkouts} assigned · {review.preview.unboundWorkouts} unassigned · {review.preview.repeatCount} repeats</Text>
+      <Stack maxH="16rem" overflowY="auto" gap="2" tabIndex={0} aria-label="Reviewed track changes">
+        <Text fontSize="sm" fontWeight="semibold">Before</Text>{reviewList(review.preview.before)}
+        <Text fontSize="sm" fontWeight="semibold">After</Text>{reviewList(review.preview.after)}
+      </Stack>
+      <Notice>Only draft track rules and workout assignments change. No sessions are scheduled or published.</Notice>
+      {confirm.isError&&<Notice role="alert">{uncertain?"The outcome is unknown. Retry the same confirmation.":errorMessage(confirm.error,"Unable to confirm tracks.")}</Notice>}
+      <Flex gap="2" wrap="wrap">
+        <Button size="sm" colorPalette="teal" disabled={busy} loading={confirm.isPending} onClick={()=>confirm.mutate(review)}>{uncertain?"Retry confirmation":"Confirm tracks"}</Button>
+        <Button size="sm" variant="outline" disabled={busy||uncertain} onClick={()=>{setReview(undefined);setUncertain(false);preview.reset();confirm.reset();}}>Cancel preview</Button>
+      </Flex>
+    </Stack>}
+  </Stack>;
+};

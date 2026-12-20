@@ -29,7 +29,7 @@ import { V2ProgramPlan } from "./V2ProgramPlan";
 import { V2PublishedPlan, useV2PublishedPlan, useV2RuntimeAccess } from "./V2PublishedPlan";
 import { V2Activation } from "./V2Activation";
 import { programEditorMode } from "./v2ActivationModel";
-import { blockWeekSpans } from "./workspace";
+import { blockWeekSpans, programWorkspaceStatus } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
   blockEditorPath,
@@ -160,18 +160,21 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     </Panel>
   );
 
+  const lifecycle = programWorkspaceStatus(program.status, mode);
+  const closed = program.status === "completed" || program.status === "archived";
   if (mode === "sealed") return (
     <Stack gap="5">
-      <Heading as="h2" size="2xl">{program.name}</Heading>
-      <V2Activation programId={program.id} ownerId={ownerId} publishedCount={published.data?.length ?? 0} />
+      <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge>{lifecycle}</Badge></Flex>
+      {!closed && <V2Activation programId={program.id} ownerId={ownerId} publishedCount={published.data?.length ?? 0} />}
+      {closed && <Notice>This program is read-only.</Notice>}
       <V2PublishedPlan programId={program.id} ownerId={ownerId} />
     </Stack>
   );
 
   if (mode === "active") return (
     <Stack gap="5">
-      <Heading as="h2" size="2xl">{program.name}</Heading>
-      <Text fontSize="sm" color="fg.muted">Record workouts in Android Today.</Text>
+      <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge colorPalette={closed ? "gray" : "teal"}>{lifecycle}</Badge></Flex>
+      <Text fontSize="sm" color="fg.muted">{closed ? "Published training history." : "Record workouts in Android Today."}</Text>
       <V2PublishedPlan programId={program.id} ownerId={ownerId} />
       {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
       <ProgramTargets ownerId={ownerId} program={program} />
@@ -192,21 +195,18 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   if (!program.scheduled && anchor.data) return (
     <Stack gap="5">
       <Panel gap="3">
-        <Badge colorPalette="gray" alignSelf="start">Draft</Badge>
-        <Heading as="h2" size="2xl">{program.name}</Heading>
+        <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge>{lifecycle}</Badge></Flex>
         {program.objective && <Text color="fg.muted">{program.objective}</Text>}
-        <Heading as="h3" size="md">Schedule anchor</Heading>
-        <Text>{anchor.data.startLocalDate} – {anchor.data.endLocalDate}</Text>
-        <Text color="fg.muted">{anchor.data.timezone} · Revision {anchor.data.revision}</Text>
-        <Notice>Draft structure only. No workouts have been scheduled. Optionally add hierarchy before defining your repeating relative-day pattern. Add draft workout intentions to training or mixed days after saving the pattern.</Notice>
+        <Text color="fg.muted" overflowWrap="anywhere">{anchor.data.startLocalDate} – {anchor.data.endLocalDate} · {anchor.data.timezone}</Text>
+        <Notice>{program.status === "draft" ? "Draft · Changes are not published to the calendar." : "This training plan is read-only."}</Notice>
       </Panel>
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} nativeDraft readOnly={program.status !== "draft"} />
     </Stack>
   );
 
   return (
     <>
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} readOnly={!editable} />
       <Panel gap="5" minW="0">
         <Stack gap="2" align="start">
           <Badge
@@ -527,5 +527,6 @@ const BlockForm = ({ ownerId, pending, error, onSave }: BlockFormProps) => {
     </form>
   );
 };
+
 
 
