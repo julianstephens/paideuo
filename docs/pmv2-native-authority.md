@@ -182,3 +182,34 @@ Verify the original GPP partition and runtime authority, other projects'
 collections, unrelated V1 programs and existing receipt replays. No
 production schema sync, rerun of the original import, or direct database edit
 is authorized by this document.
+
+
+## Versioned selection ledger (slice F)
+
+Migration 76 introduces private append-only `paideuo_v2_publication_selections`.
+The initial authority and activation receipt from migration 75 remain immutable
+and continue to fence V1 writes. Each initial selection now stores version 1,
+its program/owner, authority and publication receipt, operation ID, request
+hash and basis hash in the same activation transaction. Existing native
+selections are backfilled from their original records; the migrated GPP
+marker and publication/evidence partition are not changed. Versions and
+operation IDs are unique per program. Update/delete are prohibited by SQL
+triggers, verified by the runtime before consuming selected authority.
+
+Selection reads require exact correspondence with the initial receipt and
+authority. Missing, foreign, duplicate, modified or unsupported successor
+rows fail closed. Revision previews bind the selected version and ledger
+identity in addition to the existing seal/result fingerprint. Initial
+activation replay continues to return the same receipt, including after
+completion. This slice does not append a successor selection or change any
+execution identity, prescription seal, result, or Android acknowledgement.
+A higher version is deliberately **not** runtime authority until a reviewed
+atomic revision transaction implements explicit offline conflict handling,
+publication membership and historical execution resolution. The predecessor
+field is reserved for that transaction.
+
+Migration 76 must follow migration 75 and is subject to the same reviewed
+schema baseline gate (#234). Rehearse on a restored activated copy before
+deploying dependent hooks, including existing native selections if present.
+Do not downgrade a database with selection history; preserve the stopped
+backup. No production operation is part of this PR.
