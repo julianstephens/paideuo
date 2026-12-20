@@ -1,0 +1,112 @@
+# GPP cutover: one stopped-copy conversion
+
+**Do not deploy the resulting database until the ordinary V2 calendar/Today,
+history and analysis consumers are ready.** This change grants real execution
+and completion authority, but does not replace the V1 read model. Merging this
+PR is not a production activation. No further synthetic rehearsal or manually
+transcribed migration hashes are required.
+
+## 1. Before the maintenance window
+
+- Deploy/build a compatible backend and Android client in a local disposable
+  environment first. Complete the real workout smoke test from
+  [pmv2-runtime-smoke.md](pmv2-runtime-smoke.md).
+- Ensure every device is online; finish or abandon in-progress workouts and
+  retry all pending completions until acknowledged. Inspect the ordinary
+  Android workout queue. There is no automatic discovery of offline devices;
+  this is an explicit operator assertion, not a claim of server verification.
+- Prevent all user access and scheduled/import/Health Connect jobs during
+  cutover. Stop PocketBase and any process touching its data or storage.
+- Keep a complete, independent, access-controlled backup of the stopped
+  production data directory (including configuration and storage). Verify it
+  opens in a disposable environment. Keep the original untouched.
+- Use a fresh stopped snapshot, not the earlier December rehearsal. Copy the
+  standalone data.db and storage tree twice. If SQLite has uncheckpointed WAL
+  data, create a consistent standalone backup first; never delete sidecars to
+  bypass a check. Use Node 24 and PocketBase 0.40.1 on PATH.
+
+## 2. Generate a new candidate (Windows PowerShell)
+
+Run from the repo root. Replace the backup path and program ID if applicable.
+The following copies assume the source backup already contains a standalone
+data.db without sidecars. Empty storage directories are valid only when the
+source truly has no attachments; preserve all attachment paths otherwise.
+
+```powershell
+$Backup = 'C:\private\paideuo-stopped-backup'
+$Work = 'C:\private\pmv2-cutover'
+$Program = 'hy3s0l4xzxla4u4'
+
+New-Item -ItemType Directory -Path $Work -ErrorAction Stop
+Copy-Item -Recurse "$Backup\storage" "$Work\source-storage"
+Copy-Item -Recurse "$Backup\storage" "$Work\candidate-storage"
+Copy-Item "$Backup\data.db" "$Work\source.db"
+Copy-Item "$Backup\data.db" "$Work\candidate.db"
+
+node scripts/pmv2-production-cutover.mjs `
+  --snapshot "$Work\source.db" `
+  --candidate "$Work\candidate.db" `
+  --program $Program `
+  --source-attachments "$Work\source-storage" `
+  --candidate-attachments "$Work\candidate-storage" `
+  --output-dir "$Work\activated" `
+  --confirm-stopped-and-synced
+
+if ($LASTEXITCODE -ne 0) { throw 'Cutover failed; do not deploy the output.' }
+```
+
+The command uses the exact same migration and independent semantic audit as
+the prior rehearsals, derives the dependent hashes automatically, and requires
+the two source DB files to be byte-identical. It creates a new output directory
+and never changes either input. It adds one private program/owner authority
+record plus database-level V1 fences in a single transaction. Existing V1
+records and immutable publication flags stay unchanged. The V1 calendar read
+model still exists, intentionally; the next PR must select V2 for activated
+programs. The result must contain v2AuthorityPersisted: true and
+v1WritesFenced: true. Compare published/history counts with the **fresh**
+source; do not require the old 154/68 counts.
+
+A failed output is not usable. Fix the reported stage locally and use a new
+directory. Do not rerun migration or semantic auditing against an activated
+output (its new authority row is intentionally outside the rehearsal's
+additive inventory).
+
+## 3. Local smoke test and final deployment
+
+Use a separate copy of the activated output for local testing, so local smoke
+results never enter production. Serve with the current repo hooks, migration
+74 applied, and the same isolated backend settings as previous rehearsals.
+Remove temporary runtime/observation/completion-rehearsal environment variables.
+Sign in as the owner and select GPP under Settings > Published plans. Runtime
+must be enabled without environment opt-in, and a real workout must complete
+and persist once. A V1 attempt to skip, reschedule or complete a migrated
+workout must return a conflict. One-off workouts and unrelated programs stay
+writable. Verify history, nutrition and recovery records remain present.
+
+After the consumer PR is accepted and while production is still stopped,
+verify the source backup matches the stopped production data.db hash and
+storage, and verify no changes occurred since taking it. Preserve the entire
+original production directory. Put the candidate data.db and storage in the
+appropriate data directory, preserving other production support files/settings.
+Do not copy temporary rehearsal migrations or enable rehearsal variables.
+Use the compatible server/client builds; stop if any schema synchronization
+would drop/rebuild fenced tables before the new guard hooks are installed.
+Start PocketBase and check the runtime and client smoke test before reopening
+access. Older V1 clients cannot write migrated workouts even if still cached.
+
+## Rollback
+
+Before accepting new production writes, stop the new backend, restore the
+whole pre-cutover backup and the prior compatible app/backend version and
+restart. Do not delete the authority record, edit a sealed snapshot, remove
+the SQLite fences or run migration down as a substitute for restoring the
+backup. Once V2 completions or other new production writes have been accepted,
+restoring the old copy loses those writes; stop and reconcile/export those
+changes before any rollback. This PR does not automate reverse migration.
+
+V2 runtime authority is deliberately distinct from snapshot flags. The
+temporary V2-only smoke-test environment scope still requires no V1 schedule.
+The persisted path requires the migrated publication, correctly scoped owner,
+verified migration seal, and matching historical partition. Activation is
+offline-only and available to a single program per conversion; additional
+programs or ongoing published-plan revisions are not covered by this cutover.

@@ -24,9 +24,6 @@ const submitTo=(event,rehearsal)=>{
        "id = {:programId} && owner = {:owner}",params).length)
       throw new NotFoundError("Program not found.");
     if(harness)harness.requireScope(event,tx,programId,owner);
-    else if(read(tx,"paideuo_program_schedules",
-       "program = {:programId}",{programId}).length)
-      throw new ApiError(409,"V1 schedule blocks V2 result submissions.");
     const [reservation]=read(tx,"paideuo_v2_execution_reservations",
       "id = {:executionId} && program = {:programId} && owner = {:owner}",
       {...params,executionId});
@@ -109,4 +106,5 @@ const submitTo=(event,rehearsal)=>{
 const submit=event=>submitTo(event,false);
 const submitRehearsal=event=>submitTo(event,true);
 module.exports={submit,submitRehearsal,verifiedEvidence,acknowledgement};
+
 

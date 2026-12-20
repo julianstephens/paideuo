@@ -2662,6 +2662,71 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       }
       assert.deepEqual(readFileSync(historyPath),beforeAudit);
 
+      // Production-shaped cutover uses fresh stopped copies, not the prior
+      // rehearsal output. Exercise persisted authority with no runtime env.
+      const {prepareCutover}=await import("../../../scripts/pmv2-production-cutover.mjs");
+      const cutoverDir=join(home,"cutover");
+      const cutover=prepareCutover({sourcePath,candidatePath,programId:id(2),sourceStorage,candidateStorage,outputDir:cutoverDir});
+      assert.equal(cutover.v2AuthorityPersisted,true);
+      assert.equal(cutover.publishedExecutionCount,1);
+      assert.equal(cutover.legacyHistoryCount,1);
+      const cutoverDb=new DatabaseSync(join(cutoverDir,"data.db"));
+      try{
+        assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_scheduled_sessions SET status='skipped' WHERE id=?").run(id(12)),
+          /V1 workout writes are disabled/);
+        assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_session_completions SET notes='changed' WHERE id=?").run(id(9)),
+          /V1 workout writes are disabled/);
+        cutoverDb.prepare("UPDATE paideuo_session_completions SET notes='standalone works' WHERE id=?").run(id(14));
+      }finally{cutoverDb.close();}
+      const cutoverPort=await freePort(),cutoverBase="http://127.0.0.1:"+cutoverPort;
+      const env={...process.env};
+      for(const name of Object.keys(env))if(name.startsWith("PAIDEUO_PMV2_"))delete env[name];
+      const cutoverServer=spawn("pocketbase",["serve","--http=127.0.0.1:"+cutoverPort,
+        "--dir="+cutoverDir,"--migrationsDir="+migrations,"--hooksDir="+hooks,"--automigrate=false"],
+        {cwd:root,stdio:["ignore","pipe","pipe"],env});
+      let cutoverOutput="";
+      for(const stream of [cutoverServer.stdout,cutoverServer.stderr])
+        stream.on("data",data=>{cutoverOutput=(cutoverOutput+String(data)).slice(-10000);});
+      try{
+        let ready=false;
+        for(let i=0;i<100;i++){
+          if(cutoverServer.exitCode!==null)break;
+          try{if((await fetch(cutoverBase+"/api/health")).ok){ready=true;break;}}catch{}
+          await sleep(150);
+        }
+        assert.ok(ready,"Cutover fixture failed: "+cutoverOutput);
+        const http=async(method,path,input,token)=>{
+          const response=await fetch(cutoverBase+path,{method,headers:{
+            ...(input===undefined?{}:{"Content-Type":"application/json"}),...(token?{Authorization:token}:{})
+          },...(input===undefined?{}:{body:JSON.stringify(input)})});
+          return {status:response.status,data:await response.json()};
+        };
+        const auth=await http("POST","/api/collections/paideuo_users/auth-with-password",
+          {identity:"candidate@example.test",password:"PocketBase-test-password-2027!"});
+        assert.equal(auth.status,200,JSON.stringify(auth.data));
+        const token=auth.data.token,v2="/api/paideuo/programs/"+id(2)+"/v2";
+        const runtime=await http("GET",v2+"/runtime",undefined,token);
+        assert.equal(runtime.status,200,JSON.stringify(runtime.data));
+        assert.deepEqual(runtime.data,{programId:id(2),enabled:true,completedExecutionIds:[]});
+        const published=await http("GET",v2+"/published-executions",undefined,token);
+        assert.equal(published.status,200);
+        assert.equal(published.data.items[0].executionId,id(12));
+        assert.equal(published.data.executionEnabled,false);
+        const denied=await http("PATCH","/api/paideuo/calendar/sessions/"+id(12)+"/execution",
+          {action:"skip",revision:"old-client"},token);
+        assert.equal(denied.status,409,JSON.stringify(denied.data));
+        assert.match(denied.data.message,/V1 workout writes are disabled/);
+        assert.equal((await http("GET",v2+"/completion-rehearsal/plan",undefined,token)).status,403);
+      }finally{
+        if(cutoverServer.exitCode===null){
+          cutoverServer.kill("SIGTERM");
+          await Promise.race([new Promise(done=>cutoverServer.once("exit",done)),sleep(3000)]);
+          if(cutoverServer.exitCode===null)cutoverServer.kill("SIGKILL");
+        }
+      }
+      assert.deepEqual(readFileSync(sourcePath),before);
+      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedHistoryHash:"0".repeat(64)}),/history hash mismatch/);
       assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedRetentionHash:"0".repeat(64)}),/retention evidence mismatch/);
       // Reject a changed additive history seal at either audit gate. Verify
