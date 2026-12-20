@@ -35,9 +35,10 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     if(!sameTracks(normalized,initialTracks))command={cycleKey,tracks:normalized};
   }catch{ /* Draft tracks may be empty until assigned. */ }
   const url=`/api/paideuo/programs/${encodeURIComponent(programId)}/v2/tracks`;
-  const preview=useMutation({retry:false,mutationFn:async(input:TrackCommand)=>
-    inspectTrackPreview(await apiRequest<unknown>(url+"/preview","POST",input),programId,input,initialTracks,workouts,repeatCount),
-    onSuccess:p=>{setReview({preview:p,operationId:"tracks:"+crypto.randomUUID()});setUncertain(false);}});
+  const preview=useMutation({retry:false,mutationFn:async(input:{command:TrackCommand;operationId:string})=>({
+    preview:inspectTrackPreview(await apiRequest<unknown>(url+"/preview","POST",input.command),
+      programId,input.command,initialTracks,workouts,repeatCount),operationId:input.operationId,
+  }),onSuccess:r=>{setReview(r);setUncertain(false);}});
   const confirm=useMutation({retry:false,mutationFn:async(input:NonNullable<typeof review>)=>{
     const p=input.preview;
     const confirmed=inspectTrackPreview(await apiRequest<unknown>(url+"/confirm","POST",{
@@ -48,6 +49,8 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
   },onSuccess:async()=>{setFinished(true);setUncertain(false);if(matrix&&tracksOpen)onManageTracks?.();await onConfirmed();},
     onError:error=>setUncertain(!(error instanceof ClientResponseError&&error.status>=400&&error.status<500&&error.status!==408&&error.status!==429))});
   const busy=preview.isPending||confirm.isPending||finished,locked=busy||!!review;
+  const reviewTracks=()=>{if(command)preview.mutate({command,operationId:"tracks:"+crypto.randomUUID()});};
+  const saveTracks=()=>{if(command)preview.mutate({command,operationId:"tracks:"+crypto.randomUUID()},{onSuccess:r=>confirm.mutate(r)});};
   const reset=()=>{setTracks(initialTracks);setSelectedTrack(initialTracks[0]?.key??"");preview.reset();confirm.reset();};
   const assign=(next:string)=>setTracks(old=>moveWorkout(old,selectedWorkout,next));
   const localMatrix=matrix?{...matrix,...matrixAssignments(tracks,workouts,matrix.columns.length)}:undefined;
@@ -102,8 +105,8 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
     </FormField>
     </Stack></Box>
     {tracks.some(t=>!t.name.trim()||!t.workoutKeys.length)&&<Notice>Each track needs a name and at least one assigned workout.</Notice>}
-    {!review&&(!matrix||tracksOpen||distributionMode||dirty)&&<Flex gap="2" wrap="wrap">
-      <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={()=>{if(command)preview.mutate(command);}}>Review changes</Button>
+    {!review&&(!matrix||tracksOpen)&&<Flex gap="2" wrap="wrap">
+      <Button size="sm" disabled={!command||busy} loading={preview.isPending} onClick={reviewTracks}>Review changes</Button>
       {dirty&&<Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button>}
     </Flex>}
     {preview.isError&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview tracks.")}</Notice>}
@@ -130,9 +133,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
       distributionMode={distributionMode} distributionLocked={locked}
       onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
       onToggleRepeat={(key,ordinal)=>{if(!locked&&repeatCount)setTracks(old=>toggleWorkoutRepeat(old,key,ordinal,repeatCount));}}/>}
-    {dirty&&<Notice>Unsaved training distribution changes. Review to save.</Notice>}
     {matrix?<>
-      {!dialogOpen&&dirty&&<Flex gap="2" align="center"><Button size="sm" disabled={!command||busy} onClick={()=>{if(command)preview.mutate(command);}}>Review changes</Button><Button size="sm" variant="outline" disabled={busy} onClick={reset}>Discard changes</Button></Flex>}
       {!dialogOpen&&preview.isError&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview tracks.")}</Notice>}
       <Dialog.Root open={dialogOpen} onOpenChange={e=>{if(!e.open)closeDialog();}} closeOnEscape={!busy&&!uncertain} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
         <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
@@ -141,6 +142,15 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
           <Dialog.Footer><Button variant="outline" disabled={busy||uncertain} onClick={closeDialog}>Close</Button></Dialog.Footer>
         </Dialog.Content></Dialog.Positioner></Portal>
       </Dialog.Root>
+      <Flex position="sticky" bottom="0" zIndex={3} bg="bg.panel" borderTopWidth="1px"
+        px="3" py="3" justify="space-between" align="center" gap="3" wrap="wrap">
+        <Text fontSize="sm" color="fg.muted">{dirty?"Unsaved draft changes":"Draft up to date"}</Text>
+        <Flex gap="2">
+          {dirty&&<Button size="sm" variant="ghost" disabled={busy} onClick={reset}>Discard</Button>}
+          <Button size="sm" variant="outline" disabled={!command||busy} onClick={reviewTracks}>Preview impact</Button>
+          <Button size="sm" colorPalette="teal" disabled={!command||busy} loading={busy} onClick={saveTracks}>Save draft</Button>
+        </Flex>
+      </Flex>
     </>:editor}
   </Stack>;
 };
