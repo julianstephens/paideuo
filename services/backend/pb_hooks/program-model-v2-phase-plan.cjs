@@ -122,7 +122,7 @@ const audit=(source,programId)=>{
   let normalized;
   try{normalized=require("./program-model-v2-native-create.cjs").normalizeDetails(details);}catch{conflict();}
   if(!same(details,normalized)||r.kind!=="structure_edit"||r.operation_id!=="phase-details:"+details.operationId||
-    r.after_state.kind!=="native_phase_details"||r.request_hash!==hash(details)||!same(r.affected_ids,[]))conflict();
+    r.after_state.kind!=="native_phase_details"||r.request_hash!==hash(details)||!same(r.affected_ids,[programId]))conflict();
   const phases=[],receiptHashes=[r.request_hash],models=[],receipts=[],patterns={},patternRows={};
   const edits=source.revisions.filter(x=>x!==r).sort((a,b)=>(a.before_state?.sequence??0)-(b.before_state?.sequence??0));
   for(const edit of edits){
@@ -223,7 +223,7 @@ const create=event=>{
     const p=new Record(db.findCollectionByNameOrId("paideuo_programs"),{owner,name:details.name,objective:details.objective,description:"",status:"draft"});
     db.save(p);id=p.id;
     db.save(new Record(db.findCollectionByNameOrId("paideuo_v2_revisions"),{owner,program:id,kind:"structure_edit",operation_id:operationId,
-      request_hash:hash(details),before_state:{empty:true},after_state:{kind:"native_phase_details",details},affected_ids:[],reason:"Create program details"}));
+      request_hash:hash(details),before_state:{empty:true},after_state:{kind:"native_phase_details",details},affected_ids:[id],reason:"Create program details"}));
     owned(db,id,owner);
   });
   return event.json(replayed?200:201,{id,status:"draft",modelVersion:2,startLocalDate:details.startLocalDate,timezone:details.timezone,replayed});
