@@ -117,8 +117,10 @@ New-Item -ItemType Directory -Path $EmptyMigrations -ErrorAction Stop
 pocketbase serve --http=127.0.0.1:8090 --dir="$TestData" --hooksDir="services/backend/pb_hooks" --migrationsDir="$EmptyMigrations" --automigrate=false
 ```
 
-Keep your existing external integration isolation settings. For production,
-likewise do not replay V1 migration history against a restored database.
+For a USB-connected Android dev build targeting the Windows host's local
+PocketBase (localhost:8090), run `adb reverse tcp:8090 tcp:8090` before the
+smoke test. Keep your existing external integration isolation settings. For
+production, likewise do not replay V1 migration history against a restored database.
 
 Remove temporary runtime/observation/completion-rehearsal environment variables.
 Sign in as the owner on Android and open Today, navigating to a migrated planned
@@ -140,10 +142,32 @@ storage, and verify no changes occurred since taking it. Preserve the entire
 original production directory. Put the candidate data.db and storage in the
 appropriate data directory, preserving other production support files/settings.
 Do not copy temporary rehearsal migrations or enable rehearsal variables.
-Use the compatible server/client builds; stop if any schema synchronization
-would drop/rebuild fenced tables before the new guard hooks are installed.
-Start PocketBase and check the runtime and client smoke test before reopening
-access. Older V1 clients cannot write migrated workouts even if still cached.
+### Deploy with the existing Build and Release workflow
+
+Before creating or pushing the production release tag, set the repository
+Actions variable `PB_SKIP_SCHEMA_SYNC` to `true` (Settings > Secrets and
+variables > Actions > Variables). The release will still build the signed APK,
+build/deploy changed web assets, copy backend hooks and restart PocketBase, but
+will skip the collection import. Do not run a release with schema import
+against the activated candidate: its schema and SQLite fences were installed
+by the stopped-copy conversion, not the V1 collection export.
+
+Keep production access blocked and PocketBase stopped until the candidate is
+in place. Create the normal GitHub release/tag from the compatible, tested
+commit containing this workflow change. Verify that the workflow reports the
+explicit schema bypass, synchronizes the hooks, restarts PocketBase, and
+successfully deploys the web build and uploads the signed APK. On an existing
+release tag, manual dispatch can also set `skip_schema_sync` (and force the
+web and hook deployments if needed); it must target the release tag for the
+APK upload. A dispatch checkbox cannot protect an earlier tag-triggered run,
+so set the repository variable first.
+
+Leave the variable enabled for subsequent releases until schema changes have
+been explicitly reviewed and tested against an activated copy with its fences
+intact. This bypass does not apply any new schema changes; do not deploy code
+that needs unapplied schema changes. Verify runtime and the client smoke test
+before reopening access. Older V1 clients cannot write migrated workouts even
+if still cached.
 
 ## Rollback
 
