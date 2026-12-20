@@ -1,4 +1,4 @@
-# GPP cutover: one stopped-copy conversion
+# GPP cutover: offline native migration
 
 The activated GPP program uses sealed V2 prescriptions and completion receipts
 in the ordinary calendar, Android Today, and metrics. Merging the consumer
@@ -20,12 +20,45 @@ transcribed migration hashes are required. This is the supported operator runboo
 - Keep a complete, independent, access-controlled backup of the stopped
   production data directory (including configuration and storage). Verify it
   opens in a disposable environment. Keep the original untouched.
-- Use a fresh stopped snapshot, not the earlier December rehearsal. Copy the
-  standalone data.db and storage tree twice. If SQLite has uncheckpointed WAL
+- Use the current stopped data directory, not an earlier December rehearsal. If SQLite has uncheckpointed WAL
   data, create a consistent standalone backup first; never delete sidecars to
   bypass a check. Use Node 24 and PocketBase 0.40.1 on PATH.
 
-## 2. Generate a new candidate (Windows PowerShell)
+## 2. Preferred in-place conversion
+
+Run from the repository root with Node 24 and the exact production PocketBase
+binary. The default dry run only opens isolated temporary copies; it never
+opens the live SQLite database. The apply operation first creates an independent
+complete stopped backup and uses a separate working source, so the rollback
+copy remains untouched. Leave space for the working copy and the full backup.
+
+```sh
+node scripts/pmv2-migrate-in-place.mjs \
+  --data-dir /path/to/pb_data --program <program-id> \
+  --pocketbase /absolute/path/to/pocketbase --confirm-stopped-and-synced
+
+node scripts/pmv2-migrate-in-place.mjs \
+  --data-dir /path/to/pb_data --program <program-id> \
+  --pocketbase /absolute/path/to/pocketbase --confirm-stopped-and-synced \
+  --apply --backup-dir /path/to/new-stopped-backup
+```
+
+In Docker, stop the serving container and mount its data volume exclusively in
+a maintenance container with Node 24 and the same PocketBase binary. Mount the
+full repository separately and place the backup on persistent host storage.
+Verify the backup path is new and outside the data directory. Do not delete
+SQLite sidecars; checkpoint and close all writers before proceeding.
+
+The dry run and apply must both pass verification. The apply report must have
+`productionDatabaseModified: true`, `productionDatabaseReplaced: false`,
+`v2AuthorityPersisted: true`, and `v1WritesFenced: true`. Verify the published and
+legacy counts against the current source. Audit hashes from independent runs
+need not be identical. If apply fails after backup creation, keep PocketBase
+stopped and restore the entire backup before retrying. This command is one-time;
+never rerun it on an already activated program. Do not replace the data.db file
+when using the in-place path.
+
+### Alternative: generate a stopped candidate (Windows PowerShell)
 
 Run from the repo root. Replace the backup path and program ID if applicable.
 The following copies assume the source backup already contains a standalone
@@ -71,7 +104,7 @@ additive inventory).
 
 ### Collection cleanup
 
-The stopped-copy command removes five device-observation collections that were
+The migration commands remove five device-observation collections that were
 used to assess migration readiness but never grant real execution authority:
 
 - `paideuo_v2_device_sync_reports`
@@ -81,7 +114,7 @@ used to assess migration readiness but never grant real execution authority:
 - `paideuo_v2_device_roster_assertions`
 
 The separate synthetic `paideuo_v2_rehearsal_results` collection is also
-removed if present and empty. No source data is modified. The cleanup refuses
+removed if present and empty. The rollback backup remains untouched. The cleanup refuses
 to proceed if **any** of these collections contains records (including records
 for other programs), or if retained collections depend on them. If this occurs,
 stop and reconcile the observation evidence from the backup; do not delete rows
@@ -136,11 +169,13 @@ editing and HR import are not enabled by this cutover. A V1 attempt to skip, res
 workout must return a conflict. One-off workouts and unrelated programs stay
 writable. Verify history, nutrition and recovery records remain present.
 
-After CI and the disposable-copy client smoke test pass and while production is still stopped,
-verify the source backup matches the stopped production data.db hash and
-storage, and verify no changes occurred since taking it. Preserve the entire
-original production directory. Put the candidate data.db and storage in the
-appropriate data directory, preserving other production support files/settings.
+For the alternative stopped-candidate path only, after CI and the disposable-copy
+client smoke test pass and while production is still stopped, verify the source
+backup matches the stopped production data.db hash and storage, and verify no
+changes occurred since taking it. Preserve the entire original production
+directory. Put the candidate data.db and storage in the appropriate data directory,
+preserving other production support files/settings. For the in-place path the
+production data is already migrated; do not copy a candidate over it.
 Do not copy temporary rehearsal migrations or enable rehearsal variables.
 ### Deploy with the existing Build and Release workflow
 
@@ -152,11 +187,15 @@ will skip the collection import. Do not run a release with schema import
 against the activated candidate: its schema and SQLite fences were installed
 by the stopped-copy conversion, not the V1 collection export.
 
-Keep production access blocked and PocketBase stopped until the candidate is
-in place. Create the normal GitHub release/tag from the compatible, tested
+Keep production access blocked and PocketBase stopped until the chosen
+migration path has succeeded. Create the normal GitHub release/tag from the compatible, tested
 commit containing this workflow change. Verify that the workflow reports the
 explicit schema bypass, synchronizes the hooks, restarts PocketBase, and
-successfully deploys the web build and uploads the signed APK. On an existing
+successfully deploys the web build and uploads the signed APK. Confirm the
+production hooks volume contains the deployed .pb.js files; /api/health alone
+only proves the base PocketBase API is alive. Protected program discovery,
+V2 published-program discovery and runtime routes must return 401/403 to an
+unauthenticated request rather than 404. On an existing
 release tag, manual dispatch can also set `skip_schema_sync` (and force the
 web and hook deployments if needed); it must target the release tag for the
 APK upload. A dispatch checkbox cannot protect an earlier tag-triggered run,
