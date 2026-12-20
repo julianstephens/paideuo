@@ -8,6 +8,7 @@ import { ProgrammingTrackEditor } from "./ProgrammingTrackEditor";
 import { WorkoutPrescriptionEditor } from "./WorkoutPrescriptionEditor";
 import { RelativeDayEditor } from "./RelativeDayEditor";
 import { CycleStructureEditor } from "./CycleStructureEditor";
+import { MicrocycleCanvas } from "./MicrocycleCanvas";
 import { ProgramMatrix } from "./ProgramMatrix";
 import { buildProgramMatrix } from "./programMatrixModel";
 import type { MatrixColumn } from "./programMatrixModel";
@@ -31,7 +32,9 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [tracksOpen, setTracksOpen] = useState(false);
   const [selectedCycle, setSelectedCycle] = useState<string>();
-  const openCycle = (column: MatrixColumn) => {
+  const [selectedDay,setSelectedDay]=useState(1);
+  const openCycle = (column: MatrixColumn,dayIndex=1) => {
+    setSelectedDay(dayIndex);
     setSelectedCycle(column.key);
     setView("Microcycle");
   };
@@ -41,7 +44,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
     try { matrix = buildProgramMatrix(plan.data, anchor); }
     catch { matrixError = true; }
   }
-  const focusedCycle = matrix?.columns.find(c => c.key === selectedCycle);
+  const focusedCycle = matrix?.columns.find(c => c.key === selectedCycle) ?? matrix?.columns[0];
 
   // A program without a V2 draft has no revision-state endpoint to display.
   if (!nativeDraft && plan.isError && plan.error instanceof ClientResponseError &&
@@ -53,7 +56,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
     initialTracks={plan.data.trackDraft.tracks} workouts={plan.data.trackDraft.workouts}
     workoutsEditable={plan.data.workoutsEditable} onConfirmed={()=>plan.refetch()}
     matrix={matrix??undefined} onOpenCycle={openCycle} tracksOpen={tracksOpen}
-    onManageTracks={()=>setTracksOpen(prev=>!prev)}/>:null;
+    onManageTracks={()=>setTracksOpen(prev=>!prev)} onBuildPattern={matrix&&plan.data.workoutsEditable?()=>openCycle(matrix.columns[0]):undefined}/>:null;
   return (
     <Panel gap="4" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
@@ -83,6 +86,9 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
           <Stack id={"authoring-" + programId + "-Program"} gap="4"
             hidden={view !== "Program"} display={view !== "Program" ? "none" : undefined}>
             {matrix ? trackEditor??<ProgramMatrix matrix={matrix} onOpenCycle={openCycle} phaseOpen={phaseOpen} tracksOpen={tracksOpen}
+              onBuildPattern={!readOnly&&(plan.data.relativeDaysEditable||plan.data.workoutsEditable)?()=>openCycle(matrix.columns[0]):undefined}
+              phaseEditor={!readOnly&&plan.data.hierarchyEditable?<CycleStructureEditor programId={programId}
+                microcycleKey={plan.data.cycles[0].key} repeatCount={matrix.columns.length} onConfirmed={()=>plan.refetch()}/>:undefined}
               onAddPhase={!readOnly && plan.data.hierarchyEditable ? () => setPhaseOpen(prev => !prev) : undefined}
               onManageTracks={!readOnly && plan.data.tracksEditable ? () => setTracksOpen(prev => !prev) : undefined} /> : <>
             {nativeDraft && <Notice>The saved plan does not support the shared-pattern matrix. The available planning details are shown below.</Notice>}
@@ -104,9 +110,9 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
               ))}
             </Stack>
             </>}
-            {!readOnly && plan.data.hierarchyEditable && (
-              <Box hidden={!!matrix && !phaseOpen} display={matrix && !phaseOpen ? "none" : undefined}>
-              <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key} repeatCount={matrix?.columns.length}
+            {!matrix && !readOnly && plan.data.hierarchyEditable && (
+              <Box>
+              <CycleStructureEditor programId={programId} microcycleKey={plan.data.cycles[0].key} 
                 onConfirmed={()=>plan.refetch()} />
               </Box>
             )}
@@ -115,6 +121,16 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
           </Stack>
           <Stack id={"authoring-" + programId + "-Microcycle"} gap="4"
             hidden={view !== "Microcycle"} display={view !== "Microcycle" ? "none" : undefined}>
+            {matrix&&micro&&plan.data.matrixSource?<MicrocycleCanvas key={"canvas:"+plan.data.stateHash}
+              programId={programId} cycleKey={micro.key} durationDays={micro.durationDays}
+              initialDays={plan.data.relativeDays.filter(d=>d.cycleKey===micro.key)}
+              workouts={plan.data.matrixSource.draft.workouts} tracks={plan.data.matrixSource.draft.tracks}
+              dayEditable={!readOnly&&plan.data.relativeDaysEditable} workoutsEditable={!readOnly&&plan.data.workoutsEditable}
+              hierarchyEditable={!readOnly&&plan.data.hierarchyEditable} selectedDay={selectedDay} onSelectDay={setSelectedDay}
+              column={focusedCycle} repeatCount={matrix.columns.length} onConfirmed={()=>plan.refetch()}
+              onManageTracks={!readOnly&&plan.data.tracksEditable?()=>{setTracksOpen(true);setView("Program");}:undefined}
+              onManagePhase={!readOnly&&plan.data.hierarchyEditable?()=>{setPhaseOpen(true);setView("Program");}:undefined}/>
+            :<>
             {focusedCycle && <Box bg="bg.subtle" p="3" borderRadius="md">
               <Text fontWeight="medium">Cycle {focusedCycle.ordinal} · {focusedCycle.start} – {focusedCycle.end}</Text>
               <Text fontSize="sm" color="fg.muted">This is the shared day pattern. Workout distribution is managed in the program matrix.</Text>
@@ -148,6 +164,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
                 {plan.data.trackDraft.workouts.map(workout => <Text key={workout.key} fontSize="sm">Day {workout.dayIndex} · {workout.title}</Text>)}
               </Stack>
             )}
+            </>}
           </Stack>
           <Stack id={"authoring-" + programId + "-Calendar"} gap="4"
             hidden={view !== "Calendar"} display={view !== "Calendar" ? "none" : undefined}>

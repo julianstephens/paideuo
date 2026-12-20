@@ -1,4 +1,4 @@
-import { Button, Flex, Grid, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, Flex, Grid, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
@@ -39,10 +39,10 @@ export const CycleStructureEditor=({programId,microcycleKey,repeatCount,onConfir
     <Heading as="h4" size="sm">Add cycle hierarchy</Heading>
     <Text fontSize="sm" color="fg.muted">Group repeated microcycles into equal-length mesocycles and optionally a macrocycle. Dates and existing cycle identities stay unchanged.</Text>
     <Grid templateColumns={{base:"minmax(0, 1fr)",md:"repeat(2, minmax(0, 1fr))"}} gap="3">
-      <FormField>Mesocycle key
+      <FormField>Mesocycle name
         <Input value={meso} maxLength={80} placeholder="capacity" disabled={busy||!!review} onChange={e=>setMeso(e.target.value)}/>
       </FormField>
-      <FormField>Macrocycle key (optional)
+      <FormField>Macrocycle name (optional)
         <Input value={macro} maxLength={80} placeholder="season" disabled={busy||!!review} onChange={e=>setMacro(e.target.value)}/>
       </FormField>
     </Grid>
@@ -54,7 +54,17 @@ export const CycleStructureEditor=({programId,microcycleKey,repeatCount,onConfir
         </NativeSelect.Field><NativeSelect.Indicator/>
       </NativeSelect.Root>
     </FormField>}
-    <Text fontSize="xs" color="fg.muted">Use distinct letters, numbers, hyphens, underscores or dots.</Text>
+    <Text fontSize="xs" color="fg.muted">Use distinct short names with hyphens instead of spaces.</Text>
+    {repeatCount!==undefined&&<Stack gap="1" aria-label="Proposed phase layout">
+      {macro.trim()&&<Box bg="bg.muted" borderRadius="md" p="2"><Text fontSize="sm">{macro} · {repeatCount} cycles</Text></Box>}
+      <Flex gap="1" wrap="wrap">
+        {Array.from({length:Math.min(8,repeatCount/(per??repeatCount))},(_,i)=><Box key={i} bg="teal.subtle" borderWidth="1px" borderRadius="md" p="2" flex="1" minW="100px">
+          <Text fontSize="sm" fontWeight="medium">{meso.trim()||"Mesocycle"} {i+1}</Text>
+          <Text fontSize="xs">Cycles {i*(per??repeatCount)+1}–{(i+1)*(per??repeatCount)}</Text>
+        </Box>)}
+        {repeatCount/(per??repeatCount)>8&&<Text fontSize="xs" alignSelf="center">+ {repeatCount/(per??repeatCount)-8} more</Text>}
+      </Flex>
+    </Stack>}
     {!review&&<Button alignSelf="start" size="sm" disabled={!command||busy} loading={preview.isPending}
       onClick={()=>{if(command)preview.mutate(command);}}>Preview hierarchy</Button>}
     {preview.isError&&<Notice role="alert">{errorMessage(preview.error,"Unable to preview the hierarchy.")}</Notice>}

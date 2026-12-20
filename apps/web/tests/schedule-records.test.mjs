@@ -260,6 +260,7 @@ for (const width of [1440, 390]) {
     let mismatchDates = false;
     let grouped = false;
     let withWorkouts = false, distributed = false;
+    let visualAuthoring=false, savedDays=[], savedWorkouts=[];
     const workout={ key:"session-00000000-0000-4000-8000-000000000001",type:"workout",title:"Climbing",notes:"" };
     const track={key:"track-00000000-0000-4000-8000-000000000001",name:"Climbing track",workoutKeys:[workout.key]};
     const selectedTrack={...track,repeatAssignments:[{workoutKey:workout.key,ordinals:[1]}]};
@@ -295,6 +296,29 @@ for (const width of [1440, 390]) {
         }
         return route.fulfill({ json: preview });
       }
+      if (pathname.includes("/v2/relative-days/")) {
+        assert.equal(visualAuthoring,true);
+        const body=route.request().postDataJSON(), command={cycleKey:"initial-microcycle",days:[
+          {dayIndex:1,kind:"training",protectedRest:false},{dayIndex:2,kind:"rest",protectedRest:true}]};
+        const preview={programId:id,cycleKey:command.cycleKey,durationDays:8,instanceCount:2,command,
+          previewHash:"1".repeat(64),affectedOccurrences:4,changes:command.days.map(d=>({dayIndex:d.dayIndex,before:null,after:d,
+            firstDate:d.dayIndex===1?"2027-01-04":"2027-01-05",lastDate:d.dayIndex===1?"2027-01-12":"2027-01-13"}))};
+        if(pathname.endsWith("/preview"))assert.deepEqual(body,command);
+        else {assert.deepEqual({...body,operationId:undefined},{...command,previewHash:preview.previewHash,operationId:undefined});
+          assert.match(body.operationId,/^relative-days:/);savedDays=command.days;}
+        return route.fulfill({json:preview});
+      }
+      if (pathname.includes("/v2/workouts/")) {
+        assert.equal(visualAuthoring,true);
+        const body=route.request().postDataJSON();
+        assert.equal(body.cycleKey,"initial-microcycle");assert.equal(body.dayIndex,1);
+        assert.equal(body.workouts.length,1);assert.equal(body.workouts[0].title,"Board practice");
+        assert.match(body.workouts[0].key,/^session-/);
+        const command={cycleKey:body.cycleKey,dayIndex:body.dayIndex,workouts:body.workouts};
+        const preview={programId:id,command,previewHash:"2".repeat(64),before:[],after:command.workouts,repeatCount:2,firstDate:"2027-01-04",lastDate:"2027-01-12"};
+        if(pathname.endsWith("/confirm")){assert.equal(body.previewHash,preview.previewHash);assert.match(body.operationId,/^workouts:/);savedWorkouts=command.workouts;}
+        return route.fulfill({json:preview});
+      }
       if (pathname.includes("/v2/tracks/")) {
         const body=route.request().postDataJSON();
         const preview={programId:id,command:trackCommand,previewHash:"d".repeat(64),before:[track],after:[selectedTrack],
@@ -310,8 +334,9 @@ for (const width of [1440, 390]) {
         if (failPlan) return route.fulfill({ status: 404, json: {} });
         return route.fulfill({ json: {
           ...disabled, schemaVersion: 2, kind: "v2_program_revision_state", programId: id,
-          importable: false, revisionCount: grouped ? 2 : 1, receipts: grouped ? [{}] : [], stateHash: (distributed ? "e" : withWorkouts ? "f" : grouped ? "c" : "a").repeat(64),
-          hierarchyEditable: !grouped, relativeDaysEditable: !withWorkouts, tracksEditable:withWorkouts,
+          importable: false, revisionCount: grouped ? 2 : 1, receipts: grouped ? [{}] : [], stateHash: (visualAuthoring?(savedWorkouts.length?"3":savedDays.length?"4":"5"):distributed ? "e" : withWorkouts ? "f" : grouped ? "c" : "a").repeat(64),
+          hierarchyEditable: !grouped, relativeDaysEditable: visualAuthoring?!savedWorkouts.length:!withWorkouts, tracksEditable:visualAuthoring?!!savedWorkouts.length:withWorkouts,
+          workoutsEditable:visualAuthoring&&!!savedDays.length,
           model: { modelVersion: 2, programKey: id,
             cycles: [{ key: "initial-microcycle", kind: "micro", durationDays: 8, position: 1,
               ...(grouped ? { parentKey: "capacity" } : {}) },
@@ -330,7 +355,7 @@ for (const width of [1440, 390]) {
               range:{mode:"inherit"},recurrence:{kind:"each_cycle_instance",dayIndices:[1]},
               prescriptionRules:[{key:workout.key,version:1,when:{dayIndex:1,...(distributed?{ordinals:[1]}:{})},snapshot:{title:workout.title,notes:""}}],
               exceptions:distributed?[{kind:"omit",date:"2027-01-12"}]:[]}]:[],
-            relativeDays:withWorkouts?[{cycleKey:"initial-microcycle",dayIndex:1,kind:"training",
+            relativeDays:visualAuthoring?savedDays.map(d=>({...d,cycleKey:"initial-microcycle",prescriptions:d.dayIndex===1?savedWorkouts:[]})):withWorkouts?[{cycleKey:"initial-microcycle",dayIndex:1,kind:"training",
               prescriptions:[{...workout,binding:{trackKey:track.key,ruleKey:workout.key,...(distributed?{activeOrdinals:[1]}:{})}}]}]:[], contributions: [],
           },
         } });
@@ -347,19 +372,21 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Add mesocycle" }).click();
     await page.getByRole("heading", { name: "Add cycle hierarchy" }).waitFor();
     await matrix.getByRole("button", { name: "Open microcycle 2, 2027-01-12 to 2027-01-19" }).click();
-    await page.getByText("Cycle 2 · 2027-01-12 – 2027-01-19").waitFor();
-    const day = page.locator("#authoring-" + id + "-Microcycle select").first();
-    await day.selectOption("protected_rest");
+    await page.getByRole("heading", {name:"Microcycle 2",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Edit day 1",exact:true}).click();
+    const day = page.getByRole("button",{name:"Protected rest",exact:true});
+    await day.click();
     await views.getByRole("button", { name: "Calendar", exact: true }).click();
     await page.getByText("No dated sessions yet.").waitFor();
     await views.getByRole("button", { name: "Microcycle", exact: true }).click();
-    assert.equal(await day.inputValue(), "protected_rest");
+    assert.equal(await day.getAttribute("aria-pressed"), "true");
     await page.getByRole("button", { name: "Browse programs" }).click();
     await page.getByRole("button", { name: "Drafts", exact: true }).click();
     await page.getByRole("navigation", { name: "Programs", exact: true }).getByText("Eight-day draft").waitFor();
     await page.getByRole("button", { name: "Focus on program" }).click();
-    assert.equal(await day.inputValue(), "protected_rest");
+    assert.equal(await day.getAttribute("aria-pressed"), "true");
     assert.deepEqual(writes, []);
+    await page.getByRole("button",{name:"Discard day changes"}).click();
     // The hierarchy form belongs to the Program tab and uses the same reviewed
     // command as MCP. Confirm only after checking navigation itself wrote nothing.
     await views.getByRole("button", { name: "Program", exact: true }).click();
@@ -377,7 +404,7 @@ for (const width of [1440, 390]) {
     await page.getByText("This training plan is read-only.").waitFor();
     await page.getByRole("group", { name: "Authoring views" }).getByRole("button", { name: "Microcycle", exact: true }).click();
     await page.getByText("No classified days.").waitFor();
-    assert.equal(await page.getByRole("button", { name: "Preview day changes" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Review day changes" }).count(), 0);
     program.status = "draft";
     mismatchDates = true;
     await page.reload();
@@ -388,7 +415,7 @@ for (const width of [1440, 390]) {
     await page.reload();
     await page.getByText("The training plan could not be verified.", { exact: false }).waitFor();
     assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: "Preview day changes" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Review day changes" }).count(), 0);
     // Author a partial repeat assignment through the matrix, not a second transaction.
     failPlan=false;withWorkouts=true;
     await page.reload();
@@ -407,6 +434,26 @@ for (const width of [1440, 390]) {
     await page.getByRole("button",{name:"Edit distribution",exact:true}).waitFor();
     await omitted.waitFor();
     assert.deepEqual(writes.slice(2),[root+"/"+id+"/v2/tracks/preview",root+"/"+id+"/v2/tracks/confirm"]);
+    visualAuthoring=true;withWorkouts=false;distributed=false;
+    await page.reload();
+    await page.getByRole("button",{name:"Build training pattern"}).click();
+    await page.getByRole("button",{name:"Training",exact:true}).click();
+    await page.getByRole("button",{name:"Edit day 2",exact:true}).click();
+    await page.getByRole("button",{name:"Protected rest",exact:true}).click();
+    await page.getByRole("button",{name:"Review day changes"}).click();
+    await page.getByText("4 affected dates across 2 repeats").waitFor();
+    await page.getByRole("button",{name:"Save day pattern"}).click();
+    await page.getByRole("button",{name:"+ Workout",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Edit day 1",exact:true}).click();
+    await page.getByRole("button",{name:"+ Add workout",exact:true}).click();
+    await page.getByLabel("Workout title").fill("Board practice");
+    await page.getByRole("button",{name:"Review workout changes"}).click();
+    await page.getByText("After: Board practice").waitFor();
+    await page.getByRole("button",{name:"Save workouts",exact:true}).click();
+    await views.getByRole("button",{name:"Program",exact:true}).click();
+    await matrix.getByRole("button",{name:"Board practice, day 1, cycle 1, unassigned"}).waitFor();
+    assert.deepEqual(writes.slice(4),["relative-days/preview","relative-days/confirm","workouts/preview","workouts/confirm"].map(path=>root+"/"+id+"/v2/"+path));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
   });
 }
 

@@ -11,9 +11,9 @@ import { matrixAssignments } from "./programMatrixModel";
 import type { buildProgramMatrix, MatrixColumn } from "./programMatrixModel";
 import type { TrackCommand, TrackDraft, TrackPreview, TrackWorkout } from "./trackAuthoringModel";
 
-export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed,matrix,onOpenCycle,tracksOpen=true,onManageTracks}:{
+export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,workoutsEditable,onConfirmed,matrix,onOpenCycle,tracksOpen=true,onManageTracks,onBuildPattern}:{
   programId:string;cycleKey:string;initialTracks:TrackDraft[];workouts:TrackWorkout[];workoutsEditable:boolean;onConfirmed:()=>Promise<unknown>;
-  matrix?:NonNullable<ReturnType<typeof buildProgramMatrix>>;onOpenCycle?:(c:MatrixColumn)=>void;
+  matrix?:NonNullable<ReturnType<typeof buildProgramMatrix>>;onOpenCycle?:(c:MatrixColumn,dayIndex?:number)=>void;onBuildPattern?:()=>void;
   tracksOpen?:boolean;onManageTracks?:()=>void;
 })=>{
   const [tracks,setTracks]=useState(initialTracks);
@@ -56,7 +56,7 @@ export const ProgrammingTrackEditor=({programId,cycleKey,initialTracks,workouts,
   </Stack>):<Text fontSize="sm">No tracks</Text>;
   return <Stack gap="3" minW="0">
     {localMatrix&&onOpenCycle&&<ProgramMatrix matrix={localMatrix} onOpenCycle={onOpenCycle}
-      phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks}
+      phaseOpen={false} tracksOpen={tracksOpen} onManageTracks={onManageTracks} onBuildPattern={onBuildPattern}
       distributionMode={distributionMode} distributionLocked={locked}
       onEditDistribution={localMatrix.columns.length>1&&assignedCount>0?()=>setDistributionMode(v=>!v):undefined}
       onToggleRepeat={(key,ordinal)=>{if(!locked&&repeatCount)setTracks(old=>toggleWorkoutRepeat(old,key,ordinal,repeatCount));}}/>}
