@@ -45,6 +45,9 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
     catch { matrixError = true; }
   }
   const focusedCycle = matrix?.columns.find(c => c.key === selectedCycle) ?? matrix?.columns[0];
+  const focusedIndex=matrix?.columns.findIndex(c=>c.key===focusedCycle?.key)??-1;
+  const priorCycle=matrix&&focusedIndex>0?matrix.columns[focusedIndex-1]:undefined;
+  const nextCycle=matrix&&focusedIndex>=0?matrix.columns[focusedIndex+1]:undefined;
 
   // A program without a V2 draft has no revision-state endpoint to display.
   if (!nativeDraft && plan.isError && plan.error instanceof ClientResponseError &&
@@ -131,6 +134,8 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
               dayEditable={!readOnly&&plan.data.relativeDaysEditable} workoutsEditable={!readOnly&&plan.data.workoutsEditable}
               hierarchyEditable={!readOnly&&plan.data.hierarchyEditable} selectedDay={selectedDay} onSelectDay={setSelectedDay}
               column={focusedCycle} repeatCount={matrix.columns.length} onConfirmed={()=>plan.refetch()}
+              onPreviousCycle={priorCycle?()=>openCycle(priorCycle):undefined}
+              onNextCycle={nextCycle?()=>openCycle(nextCycle):undefined}
               onManageTracks={!readOnly&&plan.data.tracksEditable?()=>{setTracksOpen(true);setView("Program");}:undefined}
               onManagePhase={!readOnly&&plan.data.hierarchyEditable?()=>{setPhaseOpen(true);setView("Program");}:undefined}/>
             :<>
