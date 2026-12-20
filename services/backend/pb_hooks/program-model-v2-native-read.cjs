@@ -55,4 +55,39 @@ const sessions=(selection,programName)=>{
     ...require("./program-model-v2-native-projection.cjs").project(item,selection.completed.get(item.executionId)),
   }));
 };
-module.exports={read,sessions};
+// Ordinary consumers share one all-or-nothing eligibility decision. Never show
+// a subset of an unready publication as a complete executable program.
+const ready=(selection,programName)=>{
+  if(!selection)return null;
+  let projected;
+  try{projected=sessions(selection,programName);}
+  catch(error){
+    if(selection.completed.size)fail();
+    if(error.message!=="Native V2 execution cannot be projected without reconciliation.")throw error;
+    return null;
+  }
+  const {validProjection}=require("./program-model-v2-consumer-contract.cjs");
+  const compatible=projected.every(validProjection)&&selection.plan.items.every((item,index)=>{
+    const members=[...item.members].sort((a,b)=>a.order-b.order);
+    // Existing Android clients inherit the first member's optional status and
+    // cannot submit routine-target timing evidence. Until those contracts
+    // change, refuse incompatible selections rather than mutate old caches.
+    return (typeof Timezone==="undefined"||new Timezone(item.timezone).string()===item.timezone)&&
+      projected[index].prescription.optional===(members[0].prescriptionSnapshot.optional===true)&&
+      members.every(member=>member.prescriptionSnapshot.rest!==true&&member.prescriptionSnapshot.kind!=="rest"&&
+        validProjection({prescription:member.prescriptionSnapshot,completion:null,componentResults:[]})&&
+        member.prescriptionSnapshot.components.every(component=>component.routine==null));
+  });
+  if(!compatible){
+    if(selection.completed.size)fail();
+    return null;
+  }
+  return projected;
+};
+const assertResult=(snapshot,attempt)=>{
+  try{
+    const projected=require("./program-model-v2-native-projection.cjs").project(snapshot,attempt);
+    if(!require("./program-model-v2-consumer-contract.cjs").validProjection(projected))fail();
+  }catch{fail();}
+};
+module.exports={read,sessions,ready,assertResult};
