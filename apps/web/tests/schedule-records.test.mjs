@@ -395,8 +395,18 @@ test("web correction preserves Android timing and strength sets even if a browse
   assert.equal(await dialog.getByText("Existing browser timing draft").count(), 0);
   await dialog.getByLabel("Completion notes").fill("Corrected on web");
   await dialog.getByRole("button", { name: "Save completion details" }).click();
+  // Wait for the read-only result view, rather than the editor or a stale view.
+  await dialog.getByRole("button", { name: "Edit completion details" }).waitFor();
   await dialog.getByText("Corrected on web", { exact: true }).waitFor();
-  await dialog.getByText("Component results (1)", { exact: true }).click();
+  // The native details element can stay expanded across the saved result refresh.
+  // Open it only when closed so this assertion never toggles visible results shut.
+  const componentSummary = dialog.locator("details > summary").filter({
+    hasText: /^Component results \(1\)$/,
+  });
+  await componentSummary.waitFor();
+  if (!(await componentSummary.evaluate((summary) => summary.parentElement.open))) {
+    await componentSummary.click();
+  }
   await dialog.getByText("Set 1 · 70 kg · 5 reps", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
   const [{ pathname, method, body }] = writes;
