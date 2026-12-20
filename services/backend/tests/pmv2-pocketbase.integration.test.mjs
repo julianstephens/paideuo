@@ -2466,11 +2466,25 @@ test(
       assert.equal(otherPreview.structuredContent.status,404);
       const mcpWorkoutPreview=await mcpPreview("workouts","/workouts",workoutInput);
       await mcpConfirm("workouts","/workouts",workoutInput,"workouts:3e455673-1fb0-4bb3-8ab2-d947170feae9",mcpWorkoutPreview.previewHash);
+      const trackInput={cycleKey:"initial-microcycle",tracks:[
+        {key:"track-00000000-0000-4000-8000-000000000001",name:"Climbing",workoutKeys:[workoutInput.workouts[0].key]},
+        {key:"track-00000000-0000-4000-8000-000000000002",name:"Strength",workoutKeys:[workoutInput.workouts[1].key]}]};
+      const trackPreview=await mcpPreview("tracks","/tracks",trackInput);
+      assert.equal(trackPreview.boundWorkouts,2);
+      assert.equal(trackPreview.unboundWorkouts,0);
+      await mcpConfirm("tracks","/tracks",trackInput,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",trackPreview.previewHash);
       const finalMcpState=await author("export_v2_program_revision_state",{programId:native.id},mcpReader);
       const finalRestState=await http("GET",nativeEndpoint+"/interchange/revision-state",undefined,ownerToken);
       assert.equal(finalRestState.status,200,JSON.stringify(finalRestState.data));
       assert.deepEqual(finalMcpState,finalRestState.data);
-      assert.equal(finalMcpState.revisionCount,4);
+      assert.equal(finalMcpState.revisionCount,5);
+      assert.equal(finalMcpState.workoutsEditable,false);
+      assert.equal(finalMcpState.tracksEditable,true);
+      assert.equal(finalMcpState.model.tracks.length,2);
+      assert.deepEqual(finalMcpState.model.contributions,[]);
+      for(const t of finalMcpState.model.tracks)assert.deepEqual(t.recurrence.dayIndices,[2]);
+      const bound=finalMcpState.model.relativeDays.find(d=>d.dayIndex===2).prescriptions;
+      assert.deepEqual(bound.map(w=>w.binding.trackKey),trackInput.tracks.map(t=>t.key));
       assert.equal(finalMcpState.executionEnabled,false);
       assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
 
