@@ -48,13 +48,15 @@ add("get_program_phase_plan","Read the owned draft's ordered mesocycles and deri
   {programId:id},["programId"],true,"program-model-v2-phase-plan.cjs","read");
 add("preview_program_phase_schedule","Review one cycle of the saved phased draft calendar and publication blockers. This does not stage, publish or activate workouts.",
   {programId:id,cycleIndex:{type:"integer",minimum:1,maximum:520}},["programId","cycleIndex"],true,"program-model-v2-phase-plan.cjs","previewSchedule");
+add("confirm_program_phase_publication","Publish the complete saved fixed-day phased draft as immutable workout snapshots; does not activate execution.",
+  {programId:id,expectedPreviewHash:previewHash,operationId:editOperation("phase-publish")},["programId","expectedPreviewHash","operationId"],false,"program-model-v2-phase-publication.cjs","confirm");
 pair("mesocycle","Append an independent named phase after the current draft horizon.",
   {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
     repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",enum:require("./phase-starting-patterns.cjs").startingPatternIds,description:"Length-aware editable day-type preset; empty is always available."}},
   ["name","microcycleDays","repeatCount","startingPattern"],"phase-append","program-model-v2-phase-plan.cjs");
 const phaseDuration={type:"integer",minimum:1,maximum:1440};
 const phaseWorkout={...workout,properties:{...workout.properties,priority:{type:"string",enum:["required","optional"]},
-  durationMinutes:phaseDuration,components:{type:"array",maxItems:24,description:"Ordered draft component intentions; not executable prescriptions.",
+  durationMinutes:phaseDuration,components:{type:"array",maxItems:24,description:"Ordered freeform components; included in fixed-day publication after validation.",
     items:{type:"object",properties:{key:{type:"string",pattern:"^component-"+uuid+"$"},title:{type:"string",minLength:1,maxLength:100},durationMinutes:phaseDuration},
       required:["key","title"],additionalProperties:false}}}};
 const phasePattern={phaseKey:cycleKey,trackOrder:{type:"array",maxItems:24,uniqueItems:true,items:cycleKey,description:"Optional presentation order: every track key exactly once. Omit to retain saved ordering."},days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
@@ -158,5 +160,6 @@ const run=(event,principal,name,args)=>{
     interchange.exportDraft(request):interchange.importDraft(request);
 };
 module.exports={tools,readOnly,names,run};
+
 
 

@@ -2549,6 +2549,35 @@ test(
       assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
       assert.deepEqual((await http("GET",phaseRoot+"/published-executions",undefined,ownerToken)).data.items,[]);
 
+      // Fixed-day phase publication uses the existing immutable stage/reserve/seal authority.
+      const blockedReview=await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader);
+      assert.equal(blockedReview.publicationReady,false);
+      assert.ok(blockedReview.blockers.some(b=>b.code==="missing_components"));
+      const completePattern={...orderedPattern,days:[{...orderedPattern.days[0],workouts:[{...workoutInput.workouts[0],
+        durationMinutes:60,priority:"required",components:[{key:"component-00000000-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15}]}]}]};
+      const compositionPreview=await author("preview_program_phase_pattern",{programId:phasedId,...completePattern},mcpReader);
+      await author("confirm_program_phase_pattern",{programId:phasedId,...completePattern,previewHash:compositionPreview.previewHash,
+        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaeb"});
+      const fullReview=await http("POST",phaseRoot+"/phase-schedule/preview",{cycleIndex:1},ownerToken);
+      assert.equal(fullReview.status,200,JSON.stringify(fullReview.data));
+      assert.equal(fullReview.data.publicationReady,true,JSON.stringify(fullReview.data.blockers));
+      assert.equal(fullReview.data.counts.assignments,4);
+      assert.deepEqual(fullReview.data,await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader));
+      const phasePublish={expectedPreviewHash:fullReview.data.publicationPreviewHash,operationId:"phase-publish:7e455673-1fb0-4bb3-8ab2-d947170feae9"};
+      assert.equal((await http("POST",phaseRoot+"/phase-publication/confirm",phasePublish,otherToken)).status,404);
+      assert.equal((await http("POST",phaseRoot+"/phase-publication/confirm",{...phasePublish,expectedPreviewHash:"0".repeat(64)},ownerToken)).status,409);
+      const publishedPhase=await http("POST",phaseRoot+"/phase-publication/confirm",phasePublish,ownerToken);
+      assert.equal(publishedPhase.status,201,JSON.stringify(publishedPhase.data));
+      assert.equal(publishedPhase.data.publishedCount,4);
+      assert.equal(publishedPhase.data.executionEnabled,false);
+      const replayPhase=await author("confirm_program_phase_publication",{programId:phasedId,...phasePublish});
+      assert.deepEqual(replayPhase,{...publishedPhase.data,replayed:true});
+      const phaseInventory=await http("GET",phaseRoot+"/published-executions",undefined,ownerToken);
+      assert.equal(phaseInventory.status,200,JSON.stringify(phaseInventory.data));
+      assert.equal(phaseInventory.data.items.length,4);
+      assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).status,409);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.

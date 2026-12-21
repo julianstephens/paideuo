@@ -55,19 +55,9 @@ const eligible=(tx,programId,owner)=>{
   }
   return items;
 };
-const reserve=event=>{
-  const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  const input=event.requestInfo().body;
-  if(!input||typeof input!=="object"||Array.isArray(input)||
-    Object.keys(input).some(k=>!["operationId","expectedStagingHash"].includes(k))||
-    typeof input.operationId!=="string"||
-    !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.operationId)||
-    typeof input.expectedStagingHash!=="string"||
-    !/^[0-9a-f]{64}$/.test(input.expectedStagingHash))
-    throw new BadRequestError("Invalid V2 identity reservation request.");
+const reserveInTransaction=(tx,programId,owner,input)=>{
   const requestHash=$security.sha256(serialize(input));
   let result,replayed=false;
-  event.app.runInTransaction(tx=>{
     const programs=find(tx,"paideuo_programs",
       "id = {:programId} && owner = {:owner}",{programId,owner});
     if(!programs.length)throw new NotFoundError("Program not found.");
@@ -81,7 +71,7 @@ const reserve=event=>{
       const after=JSON.parse(replay.getString("after_state")||"null");
       if(!after?.reservationResult)
         throw new ApiError(409,"Reservation receipt is incomplete.");
-      result=after.reservationResult;replayed=true;return;
+      result=after.reservationResult;replayed=true;return {result,replayed};
     }
     const items=eligible(tx,programId,owner);
     const authoritativeHash=snapshotHash(items);
@@ -120,7 +110,21 @@ const reserve=event=>{
       after_state:{reservationResult:result},
       affected_ids:reserved.map(r=>r.executionId),
     }));
-  });
+  return {result,replayed};
+};
+const reserve=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  const input=event.requestInfo().body;
+  if(!input||typeof input!=="object"||Array.isArray(input)||
+    Object.keys(input).some(k=>!["operationId","expectedStagingHash"].includes(k))||
+    typeof input.operationId!=="string"||
+    !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.operationId)||
+    typeof input.expectedStagingHash!=="string"||
+    !/^[0-9a-f]{64}$/.test(input.expectedStagingHash))
+    throw new BadRequestError("Invalid V2 identity reservation request.");
+  let outcome;
+  event.app.runInTransaction(tx=>{outcome=reserveInTransaction(tx,programId,owner,input);});
+  const {result,replayed}=outcome;
   return event.json(replayed?200:201,{...result,replayed});
 };
 const preview=event=>{
@@ -134,4 +138,5 @@ const preview=event=>{
     stagingHash:snapshotHash(items),stagingCount:items.length,
     conflicts:reservations.length?[{code:"identities_already_reserved"}]:[]});
 };
-module.exports={reserve,preview,stagingState};
+module.exports={reserve,preview,stagingState,reserveInTransaction,eligible,snapshotHash};
+

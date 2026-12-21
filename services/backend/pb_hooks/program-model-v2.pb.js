@@ -424,3 +424,7 @@ routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-pattern/confirm",
 
 routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-schedule/preview",
   event=>require(__hooks+"/program-model-v2-phase-plan.cjs").previewSchedule(event),$apis.requireAuth("paideuo_users"));
+
+
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-publication/confirm",
+  event=>require(__hooks+"/program-model-v2-phase-publication.cjs").confirm(event),$apis.requireAuth("paideuo_users"));

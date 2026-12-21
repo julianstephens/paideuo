@@ -306,6 +306,7 @@ test("details-first workspace appends independent phases and authors a session i
   const id="phase-draft",root="/api/paideuo/programs",program={id,name:"Climbing Performance",description:"",objective:"",status:"draft",weekCount:0,blockCount:0,scheduled:false};
   const plan={programId:id,startLocalDate:"2027-01-04",endLocalDate:null,timezone:"UTC",phases:[],patterns:{},revision:1,stateHash:"a".repeat(64)};
   const commands=[];
+  let publishReady=false,publicationRequest=null,publicationCount=0;
   await page.route(url=>url.pathname.startsWith("/api/"),async route=>{
     const {pathname}=new URL(route.request().url());
     if(pathname.endsWith("/auth-refresh")) return route.fulfill({json:auth});
@@ -314,6 +315,10 @@ test("details-first workspace appends independent phases and authors a session i
     if(pathname.endsWith("/v2/runtime"))return route.fulfill({json:{programId:id,enabled:false,completedExecutionIds:[]}});
     if(pathname.endsWith("/v2/published-executions"))return route.fulfill({json:{executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",schemaVersion:2,kind:"v2_published_execution_collection",programId:id,items:[],seals:[]}});
     if(pathname.endsWith("/v2/phase-plan"))return route.fulfill({json:plan});
+    if(pathname.endsWith("/v2/phase-publication/confirm")){
+      publicationRequest=route.request().postDataJSON();
+      return route.fulfill({json:{kind:"v2_publication",status:"published",programId:id,publishedCount:publicationCount,executionEnabled:false,completionEnabled:false}});
+    }
     if(pathname.endsWith("/v2/phase-schedule/preview")){
       const {cycleIndex}=route.request().postDataJSON();
       const cycles=plan.phases.flatMap(p=>Array.from({length:p.repeatCount},(_,i)=>({p,ordinal:i+1})));
@@ -333,9 +338,10 @@ test("details-first workspace appends independent phases and authors a session i
         });
         return {index:i+1,phaseKey:p.key,phaseName:p.name,ordinal,days,startLocalDate:days[0].date,endLocalDate:days.at(-1).date};
       });
+      publicationCount=assignments;
       return route.fulfill({json:{kind:"phase_schedule_review",programId:id,stateHash:plan.stateHash,revision:plan.revision,previewHash:"d".repeat(64),
         timezone:plan.timezone,startLocalDate:plan.startLocalDate,endLocalDate:plan.endLocalDate,counts:{microcycles:cycles.length,assignments,days:plan.phases.reduce((n,p)=>n+p.durationDays,0),unassigned,protectedRestDays},
-        cycle:projected[cycleIndex-1]??null,draftSaved:true,published:false,publicationReady:false,blockers:[{code:"executable_composition_required",message:"Draft session components must be bound to executable prescriptions and validated by the scheduler."}]}});
+        cycle:projected[cycleIndex-1]??null,draftSaved:true,published:false,publicationReady:publishReady,publicationPreviewHash:"e".repeat(64),placementPolicy:"fixed_day_independent_v1",blockers:publishReady?[]:[{code:"missing_components",message:"Session needs at least one component before publication."}]}});
     }
     if(pathname.includes("/v2/mesocycles/")){
       const body=route.request().postDataJSON(),index=plan.phases.length+1,elapsed=plan.phases.reduce((n,p)=>n+p.durationDays,0);
@@ -547,6 +553,17 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(await noOverflow(),true);
   await page.waitForFunction(()=>document.querySelector('[data-program-timeline] th')?.getBoundingClientRect().width>150);
   assert.ok((await matrix.getByRole("columnheader",{name:"Training sessions",exact:true}).boundingBox()).width<desktopWidth*0.35);
+  publishReady=true;
+  await page.getByRole("button",{name:"Preview schedule",exact:true}).click();
+  await page.getByText("Preview ready",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Publish program",exact:true}).click();
+  await page.getByRole("dialog",{name:"Publish program?"}).waitFor();
+  assert.equal(publicationRequest,null);
+  await page.getByRole("button",{name:"Confirm publication",exact:true}).click();
+  await page.getByText("Published · Activation is separate",{exact:true}).waitFor();
+  assert.equal(publicationRequest.expectedPreviewHash,"e".repeat(64));
+  assert.match(publicationRequest.operationId,/^phase-publish:/);
+
 
 
 });
@@ -934,6 +951,7 @@ test("a planned legacy link can recover an open browser timing draft and save it
     null,
   );
 });
+
 
 
 

@@ -348,22 +348,19 @@ const scheduleReview=(state,cycleIndex)=>{
     }
   }
   if(cycleIndex>Math.max(1,count))bad("Select a cycle within the saved program.");
-  const blockers=[
-    ...(!count?[{code:"no_phases",message:"Add a training phase before publication."}]:[]),
-    ...(!assignments?[{code:"no_assignments",message:"Assign at least one session to a training track."}]:[]),
-    ...(unassigned?[{code:"unassigned_sessions",message:"Assign all planned sessions to training tracks."}]:[]),
-    {code:"authoritative_anchor_required",message:"The phased draft does not yet have an authoritative publication anchor."},
-    {code:"executable_composition_required",message:"Draft session components must be bound to executable prescriptions and validated by the scheduler."},
-  ];
   return {kind:"phase_schedule_review",programId:state.programId,stateHash:state.stateHash,revision:state.revision,
     timezone:state.timezone,startLocalDate:state.startLocalDate,endLocalDate:state.endLocalDate,
     counts:{microcycles:count,assignments,days,unassigned,protectedRestDays},cycle:selected,
-    draftSaved:true,published:false,publicationReady:false,blockers,previewHash:hash({stateHash:state.stateHash,kind:"phase_schedule_review",cycleIndex})};
+    draftSaved:true,published:false,previewHash:hash({stateHash:state.stateHash,kind:"phase_schedule_review",cycleIndex})};
 };
 const previewSchedule=event=>{
   const raw=event.requestInfo().body;
   if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).join(",")!=="cycleIndex")bad("Select a cycle.");
-  let review;event.app.runInTransaction(db=>{review=scheduleReview(owned(db,event.request.pathValue("programId"),event.auth.id).state,raw.cycleIndex);});
+  let review;event.app.runInTransaction(db=>{const programId=event.request.pathValue("programId"),owner=event.auth.id;
+    const draft=owned(db,programId,owner),publication=require("./program-model-v2-phase-publication.cjs");
+    publication.checkFresh(db,programId,owner);
+    const evaluated=publication.evaluate(draft);
+    review={...scheduleReview(draft.state,raw.cycleIndex),publicationReady:evaluated.publicationReady,blockers:evaluated.blockers,publicationPreviewHash:evaluated.publicationPreviewHash,placementPolicy:evaluated.policy};});
   return event.json(200,review);
 };
 const previewPattern=event=>{
@@ -404,5 +401,6 @@ const confirmPattern=event=>{
   });
   return event.json(200,{...result,replayed});
 };
-module.exports={create,read,preview,confirm,hasDetails,audit,previewPattern,confirmPattern,previewSchedule};
+module.exports={create,read,preview,confirm,hasDetails,audit,owned,previewPattern,confirmPattern,previewSchedule};
+
 

@@ -750,7 +750,7 @@ test("calendar review expands saved independent phase patterns, respects repeat 
   assert.equal(three.cycle.startLocalDate,three.cycle.days[0].date);
   assert.equal(two.publicationReady,false);
   assert.equal(two.published,false);
-  assert.ok(two.blockers.some(b=>b.code==="executable_composition_required"));
+  assert.ok(two.blockers.some(b=>b.code==="missing_components"));
   assert.ok(two.blockers.some(b=>b.code==="unassigned_sessions"));
   assert.throws(()=>review(4),{status:400});
   const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
@@ -765,4 +765,46 @@ test("calendar review expands saved independent phase patterns, respects repeat 
   assert.equal(review(2).cycle.days[0].sessions[0].durationMinutes,90);
   f.table("paideuo_v2_relative_days")[0].set("prescriptions",[]);
   assert.throws(()=>review(1),{status:409});
+});
+
+
+test("phase publication atomically seals authored fixed-day workouts, supports MCP replay and preserves authority boundaries",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,{...phaseCommand,microcycleDays:3,repeatCount:2},1);
+  const track="track-12345678-0000-4000-8000-000000000001",key="session-12345678-0000-4000-8000-000000000001";
+  const other="session-12345678-0000-4000-8000-000000000002";
+  const component={key:"component-12345678-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15};
+  const cmd={phaseKey:"phase-1",days:[
+    {dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Technique",notes:"Practice",durationMinutes:60,priority:"optional",components:[component]},{key:other,type:"workout",title:"Strength",notes:"",priority:"required",components:[{...component,key:"component-12345678-0000-4000-8000-000000000002"}]}]},
+    {dayIndex:2,kind:"rest",protectedRest:true,workouts:[]}],
+    tracks:[{key:track,name:"Climbing",workoutKeys:[key,other],repeatAssignments:[{workoutKey:key,ordinals:[2]}]}]};
+  const p=phased.previewPattern(hierarchyEvent(f,id,cmd)).data;
+  phased.confirmPattern(hierarchyEvent(f,id,{...cmd,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"}));
+  const review=phased.previewSchedule(hierarchyEvent(f,id,{cycleIndex:2})).data;
+  assert.deepEqual(review.blockers,[]);
+  assert.equal(review.publicationReady,true);
+  assert.equal(review.counts.assignments,3);
+  const pub=require("./program-model-v2-phase-publication.cjs");
+  const req={expectedPreviewHash:review.publicationPreviewHash,operationId:"phase-publish:12345678-0000-4000-8000-000000000001"};
+  const tables=["schedule_anchors","execution_staging","execution_reservations","published_executions","native_authority","execution_results"];
+  for(const table of tables)assert.equal(f.table("paideuo_v2_"+table).length,0);
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,{...req,expectedPreviewHash:"0".repeat(64)})),{status:409});
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,req,"owner2")),NotFoundError);
+  f.app.failTable="paideuo_v2_published_executions";
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,req)),/injected save failure/);
+  for(const table of tables)assert.equal(f.table("paideuo_v2_"+table).length,0,table);
+  f.app.failTable="";
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const result=mcp.run({app:f.app},principal,"confirm_program_phase_publication",{programId:id,...req}).value;
+  assert.equal(result.publishedCount,3);
+  assert.equal(result.executionEnabled,false);
+  assert.equal(result.replayed,false);
+  const ids=f.table("paideuo_v2_published_executions").map(r=>r.id);
+  assert.equal(ids.length,3);
+  assert.equal(pub.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.deepEqual(f.table("paideuo_v2_published_executions").map(r=>r.id),ids);
+  assert.equal(f.table("paideuo_v2_native_authority").length,0);
+  assert.equal(f.table("paideuo_v2_execution_results").length,0);
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,{...req,operationId:"phase-publish:12345678-0000-4000-8000-000000000002"})),{status:409});
+  assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,cmd)),{status:409});
 });
