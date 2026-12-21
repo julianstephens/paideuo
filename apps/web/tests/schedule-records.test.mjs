@@ -743,7 +743,10 @@ test("details-first workspace appends independent phases and authors a session i
   await page.getByRole("button", { name: "Program settings" }).click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("button", { name: "Delete program", exact: true }).click();
-  await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+  await settings.getByRole("heading", { name: "Delete program?", exact: true }).waitFor();
+  await settings.getByRole("button", { name: "Back", exact: true }).click();
+  await settings.getByRole("heading", { name: "Program settings", exact: true }).waitFor();
+  assert.equal(deleted, false);
   await settings.getByLabel("Name", { exact: true }).fill("Climbing Performance Renamed");
   await settings.getByRole("button", { name: "Save changes" }).click();
   await settings.waitFor({ state: "hidden" });
@@ -1509,6 +1512,11 @@ for (const width of [1440, 390]) {
     assert.equal(await day.getAttribute("aria-pressed"), "true");
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Browse programs" }).click();
+    assert.equal(new URL(page.url()).pathname, "/programs/" + id);
+    assert.equal(
+      await page.getByRole("button", { name: "Focus on program" }).getAttribute("aria-expanded"),
+      "true",
+    );
     await page.getByRole("button", { name: "Drafts", exact: true }).click();
     await page
       .getByRole("navigation", { name: "Programs", exact: true })
