@@ -6,7 +6,7 @@ import { Notice } from "../../components/ui";
 import { calendarKey } from "../calendar/scheduling";
 import { metricsKey } from "../compliance/metrics";
 import { ProgramForm } from "./ProgramForm";
-import { errorMessage, programKeys, programsApi, type Program, type ProgramFields } from "./programs";
+import { errorMessage, programKeys, programsApi, type Program, type ProgramFields, type ProgramSummary } from "./programs";
 
 export const ProgramWorkspaceSettings = ({ program, ownerId, canDelete }: {
   program: Program; ownerId: string; canDelete: boolean;
@@ -21,7 +21,7 @@ export const ProgramWorkspaceSettings = ({ program, ownerId, canDelete }: {
   const edit=useMutation({mutationFn:(fields:ProgramFields)=>programsApi.update(program.id,fields),
     onSuccess:async()=>{await refresh();setOpen(false);}});
   const remove=useMutation({mutationFn:()=>programsApi.remove(program.id),onSuccess:async()=>{
-    client.setQueryData<Program[]>(programKeys.list(ownerId),old=>old?.filter(p=>p.id!==program.id));
+    client.setQueryData<ProgramSummary[]>(programKeys.list(ownerId),old=>old?.filter(p=>p.id!==program.id));
     setOpen(false);void navigate("/programs",{replace:true});await refresh();
   }});
   const pending=edit.isPending||remove.isPending;

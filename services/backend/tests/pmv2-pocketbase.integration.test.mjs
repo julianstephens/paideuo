@@ -3173,6 +3173,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.ok(before.length&&oldFences.length);
         copyFileSync(join(migrations,"1760000075_v2_native_authority.js"),join(cutoverServeMigrations,"1760000075_v2_native_authority.js"));
         copyFileSync(join(migrations,"1760000076_v2_publication_selection_ledger.js"),join(cutoverServeMigrations,"1760000076_v2_publication_selection_ledger.js"));
+        copyFileSync(join(migrations,"1760000099_program_display_metadata.js"),join(cutoverServeMigrations,"1760000099_program_display_metadata.js"));
         const upgraded=spawnSync("pocketbase",["migrate","up","--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+emptyHooks],
           {cwd:root,encoding:"utf8",timeout:30000});
         assert.equal(upgraded.status,0,upgraded.stdout+upgraded.stderr);
@@ -3216,6 +3217,18 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         assert.equal(published.status,200);
         assert.equal(published.data.items[0].executionId,id(12));
         assert.equal(published.data.executionEnabled,false);
+        const workspace=await http("GET",v2+"/published-workspace",undefined,token);
+        assert.equal(workspace.status,200,JSON.stringify(workspace.data));
+        assert.equal(workspace.data.programId,id(2));
+        const assignments=workspace.data.cycles.flatMap(c=>c.assignments);
+        assert.deepEqual(assignments.map(a=>a.contributionIdentity).sort(),
+          published.data.items.flatMap(item=>item.members.map(m=>m.contributionIdentity)).sort());
+        assert.ok(workspace.data.cycles.some(c=>c.days.some(d=>d.date==="2026-12-01")));
+        const renamed=await http("PATCH","/api/paideuo/programs/"+id(2),{name:"Renamed migrated program"},token);
+        assert.equal(renamed.status,200,JSON.stringify(renamed.data));
+        assert.equal((await http("GET","/api/paideuo/programs/"+id(2),undefined,token)).data.name,"Renamed migrated program");
+        assert.equal((await http("POST","/api/paideuo/programs/"+id(2)+"/delete",undefined,token)).status,409);
+        assert.deepEqual((await http("GET",v2+"/published-executions",undefined,token)).data,published.data);
         const day="/api/paideuo/calendar?start=2026-12-01&end=2026-12-01";
         const beforeCalendar=await http("GET",day,undefined,token);
         assert.equal(beforeCalendar.status,200,JSON.stringify(beforeCalendar.data));
