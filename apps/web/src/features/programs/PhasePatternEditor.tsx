@@ -35,13 +35,18 @@ import { PhaseComponentFields } from "./PhaseComponentFields";
 import { errorMessage } from "./programs";
 import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
 
-export type PhaseComponentTargets = {
+import type { ComponentTargets } from "../prescriptions/components";
+import type { SamplingProtocol } from "../prescriptions/samplingProtocols";
+
+export type PhaseComponentTargets = Pick<
+  ComponentTargets,
+  "repetitions" | "segments" | "intensity" | "grade" | "angle_degrees" | "requiredMeasurements"
+> & {
   sets?: number;
   reps?: string;
   load?: { value: number; unit: "kg" | "lb" };
   work_seconds?: number;
   rest_seconds?: number;
-  requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe")[];
 };
 export type PhaseComponent = {
   key: string;
@@ -52,6 +57,7 @@ export type PhaseComponent = {
   instructions?: string;
   optional?: boolean;
   targets?: PhaseComponentTargets;
+  samplingProtocol?: SamplingProtocol;
 };
 export type PhaseWorkout = {
   key: string;

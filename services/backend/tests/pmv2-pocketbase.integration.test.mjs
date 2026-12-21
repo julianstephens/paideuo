@@ -3788,6 +3788,13 @@ test(
         rest_seconds: 60,
         requiredMeasurements: ["sets", "reps", "load"],
       };
+      const aerobicTargets = {
+        repetitions: 4,
+        work_seconds: 240,
+        rest_seconds: 180,
+        requiredMeasurements: ["aerobicWatts"],
+      };
+      const aerobicProtocol = { kind: "cycling_4x4", requiredCueMeasurements: ["watts"] };
       const completePattern = {
         ...orderedPattern,
         days: [
@@ -3808,6 +3815,14 @@ test(
                     exerciseId: exerciseCreated.data.id,
                     instructions: "Controlled movement",
                     targets: authoredTargets,
+                  },
+                  {
+                    key: "component-00000000-0000-4000-8000-000000000002",
+                    title: "Bike intervals",
+                    durationMinutes: 30,
+                    classification: "aerobic",
+                    targets: aerobicTargets,
+                    samplingProtocol: aerobicProtocol,
                   },
                 ],
               },
@@ -3894,6 +3909,8 @@ test(
         assert.equal(prescription.sessionType, "strength");
         assert.equal(prescription.components[0].exerciseId, exerciseCreated.data.id);
         assert.deepEqual(prescription.components[0].targets, authoredTargets);
+        assert.deepEqual(prescription.components[1].targets, aerobicTargets);
+        assert.deepEqual(prescription.components[1].samplingProtocol, aerobicProtocol);
       }
       assert.equal(
         (await http("GET", phaseRoot + "/runtime", undefined, ownerToken)).data.enabled,

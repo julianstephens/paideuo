@@ -1830,3 +1830,116 @@ test("library-backed phase components validate ownership and loaded status, surv
   );
   assert.deepEqual(matrix.read(hierarchyEvent(f, id, {})).data, workspace);
 });
+
+test("complete climbing and aerobic phase prescriptions survive reviewed MCP authoring and sealed publication", () => {
+  const f = setup(),
+    id = phaseCreate(f).data.id;
+  append(f, id, { ...phaseCommand, microcycleDays: 3, repeatCount: 2 }, 1);
+  const climbing = {
+    key: "component-12345678-0000-4000-8000-000000000011",
+    title: "Board practice",
+    classification: "movement",
+    targets: {
+      grade: { min: "V5", max: "V7" },
+      angle_degrees: 45,
+      intensity: { scale: "RPE", min: 7, max: 9 },
+    },
+  };
+  const aerobic = {
+    key: "component-12345678-0000-4000-8000-000000000012",
+    title: "Bike intervals",
+    classification: "aerobic",
+    samplingProtocol: { kind: "cycling_4x4", requiredCueMeasurements: ["watts"] },
+    targets: {
+      segments: [
+        { type: "warmup", duration_seconds: 300 },
+        { type: "work", duration_seconds: 240 },
+        { type: "recovery", duration_seconds: 180 },
+      ],
+      requiredMeasurements: ["aerobicWatts"],
+    },
+  };
+  const key = "session-12345678-0000-4000-8000-000000000011";
+  const command = (c = aerobic) => ({
+    phaseKey: "phase-1",
+    days: [
+      {
+        dayIndex: 1,
+        kind: "training",
+        protectedRest: false,
+        workouts: [
+          { key, type: "workout", title: "Mixed training", notes: "", components: [climbing, c] },
+        ],
+      },
+    ],
+    tracks: [
+      { key: "track-12345678-0000-4000-8000-000000000011", name: "Training", workoutKeys: [key] },
+    ],
+  });
+  for (const bad of [
+    { ...aerobic, classification: "strength" },
+    { ...aerobic, samplingProtocol: { kind: "cycling_4x4", requiredCueMeasurements: ["talk"] } },
+    { ...aerobic, samplingProtocol: { kind: "walking", intervalMinutes: 7 } },
+    { ...aerobic, targets: { segments: [{ type: "work", duration_seconds: 0 }] } },
+    { ...aerobic, targets: { repetitions: 0 } },
+    { ...aerobic, targets: { repetitions: 5, work_seconds: 240 } },
+    { ...aerobic, targets: { ...aerobic.targets, repetitions: 4 } },
+    { ...aerobic, targets: { intensity: { scale: "RPE", min: 9, max: 7 } } },
+    { ...aerobic, targets: { intensity: { scale: "RPE", max: 7 } } },
+    { ...aerobic, targets: { intensity: { scale: "RPE", value: 5, max: 8 } } },
+    { ...aerobic, targets: { angle_degrees: -1 } },
+    { ...aerobic, targets: { grade: { min: "" } } },
+  ])
+    assert.throws(() => phased.previewPattern(hierarchyEvent(f, id, command(bad))), {
+      status: 400,
+    });
+  assert.doesNotThrow(() =>
+    phased.previewPattern(
+      hierarchyEvent(
+        f,
+        id,
+        command({
+          ...aerobic,
+          targets: { repetitions: 4, work_seconds: 240, rest_seconds: 180 },
+        }),
+      ),
+    ),
+  );
+  const cmd = command(),
+    mcp = require("./mcp-v2-program.cjs"),
+    principal = { ownerId: "owner1" };
+  const preview = mcp.run({ app: f.app }, principal, "preview_program_phase_pattern", {
+    programId: id,
+    ...cmd,
+  }).value;
+  const body = {
+    ...cmd,
+    previewHash: preview.previewHash,
+    operationId: "phase-pattern:12345678-0000-4000-8000-000000000011",
+  };
+  const saved = mcp.run({ app: f.app }, principal, "confirm_program_phase_pattern", {
+    programId: id,
+    ...body,
+  }).value;
+  assert.deepEqual(saved.patterns["phase-1"].days, cmd.days);
+  const review = phased.previewSchedule(hierarchyEvent(f, id, { cycleIndex: 1 })).data;
+  assert.equal(review.publicationReady, true);
+  const published = require("./program-model-v2-phase-publication.cjs").confirm(
+    hierarchyEvent(f, id, {
+      expectedPreviewHash: review.publicationPreviewHash,
+      operationId: "phase-publish:12345678-0000-4000-8000-000000000011",
+    }),
+  ).data;
+  assert.equal(published.publishedCount, 2);
+  const inventory = require("./program-model-v2-published-consumer.cjs").inventory(
+    f.app,
+    id,
+    "owner1",
+  );
+  for (const item of inventory.items) {
+    const components = item.members[0].prescriptionSnapshot.components;
+    assert.deepEqual(components[0].targets, climbing.targets);
+    assert.deepEqual(components[1].targets, aerobic.targets);
+    assert.deepEqual(components[1].samplingProtocol, aerobic.samplingProtocol);
+  }
+});

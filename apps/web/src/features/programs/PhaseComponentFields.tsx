@@ -2,10 +2,20 @@ import { Box, Flex, Input, NativeSelect, Stack, Text, Textarea } from "@chakra-u
 import { useQuery } from "@tanstack/react-query";
 import { FormField } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
+import { PhaseAdvancedTargets } from "./PhaseAdvancedTargets";
+import { SamplingProtocolFields } from "../prescriptions/SamplingProtocolFields";
 import type { PhaseComponent, PhaseComponentTargets } from "./PhasePatternEditor";
 
 type Exercise = { id: string; name: string; isLoaded: boolean; instructions: string };
-const measurements = ["duration", "sets", "reps", "load", "rpe"] as const;
+const measurements = [
+  "duration",
+  "sets",
+  "reps",
+  "load",
+  "rpe",
+  "aerobicWatts",
+  "aerobicTalk",
+] as const;
 const numberValue = (value: string) => (value === "" ? undefined : Number(value));
 export const PhaseComponentFields = ({
   component: c,
@@ -201,6 +211,22 @@ export const PhaseComponentFields = ({
           {input("rest_seconds", "Rest (sec)", 0, 86400)}
         </Box>
       </Flex>
+      <PhaseAdvancedTargets component={c} locked={locked} patchTargets={patchTargets} />
+      {(c.classification === "aerobic" || c.samplingProtocol) && (
+        <Stack gap="2">
+          <SamplingProtocolFields
+            value={c.samplingProtocol}
+            disabled={locked}
+            authorRequirements
+            change={(protocol) => onChange({ samplingProtocol: protocol ?? undefined })}
+          />
+          {c.classification !== "aerobic" && c.samplingProtocol && (
+            <Text role="alert" fontSize="xs" color="fg.error">
+              Choose aerobic classification or remove the sampling protocol.
+            </Text>
+          )}
+        </Stack>
+      )}
       <Stack gap="1">
         <Text fontSize="sm" fontWeight="medium">
           Required measurements
@@ -208,6 +234,12 @@ export const PhaseComponentFields = ({
         <Flex gap="3" wrap="wrap">
           {measurements
             .filter((m) => m !== "load" || !unloaded || t.requiredMeasurements?.includes("load"))
+            .filter(
+              (m) =>
+                !["aerobicWatts", "aerobicTalk"].includes(m) ||
+                c.classification === "aerobic" ||
+                t.requiredMeasurements?.includes(m),
+            )
             .map((m) => (
               <label key={m}>
                 <input
@@ -223,7 +255,13 @@ export const PhaseComponentFields = ({
                   }
                 />{" "}
                 <Text as="span" fontSize="sm">
-                  {m === "rpe" ? "RPE" : m}
+                  {m === "rpe"
+                    ? "RPE"
+                    : m === "aerobicWatts"
+                      ? "Cycling power"
+                      : m === "aerobicTalk"
+                        ? "Talk test"
+                        : m}
                 </Text>
               </label>
             ))}

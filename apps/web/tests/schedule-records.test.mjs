@@ -806,6 +806,24 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Load", { exact: true }).fill("20");
   await dialog.getByLabel("Rest (sec)", { exact: true }).fill("60");
   await dialog.getByLabel("Component duration (min)").fill("15");
+  await dialog.getByLabel("RPE target / minimum", { exact: true }).fill("7");
+  await dialog.getByLabel("RPE maximum", { exact: true }).fill("9");
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Board practice");
+  await dialog.getByLabel("Component type").selectOption("movement");
+  await dialog.getByLabel("Minimum grade").fill("V5");
+  await dialog.getByLabel("Maximum grade").fill("V7");
+  await dialog.getByLabel("Wall angle (degrees)").fill("45");
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Bike intervals");
+  await dialog.getByLabel("Component type").selectOption("aerobic");
+  await dialog.getByLabel("Aerobic sampling protocol").selectOption("cycling_4x4");
+  await dialog.getByLabel("Require power at each applicable reached cue").check();
+  await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
+  await dialog.getByLabel("Segment duration (sec)").fill("240");
+  await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
+  await dialog.getByLabel("Segment type", { exact: true }).last().selectOption("recovery");
+  await dialog.getByLabel("Segment duration (sec)").last().fill("180");
   await dialog.getByRole("button", { name: "Save session", exact: true }).click();
   await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
   const cell = (day) => page.getByRole("gridcell", { name: "Climbing · Day " + day, exact: true });
@@ -885,6 +903,24 @@ test("details-first workspace appends independent phases and authors a session i
         w.components[0].targets.rest_seconds === 60,
     ),
   );
+  for (const workout of pasted) {
+    assert.deepEqual(workout.components[0].targets.intensity, { scale: "RPE", min: 7, max: 9 });
+    assert.deepEqual(workout.components[1].targets, {
+      grade: { min: "V5", max: "V7" },
+      angle_degrees: 45,
+    });
+    assert.deepEqual(workout.components[2].samplingProtocol, {
+      kind: "cycling_4x4",
+      requiredCueMeasurements: ["watts"],
+    });
+    assert.deepEqual(workout.components[2].targets, {
+      segments: [
+        { type: "work", duration_seconds: 240 },
+        { type: "recovery", duration_seconds: 180 },
+      ],
+    });
+  }
+  assert.equal(new Set(pasted.flatMap((w) => w.components.map((c) => c.key))).size, 9);
   // Single session, empty and protected rest tiles have the same footprint.
   const sessionTile = cell(1).locator('[data-matrix-tile="session"]');
   const emptyTile = cell(5).locator('[data-matrix-tile="empty"]');

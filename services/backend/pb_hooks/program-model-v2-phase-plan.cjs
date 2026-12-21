@@ -197,6 +197,7 @@ const normalizePhaseWorkouts = (list) => {
               "instructions",
               "optional",
               "targets",
+              "samplingProtocol",
             ].includes(k),
         ) ||
         typeof c.key !== "string" ||
