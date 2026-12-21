@@ -1099,7 +1099,9 @@ export const PhasePatternEditor = ({
               data-session-drawer
               data-editor-view={componentDraft ? "component" : "session"}
               w={{ base: "100%", md: "440px" }}
-              maxW="100vw"
+              minW="0"
+              maxW="100%"
+              boxSizing="border-box"
               m="0"
               bg="authoring.panel"
               color="authoring.text"

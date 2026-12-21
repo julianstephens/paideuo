@@ -801,9 +801,31 @@ test("details-first workspace appends independent phases and authors a session i
     "dark authoring drawer uses the Figma panel color",
   );
   await page.setViewportSize({ width: 390, height: 844 });
+  // Resizing an open drawer changes its responsive styles while the entrance
+  // animation may still be settling. Wait for the final geometry, not a frame
+  // captured immediately after the resize. Keep coverage for both edges.
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector("[data-session-drawer]");
+    if (!drawer || window.innerWidth !== 390) return false;
+    const rect = drawer.getBoundingClientRect();
+    return rect.width >= 370 && rect.width <= 391 && rect.left >= -1 && rect.right <= 391;
+  });
   const mobileDrawerBounds = await sessionDrawer.boundingBox();
-  assert.ok(mobileDrawerBounds && mobileDrawerBounds.width <= 390 && mobileDrawerBounds.x >= 0);
+  assert.ok(
+    mobileDrawerBounds &&
+      mobileDrawerBounds.width >= 370 &&
+      mobileDrawerBounds.width <= 391 &&
+      mobileDrawerBounds.x >= -1 &&
+      mobileDrawerBounds.x + mobileDrawerBounds.width <= 391,
+    "390px drawer must fill the available viewport without horizontal overflow",
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector("[data-session-drawer]");
+    if (!drawer || window.innerWidth !== 1440) return false;
+    const rect = drawer.getBoundingClientRect();
+    return Math.abs(rect.width - 440) <= 1 && rect.right >= 1420 && rect.right <= 1441;
+  });
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
   await dialog.getByText("Session settings", { exact: true }).click();
