@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { PhasePatternEditor } from "./PhasePatternEditor";
+import type { MatrixClipboard } from "./phaseMatrixClipboard";
 import type { PhasePattern } from "./PhasePatternEditor";
 import { startingPatterns, type StartingPatternId } from "./phaseStartingPatterns";
 import { errorMessage } from "./programs";
@@ -38,6 +39,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const [pending,setPending]=useState<(Command&{previewHash:string;operationId:string})>();
   const [uncertain,setUncertain]=useState(false);
   const [offset,setOffset]=useState(0);
+  const [clipboard,setClipboard]=useState<MatrixClipboard>();
   const [selected,setSelected]=useState<{key:string;ordinal:number}>();
   const base="/api/paideuo/programs/"+encodeURIComponent(plan.programId)+"/v2/mesocycles";
   const start=plan.endLocalDate?addDays(plan.endLocalDate,1):plan.startLocalDate;
@@ -82,15 +84,15 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
     return pattern?.days.flatMap(d=>d.workouts.filter(w=>assigned.includes(w.key)))??[];};
   const titles=(group:string)=>[...new Set(plan.phases.flatMap(p=>sessions(p,group).map(w=>w.title)))];
   const totals=(p:Phase,ordinal:number)=>groups.reduce((n,g)=>n+sessions(p,g,ordinal).length,0);
-  return <Stack gap="5" minW="0">
-    <Stack gap="1"><Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{name}</Heading><Badge colorPalette="teal">Draft</Badge></Flex>
+  return <Stack gap="4" minW="0">
+    <Stack gap="1"><Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="xl" lineHeight="short">{name}</Heading><Badge colorPalette="teal">Draft</Badge></Flex>
       {objective&&<Text color="fg.muted">{objective}</Text>}
       <Text color="fg.muted" fontSize="sm">{plan.startLocalDate}{plan.endLocalDate?" – "+plan.endLocalDate:" · End date not set"} · {plan.timezone}</Text></Stack>
     <Flex gap="2" borderBottomWidth="1px" pb="2">
-      <Button variant={!selected?"subtle":"ghost"} onClick={()=>setSelected(undefined)}>Program</Button>
-      <Button variant={selected?"subtle":"ghost"} disabled={!plan.phases.length} onClick={()=>setSelected({key:plan.phases[0].key,ordinal:1})}>Microcycle</Button>
+      <Button size="sm" variant={!selected?"subtle":"ghost"} onClick={()=>setSelected(undefined)}>Program</Button>
+      <Button size="sm" variant={selected?"subtle":"ghost"} disabled={!plan.phases.length} onClick={()=>setSelected({key:plan.phases[0].key,ordinal:1})}>Microcycle</Button>
     </Flex>
-    {selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
+    {selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} clipboard={clipboard} onCopy={setClipboard} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
     <Flex align="center" justify="space-between" gap="3" wrap="wrap">
       <Heading size="md">Program timeline</Heading>
       <Button variant="outline" onClick={()=>setOpened(true)}>+ Add mesocycle</Button>

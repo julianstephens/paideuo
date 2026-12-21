@@ -361,6 +361,38 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Session name").fill("Technique");
   await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
   await page.getByRole("button",{name:"Technique",exact:true}).waitFor();
+  const cell=day=>page.getByRole("gridcell",{name:"Climbing · Day "+day,exact:true});
+  // Consistent widths and stacked day labels, independent of session title length.
+  const grid=page.getByRole("grid",{name:"Microcycle matrix"});
+  const h1=grid.getByRole("columnheader").filter({has:page.getByRole("button",{name:"Day 1",exact:true})});
+  const h2=grid.getByRole("columnheader").filter({has:page.getByRole("button",{name:"Day 2",exact:true})});
+  assert.ok(Math.abs((await h1.boundingBox()).width-(await h2.boundingBox()).width)<2);
+  assert.ok((await h1.getByText("Training",{exact:true}).boundingBox()).y>(await h1.getByRole("button").boundingBox()).y);
+  // Normal background click, then shift range. Modifier clicks on buttons select
+  // cells rather than opening session dialogs.
+  await cell(1).getByRole("button",{name:"Technique",exact:true}).click({modifiers:["Control"]});
+  await cell(2).click({modifiers:["Shift"]});
+  assert.equal(await cell(1).getAttribute("aria-selected"),"true");
+  assert.equal(await cell(2).getAttribute("aria-selected"),"true");
+  await cell(2).click({modifiers:["Control"]});
+  assert.equal(await cell(2).getAttribute("aria-selected"),"false");
+  await cell(1).press("Control+c");
+  await page.getByRole("status").filter({hasText:"1 session copied"}).waitFor();
+  await cell(2).click({position:{x:3,y:3}});
+  await cell(3).click({modifiers:["Control"]});
+  await cell(3).press("Control+v");
+  await page.getByRole("status").filter({hasText:"Cannot paste sessions onto rest days"}).waitFor();
+  await dialog.waitFor({state:"hidden"});
+  await cell(3).click({modifiers:["Control"]});
+  await cell(4).click({modifiers:["Control"]});
+  await cell(4).press("Control+v");
+  await dialog.getByText("Add 2 copied sessions to the selected destinations. Existing sessions remain unchanged.").waitFor();
+  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  await cell(4).getByRole("button",{name:"Technique",exact:true}).waitFor();
+  const pasted=plan.patterns["phase-1"].days.flatMap(d=>d.workouts);
+  assert.equal(pasted.length,3);
+  assert.equal(new Set(pasted.map(w=>w.key)).size,3);
+
   await page.getByRole("button",{name:"Program timeline",exact:true}).click();
   await page.getByRole("button",{name:"+ Add mesocycle",exact:true}).click();
   await dialog.getByLabel("Phase name").fill("Performance");

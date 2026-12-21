@@ -1,7 +1,10 @@
 import { Badge, Box, Button, Dialog, Flex, Heading, Input, NativeSelect, Portal, Stack, Table, Text, Textarea, useBreakpointValue } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { cellEquals, selectMatrixCell, matrixRows, copyMatrixCells, pasteMatrixCells } from "./phaseMatrixClipboard";
+import type { MatrixCell, MatrixSelection, MatrixClipboard } from "./phaseMatrixClipboard";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
@@ -14,10 +17,14 @@ export type PhasePattern={days:PhaseDay[];tracks:PhaseTrack[]};
 type Command=PhasePattern&{phaseKey:string};
 const emptyPattern:PhasePattern={days:[],tracks:[]};
 const dayLabel=(d:PhaseDay|undefined)=>!d?"Unplanned":d.protectedRest?"Protected rest":d.kind==="rest"?"Rest":d.kind==="mixed"?"Mixed":"Training";
-export const PhasePatternEditor=({plan,phase,ordinal,onConfirmed,onBack}:{plan:PhasePlan;phase:Phase;ordinal:number;onConfirmed:()=>Promise<unknown>;onBack:()=>void})=>{
+export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirmed,onBack}:{plan:PhasePlan;phase:Phase;ordinal:number;clipboard?:MatrixClipboard;onCopy:(value:MatrixClipboard)=>void;onConfirmed:()=>Promise<unknown>;onBack:()=>void})=>{
   const current=plan.patterns[phase.key]??emptyPattern;
   const [draft,setDraft]=useState<PhasePattern>(current);
-  const [dialog,setDialog]=useState<"day"|"track"|"session"|null>(null);
+  const [dialog,setDialog]=useState<"day"|"track"|"session"|"paste"|null>(null);
+  const [selection,setSelection]=useState<MatrixSelection>();
+  const [matrixMessage,setMatrixMessage]=useState("");
+  const [pasteCount,setPasteCount]=useState(0);
+  const gridRef=useRef<HTMLDivElement>(null);
   const [selectedDay,setSelectedDay]=useState(1);
   const [activeKey,setActiveKey]=useState("");
   const [repeatText,setRepeatText]=useState("");
@@ -68,36 +75,83 @@ export const PhasePatternEditor=({plan,phase,ordinal,onConfirmed,onBack}:{plan:P
     tracks:old.tracks.map(t=>({...t,workoutKeys:t.workoutKeys.filter(k=>k!==activeKey),repeatAssignments:t.repeatAssignments?.filter(r=>r.workoutKey!==activeKey)}))}));setActiveKey("");};
   const addTrack=()=>{const t:PhaseTrack={key:"track-"+crypto.randomUUID(),name:"",workoutKeys:[]};setDraft({...current,tracks:[...current.tracks,t]});
     setActiveKey(t.key);setDialog("track");save.reset();};
-  const rows=[...current.tracks,{key:"",name:"Unassigned",workoutKeys:current.days.flatMap(d=>d.workouts.filter(w=>!current.tracks.some(t=>t.workoutKeys.includes(w.key))).map(w=>w.key))}];
+  const rows=matrixRows(current);
   const repeatValues=repeatText.trim()?repeatText.split(",").map(x=>Number(x.trim())):[];
   const valid=repeatValues.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=phase.repeatCount)&&new Set(repeatValues).size===repeatValues.length&&draft.days.every(d=>d.workouts.every(w=>w.title.trim()))&&draft.tracks.every(t=>t.name.trim())&&
     new Set(draft.tracks.map(t=>t.name.trim().toLowerCase())).size===draft.tracks.length;
   const [dayOffset,setDayOffset]=useState(0);
   const pageSize=useBreakpointValue({base:1,md:8})??1;
   const dayIndices=Array.from({length:Math.min(pageSize,phase.microcycleDays-dayOffset)},(_,i)=>dayOffset+i+1);
-  return <Stack gap="4" minW="0">
+  const select=(cell:MatrixCell,shift=false,toggle=false)=>{
+    setSelection(old=>selectMatrixCell(old,cell,shift,toggle));setMatrixMessage("");
+  };
+  const copy=()=>{
+    const value=copyMatrixCells(current,selection?.cells??[]);
+    if(!value.count){setMatrixMessage("No sessions in the selected cells.");return;}
+    onCopy(value);setMatrixMessage(value.count+" session"+(value.count===1?"":"s")+" copied.");
+  };
+  const paste=()=>{
+    if(!clipboard)return;
+    try{
+      const result=pasteMatrixCells(current,clipboard,selection?.cells??[],phase.microcycleDays,phase.repeatCount,()=>"session-"+crypto.randomUUID());
+      setDraft(result.pattern);setPasteCount(result.count);setActiveKey("");setRepeatText("");setMatrixMessage("");setDialog("paste");save.reset();
+    }catch(e){setMatrixMessage(e instanceof Error?e.message:"Cannot paste into the selected cells.");}
+  };
+  const keyboard=(e:KeyboardEvent<HTMLDivElement>)=>{
+    if(dialog||locked||e.altKey)return;
+    if((e.ctrlKey||e.metaKey)&&["c","v"].includes(e.key.toLowerCase())){
+      if(e.key.toLowerCase()==="c"&&selection?.cells.length){e.preventDefault();copy();}
+      if(e.key.toLowerCase()==="v"&&clipboard?.count&&selection?.cells.length){e.preventDefault();paste();}
+    }
+    if(e.key==="Escape"){setSelection(undefined);setMatrixMessage("");}
+  };
+  return <Stack gap="3" minW="0">
     <Flex justify="space-between" align="center" wrap="wrap" gap="2"><Stack gap="1"><Heading size="md">{phase.name} · Microcycle {ordinal}</Heading>
-      <Text fontSize="sm" color="fg.muted">{phase.microcycleDays} days · Changes apply to all {phase.repeatCount} repeats of this phase</Text></Stack>
+      <Text fontSize="sm" color="fg.muted">{phase.microcycleDays} days · {phase.repeatCount===1?"1 repeat":phase.repeatCount+" repeats"} · Shared phase pattern</Text></Stack>
       <Flex gap="2" wrap="wrap"><Button variant="outline" onClick={onBack}>Program timeline</Button><Button colorPalette="teal" onClick={addTrack}>+ Add training track</Button></Flex></Flex>
-    <Text fontSize="sm" color="fg.muted">Training tracks group related sessions, such as climbing or strength. Select a day to change its type, or add a session directly to a track.</Text>
+    <Text fontSize="sm" color="fg.muted">Click a cell to select it, Shift-click for a range, or Ctrl/⌘-click to select individual cells. Click a session to edit it.</Text>
     {phase.microcycleDays>pageSize&&<Flex gap="2"><Button size="xs" disabled={!dayOffset} onClick={()=>setDayOffset(Math.max(0,dayOffset-pageSize))}>Previous days</Button>
       <Button size="xs" disabled={dayOffset+pageSize>=phase.microcycleDays} onClick={()=>setDayOffset(dayOffset+pageSize)}>Next days</Button></Flex>}
-    <Box overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%">
-      <Table.Root size="sm" style={{minWidth:180+dayIndices.length*135}} aria-label="Microcycle matrix">
-        <Table.Header><Table.Row><Table.ColumnHeader minW="180px">Training track</Table.ColumnHeader>
-          {dayIndices.map(i=><Table.ColumnHeader key={i} textAlign="center"><Button size="sm" variant="ghost" onClick={()=>open("day",i)}>Day {i}</Button>
-            <Badge>{dayLabel(current.days.find(d=>d.dayIndex===i))}</Badge></Table.ColumnHeader>)}</Table.Row></Table.Header>
-        <Table.Body>{rows.map(t=><Table.Row key={t.key}><Table.Cell>{t.key?<Button variant="ghost" onClick={()=>open("track",1,t.key)}>{t.name}</Button>:t.name}</Table.Cell>
-          {dayIndices.map(i=>{const d=current.days.find(x=>x.dayIndex===i),items=d?.workouts.filter(w=>t.workoutKeys.includes(w.key))??[];
-            return <Table.Cell key={i} textAlign="center"><Stack gap="1">{items.map(w=><Button key={w.key} variant="subtle" colorPalette="teal" size="sm" onClick={()=>open("session",i,w.key)}>{w.title}</Button>)}
-              {d?.kind==="rest"?<Text color="fg.muted">Rest</Text>:<Button size="xs" variant="outline" disabled={(d?.workouts.length??0)>=12} onClick={()=>addSession(i,t.key)}>+ Add session</Button>}</Stack></Table.Cell>;})}
+    <Flex align="center" gap="2" wrap="wrap">
+      <Button size="xs" variant="outline" disabled={!selection?.cells.length||locked} onClick={copy}>Copy</Button>
+      <Button size="xs" variant="outline" disabled={!clipboard?.count||!selection?.cells.length||locked} onClick={paste}>Paste</Button>
+      <Button size="xs" variant="ghost" disabled={!selection?.cells.length||locked} onClick={()=>{setSelection(undefined);setMatrixMessage("");}}>Clear selection</Button>
+      <Text fontSize="xs" color="fg.muted" role="status">{selection?.cells.length??0} selected{clipboard?.count?" · "+clipboard.count+" copied":""}{matrixMessage?" · "+matrixMessage:""}</Text>
+    </Flex>
+    <Box ref={gridRef} onKeyDown={keyboard} overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%">
+      <Table.Root size="sm" role="grid" tableLayout="fixed" style={{minWidth:180+dayIndices.length*126}} aria-label="Microcycle matrix">
+        <Table.Header><Table.Row><Table.ColumnHeader w="180px" px="3" py="3" fontSize="xs">Training track</Table.ColumnHeader>
+          {dayIndices.map(i=><Table.ColumnHeader key={i} px="2" py="2" textAlign="center"><Stack align="center" gap="1">
+            <Button size="xs" variant="ghost" h="auto" minH="6" px="2" fontWeight="semibold" onClick={()=>open("day",i)}>Day {i}</Button>
+            <Badge colorPalette={current.days.find(d=>d.dayIndex===i)?.kind==="rest"?"gray":"teal"} fontSize="xs">{dayLabel(current.days.find(d=>d.dayIndex===i))}</Badge>
+          </Stack></Table.ColumnHeader>)}</Table.Row></Table.Header>
+        <Table.Body>{rows.map((t,row)=><Table.Row key={t.key}><Table.Cell px="3" py="2" verticalAlign="top">{t.key?<Button variant="ghost" size="sm" h="auto" minH="8" px="0" py="1" w="full" justifyContent="flex-start" textAlign="left" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short" onClick={()=>open("track",1,t.key)}>{t.name}</Button>:<Text fontSize="sm" py="2" color="fg.muted">{t.name}</Text>}</Table.Cell>
+          {dayIndices.map(i=>{const d=current.days.find(x=>x.dayIndex===i),items=d?.workouts.filter(w=>t.workoutKeys.includes(w.key))??[],cell={row,day:i};
+            const selected=selection?.cells.some(c=>cellEquals(c,cell))??false;
+            return <Table.Cell key={i} role="gridcell" aria-label={t.name+" · Day "+i} aria-selected={selected} data-matrix-cell={row+":"+i} tabIndex={0}
+              px="2" py="2" verticalAlign="top" borderLeftWidth="1px" bg={selected?"teal.subtle":undefined} outline={selected?"2px solid":"none"} outlineColor={selected?"teal.focusRing":undefined} outlineOffset="-2px"
+              _focusVisible={{outline:"2px solid",outlineColor:"teal.focusRing",outlineOffset:"-2px"}} cursor="cell"
+              onClickCapture={e=>{if(e.shiftKey||e.ctrlKey||e.metaKey){e.preventDefault();e.stopPropagation();e.currentTarget.focus();select(cell,e.shiftKey,e.ctrlKey||e.metaKey);}}}
+              onClick={e=>{e.currentTarget.focus();select(cell);}}
+              onKeyDown={e=>{
+                if(e.target!==e.currentTarget)return;
+                if(e.key===" "||e.key==="Enter"){e.preventDefault();select(cell,e.shiftKey,e.ctrlKey||e.metaKey);return;}
+                const moves:Record<string,[number,number]>={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]};
+                const move=moves[e.key];if(!move)return;
+                const next={row:row+move[0],day:i+move[1]};
+                if(next.row<0||next.row>=rows.length||!dayIndices.includes(next.day))return;
+                e.preventDefault();select(next,e.shiftKey,e.ctrlKey||e.metaKey);
+                gridRef.current?.querySelector<HTMLElement>('[data-matrix-cell="'+next.row+":"+next.day+'"]')?.focus();
+              }}><Stack gap="1.5" minW="0">{items.map(w=><Button key={w.key} variant="subtle" colorPalette="teal" size="sm" w="full" h="auto" minH="8" py="1.5" px="2" lineHeight="short" whiteSpace="normal" overflowWrap="anywhere" textAlign="left" justifyContent="flex-start" onClick={e=>{e.stopPropagation();open("session",i,w.key);}}>{w.title}</Button>)}
+              {d?.kind==="rest"?<Text fontSize="xs" color="fg.muted" textAlign="center" py="2">Rest</Text>:<Button size="xs" variant="outline" w="full" h="auto" minH="8" px="1" py="1" whiteSpace="normal" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+ Add session</Button>}</Stack></Table.Cell>;})}
         </Table.Row>)}</Table.Body>
       </Table.Root>
     </Box>
     <Dialog.Root open={dialog!==null} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
       <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
-        <Dialog.Header><Dialog.Title>{dialog==="day"?"Day "+selectedDay+" · Day type":dialog==="track"?"Training track":"Session editor"}</Dialog.Title></Dialog.Header>
+        <Dialog.Header><Dialog.Title>{dialog==="day"?"Day "+selectedDay+" · Day type":dialog==="track"?"Training track":dialog==="paste"?"Paste sessions":"Session editor"}</Dialog.Title></Dialog.Header>
         <Dialog.Body><Stack gap="3">
+          {dialog==="paste"&&<Text>Add {pasteCount} copied {pasteCount===1?"session":"sessions"} to the selected destinations. Existing sessions remain unchanged.</Text>}
           {dialog==="day"&&<FormField htmlFor="phase-day-type">Day type<NativeSelect.Root disabled={locked}><NativeSelect.Field id="phase-day-type"
             value={!day?"unplanned":day.protectedRest?"protected":day.kind} onChange={e=>changeDay(e.target.value)}>
             <option value="unplanned" disabled={!!day?.workouts.length}>Unplanned</option><option value="training">Training</option><option value="mixed">Mixed</option>
