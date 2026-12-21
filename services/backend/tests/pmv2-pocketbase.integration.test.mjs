@@ -2719,6 +2719,7 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
       // Recreate the reviewed initial cutover schema, before native authority.
       rmSync(join(seedMigrations,"1760000075_v2_native_authority.js"));
       rmSync(join(seedMigrations,"1760000076_v2_publication_selection_ledger.js"));
+      rmSync(join(seedMigrations,"1760000099_program_display_metadata.js"));
     }
     const id=n=>String(n).padStart(15,"0");
     // Legitimate PB records, including a historical snapshot differing from current authoring.
