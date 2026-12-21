@@ -1,3 +1,4 @@
+/* oxlint-disable import/no-commonjs */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 // Execute the actual PocketBase CommonJS hook in its module context, rather

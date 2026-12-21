@@ -4,8 +4,11 @@ import { join, resolve, sep } from "node:path";
 
 const digest = () => createHash("sha256");
 const safeName = (name) =>
-  name !== "." && name !== ".." && !name.includes("/") &&
-  !name.includes("\\") && !name.includes("\0");
+  name !== "." &&
+  name !== ".." &&
+  !name.includes("/") &&
+  !name.includes("\\") &&
+  !name.includes("\0");
 const relativeLabel = (root, name) => {
   const path = resolve(root, name);
   if (!path.startsWith(root + sep)) throw Error("Attachment path escaped snapshot root.");
@@ -57,14 +60,20 @@ export const inspectAttachmentCopy = (directory, references = null) => {
         traverse(child);
         continue;
       }
-      if (stats.nlink !== 1) throw Error("Hard-linked attachment requires separate reconciliation.");
+      if (stats.nlink !== 1)
+        throw Error("Hard-linked attachment requires separate reconciliation.");
       const bytes = stats.size;
       const contentHash = fileDigest(full);
       // Check stat again to detect an in-place edit during the scan.
       const after = lstatSync(full);
-      if (!after.isFile() || after.isSymbolicLink() ||
-          after.size !== bytes || after.mtimeMs !== stats.mtimeMs ||
-          after.ino !== stats.ino || after.nlink !== 1)
+      if (
+        !after.isFile() ||
+        after.isSymbolicLink() ||
+        after.size !== bytes ||
+        after.mtimeMs !== stats.mtimeMs ||
+        after.ino !== stats.ino ||
+        after.nlink !== 1
+      )
         throw Error("Attachment changed while inventory was running.");
       totalBytes += bytes;
       const relativePath = child.split(sep).join("/");
@@ -89,17 +98,20 @@ export const inspectAttachmentCopy = (directory, references = null) => {
     totalBytes,
     pathIdentityHash: identities.digest("hex"),
     contentHash: contents.digest("hex"),
-    attachmentFileFieldsReconciled: references?.available === true &&
+    attachmentFileFieldsReconciled:
+      references?.available === true &&
       references.unresolvedSchemas.length === 0 &&
       matchedReferences === references.references &&
       unreferencedFiles === 0,
-    fileReferences: references?.available ? {
-      declared: references.references,
-      matched: matchedReferences,
-      missing: references.references - matchedReferences,
-      unreferencedFiles,
-      unresolvedSchemaCount: references.unresolvedSchemas.length,
-    } : null,
+    fileReferences: references?.available
+      ? {
+          declared: references.references,
+          matched: matchedReferences,
+          missing: references.references - matchedReferences,
+          unreferencedFiles,
+          unresolvedSchemaCount: references.unresolvedSchemas.length,
+        }
+      : null,
     androidOfflineQueuesInspected: false,
     parityVerified: false,
     productionCutoverAllowed: false,

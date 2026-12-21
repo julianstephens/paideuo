@@ -10,10 +10,13 @@ const deviceCollections = [
   "paideuo_v2_device_roster_assertions",
 ];
 const rehearsalCollection = "paideuo_v2_rehearsal_results";
-const requireStorage = db => {
+const requireStorage = (db) => {
   for (const name of deviceCollections) {
-    try { db.findCollectionByNameOrId(name); }
-    catch { throw new ApiError(403, "Migration observation has been retired."); }
+    try {
+      db.findCollectionByNameOrId(name);
+    } catch {
+      throw new ApiError(403, "Migration observation has been retired.");
+    }
   }
 };
 module.exports = { deviceCollections, rehearsalCollection, requireStorage };

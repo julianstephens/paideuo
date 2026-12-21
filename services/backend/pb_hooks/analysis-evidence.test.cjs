@@ -1,3 +1,4 @@
+/* oxlint-disable import/no-commonjs */
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { analysisEvidence } = require("./analysis-evidence.cjs");

@@ -20,7 +20,9 @@ const validateRelativeDayBindings = (model) => {
         !binding ||
         typeof binding !== "object" ||
         Array.isArray(binding) ||
-        Object.keys(binding).some((k) => !["ruleKey", "trackKey", "variants", "activeOrdinals"].includes(k)) ||
+        Object.keys(binding).some(
+          (k) => !["ruleKey", "trackKey", "variants", "activeOrdinals"].includes(k),
+        ) ||
         !key(binding.trackKey) ||
         !key(binding.ruleKey)
       ) {
@@ -55,13 +57,22 @@ const validateRelativeDayBindings = (model) => {
       // ordinals. Missing or forged bindings still fail closed.
       if (Object.hasOwn(binding, "activeOrdinals")) {
         const active = binding.activeOrdinals;
-        const ordinals = new Set((model.instances ?? []).filter(i => i.cycleKey === day.cycleKey).map(i => i.ordinal));
-        if (!Array.isArray(active) || !active.length ||
-          active.some(n => !Number.isSafeInteger(n) || n < 1 || !ordinals.has(n)) ||
-          new Set(active).size !== active.length || binding.variants !== undefined ||
-          !Array.isArray(baseRule.when?.ordinals) || baseRule.when.ordinals.length !== active.length ||
-          !active.every(n => baseRule.when.ordinals.includes(n))) {
-          throw new Error("Relative-day active ordinals must match the selected rule and cycle instances");
+        const ordinals = new Set(
+          (model.instances ?? []).filter((i) => i.cycleKey === day.cycleKey).map((i) => i.ordinal),
+        );
+        if (
+          !Array.isArray(active) ||
+          !active.length ||
+          active.some((n) => !Number.isSafeInteger(n) || n < 1 || !ordinals.has(n)) ||
+          new Set(active).size !== active.length ||
+          binding.variants !== undefined ||
+          !Array.isArray(baseRule.when?.ordinals) ||
+          baseRule.when.ordinals.length !== active.length ||
+          !active.every((n) => baseRule.when.ordinals.includes(n))
+        ) {
+          throw new Error(
+            "Relative-day active ordinals must match the selected rule and cycle instances",
+          );
         }
       }
       const variants = binding.variants ?? [];
@@ -148,7 +159,8 @@ const reconcileRelativeDays = ({ model, contributions, range, programStartLocalD
           });
           continue;
         }
-        if (p.binding.activeOrdinals && !p.binding.activeOrdinals.includes(instance.ordinal)) continue;
+        if (p.binding.activeOrdinals && !p.binding.activeOrdinals.includes(instance.ordinal))
+          continue;
         const variant = (p.binding.variants ?? []).find((v) =>
           v.ordinals.includes(instance.ordinal),
         );
@@ -196,4 +208,3 @@ const reconcileRelativeDays = ({ model, contributions, range, programStartLocalD
   return { bindings, conflicts };
 };
 module.exports = { validateRelativeDayBindings, reconcileRelativeDays };
-

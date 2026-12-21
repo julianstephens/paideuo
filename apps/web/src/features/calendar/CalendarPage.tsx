@@ -859,38 +859,39 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           trigger={() => checkInTrigger.current}
         />
       )}
-      {selected && (selected.id.startsWith("v2-runtime:") || selected.id.startsWith("v2-history:") ? (
-        <V2SessionDetail session={selected} close={() => selectSession(undefined)} />
-      ) : (
-        <SessionDetail
-          key={selected.id}
-          session={selected}
-          editResults={params.get("log") === "true"}
-          status={statusFor(selected)}
-          onEditResultsChange={(editing) => selectSession(selected.id, editing)}
-          ownerId={ownerId}
-          close={() => selectSession(undefined)}
-          onMoved={(date) => navigate(new Date(date + "T00:00:00Z"), view)}
-          onExecuted={(state) => {
-            selectSession(selected.id);
-            queryClient.setQueryData<CalendarReport>(
-              queryKey,
-              (report) =>
-                report && {
-                  ...report,
-                  sessions: report.sessions.map((session) =>
-                    session.id === selected.id ? { ...session, ...state } : session,
-                  ),
-                },
-            );
-          }}
-          reload={async () => {
-            const { data, error } = await query.refetch();
-            if (error) throw error;
-            return data?.sessions.find(({ id }) => id === selected.id);
-          }}
-        />
-      ))}
+      {selected &&
+        (selected.id.startsWith("v2-runtime:") || selected.id.startsWith("v2-history:") ? (
+          <V2SessionDetail session={selected} close={() => selectSession(undefined)} />
+        ) : (
+          <SessionDetail
+            key={selected.id}
+            session={selected}
+            editResults={params.get("log") === "true"}
+            status={statusFor(selected)}
+            onEditResultsChange={(editing) => selectSession(selected.id, editing)}
+            ownerId={ownerId}
+            close={() => selectSession(undefined)}
+            onMoved={(date) => navigate(new Date(date + "T00:00:00Z"), view)}
+            onExecuted={(state) => {
+              selectSession(selected.id);
+              queryClient.setQueryData<CalendarReport>(
+                queryKey,
+                (report) =>
+                  report && {
+                    ...report,
+                    sessions: report.sessions.map((session) =>
+                      session.id === selected.id ? { ...session, ...state } : session,
+                    ),
+                  },
+              );
+            }}
+            reload={async () => {
+              const { data, error } = await query.refetch();
+              if (error) throw error;
+              return data?.sessions.find(({ id }) => id === selected.id);
+            }}
+          />
+        ))}
     </Stack>
   );
 };
@@ -993,25 +994,46 @@ const SessionButtons = ({
   });
 
 const V2SessionDetail = ({ session, close }: { session: CalendarSession; close: () => void }) => (
-  <Dialog.Root open onOpenChange={({ open }) => { if (!open) close(); }} scrollBehavior="inside">
+  <Dialog.Root
+    open
+    onOpenChange={({ open }) => {
+      if (!open) close();
+    }}
+    scrollBehavior="inside"
+  >
     <Portal>
       <Dialog.Backdrop />
       <Dialog.Positioner>
         <Dialog.Content>
-          <Dialog.Header><Dialog.Title>{session.prescription.title}</Dialog.Title></Dialog.Header>
+          <Dialog.Header>
+            <Dialog.Title>{session.prescription.title}</Dialog.Title>
+          </Dialog.Header>
           <Dialog.Body>
             <Stack gap="4">
-              <Text>{fullDate(session.scheduledDate)} · {session.status}</Text>
-              <Notice>{session.id.startsWith("v2-history:") ? "Retained legacy history (read only)." :
-                session.status === "completed" ? "Recorded completion (read only)." :
-                "Start and record this workout in Android Today."}</Notice>
+              <Text>
+                {fullDate(session.scheduledDate)} · {session.status}
+              </Text>
+              <Notice>
+                {session.id.startsWith("v2-history:")
+                  ? "Retained legacy history (read only)."
+                  : session.status === "completed"
+                    ? "Recorded completion (read only)."
+                    : "Start and record this workout in Android Today."}
+              </Notice>
               <PrescriptionSnapshot prescription={session.prescription} compact />
-              {session.status === "completed" && <CompletionResults completion={session.completion}
-                sessionLoad={session.sessionLoad} componentResults={session.componentResults}
-                prescription={session.prescription} />}
+              {session.status === "completed" && (
+                <CompletionResults
+                  completion={session.completion}
+                  sessionLoad={session.sessionLoad}
+                  componentResults={session.componentResults}
+                  prescription={session.prescription}
+                />
+              )}
             </Stack>
           </Dialog.Body>
-          <Dialog.Footer><Button onClick={close}>Close</Button></Dialog.Footer>
+          <Dialog.Footer>
+            <Button onClick={close}>Close</Button>
+          </Dialog.Footer>
         </Dialog.Content>
       </Dialog.Positioner>
     </Portal>

@@ -104,7 +104,7 @@ const add = (name, description, method, path, properties = {}, required = [], op
 
 add(
   "edit_program",
-  "Change fields on a draft or active program. Omitted fields keep their current values.",
+  "Change program display details without changing published execution evidence. Omitted fields keep their current values.",
   "PATCH",
   program,
   metadata,

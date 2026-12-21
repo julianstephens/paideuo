@@ -169,8 +169,14 @@ test("migration is additive, schema owner-scoped, and leaves historical sessions
     /DELETE FROM paideuo_scheduled_sessions|UPDATE paideuo_scheduled_sessions|DROP TABLE paideuo_/,
   );
   // All program-scoped V2 collections must allow an owner-checked program query.
-  assert.match(source, /create\s*\(\s*"relative_days"\s*,\s*\[\s*relation\("program", programs, true\)/);
-  assert.match(source, /create\s*\(\s*"composition_members"\s*,\s*\[\s*relation\("program", programs, true\)/);
+  assert.match(
+    source,
+    /create\s*\(\s*"relative_days"\s*,\s*\[\s*relation\("program", programs, true\)/,
+  );
+  assert.match(
+    source,
+    /create\s*\(\s*"composition_members"\s*,\s*\[\s*relation\("program", programs, true\)/,
+  );
 });
 
 test("V2 operation fingerprint canonicalization ignores object insertion order", () => {

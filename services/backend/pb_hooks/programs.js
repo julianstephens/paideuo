@@ -22,10 +22,24 @@ const handlePrograms = (event) => {
   // legacy weekly mutation endpoints. Leave older/migrated programs unchanged.
   if (id && method !== "GET") {
     const program = ownProgram(app, id);
-    if (require(__hooks + "/program-model-v2-native-create.cjs").isNativeCreated(app, program.id, owner))
+    const lifecycle = require(__hooks + "/program-model-v2-lifecycle.cjs");
+    if (lifecycle.managed(app, id) && blockId === undefined) {
+      if (method === "PATCH" && action === undefined) return lifecycle.handle(event, id, "edit");
+      if (
+        (method === "POST" && action === "delete") ||
+        (method === "DELETE" && action === undefined)
+      )
+        return lifecycle.handle(event, id, "delete");
+    }
+    if (
+      require(__hooks + "/program-model-v2-native-create.cjs").isNativeCreated(
+        app,
+        program.id,
+        owner,
+      )
+    )
       throw new ApiError(409, "Native V2 programs must be edited through the V2 workspace.");
   }
-
 
   const children = (db, collection, relation, parent, sort = "") =>
     find(db, collection, `${relation} = {:parent}`, { parent }, sort);
@@ -70,9 +84,7 @@ const handlePrograms = (event) => {
 
   const programData = (program, blocks, schedule) => ({
     id: program.id,
-    name: program.getString("name"),
-    objective: program.getString("objective"),
-    description: program.getString("description"),
+    ...require(__hooks + "/program-model-v2-lifecycle.cjs").metadata(app, program),
     status: program.getString("status"),
     blockCount: blocks.length,
     weekCount: blocks.reduce((total, block) => total + block.getInt("duration_weeks"), 0),
@@ -1387,9 +1399,12 @@ const handlePrograms = (event) => {
           prescription: JSON.parse(row.getString("prescription_snapshot")),
           completion: measured.get(row.id),
         });
-        return {...projected, planned: projected.prescription.plannedDurationMin ?? null,
+        return {
+          ...projected,
+          planned: projected.prescription.plannedDurationMin ?? null,
           plannedIntensity: projected.prescription.plannedIntensity ?? null,
-          actual: projected.completion?.actualDurationMin ?? null};
+          actual: projected.completion?.actualDurationMin ?? null,
+        };
       });
       const weeksByBlock = new Map();
       for (const week of find(
@@ -1437,15 +1452,19 @@ const handlePrograms = (event) => {
       // Native date-range discovery is not a V1 schedule. Expose readiness
       // separately so legacy block/review consumers do not infer one.
       let nativeIds;
-      app.runInTransaction(tx=>{
-        const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
-        nativeIds=new Set(native.read(tx,{owner}).map(session=>session.programId));
+      app.runInTransaction((tx) => {
+        const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+        nativeIds = new Set(native.read(tx, { owner }).map((session) => session.programId));
       });
       return event.json(
         200,
         programs.map((program) => ({
-          ...programData(program, byProgram.get(program.id) || [], byScheduleProgram.get(program.id)),
-          ...(nativeIds.has(program.id)?{nativeRuntime:true}:{}),
+          ...programData(
+            program,
+            byProgram.get(program.id) || [],
+            byScheduleProgram.get(program.id),
+          ),
+          ...(nativeIds.has(program.id) ? { nativeRuntime: true } : {}),
         })),
       );
     }

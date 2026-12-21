@@ -6,12 +6,12 @@ historical proof to accommodate new publications.
 
 ## Separate responsibilities
 
-| State | Responsibility |
-| --- | --- |
-| Draft, stage, reservation | Authoring and candidate execution identities. No permission to execute. |
-| Immutable publication receipt and execution seals | Evidence of the exact committed publication, including ordered members, prescriptions and logical/execution identities. |
-| Current authority | Owner/program-scoped server state selecting the active publication and execution eligibility. Never derive from an environment flag, a client preview or the presence of a published row. |
-| Execution results | Append-only evidence and idempotent completion receipts bound to the exact execution and sealed prescription actually used. |
+| State                                             | Responsibility                                                                                                                                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Draft, stage, reservation                         | Authoring and candidate execution identities. No permission to execute.                                                                                                                   |
+| Immutable publication receipt and execution seals | Evidence of the exact committed publication, including ordered members, prescriptions and logical/execution identities.                                                                   |
+| Current authority                                 | Owner/program-scoped server state selecting the active publication and execution eligibility. Never derive from an environment flag, a client preview or the presence of a published row. |
+| Execution results                                 | Append-only evidence and idempotent completion receipts bound to the exact execution and sealed prescription actually used.                                                               |
 
 Existing migrated authority continues through the existing verified cutover path.
 An unrelated V1 program is unchanged. Missing, contradictory, corrupt or
@@ -182,7 +182,6 @@ Verify the original GPP partition and runtime authority, other projects'
 collections, unrelated V1 programs and existing receipt replays. No
 production schema sync, rerun of the original import, or direct database edit
 is authorized by this document.
-
 
 ## Versioned selection ledger (slice F)
 

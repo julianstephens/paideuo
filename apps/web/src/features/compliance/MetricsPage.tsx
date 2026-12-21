@@ -593,7 +593,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   );
 };
 
-function ExerciseAnalysis({ ownerId }: { ownerId: string }) {
+const ExerciseAnalysis = ({ ownerId }: { ownerId: string }) => {
   const [id, setId] = useState("");
   const exercises = useQuery({
     queryKey: exercisesKey(ownerId),
@@ -622,4 +622,4 @@ function ExerciseAnalysis({ ownerId }: { ownerId: string }) {
       {id && <ExerciseLoadHistory key={id} ownerId={ownerId} exerciseId={id} />}
     </Stack>
   );
-}
+};

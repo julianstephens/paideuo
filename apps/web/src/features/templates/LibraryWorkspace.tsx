@@ -2,7 +2,7 @@ import { Box, Button, Flex, Grid, Heading, Input, Stack, Text } from "@chakra-ui
 import type { ReactNode } from "react";
 import { Panel } from "../../components/ui";
 
-export function LibraryWorkspace<T extends { id: string; name: string }>({
+export const LibraryWorkspace = <T extends { id: string; name: string }>({
   items,
   selected,
   onSelect,
@@ -24,7 +24,7 @@ export function LibraryWorkspace<T extends { id: string; name: string }>({
   detail: ReactNode;
   onCreate: () => void;
   empty?: string;
-}) {
+}) => {
   return (
     <Grid
       templateColumns={{ base: "1fr", lg: selected ? "minmax(0, 1.7fr) minmax(0, 1fr)" : "1fr" }}
@@ -99,4 +99,4 @@ export function LibraryWorkspace<T extends { id: string; name: string }>({
       )}
     </Grid>
   );
-}
+};

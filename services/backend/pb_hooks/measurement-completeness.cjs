@@ -12,7 +12,7 @@ const measurementKey = (m) =>
 
 // Pure projection over the scheduled snapshot and persisted actuals. Dispositions
 // are evidence about missing data, not actual measurements.
-function evaluateCompleteness({ prescription = {}, status, completion, componentResults = [] }) {
+const evaluateCompleteness = ({ prescription = {}, status, completion, componentResults = [] }) => {
   const outcomes = [],
     indeterminate = [];
   const dispositions = new Map(
@@ -138,5 +138,5 @@ function evaluateCompleteness({ prescription = {}, status, completion, component
     indeterminate,
     counts,
   };
-}
+};
 module.exports = { evaluateCompleteness, measurementKey };

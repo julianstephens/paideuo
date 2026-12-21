@@ -26,6 +26,7 @@ const paths = {
   mobility: "M14 5a2 2 0 1 0 0 .01ZM4 15l5-5 4 3 4-3m-8 0 2 6-4 5m4-5h6l3 5",
   rest: "M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z",
   workout: "M5 4h14v16H5zm4 5h6m-6 4h6m-6 4h3",
+  warning: "M12 3 22 21H2L12 3Zm0 6v5m0 4h.01",
 };
 
 export const AppIcon = ({ name, size = 20 }: { name: keyof typeof paths; size?: number }) => (

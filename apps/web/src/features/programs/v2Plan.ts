@@ -5,7 +5,9 @@ export const getV2PlanState = async (programId: string, signal?: AbortSignal) =>
   inspectV2PlanState(
     await apiRequest<unknown>(
       `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/interchange/revision-state`,
-      "GET", undefined, signal,
+      "GET",
+      undefined,
+      signal,
     ),
     programId,
   );

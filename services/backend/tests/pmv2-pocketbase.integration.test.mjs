@@ -732,9 +732,24 @@ test(
       assert.equal(stageProgram.status, 200, JSON.stringify(stageProgram.data));
       const stagingId = stageProgram.data.id;
       const stageEndpoint = "/api/paideuo/programs/" + stagingId + "/v2";
-      const runtimePrescription = {title:"Isolated V2 workout",sessionType:"strength",description:"",notes:"",
-        plannedDurationMin:30,plannedIntensity:null,components:[{key:"strength-a",name:"Pull up",
-          instructions:"",durationMin:null,classification:"strength",targets:{sets:2,reps:"5"}}]};
+      const runtimePrescription = {
+        title: "Isolated V2 workout",
+        sessionType: "strength",
+        description: "",
+        notes: "",
+        plannedDurationMin: 30,
+        plannedIntensity: null,
+        components: [
+          {
+            key: "strength-a",
+            name: "Pull up",
+            instructions: "",
+            durationMin: null,
+            classification: "strength",
+            targets: { sets: 2, reps: "5" },
+          },
+        ],
+      };
       const stageModel = {
         modelVersion: 2,
         programKey: stagingId,
@@ -982,438 +997,808 @@ test(
         409,
       );
       // Non-executable execution ID reservation is isolated from V1 sessions.
-      const v1Reservation=await http("GET",endpoint+"/execution-reservations/preview",
-        undefined,ownerToken);
-      assert.equal(v1Reservation.status,409,
-        "V1 calendar schedule must block identity reservation: "+
-          JSON.stringify(v1Reservation.data));
-      const reserveUrl=stageEndpoint+"/execution-reservations";
-      const reservationPreview=await http("GET",reserveUrl+"/preview",
-        undefined,ownerToken);
-      assert.equal(reservationPreview.status,200,JSON.stringify(reservationPreview.data));
-      assert.equal(reservationPreview.data.stagingCount,1);
-      assert.equal(reservationPreview.data.ready,true);
-      assert.equal(reservationPreview.data.commitEnabled,false);
-      assert.equal((await http("GET",reserveUrl+"/preview",
-        undefined,otherToken)).status,404);
-      const reservationRequest={
-        operationId:"reserve-once",
-        expectedStagingHash:reservationPreview.data.stagingHash,
+      const v1Reservation = await http(
+        "GET",
+        endpoint + "/execution-reservations/preview",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(
+        v1Reservation.status,
+        409,
+        "V1 calendar schedule must block identity reservation: " +
+          JSON.stringify(v1Reservation.data),
+      );
+      const reserveUrl = stageEndpoint + "/execution-reservations";
+      const reservationPreview = await http("GET", reserveUrl + "/preview", undefined, ownerToken);
+      assert.equal(reservationPreview.status, 200, JSON.stringify(reservationPreview.data));
+      assert.equal(reservationPreview.data.stagingCount, 1);
+      assert.equal(reservationPreview.data.ready, true);
+      assert.equal(reservationPreview.data.commitEnabled, false);
+      assert.equal((await http("GET", reserveUrl + "/preview", undefined, otherToken)).status, 404);
+      const reservationRequest = {
+        operationId: "reserve-once",
+        expectedStagingHash: reservationPreview.data.stagingHash,
       };
-      assert.equal((await http("POST",reserveUrl+"/reserve",{
-        operationId:"stale-reserve",expectedStagingHash:"0".repeat(64),
-      },ownerToken)).status,409);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            reserveUrl + "/reserve",
+            {
+              operationId: "stale-reserve",
+              expectedStagingHash: "0".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
       // Fault after attempting mapping inserts: receipt failure must roll
       // back every reserved identity and permit retry of the same operation.
-      const reserveFault=new DatabaseSync(join(dir,"data.db"));
-      try{
-        reserveFault.exec("CREATE TRIGGER pmv2_fail_reservation_receipt "+
-          "BEFORE INSERT ON paideuo_v2_revisions "+
-          "WHEN NEW.operation_id = 'reserve-once' "+
-          "BEGIN SELECT RAISE(ABORT, 'injected identity receipt failure'); END");
-      }finally{reserveFault.close();}
-      try{
-        const attempted=await http("POST",reserveUrl+"/reserve",
-          reservationRequest,ownerToken);
-        assert.notEqual(attempted.status,201,
-          "Receipt failure must roll back reservation IDs");
-        const stillReady=await http("GET",reserveUrl+"/preview",
-          undefined,ownerToken);
-        assert.equal(stillReady.status,200,JSON.stringify(stillReady.data));
-        assert.equal(stillReady.data.ready,true);
-        assert.equal(stillReady.data.stagingHash,reservationPreview.data.stagingHash);
-      }finally{
-        const faultDb=new DatabaseSync(join(dir,"data.db"));
-        try{faultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_reservation_receipt");}
-        finally{faultDb.close();}
+      const reserveFault = new DatabaseSync(join(dir, "data.db"));
+      try {
+        reserveFault.exec(
+          "CREATE TRIGGER pmv2_fail_reservation_receipt " +
+            "BEFORE INSERT ON paideuo_v2_revisions " +
+            "WHEN NEW.operation_id = 'reserve-once' " +
+            "BEGIN SELECT RAISE(ABORT, 'injected identity receipt failure'); END",
+        );
+      } finally {
+        reserveFault.close();
       }
-      const reserved=await http("POST",reserveUrl+"/reserve",
-        reservationRequest,ownerToken);
-      assert.equal(reserved.status,201,JSON.stringify(reserved.data));
-      assert.equal(reserved.data.kind,"v2_execution_identity_reservation");
-      assert.equal(reserved.data.published,false);
-      assert.equal(reserved.data.executable,false);
-      assert.equal(reserved.data.offlineSyncAuthority,"unverified");
-      assert.equal(reserved.data.reservations.length,1);
-      assert.notEqual(reserved.data.reservations[0].executionId,
-        staged.data.stagingIds[0]);
-      const replayedReservation=await http("POST",reserveUrl+"/reserve",
-        reservationRequest,ownerToken);
-      assert.equal(replayedReservation.status,200,JSON.stringify(replayedReservation.data));
-      assert.equal(replayedReservation.data.replayed,true);
-      assert.deepEqual(replayedReservation.data.reservations,
-        reserved.data.reservations);
-      assert.equal((await http("POST",reserveUrl+"/reserve",{
-        ...reservationRequest,expectedStagingHash:"f".repeat(64),
-      },ownerToken)).status,409);
-      assert.equal((await http("POST",reserveUrl+"/reserve",{
-        operationId:"reserve-again",
-        expectedStagingHash:reservationPreview.data.stagingHash,
-      },ownerToken)).status,409);
-      const reservationRecord=await http("GET",
-        "/api/collections/paideuo_v2_execution_reservations/records/"+
-          reserved.data.reservations[0].executionId,undefined,adminToken);
-      assert.equal(reservationRecord.status,200,JSON.stringify(reservationRecord.data));
-      assert.equal(reservationRecord.data.staging,staged.data.stagingIds[0]);
-      assert.equal(reservationRecord.data.state,"reserved");
-      assert.ok([403,404].includes((await http("POST",
-        "/api/collections/paideuo_v2_execution_reservations/records",{
-          owner:owner.data.id,program:stagingId,
-          staging:staged.data.stagingIds[0],
-          logical_key:"injected",execution_key:"injected",
-          operation_id:"injected",snapshot_hash:"f".repeat(64),
-          state:"reserved",revision:1,
-        },ownerToken)).status));
-      const duplicateReservation=await http("POST",
-        "/api/collections/paideuo_v2_execution_reservations/records",{
-          owner:owner.data.id,program:stagingId,
-          staging:staged.data.stagingIds[0],
-          logical_key:"duplicate",execution_key:"duplicate",
-          operation_id:"admin-duplicate",snapshot_hash:"f".repeat(64),
-          state:"reserved",revision:1,
-        },adminToken);
-      assert.notEqual(duplicateReservation.status,200,
-        "Unique staging mapping must prevent duplicate execution identities");
-      const reservedPreview=await http("POST",stageEndpoint+"/preview",{},ownerToken);
-      assert.ok(reservedPreview.data.publication.conflicts.some(x=>
-        x.code==="execution_identities_already_reserved"));
-      assert.notEqual(reservedPreview.data.revisionHash,preStage.data.revisionHash);
-      const reservationHistory=await http("GET",stageEndpoint,undefined,ownerToken);
-      assert.equal(reservationHistory.data.revisions.filter(r=>
-        r.reason==="Reserve non-executable V2 execution identities").length,1);
-      const publishUrl=stageEndpoint+"/publication";
-      const publishPreview=await http("GET",publishUrl+"/preview-commit",
-        undefined,ownerToken);
-      assert.equal(publishPreview.status,200,JSON.stringify(publishPreview.data));
-      assert.equal(publishPreview.data.kind,"v2_publication_preview");
-      assert.equal(publishPreview.data.ready,true);
-      assert.equal(publishPreview.data.executionEnabled,false);
-      assert.equal(publishPreview.data.offlineSyncAuthority,"unverified");
-      assert.equal((await http("GET",endpoint+"/publication/preview-commit",
-        undefined,ownerToken)).status,409,"V1 schedule must block publication");
-      assert.equal((await http("GET",publishUrl+"/preview-commit",
-        undefined,otherToken)).status,404);
-      const publishRequest={operationId:"publish-once",
-        expectedFingerprint:publishPreview.data.fingerprint};
-      assert.equal((await http("POST",publishUrl+"/commit",{
-        operationId:"publish-stale",expectedFingerprint:"0".repeat(64),
-      },ownerToken)).status,409);
-      const publicationFault=new DatabaseSync(join(dir,"data.db"));
-      try{
-        publicationFault.exec("CREATE TRIGGER pmv2_fail_publication_receipt "+
-          "BEFORE INSERT ON paideuo_v2_revisions "+
-          "WHEN NEW.operation_id = 'publish-once' "+
-          "BEGIN SELECT RAISE(ABORT, 'injected publication receipt failure'); END");
-      }finally{publicationFault.close();}
-      try{
-        const failed=await http("POST",publishUrl+"/commit",
-          publishRequest,ownerToken);
-        assert.notEqual(failed.status,201,
-          "Receipt failure must roll back published snapshots");
-        const unchanged=await http("GET",publishUrl+"/preview-commit",
-          undefined,ownerToken);
-        assert.equal(unchanged.status,200,JSON.stringify(unchanged.data));
-        assert.equal(unchanged.data.ready,true);
-        assert.equal(unchanged.data.fingerprint,publishPreview.data.fingerprint);
-      }finally{
-        const db=new DatabaseSync(join(dir,"data.db"));
-        try{db.exec("DROP TRIGGER IF EXISTS pmv2_fail_publication_receipt");}
-        finally{db.close();}
+      try {
+        const attempted = await http(
+          "POST",
+          reserveUrl + "/reserve",
+          reservationRequest,
+          ownerToken,
+        );
+        assert.notEqual(attempted.status, 201, "Receipt failure must roll back reservation IDs");
+        const stillReady = await http("GET", reserveUrl + "/preview", undefined, ownerToken);
+        assert.equal(stillReady.status, 200, JSON.stringify(stillReady.data));
+        assert.equal(stillReady.data.ready, true);
+        assert.equal(stillReady.data.stagingHash, reservationPreview.data.stagingHash);
+      } finally {
+        const faultDb = new DatabaseSync(join(dir, "data.db"));
+        try {
+          faultDb.exec("DROP TRIGGER IF EXISTS pmv2_fail_reservation_receipt");
+        } finally {
+          faultDb.close();
+        }
       }
-      const published=await http("POST",publishUrl+"/commit",
-        publishRequest,ownerToken);
-      assert.equal(published.status,201,JSON.stringify(published.data));
-      assert.equal(published.data.status,"published");
-      assert.equal(published.data.publishedCount,1);
-      assert.equal(published.data.executionEnabled,false);
-      assert.equal(published.data.completionEnabled,false);
-      assert.equal(published.data.offlineSyncAuthority,"unverified");
-      assert.equal(published.data.v1CalendarChanged,false);
-      assert.equal(published.data.published[0].executionId,
-        reserved.data.reservations[0].executionId);
-      const publicationReplay=await http("POST",publishUrl+"/commit",
-        publishRequest,ownerToken);
-      assert.equal(publicationReplay.status,200,JSON.stringify(publicationReplay.data));
-      assert.equal(publicationReplay.data.replayed,true);
-      assert.deepEqual(publicationReplay.data.published,published.data.published);
-      assert.equal((await http("POST",publishUrl+"/commit",{
-        ...publishRequest,expectedFingerprint:"f".repeat(64),
-      },ownerToken)).status,409);
-      assert.equal((await http("POST",publishUrl+"/commit",{
-        operationId:"publish-again",
-        expectedFingerprint:publishPreview.data.fingerprint,
-      },ownerToken)).status,409);
-      const snapshotRecord=await http("GET",
-        "/api/collections/paideuo_v2_published_executions/records/"+
-          published.data.published[0].publicationId,undefined,adminToken);
-      assert.equal(snapshotRecord.status,200,JSON.stringify(snapshotRecord.data));
-      assert.equal(snapshotRecord.data.reservation,reserved.data.reservations[0].executionId);
-      assert.equal(snapshotRecord.data.snapshot.executionId,
-        reserved.data.reservations[0].executionId);
-      assert.equal(snapshotRecord.data.snapshot.members[0].prescriptionVersion,1);
-      assert.equal(snapshotRecord.data.snapshot.executionEnabled,false);
-      assert.equal(snapshotRecord.data.snapshot.offlineSyncAuthority,"unverified");
-      const deniedPublication=await http("POST",
-        "/api/collections/paideuo_v2_published_executions/records",{
-          owner:owner.data.id,program:stagingId,
-          reservation:reserved.data.reservations[0].executionId,
-          logical_key:"injected",execution_key:"injected",
-          snapshot_hash:"f".repeat(64),snapshot:{},
-          operation_id:"injected",revision:1,
-        },ownerToken);
-      assert.ok([403,404].includes(deniedPublication.status));
-      const afterPublishPreview=await http("POST",stageEndpoint+"/preview",{},ownerToken);
-      assert.ok(afterPublishPreview.data.publication.conflicts.some(x=>
-        x.code==="already_published"));
-      assert.notEqual(afterPublishPreview.data.revisionHash,
-        reservedPreview.data.revisionHash);
-      const publishedInventory=await http("GET",
-        stageEndpoint+"/published-executions",undefined,ownerToken);
-      assert.equal(publishedInventory.status,200,JSON.stringify(publishedInventory.data));
-      assert.equal(publishedInventory.data.kind,"v2_published_execution_collection");
-      assert.equal(publishedInventory.data.schemaVersion,2);
-      assert.equal(publishedInventory.data.executionEnabled,false);
-      assert.equal(publishedInventory.data.completionEnabled,false);
-      assert.equal(publishedInventory.data.offlineSyncAuthority,"unverified");
-      assert.equal(publishedInventory.data.items.length,1);
-      assert.equal(publishedInventory.data.items[0].executionId,
-        reserved.data.reservations[0].executionId);
-      assert.equal(publishedInventory.data.items[0].stagingId,
-        staged.data.stagingIds[0]);
-      assert.equal(publishedInventory.data.items[0].members[0].prescriptionVersion,1);
-      assert.equal(Object.hasOwn(publishedInventory.data.items[0],"sessionId"),false);
-      assert.equal((await http("GET",stageEndpoint+"/published-executions",
-        undefined,otherToken)).status,404);
-      const unpublishedInventory=await http("GET",
-        endpoint+"/published-executions",undefined,ownerToken);
-      assert.equal(unpublishedInventory.status,200);
-      assert.deepEqual(unpublishedInventory.data.items,[]);
-      const repeatPublished=await http("GET",
-        stageEndpoint+"/published-executions",undefined,ownerToken);
-      assert.deepEqual(repeatPublished.data,publishedInventory.data);
+      const reserved = await http("POST", reserveUrl + "/reserve", reservationRequest, ownerToken);
+      assert.equal(reserved.status, 201, JSON.stringify(reserved.data));
+      assert.equal(reserved.data.kind, "v2_execution_identity_reservation");
+      assert.equal(reserved.data.published, false);
+      assert.equal(reserved.data.executable, false);
+      assert.equal(reserved.data.offlineSyncAuthority, "unverified");
+      assert.equal(reserved.data.reservations.length, 1);
+      assert.notEqual(reserved.data.reservations[0].executionId, staged.data.stagingIds[0]);
+      const replayedReservation = await http(
+        "POST",
+        reserveUrl + "/reserve",
+        reservationRequest,
+        ownerToken,
+      );
+      assert.equal(replayedReservation.status, 200, JSON.stringify(replayedReservation.data));
+      assert.equal(replayedReservation.data.replayed, true);
+      assert.deepEqual(replayedReservation.data.reservations, reserved.data.reservations);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            reserveUrl + "/reserve",
+            {
+              ...reservationRequest,
+              expectedStagingHash: "f".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            reserveUrl + "/reserve",
+            {
+              operationId: "reserve-again",
+              expectedStagingHash: reservationPreview.data.stagingHash,
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const reservationRecord = await http(
+        "GET",
+        "/api/collections/paideuo_v2_execution_reservations/records/" +
+          reserved.data.reservations[0].executionId,
+        undefined,
+        adminToken,
+      );
+      assert.equal(reservationRecord.status, 200, JSON.stringify(reservationRecord.data));
+      assert.equal(reservationRecord.data.staging, staged.data.stagingIds[0]);
+      assert.equal(reservationRecord.data.state, "reserved");
+      assert.ok(
+        [403, 404].includes(
+          (
+            await http(
+              "POST",
+              "/api/collections/paideuo_v2_execution_reservations/records",
+              {
+                owner: owner.data.id,
+                program: stagingId,
+                staging: staged.data.stagingIds[0],
+                logical_key: "injected",
+                execution_key: "injected",
+                operation_id: "injected",
+                snapshot_hash: "f".repeat(64),
+                state: "reserved",
+                revision: 1,
+              },
+              ownerToken,
+            )
+          ).status,
+        ),
+      );
+      const duplicateReservation = await http(
+        "POST",
+        "/api/collections/paideuo_v2_execution_reservations/records",
+        {
+          owner: owner.data.id,
+          program: stagingId,
+          staging: staged.data.stagingIds[0],
+          logical_key: "duplicate",
+          execution_key: "duplicate",
+          operation_id: "admin-duplicate",
+          snapshot_hash: "f".repeat(64),
+          state: "reserved",
+          revision: 1,
+        },
+        adminToken,
+      );
+      assert.notEqual(
+        duplicateReservation.status,
+        200,
+        "Unique staging mapping must prevent duplicate execution identities",
+      );
+      const reservedPreview = await http("POST", stageEndpoint + "/preview", {}, ownerToken);
+      assert.ok(
+        reservedPreview.data.publication.conflicts.some(
+          (x) => x.code === "execution_identities_already_reserved",
+        ),
+      );
+      assert.notEqual(reservedPreview.data.revisionHash, preStage.data.revisionHash);
+      const reservationHistory = await http("GET", stageEndpoint, undefined, ownerToken);
+      assert.equal(
+        reservationHistory.data.revisions.filter(
+          (r) => r.reason === "Reserve non-executable V2 execution identities",
+        ).length,
+        1,
+      );
+      const publishUrl = stageEndpoint + "/publication";
+      const publishPreview = await http(
+        "GET",
+        publishUrl + "/preview-commit",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(publishPreview.status, 200, JSON.stringify(publishPreview.data));
+      assert.equal(publishPreview.data.kind, "v2_publication_preview");
+      assert.equal(publishPreview.data.ready, true);
+      assert.equal(publishPreview.data.executionEnabled, false);
+      assert.equal(publishPreview.data.offlineSyncAuthority, "unverified");
+      assert.equal(
+        (await http("GET", endpoint + "/publication/preview-commit", undefined, ownerToken)).status,
+        409,
+        "V1 schedule must block publication",
+      );
+      assert.equal(
+        (await http("GET", publishUrl + "/preview-commit", undefined, otherToken)).status,
+        404,
+      );
+      const publishRequest = {
+        operationId: "publish-once",
+        expectedFingerprint: publishPreview.data.fingerprint,
+      };
+      assert.equal(
+        (
+          await http(
+            "POST",
+            publishUrl + "/commit",
+            {
+              operationId: "publish-stale",
+              expectedFingerprint: "0".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const publicationFault = new DatabaseSync(join(dir, "data.db"));
+      try {
+        publicationFault.exec(
+          "CREATE TRIGGER pmv2_fail_publication_receipt " +
+            "BEFORE INSERT ON paideuo_v2_revisions " +
+            "WHEN NEW.operation_id = 'publish-once' " +
+            "BEGIN SELECT RAISE(ABORT, 'injected publication receipt failure'); END",
+        );
+      } finally {
+        publicationFault.close();
+      }
+      try {
+        const failed = await http("POST", publishUrl + "/commit", publishRequest, ownerToken);
+        assert.notEqual(failed.status, 201, "Receipt failure must roll back published snapshots");
+        const unchanged = await http("GET", publishUrl + "/preview-commit", undefined, ownerToken);
+        assert.equal(unchanged.status, 200, JSON.stringify(unchanged.data));
+        assert.equal(unchanged.data.ready, true);
+        assert.equal(unchanged.data.fingerprint, publishPreview.data.fingerprint);
+      } finally {
+        const db = new DatabaseSync(join(dir, "data.db"));
+        try {
+          db.exec("DROP TRIGGER IF EXISTS pmv2_fail_publication_receipt");
+        } finally {
+          db.close();
+        }
+      }
+      const published = await http("POST", publishUrl + "/commit", publishRequest, ownerToken);
+      assert.equal(published.status, 201, JSON.stringify(published.data));
+      assert.equal(published.data.status, "published");
+      assert.equal(published.data.publishedCount, 1);
+      assert.equal(published.data.executionEnabled, false);
+      assert.equal(published.data.completionEnabled, false);
+      assert.equal(published.data.offlineSyncAuthority, "unverified");
+      assert.equal(published.data.v1CalendarChanged, false);
+      assert.equal(
+        published.data.published[0].executionId,
+        reserved.data.reservations[0].executionId,
+      );
+      const publicationReplay = await http(
+        "POST",
+        publishUrl + "/commit",
+        publishRequest,
+        ownerToken,
+      );
+      assert.equal(publicationReplay.status, 200, JSON.stringify(publicationReplay.data));
+      assert.equal(publicationReplay.data.replayed, true);
+      assert.deepEqual(publicationReplay.data.published, published.data.published);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            publishUrl + "/commit",
+            {
+              ...publishRequest,
+              expectedFingerprint: "f".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            publishUrl + "/commit",
+            {
+              operationId: "publish-again",
+              expectedFingerprint: publishPreview.data.fingerprint,
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const snapshotRecord = await http(
+        "GET",
+        "/api/collections/paideuo_v2_published_executions/records/" +
+          published.data.published[0].publicationId,
+        undefined,
+        adminToken,
+      );
+      assert.equal(snapshotRecord.status, 200, JSON.stringify(snapshotRecord.data));
+      assert.equal(snapshotRecord.data.reservation, reserved.data.reservations[0].executionId);
+      assert.equal(
+        snapshotRecord.data.snapshot.executionId,
+        reserved.data.reservations[0].executionId,
+      );
+      assert.equal(snapshotRecord.data.snapshot.members[0].prescriptionVersion, 1);
+      assert.equal(snapshotRecord.data.snapshot.executionEnabled, false);
+      assert.equal(snapshotRecord.data.snapshot.offlineSyncAuthority, "unverified");
+      const deniedPublication = await http(
+        "POST",
+        "/api/collections/paideuo_v2_published_executions/records",
+        {
+          owner: owner.data.id,
+          program: stagingId,
+          reservation: reserved.data.reservations[0].executionId,
+          logical_key: "injected",
+          execution_key: "injected",
+          snapshot_hash: "f".repeat(64),
+          snapshot: {},
+          operation_id: "injected",
+          revision: 1,
+        },
+        ownerToken,
+      );
+      assert.ok([403, 404].includes(deniedPublication.status));
+      const afterPublishPreview = await http("POST", stageEndpoint + "/preview", {}, ownerToken);
+      assert.ok(
+        afterPublishPreview.data.publication.conflicts.some((x) => x.code === "already_published"),
+      );
+      assert.notEqual(afterPublishPreview.data.revisionHash, reservedPreview.data.revisionHash);
+      const publishedInventory = await http(
+        "GET",
+        stageEndpoint + "/published-executions",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(publishedInventory.status, 200, JSON.stringify(publishedInventory.data));
+      assert.equal(publishedInventory.data.kind, "v2_published_execution_collection");
+      assert.equal(publishedInventory.data.schemaVersion, 2);
+      assert.equal(publishedInventory.data.executionEnabled, false);
+      assert.equal(publishedInventory.data.completionEnabled, false);
+      assert.equal(publishedInventory.data.offlineSyncAuthority, "unverified");
+      assert.equal(publishedInventory.data.items.length, 1);
+      assert.equal(
+        publishedInventory.data.items[0].executionId,
+        reserved.data.reservations[0].executionId,
+      );
+      assert.equal(publishedInventory.data.items[0].stagingId, staged.data.stagingIds[0]);
+      assert.equal(publishedInventory.data.items[0].members[0].prescriptionVersion, 1);
+      assert.equal(Object.hasOwn(publishedInventory.data.items[0], "sessionId"), false);
+      assert.equal(
+        (await http("GET", stageEndpoint + "/published-executions", undefined, otherToken)).status,
+        404,
+      );
+      const unpublishedInventory = await http(
+        "GET",
+        endpoint + "/published-executions",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(unpublishedInventory.status, 200);
+      assert.deepEqual(unpublishedInventory.data.items, []);
+      const repeatPublished = await http(
+        "GET",
+        stageEndpoint + "/published-executions",
+        undefined,
+        ownerToken,
+      );
+      assert.deepEqual(repeatPublished.data, publishedInventory.data);
       // A published programming snapshot is not an activated workout. The
       // completion route must reject attempts before inserting any result.
-      const completionUrl=stageEndpoint+"/executions/"+
-        reserved.data.reservations[0].executionId+"/completion";
-      const submission={
-        schemaVersion:2,kind:"v2_completion_attempt",
-        attemptId:"local-v2-attempt",operationId:"offline-v2-submit",
-        programId:stagingId,executionId:reserved.data.reservations[0].executionId,
-        logicalKey:publishedInventory.data.items[0].logicalKey,
-        executionRevision:1,state:"finished",
-        snapshotHash:snapshotRecord.data.snapshot_hash,
-        finishedAt:"2027-01-06T20:00:00Z",elapsedMs:300000,
-        componentResults:[{
-          componentKey:publishedInventory.data.items[0].members[0].componentKey,
-          contributionIdentity:publishedInventory.data.items[0].members[0].contributionIdentity,
-          resultHash:"a".repeat(64),result:{sets:[]},
-        }],
+      const completionUrl =
+        stageEndpoint + "/executions/" + reserved.data.reservations[0].executionId + "/completion";
+      const submission = {
+        schemaVersion: 2,
+        kind: "v2_completion_attempt",
+        attemptId: "local-v2-attempt",
+        operationId: "offline-v2-submit",
+        programId: stagingId,
+        executionId: reserved.data.reservations[0].executionId,
+        logicalKey: publishedInventory.data.items[0].logicalKey,
+        executionRevision: 1,
+        state: "finished",
+        snapshotHash: snapshotRecord.data.snapshot_hash,
+        finishedAt: "2027-01-06T20:00:00Z",
+        elapsedMs: 300000,
+        componentResults: [
+          {
+            componentKey: publishedInventory.data.items[0].members[0].componentKey,
+            contributionIdentity: publishedInventory.data.items[0].members[0].contributionIdentity,
+            resultHash: "a".repeat(64),
+            result: { sets: [] },
+          },
+        ],
       };
-      assert.equal((await http("GET",stageEndpoint+"/completion-rehearsal/plan",
-        undefined,ownerToken)).status,403);
-      assert.equal((await http("POST",stageEndpoint+"/completion-rehearsal/executions/"+
-        submission.executionId,submission,ownerToken)).status,403);
-      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
-        {programId:stagingId,enabled:false,completedExecutionIds:[]});
-      assert.equal((await http("GET",stageEndpoint+"/runtime",undefined,otherToken)).status,404);
-      const blockedCompletion=await http("POST",completionUrl,submission,ownerToken);
-      assert.equal(blockedCompletion.status,409,JSON.stringify(blockedCompletion.data));
-      const repeatedCompletion=await http("POST",completionUrl,submission,ownerToken);
-      assert.equal(repeatedCompletion.status,409,
-        "Idempotent retries cannot bypass disabled completion authority");
-      assert.equal((await http("POST",completionUrl,submission,otherToken)).status,404);
-      const oldCompletion=await http("POST",endpoint+"/executions/"+
-        reserved.data.reservations[0].executionId+"/completion",submission,ownerToken);
-      assert.equal(oldCompletion.status,409,"V1 schedule must block V2 completion");
-      const resultsUrl="/api/collections/paideuo_v2_execution_results/records";
-      const results=await http("GET",resultsUrl+"?filter="+encodeURIComponent(
-        "program='"+stagingId+"'"),undefined,adminToken);
-      assert.equal(results.status,200,JSON.stringify(results.data));
-      assert.equal(results.data.totalItems,0,
-        "No result can be recorded before Android/offline cutover");
-      const directResult=await http("POST",resultsUrl,{
-        owner:owner.data.id,program:stagingId,
-        execution:reserved.data.reservations[0].executionId,
-        publication:published.data.published[0].publicationId,
-        attempt_id:"injected",operation_id:"injected",
-        request_hash:"b".repeat(64),snapshot_hash:"a".repeat(64),
-        evidence:submission,acknowledgement:{accepted:true},execution_revision:1,
-      },ownerToken);
-      assert.ok([403,404].includes(directResult.status),
-        "Direct client result writes must be denied");
-      const syncUrl=stageEndpoint+"/device-sync";
-      const preflight=await http("GET",syncUrl+"/preflight",undefined,ownerToken);
-      assert.equal(preflight.status,200,JSON.stringify(preflight.data));
-      assert.equal(preflight.data.ready,false);
-      assert.equal(preflight.data.enrolledDeviceSetVerified,false);
-      assert.equal(preflight.data.offlineSyncAuthority,"unverified");
-      assert.equal(preflight.data.reportedDeviceCount,0);
-      assert.equal((await http("GET",endpoint+"/device-sync/preflight",
-        undefined,ownerToken)).status,409,"V1 must block V2 device preflight");
-      assert.equal((await http("GET",syncUrl+"/preflight",
-        undefined,otherToken)).status,404);
-      const queueHash=ids=>createHash("sha256").update(
-        JSON.stringify(ids)).digest("hex");
-      const pendingId=reserved.data.reservations[0].executionId+":local-attempt-1";
-      const pending=[pendingId];
-      const observation={
-        schemaVersion:2,kind:"v2_device_queue_observation",
-        operationId:"device-report-1",deviceKey:"android-install-1",sequence:1,
-        publicationHash:preflight.data.publicationHash,
-        pendingAttemptIds:pending,pendingCount:1,queueHash:queueHash(pending),
+      assert.equal(
+        (await http("GET", stageEndpoint + "/completion-rehearsal/plan", undefined, ownerToken))
+          .status,
+        403,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            stageEndpoint + "/completion-rehearsal/executions/" + submission.executionId,
+            submission,
+            ownerToken,
+          )
+        ).status,
+        403,
+      );
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data,
+        { programId: stagingId, enabled: false, completedExecutionIds: [] },
+      );
+      assert.equal(
+        (await http("GET", stageEndpoint + "/runtime", undefined, otherToken)).status,
+        404,
+      );
+      const blockedCompletion = await http("POST", completionUrl, submission, ownerToken);
+      assert.equal(blockedCompletion.status, 409, JSON.stringify(blockedCompletion.data));
+      const repeatedCompletion = await http("POST", completionUrl, submission, ownerToken);
+      assert.equal(
+        repeatedCompletion.status,
+        409,
+        "Idempotent retries cannot bypass disabled completion authority",
+      );
+      assert.equal((await http("POST", completionUrl, submission, otherToken)).status, 404);
+      const oldCompletion = await http(
+        "POST",
+        endpoint + "/executions/" + reserved.data.reservations[0].executionId + "/completion",
+        submission,
+        ownerToken,
+      );
+      assert.equal(oldCompletion.status, 409, "V1 schedule must block V2 completion");
+      const resultsUrl = "/api/collections/paideuo_v2_execution_results/records";
+      const results = await http(
+        "GET",
+        resultsUrl + "?filter=" + encodeURIComponent("program='" + stagingId + "'"),
+        undefined,
+        adminToken,
+      );
+      assert.equal(results.status, 200, JSON.stringify(results.data));
+      assert.equal(
+        results.data.totalItems,
+        0,
+        "No result can be recorded before Android/offline cutover",
+      );
+      const directResult = await http(
+        "POST",
+        resultsUrl,
+        {
+          owner: owner.data.id,
+          program: stagingId,
+          execution: reserved.data.reservations[0].executionId,
+          publication: published.data.published[0].publicationId,
+          attempt_id: "injected",
+          operation_id: "injected",
+          request_hash: "b".repeat(64),
+          snapshot_hash: "a".repeat(64),
+          evidence: submission,
+          acknowledgement: { accepted: true },
+          execution_revision: 1,
+        },
+        ownerToken,
+      );
+      assert.ok(
+        [403, 404].includes(directResult.status),
+        "Direct client result writes must be denied",
+      );
+      const syncUrl = stageEndpoint + "/device-sync";
+      const preflight = await http("GET", syncUrl + "/preflight", undefined, ownerToken);
+      assert.equal(preflight.status, 200, JSON.stringify(preflight.data));
+      assert.equal(preflight.data.ready, false);
+      assert.equal(preflight.data.enrolledDeviceSetVerified, false);
+      assert.equal(preflight.data.offlineSyncAuthority, "unverified");
+      assert.equal(preflight.data.reportedDeviceCount, 0);
+      assert.equal(
+        (await http("GET", endpoint + "/device-sync/preflight", undefined, ownerToken)).status,
+        409,
+        "V1 must block V2 device preflight",
+      );
+      assert.equal((await http("GET", syncUrl + "/preflight", undefined, otherToken)).status, 404);
+      const queueHash = (ids) => createHash("sha256").update(JSON.stringify(ids)).digest("hex");
+      const pendingId = reserved.data.reservations[0].executionId + ":local-attempt-1";
+      const pending = [pendingId];
+      const observation = {
+        schemaVersion: 2,
+        kind: "v2_device_queue_observation",
+        operationId: "device-report-1",
+        deviceKey: "android-install-1",
+        sequence: 1,
+        publicationHash: preflight.data.publicationHash,
+        pendingAttemptIds: pending,
+        pendingCount: 1,
+        queueHash: queueHash(pending),
       };
-      assert.equal((await http("POST",syncUrl+"/observations",{
-        ...observation,publicationHash:"0".repeat(64),
-      },ownerToken)).status,409,"Stale publication hash must be rejected");
-      const reported=await http("POST",syncUrl+"/observations",
-        observation,ownerToken);
-      assert.equal(reported.status,201,JSON.stringify(reported.data));
-      assert.equal(reported.data.ready,false);
-      assert.equal(reported.data.operationId,observation.operationId);
-      assert.equal(reported.data.publicationHash,observation.publicationHash);
-      assert.equal(reported.data.queueHash,observation.queueHash);
-      assert.equal(reported.data.pendingCount,observation.pendingCount);
-      assert.equal(reported.data.offlineSyncAuthority,"unverified");
-      const replayed=await http("POST",syncUrl+"/observations",
-        observation,ownerToken);
-      assert.equal(replayed.status,200,JSON.stringify(replayed.data));
-      assert.equal(replayed.data.receiptId,reported.data.receiptId);
-      assert.equal(replayed.data.replayed,true);
-      assert.equal((await http("POST",syncUrl+"/observations",{
-        ...observation,pendingAttemptIds:[],pendingCount:0,
-        queueHash:queueHash([]),
-      },ownerToken)).status,409,"Reused operation cannot hide evidence");
-      assert.equal((await http("POST",syncUrl+"/observations",{
-        ...observation,operationId:"device-report-3",sequence:3,
-      },ownerToken)).status,409,"Cannot skip a device queue sequence");
-      assert.equal((await http("POST",syncUrl+"/observations",{
-        ...observation,operationId:"device-report-2",sequence:2,
-        pendingAttemptIds:[],pendingCount:0,queueHash:queueHash([]),
-      },ownerToken)).status,409,
-        "Pending local evidence may not disappear without a result receipt");
-      const stillPending=await http("POST",syncUrl+"/observations",{
-        ...observation,operationId:"device-report-2",sequence:2,
-      },ownerToken);
-      assert.equal(stillPending.status,201,JSON.stringify(stillPending.data));
-      const observed=await http("GET",syncUrl+"/preflight",undefined,ownerToken);
-      assert.equal(observed.status,200);
-      assert.equal(observed.data.reportedDeviceCount,1);
-      assert.equal(observed.data.devices[0].sequence,2);
-      assert.deepEqual(observed.data.devices[0].pendingAttemptIds,pending);
-      assert.equal(observed.data.ready,false);
-      assert.equal(observed.data.executionEnabled,false);
-      const emptyDevice=await http("POST",syncUrl+"/observations",{
-        ...observation,deviceKey:"android-install-2",operationId:"empty-device-1",
-        pendingAttemptIds:[],pendingCount:0,queueHash:queueHash([]),
-      },ownerToken);
-      assert.equal(emptyDevice.status,201,JSON.stringify(emptyDevice.data));
-      const emptyPreflight=await http("GET",syncUrl+"/preflight",
-        undefined,ownerToken);
-      assert.equal(emptyPreflight.data.reportedDeviceCount,2);
-      assert.deepEqual(emptyPreflight.data.devices.find(x=>
-        x.deviceKey==="android-install-2").pendingAttemptIds,[]);
-      assert.equal(emptyPreflight.data.ready,false,
-        "Even an empty device report cannot confer global cutover authority");
-      assert.equal(emptyPreflight.data.enrolledDeviceSetVerified,false);
-      assert.equal((await http("POST",syncUrl+"/observations",
-        observation,otherToken)).status,404);
-      const injectedReport=await http("POST",
-        "/api/collections/paideuo_v2_device_sync_reports/records",{
-        owner:owner.data.id,program:stagingId,
-        device_key:"injected",sequence:1,operation_id:"injected",
-        request_hash:"a".repeat(64),publication_hash:preflight.data.publicationHash,
-        pending_attempt_ids:[],pending_count:0,queue_hash:queueHash([]),
-      },ownerToken);
-      assert.ok([403,404].includes(injectedReport.status),
-        "Client cannot bypass report transition checks");
+      assert.equal(
+        (
+          await http(
+            "POST",
+            syncUrl + "/observations",
+            {
+              ...observation,
+              publicationHash: "0".repeat(64),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Stale publication hash must be rejected",
+      );
+      const reported = await http("POST", syncUrl + "/observations", observation, ownerToken);
+      assert.equal(reported.status, 201, JSON.stringify(reported.data));
+      assert.equal(reported.data.ready, false);
+      assert.equal(reported.data.operationId, observation.operationId);
+      assert.equal(reported.data.publicationHash, observation.publicationHash);
+      assert.equal(reported.data.queueHash, observation.queueHash);
+      assert.equal(reported.data.pendingCount, observation.pendingCount);
+      assert.equal(reported.data.offlineSyncAuthority, "unverified");
+      const replayed = await http("POST", syncUrl + "/observations", observation, ownerToken);
+      assert.equal(replayed.status, 200, JSON.stringify(replayed.data));
+      assert.equal(replayed.data.receiptId, reported.data.receiptId);
+      assert.equal(replayed.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            syncUrl + "/observations",
+            {
+              ...observation,
+              pendingAttemptIds: [],
+              pendingCount: 0,
+              queueHash: queueHash([]),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Reused operation cannot hide evidence",
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            syncUrl + "/observations",
+            {
+              ...observation,
+              operationId: "device-report-3",
+              sequence: 3,
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Cannot skip a device queue sequence",
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            syncUrl + "/observations",
+            {
+              ...observation,
+              operationId: "device-report-2",
+              sequence: 2,
+              pendingAttemptIds: [],
+              pendingCount: 0,
+              queueHash: queueHash([]),
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Pending local evidence may not disappear without a result receipt",
+      );
+      const stillPending = await http(
+        "POST",
+        syncUrl + "/observations",
+        {
+          ...observation,
+          operationId: "device-report-2",
+          sequence: 2,
+        },
+        ownerToken,
+      );
+      assert.equal(stillPending.status, 201, JSON.stringify(stillPending.data));
+      const observed = await http("GET", syncUrl + "/preflight", undefined, ownerToken);
+      assert.equal(observed.status, 200);
+      assert.equal(observed.data.reportedDeviceCount, 1);
+      assert.equal(observed.data.devices[0].sequence, 2);
+      assert.deepEqual(observed.data.devices[0].pendingAttemptIds, pending);
+      assert.equal(observed.data.ready, false);
+      assert.equal(observed.data.executionEnabled, false);
+      const emptyDevice = await http(
+        "POST",
+        syncUrl + "/observations",
+        {
+          ...observation,
+          deviceKey: "android-install-2",
+          operationId: "empty-device-1",
+          pendingAttemptIds: [],
+          pendingCount: 0,
+          queueHash: queueHash([]),
+        },
+        ownerToken,
+      );
+      assert.equal(emptyDevice.status, 201, JSON.stringify(emptyDevice.data));
+      const emptyPreflight = await http("GET", syncUrl + "/preflight", undefined, ownerToken);
+      assert.equal(emptyPreflight.data.reportedDeviceCount, 2);
+      assert.deepEqual(
+        emptyPreflight.data.devices.find((x) => x.deviceKey === "android-install-2")
+          .pendingAttemptIds,
+        [],
+      );
+      assert.equal(
+        emptyPreflight.data.ready,
+        false,
+        "Even an empty device report cannot confer global cutover authority",
+      );
+      assert.equal(emptyPreflight.data.enrolledDeviceSetVerified, false);
+      assert.equal(
+        (await http("POST", syncUrl + "/observations", observation, otherToken)).status,
+        404,
+      );
+      const injectedReport = await http(
+        "POST",
+        "/api/collections/paideuo_v2_device_sync_reports/records",
+        {
+          owner: owner.data.id,
+          program: stagingId,
+          device_key: "injected",
+          sequence: 1,
+          operation_id: "injected",
+          request_hash: "a".repeat(64),
+          publication_hash: preflight.data.publicationHash,
+          pending_attempt_ids: [],
+          pending_count: 0,
+          queue_hash: queueHash([]),
+        },
+        ownerToken,
+      );
+      assert.ok(
+        [403, 404].includes(injectedReport.status),
+        "Client cannot bypass report transition checks",
+      );
       // Explicit declarations inventory known installations but cannot prove
       // that every offline device is enrolled or activate V2 execution.
-      const deviceUrl=stageEndpoint+"/devices";
-      const beforeDeclaration=await http("GET",deviceUrl+"/declared",undefined,ownerToken);
-      assert.equal(beforeDeclaration.status,200,JSON.stringify(beforeDeclaration.data));
-      assert.equal(beforeDeclaration.data.declaredDeviceCount,0);
-      assert.deepEqual(beforeDeclaration.data.unknownReportKeys,
-        ["android-install-1","android-install-2"]);
-      assert.equal(beforeDeclaration.data.enrolledDeviceSetVerified,false);
-      assert.equal(beforeDeclaration.data.ready,false);
-      assert.equal((await http("GET",endpoint+"/devices/declared",
-        undefined,ownerToken)).status,409,"V1 schedule must block V2 declarations");
-      assert.equal((await http("GET",deviceUrl+"/declared",
-        undefined,otherToken)).status,404);
-      const declaration={
-        schemaVersion:2,kind:"v2_device_declaration",
-        operationId:"declare-device-1",deviceKey:"android-install-1",
-        label:"Phone",
+      const deviceUrl = stageEndpoint + "/devices";
+      const beforeDeclaration = await http("GET", deviceUrl + "/declared", undefined, ownerToken);
+      assert.equal(beforeDeclaration.status, 200, JSON.stringify(beforeDeclaration.data));
+      assert.equal(beforeDeclaration.data.declaredDeviceCount, 0);
+      assert.deepEqual(beforeDeclaration.data.unknownReportKeys, [
+        "android-install-1",
+        "android-install-2",
+      ]);
+      assert.equal(beforeDeclaration.data.enrolledDeviceSetVerified, false);
+      assert.equal(beforeDeclaration.data.ready, false);
+      assert.equal(
+        (await http("GET", endpoint + "/devices/declared", undefined, ownerToken)).status,
+        409,
+        "V1 schedule must block V2 declarations",
+      );
+      assert.equal((await http("GET", deviceUrl + "/declared", undefined, otherToken)).status, 404);
+      const declaration = {
+        schemaVersion: 2,
+        kind: "v2_device_declaration",
+        operationId: "declare-device-1",
+        deviceKey: "android-install-1",
+        label: "Phone",
       };
-      const declared=await http("POST",deviceUrl+"/declare",declaration,ownerToken);
-      assert.equal(declared.status,201,JSON.stringify(declared.data));
-      assert.equal(declared.data.canExecute,false);
-      assert.equal(declared.data.verified,false);
-      assert.equal(declared.data.offlineSyncAuthority,"unverified");
-      const declaredReplay=await http("POST",deviceUrl+"/declare",
-        declaration,ownerToken);
-      assert.equal(declaredReplay.status,200,JSON.stringify(declaredReplay.data));
-      assert.equal(declaredReplay.data.declarationId,declared.data.declarationId);
-      assert.equal(declaredReplay.data.replayed,true);
-      assert.equal((await http("POST",deviceUrl+"/declare",{
-        ...declaration,label:"Another device",
-      },ownerToken)).status,409,"Cannot reuse operation with changed metadata");
-      assert.equal((await http("POST",deviceUrl+"/declare",{
-        ...declaration,operationId:"declare-alias",
-      },ownerToken)).status,409,"Cannot claim the same device key under another operation");
-      assert.equal((await http("POST",deviceUrl+"/declare",
-        declaration,otherToken)).status,404);
-      const second=await http("POST",deviceUrl+"/declare",{
-        ...declaration,deviceKey:"android-install-2",
-        operationId:"declare-device-2",label:"Tablet",
-      },ownerToken);
-      assert.equal(second.status,201,JSON.stringify(second.data));
-      const inventory=await http("GET",deviceUrl+"/declared",undefined,ownerToken);
-      assert.equal(inventory.status,200);
-      assert.equal(inventory.data.declaredDeviceCount,2);
-      assert.equal(inventory.data.unreportedDeclaredDeviceCount,0);
-      assert.deepEqual(inventory.data.unknownReportKeys,[]);
-      assert.equal(inventory.data.ready,false);
-      assert.equal(inventory.data.enrolledDeviceSetVerified,false);
-      assert.equal(inventory.data.executionEnabled,false);
-      assert.ok(inventory.data.devices.every(x=>x.reported&&!x.verified&&!x.canExecute));
-      const directDeviceWrite=await http("POST",
-        "/api/collections/paideuo_v2_device_registry/records",{
-        owner:owner.data.id,program:stagingId,device_key:"forged",
-        operation_id:"forged",request_hash:"a".repeat(64),
-      },ownerToken);
-      assert.ok([403,404].includes(directDeviceWrite.status),
-        "Clients cannot bypass device declaration validation");
-      const reconciliation=await http("GET",deviceUrl+"/reconciliation",
-        undefined,ownerToken);
-      assert.equal(reconciliation.status,200,JSON.stringify(reconciliation.data));
-      assert.equal(reconciliation.data.schemaVersion,2);
-      assert.equal(reconciliation.data.kind,"v2_device_reconciliation_diagnostics");
-      assert.equal(reconciliation.data.ready,false);
-      assert.equal(reconciliation.data.executionEnabled,false);
-      assert.equal(reconciliation.data.completionEnabled,false);
-      assert.equal(reconciliation.data.enrolledDeviceSetVerified,false);
-      assert.equal(reconciliation.data.offlineSyncAuthority,"unverified");
-      assert.equal(reconciliation.data.declaredDeviceCount,2);
-      assert.equal(reconciliation.data.reportedDeviceCount,2);
-      assert.deepEqual(reconciliation.data.missingDeviceKeys,[]);
-      assert.deepEqual(reconciliation.data.unknownReportKeys,[]);
-      assert.equal(reconciliation.data.pendingAttemptCount,1);
-      assert.deepEqual(reconciliation.data.unreceiptedEvidence,[{
-        deviceKey:"android-install-1",attemptIdentity:pendingId,
-      }]);
-      assert.ok(reconciliation.data.issues.some(x=>
-        x.code==="complete_device_enrollment_cannot_be_inferred"));
-      assert.equal((await http("GET",deviceUrl+"/reconciliation",
-        undefined,otherToken)).status,404);
-      assert.equal((await http("GET",endpoint+"/devices/reconciliation",
-        undefined,ownerToken)).status,409,
-        "Existing V1 schedules must block V2 diagnostic inventory");
-      const publishHistory=await http("GET",stageEndpoint,undefined,ownerToken);
-      assert.equal(publishHistory.data.revisions.filter(r=>r.kind==="publish").length,1);
+      const declared = await http("POST", deviceUrl + "/declare", declaration, ownerToken);
+      assert.equal(declared.status, 201, JSON.stringify(declared.data));
+      assert.equal(declared.data.canExecute, false);
+      assert.equal(declared.data.verified, false);
+      assert.equal(declared.data.offlineSyncAuthority, "unverified");
+      const declaredReplay = await http("POST", deviceUrl + "/declare", declaration, ownerToken);
+      assert.equal(declaredReplay.status, 200, JSON.stringify(declaredReplay.data));
+      assert.equal(declaredReplay.data.declarationId, declared.data.declarationId);
+      assert.equal(declaredReplay.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            deviceUrl + "/declare",
+            {
+              ...declaration,
+              label: "Another device",
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Cannot reuse operation with changed metadata",
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            deviceUrl + "/declare",
+            {
+              ...declaration,
+              operationId: "declare-alias",
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+        "Cannot claim the same device key under another operation",
+      );
+      assert.equal(
+        (await http("POST", deviceUrl + "/declare", declaration, otherToken)).status,
+        404,
+      );
+      const second = await http(
+        "POST",
+        deviceUrl + "/declare",
+        {
+          ...declaration,
+          deviceKey: "android-install-2",
+          operationId: "declare-device-2",
+          label: "Tablet",
+        },
+        ownerToken,
+      );
+      assert.equal(second.status, 201, JSON.stringify(second.data));
+      const inventory = await http("GET", deviceUrl + "/declared", undefined, ownerToken);
+      assert.equal(inventory.status, 200);
+      assert.equal(inventory.data.declaredDeviceCount, 2);
+      assert.equal(inventory.data.unreportedDeclaredDeviceCount, 0);
+      assert.deepEqual(inventory.data.unknownReportKeys, []);
+      assert.equal(inventory.data.ready, false);
+      assert.equal(inventory.data.enrolledDeviceSetVerified, false);
+      assert.equal(inventory.data.executionEnabled, false);
+      assert.ok(inventory.data.devices.every((x) => x.reported && !x.verified && !x.canExecute));
+      const directDeviceWrite = await http(
+        "POST",
+        "/api/collections/paideuo_v2_device_registry/records",
+        {
+          owner: owner.data.id,
+          program: stagingId,
+          device_key: "forged",
+          operation_id: "forged",
+          request_hash: "a".repeat(64),
+        },
+        ownerToken,
+      );
+      assert.ok(
+        [403, 404].includes(directDeviceWrite.status),
+        "Clients cannot bypass device declaration validation",
+      );
+      const reconciliation = await http(
+        "GET",
+        deviceUrl + "/reconciliation",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(reconciliation.status, 200, JSON.stringify(reconciliation.data));
+      assert.equal(reconciliation.data.schemaVersion, 2);
+      assert.equal(reconciliation.data.kind, "v2_device_reconciliation_diagnostics");
+      assert.equal(reconciliation.data.ready, false);
+      assert.equal(reconciliation.data.executionEnabled, false);
+      assert.equal(reconciliation.data.completionEnabled, false);
+      assert.equal(reconciliation.data.enrolledDeviceSetVerified, false);
+      assert.equal(reconciliation.data.offlineSyncAuthority, "unverified");
+      assert.equal(reconciliation.data.declaredDeviceCount, 2);
+      assert.equal(reconciliation.data.reportedDeviceCount, 2);
+      assert.deepEqual(reconciliation.data.missingDeviceKeys, []);
+      assert.deepEqual(reconciliation.data.unknownReportKeys, []);
+      assert.equal(reconciliation.data.pendingAttemptCount, 1);
+      assert.deepEqual(reconciliation.data.unreceiptedEvidence, [
+        {
+          deviceKey: "android-install-1",
+          attemptIdentity: pendingId,
+        },
+      ]);
+      assert.ok(
+        reconciliation.data.issues.some(
+          (x) => x.code === "complete_device_enrollment_cannot_be_inferred",
+        ),
+      );
+      assert.equal(
+        (await http("GET", deviceUrl + "/reconciliation", undefined, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (await http("GET", endpoint + "/devices/reconciliation", undefined, ownerToken)).status,
+        409,
+        "Existing V1 schedules must block V2 diagnostic inventory",
+      );
+      const publishHistory = await http("GET", stageEndpoint, undefined, ownerToken);
+      assert.equal(publishHistory.data.revisions.filter((r) => r.kind === "publish").length, 1);
       const stageHistory = await http("GET", stageEndpoint, undefined, ownerToken);
       assert.equal(stageHistory.data.revisions.filter((r) => r.kind === "stage").length, 2);
-      assert.equal(stageHistory.data.revisions.filter((r) => r.reason === "Draft V2 execution staging").length, 1);
+      assert.equal(
+        stageHistory.data.revisions.filter((r) => r.reason === "Draft V2 execution staging").length,
+        1,
+      );
       const stagedRecord = await http(
         "GET",
         "/api/collections/paideuo_v2_execution_staging/records/" + staged.data.stagingIds[0],
@@ -2067,222 +2452,593 @@ test(
 
       // Activate only the V2-only fixture, without changing the sealed publication
       // or using the synthetic rehearsal storage. Restart for process-scoped config.
-      await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
+      await new Promise((done) => {
+        server.once("exit", done);
+        server.kill("SIGTERM");
+      });
       // Exercise durable native authority on a stopped disposable copy. Keep the
       // original fixture unselected for the separate legacy opt-in and down tests.
-      const activationDir=mkdtempSync(join(tmpdir(),"pmv2-native-selection-"));
-      t.after(()=>rmSync(activationDir,{recursive:true,force:true}));
-      cpSync(dir,activationDir,{recursive:true});
-      const activationEnv={...process.env};
-      for(const key of Object.keys(activationEnv))if(key.startsWith("PAIDEUO_PMV2_"))delete activationEnv[key];
-      serverOutput="";
-      server=spawn("pocketbase",["serve","--http=127.0.0.1:"+port,"--dir="+activationDir,
-        "--migrationsDir="+migrations,"--hooksDir="+hooks],{
-        cwd:root,stdio:["ignore","pipe","pipe"],env:activationEnv,
-      });
-      for(const stream of [server.stdout,server.stderr])stream.on("data",data=>{
-        serverOutput=(serverOutput+String(data)).slice(-15000);
-      });
-      ready=false;
-      for(let i=0;i<100;i++){
-        if(server.exitCode!==null)break;
-        try{if((await fetch(base+"/api/health")).ok){ready=true;break;}}catch{}
+      const activationDir = mkdtempSync(join(tmpdir(), "pmv2-native-selection-"));
+      t.after(() => rmSync(activationDir, { recursive: true, force: true }));
+      cpSync(dir, activationDir, { recursive: true });
+      const activationEnv = { ...process.env };
+      for (const key of Object.keys(activationEnv))
+        if (key.startsWith("PAIDEUO_PMV2_")) delete activationEnv[key];
+      serverOutput = "";
+      server = spawn(
+        "pocketbase",
+        [
+          "serve",
+          "--http=127.0.0.1:" + port,
+          "--dir=" + activationDir,
+          "--migrationsDir=" + migrations,
+          "--hooksDir=" + hooks,
+        ],
+        {
+          cwd: root,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: activationEnv,
+        },
+      );
+      for (const stream of [server.stdout, server.stderr])
+        stream.on("data", (data) => {
+          serverOutput = (serverOutput + String(data)).slice(-15000);
+        });
+      ready = false;
+      for (let i = 0; i < 100; i++) {
+        if (server.exitCode !== null) break;
+        try {
+          if ((await fetch(base + "/api/health")).ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
         await sleep(150);
       }
-      assert.ok(ready,"Native authority fixture did not start: "+serverOutput);
-      const activationUrl=stageEndpoint+"/activation";
-      const basis=await http("GET",activationUrl+"/preview",undefined,ownerToken);
-      assert.equal(basis.status,200,JSON.stringify(basis.data));
-      assert.equal(basis.data.status,"ready");
-      assert.equal(basis.data.authorityVersion,0);
-      assert.equal(basis.data.runtimeCompatible,true);
-      assert.equal(basis.data.executionEnabled,false);
-      assert.equal(basis.data.completionEnabled,false);
-      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
-        {programId:stagingId,enabled:false,completedExecutionIds:[]});
-      const selection={operationId:"select-native-1",expectedBasisHash:basis.data.basisHash,expectedAuthorityVersion:0};
-      assert.equal((await http("GET",activationUrl+"/preview",undefined,otherToken)).status,404);
-      assert.equal((await http("POST",activationUrl+"/confirm",selection,otherToken)).status,404);
-      assert.equal((await http("POST",activationUrl+"/confirm",{...selection,expectedBasisHash:"0".repeat(64)},ownerToken)).status,409);
-      const activationDb=new DatabaseSync(join(activationDir,"data.db"));
-      try{
-        activationDb.exec("CREATE TRIGGER pmv2_fail_native_selection BEFORE INSERT ON paideuo_v2_publication_selections BEGIN SELECT RAISE(ABORT, 'test failure'); END");
-      }finally{activationDb.close();}
-      const failedSelection=await http("POST",activationUrl+"/confirm",selection,ownerToken);
-      assert.notEqual(failedSelection.status,201);
-      const inspectActivation=new DatabaseSync(join(activationDir,"data.db"));
-      try{
-        assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,0);
-        assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,0);
-        assert.equal(inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,0);
+      assert.ok(ready, "Native authority fixture did not start: " + serverOutput);
+      const activationUrl = stageEndpoint + "/activation";
+      const basis = await http("GET", activationUrl + "/preview", undefined, ownerToken);
+      assert.equal(basis.status, 200, JSON.stringify(basis.data));
+      assert.equal(basis.data.status, "ready");
+      assert.equal(basis.data.authorityVersion, 0);
+      assert.equal(basis.data.runtimeCompatible, true);
+      assert.equal(basis.data.executionEnabled, false);
+      assert.equal(basis.data.completionEnabled, false);
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data,
+        { programId: stagingId, enabled: false, completedExecutionIds: [] },
+      );
+      const selection = {
+        operationId: "select-native-1",
+        expectedBasisHash: basis.data.basisHash,
+        expectedAuthorityVersion: 0,
+      };
+      assert.equal(
+        (await http("GET", activationUrl + "/preview", undefined, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (await http("POST", activationUrl + "/confirm", selection, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            activationUrl + "/confirm",
+            { ...selection, expectedBasisHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const activationDb = new DatabaseSync(join(activationDir, "data.db"));
+      try {
+        activationDb.exec(
+          "CREATE TRIGGER pmv2_fail_native_selection BEFORE INSERT ON paideuo_v2_publication_selections BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+        );
+      } finally {
+        activationDb.close();
+      }
+      const failedSelection = await http("POST", activationUrl + "/confirm", selection, ownerToken);
+      assert.notEqual(failedSelection.status, 201);
+      const inspectActivation = new DatabaseSync(join(activationDir, "data.db"));
+      try {
+        assert.equal(
+          inspectActivation
+            .prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts")
+            .get().n,
+          0,
+        );
+        assert.equal(
+          inspectActivation.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get()
+            .n,
+          0,
+        );
+        assert.equal(
+          inspectActivation
+            .prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections")
+            .get().n,
+          0,
+        );
         inspectActivation.exec("DROP TRIGGER pmv2_fail_native_selection");
-      }finally{inspectActivation.close();}
-      const selected=await http("POST",activationUrl+"/confirm",selection,ownerToken);
-      assert.equal(selected.status,201,JSON.stringify(selected.data));
-      assert.equal(selected.data.status,"selected");
-      assert.equal(selected.data.executionEnabled,false);
-      const selectionReplay=await http("POST",activationUrl+"/confirm",selection,ownerToken);
-      assert.equal(selectionReplay.status,200,JSON.stringify(selectionReplay.data));
-      assert.equal(selectionReplay.data.replayed,true);
-      assert.equal(selectionReplay.data.activationReceiptId,selected.data.activationReceiptId);
-      assert.equal((await http("POST",activationUrl+"/confirm",{...selection,operationId:"different"},ownerToken)).status,409);
-      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
-        {programId:stagingId,enabled:true,completedExecutionIds:[]});
+      } finally {
+        inspectActivation.close();
+      }
+      const selected = await http("POST", activationUrl + "/confirm", selection, ownerToken);
+      assert.equal(selected.status, 201, JSON.stringify(selected.data));
+      assert.equal(selected.data.status, "selected");
+      assert.equal(selected.data.executionEnabled, false);
+      const selectionReplay = await http("POST", activationUrl + "/confirm", selection, ownerToken);
+      assert.equal(selectionReplay.status, 200, JSON.stringify(selectionReplay.data));
+      assert.equal(selectionReplay.data.replayed, true);
+      assert.equal(selectionReplay.data.activationReceiptId, selected.data.activationReceiptId);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            activationUrl + "/confirm",
+            { ...selection, operationId: "different" },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data,
+        { programId: stagingId, enabled: true, completedExecutionIds: [] },
+      );
       // A sealed native source must never be reclassified as an editable draft.
-      const nativeRevisionUrl=stageEndpoint+"/revisions/preview";
-      const nativeCommand={kind:"postpone",contributionIdentity:submission.componentResults[0].contributionIdentity,postponeDays:1};
-      const revisionBase=await http("POST",nativeRevisionUrl,{},ownerToken);
-      assert.equal(revisionBase.status,200,JSON.stringify(revisionBase.data));
-      assert.equal((await http("POST",nativeRevisionUrl,{},otherToken)).status,404);
-      const nativeRevisionInput={command:nativeCommand,expectedRevision:revisionBase.data.baseRevision};
-      const revisionImpact=await http("POST",nativeRevisionUrl,nativeRevisionInput,ownerToken);
-      assert.equal(revisionImpact.status,200,JSON.stringify(revisionImpact.data));
-      assert.equal(revisionImpact.data.ready,false);
-      assert.equal(revisionImpact.data.commitEnabled,false);
-      assert.equal(revisionImpact.data.publicationImpact.affectedExecution.executionId,submission.executionId);
-      assert.equal(revisionImpact.data.publicationImpact.affectedExecution.snapshotHash,submission.snapshotHash);
-      assert.ok(revisionImpact.data.conflicts.some(c=>c.code==="offline_execution_evidence_unverified"));
-      const deniedDraft=await http("POST",stageEndpoint+"/revisions/confirm-draft",{
-        ...nativeRevisionInput,operationId:"blocked-native-move",previewHash:revisionImpact.data.previewHash},ownerToken);
-      assert.equal(deniedDraft.status,409);
-      const nativeCalendarPath="/api/paideuo/calendar?start=2027-01-06&end=2027-01-06&summary=true";
-      const nativeSessionId="v2-runtime:"+submission.executionId;
-      const nativeCalendarBefore=await http("GET",nativeCalendarPath,undefined,ownerToken);
-      assert.equal(nativeCalendarBefore.status,200,JSON.stringify(nativeCalendarBefore.data));
-      const nativePlanned=nativeCalendarBefore.data.sessions.filter(s=>s.id===nativeSessionId);
-      assert.equal(nativePlanned.length,1);
-      assert.equal(nativePlanned[0].status,"planned");
-      assert.equal(nativePlanned[0].revision,"v2-runtime:"+stagingId+":"+submission.snapshotHash);
-      assert.equal(nativePlanned[0].prescription.components[0].key,"v2-component:0");
-      const otherCalendar=await http("GET",nativeCalendarPath,undefined,otherToken);
-      assert.equal(otherCalendar.status,200);
-      assert.ok(!otherCalendar.data.sessions.some(s=>s.id===nativeSessionId));
-      const discovery=await http("GET","/api/paideuo/programs",undefined,ownerToken);
-      assert.equal(discovery.status,200,JSON.stringify(discovery.data));
-      assert.equal(discovery.data.find(p=>p.id===stagingId).nativeRuntime,true);
-      assert.equal(discovery.data.find(p=>p.id===stagingId).scheduled,false);
-      assert.equal((await http("POST",completionUrl,submission,ownerToken)).status,409);
-      const nativeStop=Date.parse(submission.finishedAt),nativeStart=nativeStop-submission.elapsedMs;
-      const nativeResult={kind:"v2_workout_member_result",components:[{componentKey:"strength-a",status:"completed",
-        actual:{componentKey:"strength-a",sets:1,strengthSets:[{setNumber:1,load:{value:15,unit:"lb"},reps:"5",rpe:7,
-          recordedAt:nativeStart+1000}]}}],
-        completion:{completedDate:"2027-01-06",notes:"Native selection workout",sessionRpe:8,aerobicMeasurements:[],
-          timing:{startedAt:nativeStart,stoppedAt:nativeStop,activeDurationMs:submission.elapsedMs,sections:[
-            {label:"Pull up",startedAt:nativeStart,stoppedAt:nativeStop,activeDurationMs:submission.elapsedMs,
-              target:{kind:"component",key:"strength-a"}}]}}};
-      const nativeHash=value=>createHash("sha256").update(domain.serialize(value)).digest("hex");
-      const nativeAttempt={...submission,operationId:"complete:"+submission.attemptId,componentResults:[
-        {...submission.componentResults[0],result:nativeResult,resultHash:nativeHash(nativeResult)}]};
-      const unreviewable=structuredClone(nativeAttempt);
+      const nativeRevisionUrl = stageEndpoint + "/revisions/preview";
+      const nativeCommand = {
+        kind: "postpone",
+        contributionIdentity: submission.componentResults[0].contributionIdentity,
+        postponeDays: 1,
+      };
+      const revisionBase = await http("POST", nativeRevisionUrl, {}, ownerToken);
+      assert.equal(revisionBase.status, 200, JSON.stringify(revisionBase.data));
+      assert.equal((await http("POST", nativeRevisionUrl, {}, otherToken)).status, 404);
+      const nativeRevisionInput = {
+        command: nativeCommand,
+        expectedRevision: revisionBase.data.baseRevision,
+      };
+      const revisionImpact = await http("POST", nativeRevisionUrl, nativeRevisionInput, ownerToken);
+      assert.equal(revisionImpact.status, 200, JSON.stringify(revisionImpact.data));
+      assert.equal(revisionImpact.data.ready, false);
+      assert.equal(revisionImpact.data.commitEnabled, false);
+      assert.equal(
+        revisionImpact.data.publicationImpact.affectedExecution.executionId,
+        submission.executionId,
+      );
+      assert.equal(
+        revisionImpact.data.publicationImpact.affectedExecution.snapshotHash,
+        submission.snapshotHash,
+      );
+      assert.ok(
+        revisionImpact.data.conflicts.some(
+          (c) => c.code === "offline_execution_evidence_unverified",
+        ),
+      );
+      const deniedDraft = await http(
+        "POST",
+        stageEndpoint + "/revisions/confirm-draft",
+        {
+          ...nativeRevisionInput,
+          operationId: "blocked-native-move",
+          previewHash: revisionImpact.data.previewHash,
+        },
+        ownerToken,
+      );
+      assert.equal(deniedDraft.status, 409);
+      const nativeCalendarPath =
+        "/api/paideuo/calendar?start=2027-01-06&end=2027-01-06&summary=true";
+      const nativeSessionId = "v2-runtime:" + submission.executionId;
+      const nativeCalendarBefore = await http("GET", nativeCalendarPath, undefined, ownerToken);
+      assert.equal(nativeCalendarBefore.status, 200, JSON.stringify(nativeCalendarBefore.data));
+      const nativePlanned = nativeCalendarBefore.data.sessions.filter(
+        (s) => s.id === nativeSessionId,
+      );
+      assert.equal(nativePlanned.length, 1);
+      assert.equal(nativePlanned[0].status, "planned");
+      assert.equal(
+        nativePlanned[0].revision,
+        "v2-runtime:" + stagingId + ":" + submission.snapshotHash,
+      );
+      assert.equal(nativePlanned[0].prescription.components[0].key, "v2-component:0");
+      const otherCalendar = await http("GET", nativeCalendarPath, undefined, otherToken);
+      assert.equal(otherCalendar.status, 200);
+      assert.ok(!otherCalendar.data.sessions.some((s) => s.id === nativeSessionId));
+      const discovery = await http("GET", "/api/paideuo/programs", undefined, ownerToken);
+      assert.equal(discovery.status, 200, JSON.stringify(discovery.data));
+      assert.equal(discovery.data.find((p) => p.id === stagingId).nativeRuntime, true);
+      assert.equal(discovery.data.find((p) => p.id === stagingId).scheduled, false);
+      assert.equal((await http("POST", completionUrl, submission, ownerToken)).status, 409);
+      const nativeStop = Date.parse(submission.finishedAt),
+        nativeStart = nativeStop - submission.elapsedMs;
+      const nativeResult = {
+        kind: "v2_workout_member_result",
+        components: [
+          {
+            componentKey: "strength-a",
+            status: "completed",
+            actual: {
+              componentKey: "strength-a",
+              sets: 1,
+              strengthSets: [
+                {
+                  setNumber: 1,
+                  load: { value: 15, unit: "lb" },
+                  reps: "5",
+                  rpe: 7,
+                  recordedAt: nativeStart + 1000,
+                },
+              ],
+            },
+          },
+        ],
+        completion: {
+          completedDate: "2027-01-06",
+          notes: "Native selection workout",
+          sessionRpe: 8,
+          aerobicMeasurements: [],
+          timing: {
+            startedAt: nativeStart,
+            stoppedAt: nativeStop,
+            activeDurationMs: submission.elapsedMs,
+            sections: [
+              {
+                label: "Pull up",
+                startedAt: nativeStart,
+                stoppedAt: nativeStop,
+                activeDurationMs: submission.elapsedMs,
+                target: { kind: "component", key: "strength-a" },
+              },
+            ],
+          },
+        },
+      };
+      const nativeHash = (value) =>
+        createHash("sha256").update(domain.serialize(value)).digest("hex");
+      const nativeAttempt = {
+        ...submission,
+        operationId: "complete:" + submission.attemptId,
+        componentResults: [
+          {
+            ...submission.componentResults[0],
+            result: nativeResult,
+            resultHash: nativeHash(nativeResult),
+          },
+        ],
+      };
+      const unreviewable = structuredClone(nativeAttempt);
       delete unreviewable.componentResults[0].result.completion.timing.sections[0].label;
-      unreviewable.componentResults[0].resultHash=nativeHash(unreviewable.componentResults[0].result);
-      assert.equal((await http("POST",completionUrl,unreviewable,ownerToken)).status,409);
-      const nativeAccepted=await http("POST",completionUrl,nativeAttempt,ownerToken);
-      assert.equal(nativeAccepted.status,201,JSON.stringify(nativeAccepted.data));
-      const staleNativeRevision=await http("POST",nativeRevisionUrl,nativeRevisionInput,ownerToken);
-      assert.equal(staleNativeRevision.status,200);
-      assert.ok(staleNativeRevision.data.conflicts.some(c=>c.code==="stale_revision"));
-      const completedImpact=await http("POST",nativeRevisionUrl,{
-        ...nativeRevisionInput,expectedRevision:staleNativeRevision.data.baseRevision},ownerToken);
-      assert.equal(completedImpact.status,200,JSON.stringify(completedImpact.data));
-      assert.equal(completedImpact.data.publicationImpact.affectedExecution.completionStatus,"completed");
-      assert.ok(completedImpact.data.conflicts.some(c=>c.code==="sealed_execution_completed"));
-      const nativeReplay=await http("POST",completionUrl,nativeAttempt,ownerToken);
-      assert.equal(nativeReplay.status,200,JSON.stringify(nativeReplay.data));
-      assert.equal(nativeReplay.data.receiptId,nativeAccepted.data.receiptId);
-      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data.completedExecutionIds,
-        [submission.executionId]);
-      const nativeReview=await http("GET",nativeCalendarPath,undefined,ownerToken);
-      assert.equal(nativeReview.status,200,JSON.stringify(nativeReview.data));
-      const reviews=nativeReview.data.sessions.filter(s=>s.id===nativeSessionId);
-      assert.equal(reviews.length,1);
-      assert.equal(reviews[0].status,"completed");
-      assert.equal(reviews[0].completion.actualDurationMin,5);
-      assert.equal(reviews[0].componentResults[0].componentKey,"v2-component:0");
-      assert.equal(reviews[0].componentResults[0].strengthSets[0].reps,"5");
-      const nativeMetrics=await http("GET","/api/paideuo/v1/metrics?view=custom&start=2027-01-06&end=2027-01-06&analysis=true&program="+stagingId,
-        undefined,ownerToken);
-      assert.equal(nativeMetrics.status,200,JSON.stringify(nativeMetrics.data));
-      assert.equal(nativeMetrics.data.total.measuredRpe,1);
-      assert.equal(nativeMetrics.data.total.averageRpe,8);
-      const privateRead=await http("GET","/api/collections/paideuo_v2_native_authority/records",undefined,ownerToken);
-      assert.ok([403,404].includes(privateRead.status));
-      assert.ok([403,404].includes((await http("GET","/api/collections/paideuo_v2_publication_selections/records",undefined,ownerToken)).status));
-      const selectedDb=new DatabaseSync(join(activationDir,"data.db"));
-      try{
-        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,1);
-        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,1);
-        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,1);
-        assert.throws(()=>selectedDb.exec("UPDATE paideuo_v2_publication_selections SET version=2"),/immutable/);
-        assert.throws(()=>selectedDb.exec("DELETE FROM paideuo_v2_publication_selections"),/immutable/);
-        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_program_schedules WHERE program=?").get(stagingId).n,0);
-        assert.equal(selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results WHERE program=?").get(stagingId).n,1);
-        assert.throws(()=>selectedDb.prepare("UPDATE paideuo_programs SET name='changed' WHERE id=?").run(stagingId),/V1 workout writes/);
-      }finally{selectedDb.close();}
+      unreviewable.componentResults[0].resultHash = nativeHash(
+        unreviewable.componentResults[0].result,
+      );
+      assert.equal((await http("POST", completionUrl, unreviewable, ownerToken)).status, 409);
+      const nativeAccepted = await http("POST", completionUrl, nativeAttempt, ownerToken);
+      assert.equal(nativeAccepted.status, 201, JSON.stringify(nativeAccepted.data));
+      const staleNativeRevision = await http(
+        "POST",
+        nativeRevisionUrl,
+        nativeRevisionInput,
+        ownerToken,
+      );
+      assert.equal(staleNativeRevision.status, 200);
+      assert.ok(staleNativeRevision.data.conflicts.some((c) => c.code === "stale_revision"));
+      const completedImpact = await http(
+        "POST",
+        nativeRevisionUrl,
+        {
+          ...nativeRevisionInput,
+          expectedRevision: staleNativeRevision.data.baseRevision,
+        },
+        ownerToken,
+      );
+      assert.equal(completedImpact.status, 200, JSON.stringify(completedImpact.data));
+      assert.equal(
+        completedImpact.data.publicationImpact.affectedExecution.completionStatus,
+        "completed",
+      );
+      assert.ok(
+        completedImpact.data.conflicts.some((c) => c.code === "sealed_execution_completed"),
+      );
+      const nativeReplay = await http("POST", completionUrl, nativeAttempt, ownerToken);
+      assert.equal(nativeReplay.status, 200, JSON.stringify(nativeReplay.data));
+      assert.equal(nativeReplay.data.receiptId, nativeAccepted.data.receiptId);
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data
+          .completedExecutionIds,
+        [submission.executionId],
+      );
+      const nativeReview = await http("GET", nativeCalendarPath, undefined, ownerToken);
+      assert.equal(nativeReview.status, 200, JSON.stringify(nativeReview.data));
+      const reviews = nativeReview.data.sessions.filter((s) => s.id === nativeSessionId);
+      assert.equal(reviews.length, 1);
+      assert.equal(reviews[0].status, "completed");
+      assert.equal(reviews[0].completion.actualDurationMin, 5);
+      assert.equal(reviews[0].componentResults[0].componentKey, "v2-component:0");
+      assert.equal(reviews[0].componentResults[0].strengthSets[0].reps, "5");
+      const nativeMetrics = await http(
+        "GET",
+        "/api/paideuo/v1/metrics?view=custom&start=2027-01-06&end=2027-01-06&analysis=true&program=" +
+          stagingId,
+        undefined,
+        ownerToken,
+      );
+      assert.equal(nativeMetrics.status, 200, JSON.stringify(nativeMetrics.data));
+      assert.equal(nativeMetrics.data.total.measuredRpe, 1);
+      assert.equal(nativeMetrics.data.total.averageRpe, 8);
+      const privateRead = await http(
+        "GET",
+        "/api/collections/paideuo_v2_native_authority/records",
+        undefined,
+        ownerToken,
+      );
+      assert.ok([403, 404].includes(privateRead.status));
+      assert.ok(
+        [403, 404].includes(
+          (
+            await http(
+              "GET",
+              "/api/collections/paideuo_v2_publication_selections/records",
+              undefined,
+              ownerToken,
+            )
+          ).status,
+        ),
+      );
+      const selectedDb = new DatabaseSync(join(activationDir, "data.db"));
+      try {
+        assert.equal(
+          selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_activation_receipts").get().n,
+          1,
+        );
+        assert.equal(
+          selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,
+          1,
+        );
+        assert.equal(
+          selectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,
+          1,
+        );
+        assert.throws(
+          () => selectedDb.exec("UPDATE paideuo_v2_publication_selections SET version=2"),
+          /immutable/,
+        );
+        assert.throws(
+          () => selectedDb.exec("DELETE FROM paideuo_v2_publication_selections"),
+          /immutable/,
+        );
+        assert.equal(
+          selectedDb
+            .prepare("SELECT count(*) AS n FROM paideuo_program_schedules WHERE program=?")
+            .get(stagingId).n,
+          0,
+        );
+        assert.equal(
+          selectedDb
+            .prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results WHERE program=?")
+            .get(stagingId).n,
+          1,
+        );
+        assert.throws(
+          () =>
+            selectedDb
+              .prepare("UPDATE paideuo_programs SET name='changed' WHERE id=?")
+              .run(stagingId),
+          /V1 workout writes/,
+        );
+      } finally {
+        selectedDb.close();
+      }
       // Selected runtime must not report ordinary disabled state for corrupt
       // authority or missing write fences. Restore the fixture's exact SQL.
-      const fenceName="pmv2_native_fence_paideuo_programs_update";
-      const selectedFenceDb=new DatabaseSync(join(activationDir,"data.db"));
-      try{
-        const fence=selectedFenceDb.prepare("SELECT sql FROM sqlite_schema WHERE name=?").get(fenceName);
+      const fenceName = "pmv2_native_fence_paideuo_programs_update";
+      const selectedFenceDb = new DatabaseSync(join(activationDir, "data.db"));
+      try {
+        const fence = selectedFenceDb
+          .prepare("SELECT sql FROM sqlite_schema WHERE name=?")
+          .get(fenceName);
         assert.ok(fence);
-        selectedFenceDb.exec("DROP TRIGGER "+fenceName);
-        try{
-          assert.equal((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).status,409);
-        }finally{selectedFenceDb.exec(fence.sql);}
-        const restoredRuntime=await http("GET",stageEndpoint+"/runtime",undefined,ownerToken);
-        assert.equal(restoredRuntime.status,200);
-        assert.equal(restoredRuntime.data.enabled,true);
-      }finally{selectedFenceDb.close();}
-      await new Promise(done=>{server.once("exit",done);server.kill("SIGTERM");});
-      serverOutput="";
-      server=spawn("pocketbase",["serve","--http=127.0.0.1:"+port,"--dir="+dir,
-        "--migrationsDir="+migrations,"--hooksDir="+hooks],{
-        cwd:root,stdio:["ignore","pipe","pipe"],env:{...process.env,
-          PAIDEUO_PMV2_RUNTIME_PROGRAM:stagingId,PAIDEUO_PMV2_RUNTIME_OWNER:owner.data.id},
+        selectedFenceDb.exec("DROP TRIGGER " + fenceName);
+        try {
+          assert.equal(
+            (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).status,
+            409,
+          );
+        } finally {
+          selectedFenceDb.exec(fence.sql);
+        }
+        const restoredRuntime = await http(
+          "GET",
+          stageEndpoint + "/runtime",
+          undefined,
+          ownerToken,
+        );
+        assert.equal(restoredRuntime.status, 200);
+        assert.equal(restoredRuntime.data.enabled, true);
+      } finally {
+        selectedFenceDb.close();
+      }
+      await new Promise((done) => {
+        server.once("exit", done);
+        server.kill("SIGTERM");
       });
-      for(const stream of [server.stdout,server.stderr])stream.on("data",data=>{
-        serverOutput=(serverOutput+String(data)).slice(-15000);
-      });
-      ready=false;
-      for(let i=0;i<100;i++){
-        if(server.exitCode!==null)break;
-        try{if((await fetch(base+"/api/health")).ok){ready=true;break;}}catch{}
+      serverOutput = "";
+      server = spawn(
+        "pocketbase",
+        [
+          "serve",
+          "--http=127.0.0.1:" + port,
+          "--dir=" + dir,
+          "--migrationsDir=" + migrations,
+          "--hooksDir=" + hooks,
+        ],
+        {
+          cwd: root,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            PAIDEUO_PMV2_RUNTIME_PROGRAM: stagingId,
+            PAIDEUO_PMV2_RUNTIME_OWNER: owner.data.id,
+          },
+        },
+      );
+      for (const stream of [server.stdout, server.stderr])
+        stream.on("data", (data) => {
+          serverOutput = (serverOutput + String(data)).slice(-15000);
+        });
+      ready = false;
+      for (let i = 0; i < 100; i++) {
+        if (server.exitCode !== null) break;
+        try {
+          if ((await fetch(base + "/api/health")).ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
         await sleep(150);
       }
-      assert.ok(ready,"Runtime fixture did not start: "+serverOutput);
-      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data,
-        {programId:stagingId,enabled:true,completedExecutionIds:[]});
-      assert.equal((await http("GET",endpoint+"/runtime",undefined,ownerToken)).data.enabled,false);
-      const stop=Date.parse(submission.finishedAt),start=stop-submission.elapsedMs;
-      const actual={kind:"v2_workout_member_result",components:[{componentKey:"strength-a",status:"completed",
-        actual:{componentKey:"strength-a",sets:2,strengthSets:[
-          {setNumber:1,load:{value:15,unit:"lb"},reps:"5",rpe:7,recordedAt:start+1000},
-          {setNumber:2,load:{value:15,unit:"lb"},reps:"4",rpe:8,recordedAt:start+2000}]}}],
-        completion:{completedDate:"2027-01-06",notes:"Actual results",sessionRpe:8,aerobicMeasurements:[],
-          timing:{startedAt:start,stoppedAt:stop,activeDurationMs:submission.elapsedMs,sections:[
-            {startedAt:start,stoppedAt:stop,activeDurationMs:submission.elapsedMs,target:{kind:"component",key:"strength-a"}}]}}};
-      const digest=value=>createHash("sha256").update(domain.serialize(value)).digest("hex");
-      const attempt={...submission,operationId:"complete:"+submission.attemptId,componentResults:[
-        {...submission.componentResults[0],result:actual,resultHash:digest(actual)}]};
-      assert.equal((await http("POST",completionUrl,submission,ownerToken)).status,409,"Synthetic/invalid evidence rejected");
-      assert.equal((await http("POST",completionUrl,attempt,otherToken)).status,404);
-      assert.equal((await http("POST",completionUrl,{...attempt,snapshotHash:"0".repeat(64)},ownerToken)).status,409);
-      const accepted=await http("POST",completionUrl,attempt,ownerToken);
-      assert.equal(accepted.status,201,JSON.stringify(accepted.data));
-      assert.match(accepted.data.receiptId,/^[a-z0-9]{15}$/);
-      const runtimeReplay=await http("POST",completionUrl,attempt,ownerToken);
-      assert.equal(runtimeReplay.status,200,JSON.stringify(runtimeReplay.data));
-      assert.equal(runtimeReplay.data.receiptId,accepted.data.receiptId);
-      assert.equal(runtimeReplay.data.status,"replayed");
-      assert.equal((await http("POST",completionUrl,{...attempt,attemptId:"duplicate",operationId:"complete:duplicate"},ownerToken)).status,409);
-      assert.equal((await http("POST",completionUrl,{...attempt,componentResults:[
-        {...attempt.componentResults[0],result:{...actual,rehearsal:true},resultHash:digest({...actual,rehearsal:true})}]},ownerToken)).status,409);
-      assert.deepEqual((await http("GET",stageEndpoint+"/runtime",undefined,ownerToken)).data.completedExecutionIds,[attempt.executionId]);
-      assert.deepEqual((await http("GET",stageEndpoint+"/published-executions",undefined,ownerToken)).data,publishedInventory.data);
-      const resultRow=await http("GET",resultsUrl+"/"+accepted.data.receiptId,undefined,ownerToken);
-      assert.equal(resultRow.status,200,JSON.stringify(resultRow.data));
-      assert.deepEqual(resultRow.data.evidence,attempt);
+      assert.ok(ready, "Runtime fixture did not start: " + serverOutput);
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data,
+        { programId: stagingId, enabled: true, completedExecutionIds: [] },
+      );
+      assert.equal(
+        (await http("GET", endpoint + "/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      const stop = Date.parse(submission.finishedAt),
+        start = stop - submission.elapsedMs;
+      const actual = {
+        kind: "v2_workout_member_result",
+        components: [
+          {
+            componentKey: "strength-a",
+            status: "completed",
+            actual: {
+              componentKey: "strength-a",
+              sets: 2,
+              strengthSets: [
+                {
+                  setNumber: 1,
+                  load: { value: 15, unit: "lb" },
+                  reps: "5",
+                  rpe: 7,
+                  recordedAt: start + 1000,
+                },
+                {
+                  setNumber: 2,
+                  load: { value: 15, unit: "lb" },
+                  reps: "4",
+                  rpe: 8,
+                  recordedAt: start + 2000,
+                },
+              ],
+            },
+          },
+        ],
+        completion: {
+          completedDate: "2027-01-06",
+          notes: "Actual results",
+          sessionRpe: 8,
+          aerobicMeasurements: [],
+          timing: {
+            startedAt: start,
+            stoppedAt: stop,
+            activeDurationMs: submission.elapsedMs,
+            sections: [
+              {
+                startedAt: start,
+                stoppedAt: stop,
+                activeDurationMs: submission.elapsedMs,
+                target: { kind: "component", key: "strength-a" },
+              },
+            ],
+          },
+        },
+      };
+      const digest = (value) => createHash("sha256").update(domain.serialize(value)).digest("hex");
+      const attempt = {
+        ...submission,
+        operationId: "complete:" + submission.attemptId,
+        componentResults: [
+          { ...submission.componentResults[0], result: actual, resultHash: digest(actual) },
+        ],
+      };
+      assert.equal(
+        (await http("POST", completionUrl, submission, ownerToken)).status,
+        409,
+        "Synthetic/invalid evidence rejected",
+      );
+      assert.equal((await http("POST", completionUrl, attempt, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            completionUrl,
+            { ...attempt, snapshotHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const accepted = await http("POST", completionUrl, attempt, ownerToken);
+      assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
+      assert.match(accepted.data.receiptId, /^[a-z0-9]{15}$/);
+      const runtimeReplay = await http("POST", completionUrl, attempt, ownerToken);
+      assert.equal(runtimeReplay.status, 200, JSON.stringify(runtimeReplay.data));
+      assert.equal(runtimeReplay.data.receiptId, accepted.data.receiptId);
+      assert.equal(runtimeReplay.data.status, "replayed");
+      assert.equal(
+        (
+          await http(
+            "POST",
+            completionUrl,
+            { ...attempt, attemptId: "duplicate", operationId: "complete:duplicate" },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            completionUrl,
+            {
+              ...attempt,
+              componentResults: [
+                {
+                  ...attempt.componentResults[0],
+                  result: { ...actual, rehearsal: true },
+                  resultHash: digest({ ...actual, rehearsal: true }),
+                },
+              ],
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data
+          .completedExecutionIds,
+        [attempt.executionId],
+      );
+      assert.deepEqual(
+        (await http("GET", stageEndpoint + "/published-executions", undefined, ownerToken)).data,
+        publishedInventory.data,
+      );
+      const resultRow = await http(
+        "GET",
+        resultsUrl + "/" + accepted.data.receiptId,
+        undefined,
+        ownerToken,
+      );
+      assert.equal(resultRow.status, 200, JSON.stringify(resultRow.data));
+      assert.deepEqual(resultRow.data.evidence, attempt);
 
       // Native create must go through the real authenticated HTTP and PocketBase transaction.
       const nativeCreateUrl = "/api/paideuo/v2/programs";
@@ -2309,274 +3065,795 @@ test(
       assert.equal(newReplay.status, 200, JSON.stringify(newReplay.data));
       assert.equal(newReplay.data.id, nativeCreated.data.id);
       assert.equal(newReplay.data.replayed, true);
-      assert.equal((await http("POST", nativeCreateUrl, {...nativeCreateInput, repeatCount: 3}, ownerToken)).status, 409);
-      assert.equal((await http("GET", newNativeEndpoint + "/v2/anchor", undefined, otherToken)).status, 404);
+      assert.equal(
+        (await http("POST", nativeCreateUrl, { ...nativeCreateInput, repeatCount: 3 }, ownerToken))
+          .status,
+        409,
+      );
+      assert.equal(
+        (await http("GET", newNativeEndpoint + "/v2/anchor", undefined, otherToken)).status,
+        404,
+      );
       const newLegacy = await http("GET", newNativeEndpoint, undefined, ownerToken);
       assert.equal(newLegacy.status, 200, JSON.stringify(newLegacy.data));
-      assert.equal((await http("PATCH", newNativeEndpoint, {name: "Invalid legacy edit"}, ownerToken)).status, 409);
-      const newRuntime = await http("GET", newNativeEndpoint + "/v2/runtime", undefined, ownerToken);
+      assert.equal(
+        (await http("PATCH", newNativeEndpoint, { name: "Invalid legacy edit" }, ownerToken))
+          .status,
+        409,
+      );
+      const newRuntime = await http(
+        "GET",
+        newNativeEndpoint + "/v2/runtime",
+        undefined,
+        ownerToken,
+      );
       assert.equal(newRuntime.status, 200, JSON.stringify(newRuntime.data));
       assert.equal(newRuntime.data.enabled, false);
-      const newPublished = await http("GET", newNativeEndpoint + "/v2/published-executions", undefined, ownerToken);
+      const newPublished = await http(
+        "GET",
+        newNativeEndpoint + "/v2/published-executions",
+        undefined,
+        ownerToken,
+      );
       assert.equal(newPublished.status, 200, JSON.stringify(newPublished.data));
       assert.deepEqual(newPublished.data.items, []);
 
       // Anchored native hierarchy editing preserves existing microcycle and instance IDs.
-      const structureEndpoint=newNativeEndpoint+"/v2/cycle-structure";
-      const hierarchyCommand={mesocycleKey:"capacity",macrocycleKey:"season"};
-      const hierarchyBefore=await http("GET",newNativeEndpoint+"/v2",undefined,ownerToken);
-      assert.equal(hierarchyBefore.status,200,JSON.stringify(hierarchyBefore.data));
-      assert.equal((await http("POST",structureEndpoint+"/preview",hierarchyCommand,otherToken)).status,404);
-      const hierarchyPreview=await http("POST",structureEndpoint+"/preview",hierarchyCommand,ownerToken);
-      assert.equal(hierarchyPreview.status,200,JSON.stringify(hierarchyPreview.data));
-      assert.equal(hierarchyPreview.data.microcycleCount,2);
-      assert.equal(hierarchyPreview.data.durationDays,18);
-      const hierarchyRequest={...hierarchyCommand,previewHash:hierarchyPreview.data.previewHash,
-        operationId:"hierarchy:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
-      assert.equal((await http("POST",structureEndpoint+"/confirm",{...hierarchyRequest,previewHash:"0".repeat(64)},ownerToken)).status,409);
-      const hierarchyConfirmed=await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken);
-      assert.equal(hierarchyConfirmed.status,200,JSON.stringify(hierarchyConfirmed.data));
-      const hierarchyAfter=await http("GET",newNativeEndpoint+"/v2",undefined,ownerToken);
-      assert.equal(hierarchyAfter.status,200);
-      assert.equal(hierarchyAfter.data.cycles.find(c=>c.kind==="micro").id,hierarchyBefore.data.cycles[0].id);
-      for(const previous of hierarchyBefore.data.cycle_instances){
-        const current=hierarchyAfter.data.cycle_instances.find(c=>c.id===previous.id);
-        assert.equal(current.start_relative_day,previous.start_relative_day);
-        assert.equal(current.end_relative_day_exclusive,previous.end_relative_day_exclusive);
+      const structureEndpoint = newNativeEndpoint + "/v2/cycle-structure";
+      const hierarchyCommand = { mesocycleKey: "capacity", macrocycleKey: "season" };
+      const hierarchyBefore = await http("GET", newNativeEndpoint + "/v2", undefined, ownerToken);
+      assert.equal(hierarchyBefore.status, 200, JSON.stringify(hierarchyBefore.data));
+      assert.equal(
+        (await http("POST", structureEndpoint + "/preview", hierarchyCommand, otherToken)).status,
+        404,
+      );
+      const hierarchyPreview = await http(
+        "POST",
+        structureEndpoint + "/preview",
+        hierarchyCommand,
+        ownerToken,
+      );
+      assert.equal(hierarchyPreview.status, 200, JSON.stringify(hierarchyPreview.data));
+      assert.equal(hierarchyPreview.data.microcycleCount, 2);
+      assert.equal(hierarchyPreview.data.durationDays, 18);
+      const hierarchyRequest = {
+        ...hierarchyCommand,
+        previewHash: hierarchyPreview.data.previewHash,
+        operationId: "hierarchy:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc",
+      };
+      assert.equal(
+        (
+          await http(
+            "POST",
+            structureEndpoint + "/confirm",
+            { ...hierarchyRequest, previewHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const hierarchyConfirmed = await http(
+        "POST",
+        structureEndpoint + "/confirm",
+        hierarchyRequest,
+        ownerToken,
+      );
+      assert.equal(hierarchyConfirmed.status, 200, JSON.stringify(hierarchyConfirmed.data));
+      const hierarchyAfter = await http("GET", newNativeEndpoint + "/v2", undefined, ownerToken);
+      assert.equal(hierarchyAfter.status, 200);
+      assert.equal(
+        hierarchyAfter.data.cycles.find((c) => c.kind === "micro").id,
+        hierarchyBefore.data.cycles[0].id,
+      );
+      for (const previous of hierarchyBefore.data.cycle_instances) {
+        const current = hierarchyAfter.data.cycle_instances.find((c) => c.id === previous.id);
+        assert.equal(current.start_relative_day, previous.start_relative_day);
+        assert.equal(current.end_relative_day_exclusive, previous.end_relative_day_exclusive);
       }
-      const hierarchyState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
-      assert.equal(hierarchyState.status,200,JSON.stringify(hierarchyState.data));
-      assert.equal(hierarchyState.data.revisionCount,2);
-      assert.equal(hierarchyState.data.model.cycles.find(c=>c.kind==="micro").parentKey,"capacity");
-      assert.equal(hierarchyState.data.model.cycles.find(c=>c.kind==="meso").parentKey,"season");
-      const hierarchyReplay=await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken);
-      assert.equal(hierarchyReplay.status,200,JSON.stringify(hierarchyReplay.data));
-      assert.equal(hierarchyReplay.data.replayed,true);
-      assert.equal((await http("GET",newNativeEndpoint+"/v2/interchange/revision-transfer",undefined,ownerToken)).status,409);
-      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
-      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
-      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+      const hierarchyState = await http(
+        "GET",
+        newNativeEndpoint + "/v2/interchange/revision-state",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(hierarchyState.status, 200, JSON.stringify(hierarchyState.data));
+      assert.equal(hierarchyState.data.revisionCount, 2);
+      assert.equal(
+        hierarchyState.data.model.cycles.find((c) => c.kind === "micro").parentKey,
+        "capacity",
+      );
+      assert.equal(
+        hierarchyState.data.model.cycles.find((c) => c.kind === "meso").parentKey,
+        "season",
+      );
+      const hierarchyReplay = await http(
+        "POST",
+        structureEndpoint + "/confirm",
+        hierarchyRequest,
+        ownerToken,
+      );
+      assert.equal(hierarchyReplay.status, 200, JSON.stringify(hierarchyReplay.data));
+      assert.equal(hierarchyReplay.data.replayed, true);
+      assert.equal(
+        (
+          await http(
+            "GET",
+            newNativeEndpoint + "/v2/interchange/revision-transfer",
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/anchor", undefined, ownerToken)).data,
+        newAnchor.data,
+      );
+      assert.equal(
+        (await http("GET", newNativeEndpoint + "/v2/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/published-executions", undefined, ownerToken))
+          .data.items,
+        [],
+      );
 
       // Relative-day patterns are repeated by definition, with no executable sessions.
-      const dayEndpoint=newNativeEndpoint+"/v2/relative-days";
-      const dayInput={cycleKey:"initial-microcycle",days:[
-        {dayIndex:2,kind:"training",protectedRest:false},
-        {dayIndex:4,kind:"rest",protectedRest:true}]};
-      assert.equal((await http("POST",dayEndpoint+"/preview",dayInput,otherToken)).status,404);
-      const dayPreview=await http("POST",dayEndpoint+"/preview",dayInput,ownerToken);
-      assert.equal(dayPreview.status,200,JSON.stringify(dayPreview.data));
-      assert.equal(dayPreview.data.affectedOccurrences,4);
-      assert.equal(dayPreview.data.changes[1].lastDate,"2027-01-13");
-      const dayRequest={...dayInput,previewHash:dayPreview.data.previewHash,
-        operationId:"relative-days:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
-      assert.equal((await http("POST",dayEndpoint+"/confirm",{...dayRequest,previewHash:"0".repeat(64)},ownerToken)).status,409);
-      const daysCommitted=await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken);
-      assert.equal(daysCommitted.status,200,JSON.stringify(daysCommitted.data));
-      const dayState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
-      assert.equal(dayState.status,200,JSON.stringify(dayState.data));
-      assert.equal(dayState.data.revisionCount,3);
-      assert.deepEqual(dayState.data.model.relativeDays.map(({dayIndex,kind,protectedRest})=>({dayIndex,kind,protectedRest})).sort((a,b)=>a.dayIndex-b.dayIndex),dayInput.days);
-      assert.equal((await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken)).data.replayed,true);
-      assert.equal((await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken)).data.replayed,true);
-      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
-      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
-      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+      const dayEndpoint = newNativeEndpoint + "/v2/relative-days";
+      const dayInput = {
+        cycleKey: "initial-microcycle",
+        days: [
+          { dayIndex: 2, kind: "training", protectedRest: false },
+          { dayIndex: 4, kind: "rest", protectedRest: true },
+        ],
+      };
+      assert.equal(
+        (await http("POST", dayEndpoint + "/preview", dayInput, otherToken)).status,
+        404,
+      );
+      const dayPreview = await http("POST", dayEndpoint + "/preview", dayInput, ownerToken);
+      assert.equal(dayPreview.status, 200, JSON.stringify(dayPreview.data));
+      assert.equal(dayPreview.data.affectedOccurrences, 4);
+      assert.equal(dayPreview.data.changes[1].lastDate, "2027-01-13");
+      const dayRequest = {
+        ...dayInput,
+        previewHash: dayPreview.data.previewHash,
+        operationId: "relative-days:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc",
+      };
+      assert.equal(
+        (
+          await http(
+            "POST",
+            dayEndpoint + "/confirm",
+            { ...dayRequest, previewHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const daysCommitted = await http("POST", dayEndpoint + "/confirm", dayRequest, ownerToken);
+      assert.equal(daysCommitted.status, 200, JSON.stringify(daysCommitted.data));
+      const dayState = await http(
+        "GET",
+        newNativeEndpoint + "/v2/interchange/revision-state",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(dayState.status, 200, JSON.stringify(dayState.data));
+      assert.equal(dayState.data.revisionCount, 3);
+      assert.deepEqual(
+        dayState.data.model.relativeDays
+          .map(({ dayIndex, kind, protectedRest }) => ({ dayIndex, kind, protectedRest }))
+          .sort((a, b) => a.dayIndex - b.dayIndex),
+        dayInput.days,
+      );
+      assert.equal(
+        (await http("POST", dayEndpoint + "/confirm", dayRequest, ownerToken)).data.replayed,
+        true,
+      );
+      assert.equal(
+        (await http("POST", structureEndpoint + "/confirm", hierarchyRequest, ownerToken)).data
+          .replayed,
+        true,
+      );
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/anchor", undefined, ownerToken)).data,
+        newAnchor.data,
+      );
+      assert.equal(
+        (await http("GET", newNativeEndpoint + "/v2/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/published-executions", undefined, ownerToken))
+          .data.items,
+        [],
+      );
 
       // Draft workout intentions never create tracks, contributions or execution authority.
-      const workoutEndpoint=newNativeEndpoint+"/v2/workouts";
-      const workoutInput={cycleKey:"initial-microcycle",dayIndex:2,workouts:[
-        {key:"session-00000000-0000-4000-8000-000000000001",type:"workout",title:"Limit bouldering",notes:"Long rests"},
-        {key:"session-00000000-0000-4000-8000-000000000002",type:"workout",title:"Strength",notes:""}]};
-      assert.equal((await http("POST",workoutEndpoint+"/preview",workoutInput,otherToken)).status,404);
-      assert.equal((await http("POST",workoutEndpoint+"/preview",{...workoutInput,dayIndex:4},ownerToken)).status,400);
-      const workoutPreview=await http("POST",workoutEndpoint+"/preview",workoutInput,ownerToken);
-      assert.equal(workoutPreview.status,200,JSON.stringify(workoutPreview.data));
-      assert.equal(workoutPreview.data.repeatCount,2);
-      assert.equal(workoutPreview.data.lastDate,"2027-01-11");
-      const workoutRequest={...workoutInput,previewHash:workoutPreview.data.previewHash,
-        operationId:"workouts:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc"};
-      const workoutCommitted=await http("POST",workoutEndpoint+"/confirm",workoutRequest,ownerToken);
-      assert.equal(workoutCommitted.status,200,JSON.stringify(workoutCommitted.data));
-      const workoutState=await http("GET",newNativeEndpoint+"/v2/interchange/revision-state",undefined,ownerToken);
-      assert.equal(workoutState.status,200,JSON.stringify(workoutState.data));
-      assert.equal(workoutState.data.revisionCount,4);
-      assert.equal(workoutState.data.relativeDaysEditable,false);
-      assert.equal(workoutState.data.workoutsEditable,true);
-      assert.deepEqual(workoutState.data.model.relativeDays.find(d=>d.dayIndex===2).prescriptions,workoutInput.workouts);
-      assert.deepEqual(workoutState.data.model.tracks,[]);
-      assert.deepEqual(workoutState.data.model.contributions,[]);
-      assert.equal((await http("POST",workoutEndpoint+"/confirm",workoutRequest,ownerToken)).data.replayed,true);
-      assert.equal((await http("POST",dayEndpoint+"/confirm",dayRequest,ownerToken)).data.replayed,true);
-      assert.equal((await http("POST",structureEndpoint+"/confirm",hierarchyRequest,ownerToken)).data.replayed,true);
-      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/anchor",undefined,ownerToken)).data,newAnchor.data);
-      assert.equal((await http("GET",newNativeEndpoint+"/v2/runtime",undefined,ownerToken)).data.enabled,false);
-      assert.deepEqual((await http("GET",newNativeEndpoint+"/v2/published-executions",undefined,ownerToken)).data.items,[]);
+      const workoutEndpoint = newNativeEndpoint + "/v2/workouts";
+      const workoutInput = {
+        cycleKey: "initial-microcycle",
+        dayIndex: 2,
+        workouts: [
+          {
+            key: "session-00000000-0000-4000-8000-000000000001",
+            type: "workout",
+            title: "Limit bouldering",
+            notes: "Long rests",
+          },
+          {
+            key: "session-00000000-0000-4000-8000-000000000002",
+            type: "workout",
+            title: "Strength",
+            notes: "",
+          },
+        ],
+      };
+      assert.equal(
+        (await http("POST", workoutEndpoint + "/preview", workoutInput, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            workoutEndpoint + "/preview",
+            { ...workoutInput, dayIndex: 4 },
+            ownerToken,
+          )
+        ).status,
+        400,
+      );
+      const workoutPreview = await http(
+        "POST",
+        workoutEndpoint + "/preview",
+        workoutInput,
+        ownerToken,
+      );
+      assert.equal(workoutPreview.status, 200, JSON.stringify(workoutPreview.data));
+      assert.equal(workoutPreview.data.repeatCount, 2);
+      assert.equal(workoutPreview.data.lastDate, "2027-01-11");
+      const workoutRequest = {
+        ...workoutInput,
+        previewHash: workoutPreview.data.previewHash,
+        operationId: "workouts:f6cee809-1a50-49f1-9b09-a6dd9f5e7acc",
+      };
+      const workoutCommitted = await http(
+        "POST",
+        workoutEndpoint + "/confirm",
+        workoutRequest,
+        ownerToken,
+      );
+      assert.equal(workoutCommitted.status, 200, JSON.stringify(workoutCommitted.data));
+      const workoutState = await http(
+        "GET",
+        newNativeEndpoint + "/v2/interchange/revision-state",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(workoutState.status, 200, JSON.stringify(workoutState.data));
+      assert.equal(workoutState.data.revisionCount, 4);
+      assert.equal(workoutState.data.relativeDaysEditable, false);
+      assert.equal(workoutState.data.workoutsEditable, true);
+      assert.deepEqual(
+        workoutState.data.model.relativeDays.find((d) => d.dayIndex === 2).prescriptions,
+        workoutInput.workouts,
+      );
+      assert.deepEqual(workoutState.data.model.tracks, []);
+      assert.deepEqual(workoutState.data.model.contributions, []);
+      assert.equal(
+        (await http("POST", workoutEndpoint + "/confirm", workoutRequest, ownerToken)).data
+          .replayed,
+        true,
+      );
+      assert.equal(
+        (await http("POST", dayEndpoint + "/confirm", dayRequest, ownerToken)).data.replayed,
+        true,
+      );
+      assert.equal(
+        (await http("POST", structureEndpoint + "/confirm", hierarchyRequest, ownerToken)).data
+          .replayed,
+        true,
+      );
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/anchor", undefined, ownerToken)).data,
+        newAnchor.data,
+      );
+      assert.equal(
+        (await http("GET", newNativeEndpoint + "/v2/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/published-executions", undefined, ownerToken))
+          .data.items,
+        [],
+      );
 
       // MCP authoring uses the exact same owner-scoped HTTP command handlers.
-      const issueAuthoring=async(token,scopes)=>{
-        const issued=await http("POST","/api/paideuo/v1/service-credentials/issue",{label:"Authoring parity",scopes},token);
-        assert.ok(issued.status===200||issued.status===201,JSON.stringify(issued.data));
+      const issueAuthoring = async (token, scopes) => {
+        const issued = await http(
+          "POST",
+          "/api/paideuo/v1/service-credentials/issue",
+          { label: "Authoring parity", scopes },
+          token,
+        );
+        assert.ok(issued.status === 200 || issued.status === 201, JSON.stringify(issued.data));
         assert.ok(issued.data.plaintextToken);
-        return "Bearer "+issued.data.plaintextToken;
+        return "Bearer " + issued.data.plaintextToken;
       };
-      const mcpWriter=await issueAuthoring(ownerToken,["programs:read","programs:write"]);
-      const mcpReader=await issueAuthoring(ownerToken,["programs:read"]);
-      const mcpOther=await issueAuthoring(otherToken,["programs:read","programs:write"]);
-      const callAuthoring=async(name,args,token=mcpWriter)=>{
-        const response=await http("POST","/api/paideuo/v1/service/mcp",
-          {jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}},token);
-        assert.equal(response.status,200,JSON.stringify(response.data));
+      const mcpWriter = await issueAuthoring(ownerToken, ["programs:read", "programs:write"]);
+      const mcpReader = await issueAuthoring(ownerToken, ["programs:read"]);
+      const mcpOther = await issueAuthoring(otherToken, ["programs:read", "programs:write"]);
+      const callAuthoring = async (name, args, token = mcpWriter) => {
+        const response = await http(
+          "POST",
+          "/api/paideuo/v1/service/mcp",
+          { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+          token,
+        );
+        assert.equal(response.status, 200, JSON.stringify(response.data));
         return response.data.result;
       };
-      const author=async(name,args,token=mcpWriter)=>{
-        const result=await callAuthoring(name,args,token);
-        assert.equal(result.isError,false,JSON.stringify(result));
+      const author = async (name, args, token = mcpWriter) => {
+        const result = await callAuthoring(name, args, token);
+        assert.equal(result.isError, false, JSON.stringify(result));
         return result.structuredContent;
       };
-      const creation={name:"MCP authoring parity",objective:"Test repeatable native draft",startLocalDate:"2027-02-01",
-        timezone:"UTC",microcycleDays:9,repeatCount:2,operationId:"3e455673-1fb0-4bb3-8ab2-d947170feae9"};
-      assert.equal((await callAuthoring("create_native_program",creation,mcpReader)).structuredContent.status,403);
-      const native=await author("create_native_program",creation);
-      assert.equal((await author("create_native_program",creation)).id,native.id);
-      const nativeEndpoint="/api/paideuo/programs/"+native.id+"/v2";
-      assert.deepEqual(await author("get_program_schedule_anchor",{programId:native.id},mcpReader),native.anchor);
-      const mcpPreview=async(suffix,route,command)=>{
-        const result=await author("preview_program_"+suffix,{programId:native.id,...command},mcpReader);
-        const rest=await http("POST",nativeEndpoint+route+"/preview",command,ownerToken);
-        assert.equal(rest.status,200,JSON.stringify(rest.data));
-        assert.deepEqual(result,rest.data);
+      const creation = {
+        name: "MCP authoring parity",
+        objective: "Test repeatable native draft",
+        startLocalDate: "2027-02-01",
+        timezone: "UTC",
+        microcycleDays: 9,
+        repeatCount: 2,
+        operationId: "3e455673-1fb0-4bb3-8ab2-d947170feae9",
+      };
+      assert.equal(
+        (await callAuthoring("create_native_program", creation, mcpReader)).structuredContent
+          .status,
+        403,
+      );
+      const native = await author("create_native_program", creation);
+      assert.equal((await author("create_native_program", creation)).id, native.id);
+      const nativeEndpoint = "/api/paideuo/programs/" + native.id + "/v2";
+      assert.deepEqual(
+        await author("get_program_schedule_anchor", { programId: native.id }, mcpReader),
+        native.anchor,
+      );
+      const mcpPreview = async (suffix, route, command) => {
+        const result = await author(
+          "preview_program_" + suffix,
+          { programId: native.id, ...command },
+          mcpReader,
+        );
+        const rest = await http("POST", nativeEndpoint + route + "/preview", command, ownerToken);
+        assert.equal(rest.status, 200, JSON.stringify(rest.data));
+        assert.deepEqual(result, rest.data);
         return result;
       };
-      const mcpConfirm=async(suffix,route,command,operationId,previewHash)=>{
-        const body={...command,operationId,previewHash},args={programId:native.id,...body};
-        assert.equal((await callAuthoring("confirm_program_"+suffix,args,mcpReader)).structuredContent.status,403);
-        const confirmed=await author("confirm_program_"+suffix,args);
-        assert.equal(confirmed.previewHash,previewHash);
-        const replay=await http("POST",nativeEndpoint+route+"/confirm",body,ownerToken);
-        assert.equal(replay.status,200,JSON.stringify(replay.data));
-        assert.equal(replay.data.replayed,true);
+      const mcpConfirm = async (suffix, route, command, operationId, previewHash) => {
+        const body = { ...command, operationId, previewHash },
+          args = { programId: native.id, ...body };
+        assert.equal(
+          (await callAuthoring("confirm_program_" + suffix, args, mcpReader)).structuredContent
+            .status,
+          403,
+        );
+        const confirmed = await author("confirm_program_" + suffix, args);
+        assert.equal(confirmed.previewHash, previewHash);
+        const replay = await http("POST", nativeEndpoint + route + "/confirm", body, ownerToken);
+        assert.equal(replay.status, 200, JSON.stringify(replay.data));
+        assert.equal(replay.data.replayed, true);
       };
-      const wrapInput={mesocycleKey:"capacity",macrocycleKey:"season"};
-      const wrapPreview=await mcpPreview("cycle_structure","/cycle-structure",wrapInput);
-      await mcpConfirm("cycle_structure","/cycle-structure",wrapInput,"hierarchy:3e455673-1fb0-4bb3-8ab2-d947170feae9",wrapPreview.previewHash);
-      const daysPreview=await mcpPreview("relative_days","/relative-days",dayInput);
-      await mcpConfirm("relative_days","/relative-days",dayInput,"relative-days:3e455673-1fb0-4bb3-8ab2-d947170feae9",daysPreview.previewHash);
-      const otherPreview=await callAuthoring("preview_program_workouts",{programId:native.id,...workoutInput},mcpOther);
-      assert.equal(otherPreview.isError,true);
-      assert.equal(otherPreview.structuredContent.status,404);
-      const mcpWorkoutPreview=await mcpPreview("workouts","/workouts",workoutInput);
-      await mcpConfirm("workouts","/workouts",workoutInput,"workouts:3e455673-1fb0-4bb3-8ab2-d947170feae9",mcpWorkoutPreview.previewHash);
-      const trackInput={cycleKey:"initial-microcycle",tracks:[
-        {key:"track-00000000-0000-4000-8000-000000000001",name:"Climbing",workoutKeys:[workoutInput.workouts[0].key]},
-        {key:"track-00000000-0000-4000-8000-000000000002",name:"Strength",workoutKeys:[workoutInput.workouts[1].key]}]};
-      const trackPreview=await mcpPreview("tracks","/tracks",trackInput);
-      assert.equal(trackPreview.boundWorkouts,2);
-      assert.equal(trackPreview.unboundWorkouts,0);
-      await mcpConfirm("tracks","/tracks",trackInput,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",trackPreview.previewHash);
-      const finalMcpState=await author("export_v2_program_revision_state",{programId:native.id},mcpReader);
-      const finalRestState=await http("GET",nativeEndpoint+"/interchange/revision-state",undefined,ownerToken);
-      assert.equal(finalRestState.status,200,JSON.stringify(finalRestState.data));
-      assert.deepEqual(finalMcpState,finalRestState.data);
-      assert.equal(finalMcpState.revisionCount,5);
-      assert.equal(finalMcpState.workoutsEditable,true);
-      assert.equal(finalMcpState.tracksEditable,true);
-      assert.equal(finalMcpState.model.tracks.length,2);
-      assert.deepEqual(finalMcpState.model.contributions,[]);
-      for(const t of finalMcpState.model.tracks)assert.deepEqual(t.recurrence.dayIndices,[2]);
-      const bound=finalMcpState.model.relativeDays.find(d=>d.dayIndex===2).prescriptions;
-      assert.deepEqual(bound.map(w=>w.binding.trackKey),trackInput.tracks.map(t=>t.key));
-      assert.equal(finalMcpState.executionEnabled,false);
-      assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
+      const wrapInput = { mesocycleKey: "capacity", macrocycleKey: "season" };
+      const wrapPreview = await mcpPreview("cycle_structure", "/cycle-structure", wrapInput);
+      await mcpConfirm(
+        "cycle_structure",
+        "/cycle-structure",
+        wrapInput,
+        "hierarchy:3e455673-1fb0-4bb3-8ab2-d947170feae9",
+        wrapPreview.previewHash,
+      );
+      const daysPreview = await mcpPreview("relative_days", "/relative-days", dayInput);
+      await mcpConfirm(
+        "relative_days",
+        "/relative-days",
+        dayInput,
+        "relative-days:3e455673-1fb0-4bb3-8ab2-d947170feae9",
+        daysPreview.previewHash,
+      );
+      const otherPreview = await callAuthoring(
+        "preview_program_workouts",
+        { programId: native.id, ...workoutInput },
+        mcpOther,
+      );
+      assert.equal(otherPreview.isError, true);
+      assert.equal(otherPreview.structuredContent.status, 404);
+      const mcpWorkoutPreview = await mcpPreview("workouts", "/workouts", workoutInput);
+      await mcpConfirm(
+        "workouts",
+        "/workouts",
+        workoutInput,
+        "workouts:3e455673-1fb0-4bb3-8ab2-d947170feae9",
+        mcpWorkoutPreview.previewHash,
+      );
+      const trackInput = {
+        cycleKey: "initial-microcycle",
+        tracks: [
+          {
+            key: "track-00000000-0000-4000-8000-000000000001",
+            name: "Climbing",
+            workoutKeys: [workoutInput.workouts[0].key],
+          },
+          {
+            key: "track-00000000-0000-4000-8000-000000000002",
+            name: "Strength",
+            workoutKeys: [workoutInput.workouts[1].key],
+          },
+        ],
+      };
+      const trackPreview = await mcpPreview("tracks", "/tracks", trackInput);
+      assert.equal(trackPreview.boundWorkouts, 2);
+      assert.equal(trackPreview.unboundWorkouts, 0);
+      await mcpConfirm(
+        "tracks",
+        "/tracks",
+        trackInput,
+        "tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",
+        trackPreview.previewHash,
+      );
+      const finalMcpState = await author(
+        "export_v2_program_revision_state",
+        { programId: native.id },
+        mcpReader,
+      );
+      const finalRestState = await http(
+        "GET",
+        nativeEndpoint + "/interchange/revision-state",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(finalRestState.status, 200, JSON.stringify(finalRestState.data));
+      assert.deepEqual(finalMcpState, finalRestState.data);
+      assert.equal(finalMcpState.revisionCount, 5);
+      assert.equal(finalMcpState.workoutsEditable, true);
+      assert.equal(finalMcpState.tracksEditable, true);
+      assert.equal(finalMcpState.model.tracks.length, 2);
+      assert.deepEqual(finalMcpState.model.contributions, []);
+      for (const t of finalMcpState.model.tracks) assert.deepEqual(t.recurrence.dayIndices, [2]);
+      const bound = finalMcpState.model.relativeDays.find((d) => d.dayIndex === 2).prescriptions;
+      assert.deepEqual(
+        bound.map((w) => w.binding.trackKey),
+        trackInput.tracks.map((t) => t.key),
+      );
+      assert.equal(finalMcpState.executionEnabled, false);
+      assert.deepEqual(
+        (await http("GET", nativeEndpoint + "/published-executions", undefined, ownerToken)).data
+          .items,
+        [],
+      );
 
       // A saved track need not contain a session. Edit bound intentions and
       // assignments in one transaction, without creating runtime authority.
-      const emptyTrack={key:"track-00000000-0000-4000-8000-000000000003",name:"Mobility",workoutKeys:[]};
-      const expanded={...trackInput,tracks:[...trackInput.tracks,emptyTrack]};
-      const emptyPreview=await mcpPreview("tracks","/tracks",expanded);
-      await mcpConfirm("tracks","/tracks",expanded,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feaea",emptyPreview.previewHash);
-      const revised={...expanded,dayEdit:{dayIndex:2,workouts:workoutInput.workouts.map((w,i)=>i===0?{...w,title:"Revised climbing"}:w)}};
-      const revisedPreview=await mcpPreview("tracks","/tracks",revised);
-      await mcpConfirm("tracks","/tracks",revised,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feaeb",revisedPreview.previewHash);
-      const revisedState=await author("export_v2_program_revision_state",{programId:native.id},mcpReader);
-      assert.equal(revisedState.revisionCount,7);
-      assert.deepEqual(revisedState.model.tracks.find(t=>t.key===emptyTrack.key).recurrence.dayIndices,[]);
-      assert.equal(revisedState.model.tracks.find(t=>t.key===trackInput.tracks[0].key).prescriptionRules[0].snapshot.title,"Revised climbing");
-      assert.equal(revisedState.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[0].key,workoutInput.workouts[0].key);
-      assert.equal(revisedState.executionEnabled,false);
-      assert.deepEqual(revisedState.model.contributions,[]);
-      await mcpConfirm("tracks","/tracks",trackInput,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",trackPreview.previewHash);
-      assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
+      const emptyTrack = {
+        key: "track-00000000-0000-4000-8000-000000000003",
+        name: "Mobility",
+        workoutKeys: [],
+      };
+      const expanded = { ...trackInput, tracks: [...trackInput.tracks, emptyTrack] };
+      const emptyPreview = await mcpPreview("tracks", "/tracks", expanded);
+      await mcpConfirm(
+        "tracks",
+        "/tracks",
+        expanded,
+        "tracks:3e455673-1fb0-4bb3-8ab2-d947170feaea",
+        emptyPreview.previewHash,
+      );
+      const revised = {
+        ...expanded,
+        dayEdit: {
+          dayIndex: 2,
+          workouts: workoutInput.workouts.map((w, i) =>
+            i === 0 ? { ...w, title: "Revised climbing" } : w,
+          ),
+        },
+      };
+      const revisedPreview = await mcpPreview("tracks", "/tracks", revised);
+      await mcpConfirm(
+        "tracks",
+        "/tracks",
+        revised,
+        "tracks:3e455673-1fb0-4bb3-8ab2-d947170feaeb",
+        revisedPreview.previewHash,
+      );
+      const revisedState = await author(
+        "export_v2_program_revision_state",
+        { programId: native.id },
+        mcpReader,
+      );
+      assert.equal(revisedState.revisionCount, 7);
+      assert.deepEqual(
+        revisedState.model.tracks.find((t) => t.key === emptyTrack.key).recurrence.dayIndices,
+        [],
+      );
+      assert.equal(
+        revisedState.model.tracks.find((t) => t.key === trackInput.tracks[0].key)
+          .prescriptionRules[0].snapshot.title,
+        "Revised climbing",
+      );
+      assert.equal(
+        revisedState.model.relativeDays.find((d) => d.dayIndex === 2).prescriptions[0].key,
+        workoutInput.workouts[0].key,
+      );
+      assert.equal(revisedState.executionEnabled, false);
+      assert.deepEqual(revisedState.model.contributions, []);
+      await mcpConfirm(
+        "tracks",
+        "/tracks",
+        trackInput,
+        "tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",
+        trackPreview.previewHash,
+      );
+      assert.deepEqual(
+        (await http("GET", nativeEndpoint + "/published-executions", undefined, ownerToken)).data
+          .items,
+        [],
+      );
 
       // Details-only creation and genuine independent phase append through the same REST/MCP authority.
-      const phaseDetails={name:"Independent phase authoring",objective:"Plan",startLocalDate:"2027-01-04",timezone:"America/New_York",operationId:"7e455673-1fb0-4bb3-8ab2-d947170feae9"};
-      const phaseCreated=await http("POST","/api/paideuo/v2/programs/details",phaseDetails,ownerToken);
-      assert.equal(phaseCreated.status,201,JSON.stringify(phaseCreated.data));
-      const phasedId=phaseCreated.data.id,phaseRoot="/api/paideuo/programs/"+phasedId+"/v2";
-      assert.equal((await author("create_program_details",phaseDetails)).id,phasedId);
-      assert.equal((await http("GET",phaseRoot+"/anchor",undefined,ownerToken)).status,404);
-      const createPhase=async(name,microcycleDays,repeatCount,operationId,startingPattern="empty")=>{
-        const command={name,microcycleDays,repeatCount,startingPattern};
-        const p=await author("preview_program_mesocycle",{programId:phasedId,...command},mcpReader);
-        const result=await http("POST",phaseRoot+"/mesocycles/confirm",{...command,previewHash:p.previewHash,operationId},ownerToken);
-        assert.equal(result.status,200,JSON.stringify(result.data));
+      const phaseDetails = {
+        name: "Independent phase authoring",
+        objective: "Plan",
+        startLocalDate: "2027-01-04",
+        timezone: "America/New_York",
+        operationId: "7e455673-1fb0-4bb3-8ab2-d947170feae9",
+      };
+      const phaseCreated = await http(
+        "POST",
+        "/api/paideuo/v2/programs/details",
+        phaseDetails,
+        ownerToken,
+      );
+      assert.equal(phaseCreated.status, 201, JSON.stringify(phaseCreated.data));
+      const phasedId = phaseCreated.data.id,
+        phaseRoot = "/api/paideuo/programs/" + phasedId + "/v2";
+      assert.equal((await author("create_program_details", phaseDetails)).id, phasedId);
+      assert.equal((await http("GET", phaseRoot + "/anchor", undefined, ownerToken)).status, 404);
+      const createPhase = async (
+        name,
+        microcycleDays,
+        repeatCount,
+        operationId,
+        startingPattern = "empty",
+      ) => {
+        const command = { name, microcycleDays, repeatCount, startingPattern };
+        const p = await author(
+          "preview_program_mesocycle",
+          { programId: phasedId, ...command },
+          mcpReader,
+        );
+        const result = await http(
+          "POST",
+          phaseRoot + "/mesocycles/confirm",
+          { ...command, previewHash: p.previewHash, operationId },
+          ownerToken,
+        );
+        assert.equal(result.status, 200, JSON.stringify(result.data));
         return result.data;
       };
-      const basePhase=await createPhase("Base",8,4,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feae9","two-on-v1");
-      assert.deepEqual(basePhase.patterns["phase-1"].days.map(d=>d.kind),["training","training","rest","training","training","rest","training","rest"]);
-      assert.equal(basePhase.endLocalDate,"2027-02-04");
-      const phasePattern={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[workoutInput.workouts[0]]}],
-        tracks:[{key:"track-00000000-0000-4000-8000-000000000009",name:"Climbing",workoutKeys:[workoutInput.workouts[0].key]}]};
-      const phasePreview=await http("POST",phaseRoot+"/phase-pattern/preview",phasePattern,ownerToken);
-      assert.equal(phasePreview.status,200,JSON.stringify(phasePreview.data));
-      const phaseSaved=await author("confirm_program_phase_pattern",{programId:phasedId,...phasePattern,previewHash:phasePreview.data.previewHash,
-        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feae9"});
-      assert.equal(phaseSaved.patterns["phase-1"].tracks[0].name,"Climbing");
-      const buildPhase=await createPhase("Build",9,2,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feaea");
-      assert.equal(buildPhase.phases[1].startLocalDate,"2027-02-05");
-      assert.equal(buildPhase.endLocalDate,"2027-02-22");
-      assert.deepEqual(buildPhase.patterns["phase-1"],phaseSaved.patterns["phase-1"]);
-      const firstTrack=phasePattern.tracks[0],secondTrack={key:"track-00000000-0000-4000-8000-000000000010",name:"Strength",workoutKeys:[]};
-      const orderedPattern={...phasePattern,tracks:[firstTrack,secondTrack],trackOrder:[secondTrack.key,firstTrack.key]};
-      const orderPreview=await author("preview_program_phase_pattern",{programId:phasedId,...orderedPattern},mcpReader);
-      const orderResult=await http("POST",phaseRoot+"/phase-pattern/confirm",{...orderedPattern,previewHash:orderPreview.previewHash,
-        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaea"},ownerToken);
-      assert.equal(orderResult.status,200,JSON.stringify(orderResult.data));
-      assert.deepEqual(orderResult.data.patterns["phase-1"].trackOrder,orderedPattern.trackOrder);
+      const basePhase = await createPhase(
+        "Base",
+        8,
+        4,
+        "phase-append:7e455673-1fb0-4bb3-8ab2-d947170feae9",
+        "two-on-v1",
+      );
+      assert.deepEqual(
+        basePhase.patterns["phase-1"].days.map((d) => d.kind),
+        ["training", "training", "rest", "training", "training", "rest", "training", "rest"],
+      );
+      assert.equal(basePhase.endLocalDate, "2027-02-04");
+      const phasePattern = {
+        phaseKey: "phase-1",
+        days: [
+          {
+            dayIndex: 1,
+            kind: "training",
+            protectedRest: false,
+            workouts: [workoutInput.workouts[0]],
+          },
+        ],
+        tracks: [
+          {
+            key: "track-00000000-0000-4000-8000-000000000009",
+            name: "Climbing",
+            workoutKeys: [workoutInput.workouts[0].key],
+          },
+        ],
+      };
+      const phasePreview = await http(
+        "POST",
+        phaseRoot + "/phase-pattern/preview",
+        phasePattern,
+        ownerToken,
+      );
+      assert.equal(phasePreview.status, 200, JSON.stringify(phasePreview.data));
+      const phaseSaved = await author("confirm_program_phase_pattern", {
+        programId: phasedId,
+        ...phasePattern,
+        previewHash: phasePreview.data.previewHash,
+        operationId: "phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feae9",
+      });
+      assert.equal(phaseSaved.patterns["phase-1"].tracks[0].name, "Climbing");
+      const buildPhase = await createPhase(
+        "Build",
+        9,
+        2,
+        "phase-append:7e455673-1fb0-4bb3-8ab2-d947170feaea",
+      );
+      assert.equal(buildPhase.phases[1].startLocalDate, "2027-02-05");
+      assert.equal(buildPhase.endLocalDate, "2027-02-22");
+      assert.deepEqual(buildPhase.patterns["phase-1"], phaseSaved.patterns["phase-1"]);
+      const firstTrack = phasePattern.tracks[0],
+        secondTrack = {
+          key: "track-00000000-0000-4000-8000-000000000010",
+          name: "Strength",
+          workoutKeys: [],
+        };
+      const orderedPattern = {
+        ...phasePattern,
+        tracks: [firstTrack, secondTrack],
+        trackOrder: [secondTrack.key, firstTrack.key],
+      };
+      const orderPreview = await author(
+        "preview_program_phase_pattern",
+        { programId: phasedId, ...orderedPattern },
+        mcpReader,
+      );
+      const orderResult = await http(
+        "POST",
+        phaseRoot + "/phase-pattern/confirm",
+        {
+          ...orderedPattern,
+          previewHash: orderPreview.previewHash,
+          operationId: "phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaea",
+        },
+        ownerToken,
+      );
+      assert.equal(orderResult.status, 200, JSON.stringify(orderResult.data));
+      assert.deepEqual(orderResult.data.patterns["phase-1"].trackOrder, orderedPattern.trackOrder);
 
-      assert.deepEqual(await author("get_program_phase_plan",{programId:phasedId},mcpReader),
-        (await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).data);
-      assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,otherToken)).status,404);
-      assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
-      assert.deepEqual((await http("GET",phaseRoot+"/published-executions",undefined,ownerToken)).data.items,[]);
+      assert.deepEqual(
+        await author("get_program_phase_plan", { programId: phasedId }, mcpReader),
+        (await http("GET", phaseRoot + "/phase-plan", undefined, ownerToken)).data,
+      );
+      assert.equal(
+        (await http("GET", phaseRoot + "/phase-plan", undefined, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (await http("GET", phaseRoot + "/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.deepEqual(
+        (await http("GET", phaseRoot + "/published-executions", undefined, ownerToken)).data.items,
+        [],
+      );
 
       // Fixed-day phase publication uses the existing immutable stage/reserve/seal authority.
-      const blockedReview=await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader);
-      assert.equal(blockedReview.publicationReady,false);
-      assert.ok(blockedReview.blockers.some(b=>b.code==="missing_components"));
-      const completePattern={...orderedPattern,days:[{...orderedPattern.days[0],workouts:[{...workoutInput.workouts[0],
-        durationMinutes:60,priority:"required",components:[{key:"component-00000000-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15}]}]}]};
-      const compositionPreview=await author("preview_program_phase_pattern",{programId:phasedId,...completePattern},mcpReader);
-      await author("confirm_program_phase_pattern",{programId:phasedId,...completePattern,previewHash:compositionPreview.previewHash,
-        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaeb"});
-      const fullReview=await http("POST",phaseRoot+"/phase-schedule/preview",{cycleIndex:1},ownerToken);
-      assert.equal(fullReview.status,200,JSON.stringify(fullReview.data));
-      assert.equal(fullReview.data.publicationReady,true,JSON.stringify(fullReview.data.blockers));
-      assert.equal(fullReview.data.counts.assignments,4);
-      assert.deepEqual(fullReview.data,await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader));
-      const phasePublish={expectedPreviewHash:fullReview.data.publicationPreviewHash,operationId:"phase-publish:7e455673-1fb0-4bb3-8ab2-d947170feae9"};
-      assert.equal((await http("POST",phaseRoot+"/phase-publication/confirm",phasePublish,otherToken)).status,404);
-      assert.equal((await http("POST",phaseRoot+"/phase-publication/confirm",{...phasePublish,expectedPreviewHash:"0".repeat(64)},ownerToken)).status,409);
-      const publishedPhase=await http("POST",phaseRoot+"/phase-publication/confirm",phasePublish,ownerToken);
-      assert.equal(publishedPhase.status,201,JSON.stringify(publishedPhase.data));
-      assert.equal(publishedPhase.data.publishedCount,4);
-      assert.equal(publishedPhase.data.executionEnabled,false);
-      const replayPhase=await author("confirm_program_phase_publication",{programId:phasedId,...phasePublish});
-      assert.deepEqual(replayPhase,{...publishedPhase.data,replayed:true});
-      const phaseInventory=await http("GET",phaseRoot+"/published-executions",undefined,ownerToken);
-      assert.equal(phaseInventory.status,200,JSON.stringify(phaseInventory.data));
-      assert.equal(phaseInventory.data.items.length,4);
-      assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
-      assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).status,409);
+      const blockedReview = await author(
+        "preview_program_phase_schedule",
+        { programId: phasedId, cycleIndex: 1 },
+        mcpReader,
+      );
+      assert.equal(blockedReview.publicationReady, false);
+      assert.ok(blockedReview.blockers.some((b) => b.code === "missing_components"));
+      const completePattern = {
+        ...orderedPattern,
+        days: [
+          {
+            ...orderedPattern.days[0],
+            workouts: [
+              {
+                ...workoutInput.workouts[0],
+                durationMinutes: 60,
+                priority: "required",
+                components: [
+                  {
+                    key: "component-00000000-0000-4000-8000-000000000001",
+                    title: "Warm-up",
+                    durationMinutes: 15,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      const compositionPreview = await author(
+        "preview_program_phase_pattern",
+        { programId: phasedId, ...completePattern },
+        mcpReader,
+      );
+      await author("confirm_program_phase_pattern", {
+        programId: phasedId,
+        ...completePattern,
+        previewHash: compositionPreview.previewHash,
+        operationId: "phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaeb",
+      });
+      const fullReview = await http(
+        "POST",
+        phaseRoot + "/phase-schedule/preview",
+        { cycleIndex: 1 },
+        ownerToken,
+      );
+      assert.equal(fullReview.status, 200, JSON.stringify(fullReview.data));
+      assert.equal(
+        fullReview.data.publicationReady,
+        true,
+        JSON.stringify(fullReview.data.blockers),
+      );
+      assert.equal(fullReview.data.counts.assignments, 4);
+      assert.deepEqual(
+        fullReview.data,
+        await author(
+          "preview_program_phase_schedule",
+          { programId: phasedId, cycleIndex: 1 },
+          mcpReader,
+        ),
+      );
+      const phasePublish = {
+        expectedPreviewHash: fullReview.data.publicationPreviewHash,
+        operationId: "phase-publish:7e455673-1fb0-4bb3-8ab2-d947170feae9",
+      };
+      assert.equal(
+        (await http("POST", phaseRoot + "/phase-publication/confirm", phasePublish, otherToken))
+          .status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            phaseRoot + "/phase-publication/confirm",
+            { ...phasePublish, expectedPreviewHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const publishedPhase = await http(
+        "POST",
+        phaseRoot + "/phase-publication/confirm",
+        phasePublish,
+        ownerToken,
+      );
+      assert.equal(publishedPhase.status, 201, JSON.stringify(publishedPhase.data));
+      assert.equal(publishedPhase.data.publishedCount, 4);
+      assert.equal(publishedPhase.data.executionEnabled, false);
+      const replayPhase = await author("confirm_program_phase_publication", {
+        programId: phasedId,
+        ...phasePublish,
+      });
+      assert.deepEqual(replayPhase, { ...publishedPhase.data, replayed: true });
+      const phaseInventory = await http(
+        "GET",
+        phaseRoot + "/published-executions",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(phaseInventory.status, 200, JSON.stringify(phaseInventory.data));
+      assert.equal(phaseInventory.data.items.length, 4);
+      assert.equal(
+        (await http("GET", phaseRoot + "/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.equal(
+        (await http("GET", phaseRoot + "/phase-plan", undefined, ownerToken)).status,
+        409,
+      );
 
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
@@ -2666,16 +3943,31 @@ test(
           false,
           "V2 execution staging survived rollback",
         );
-        assert.equal(exists("paideuo_v2_execution_reservations"),false,
-          "V2 execution reservations survived rollback");
-        assert.equal(exists("paideuo_v2_published_executions"),false,
-          "V2 publication snapshots survived rollback");
-        assert.equal(exists("paideuo_v2_execution_results"),false,
-          "V2 result evidence survived rollback");
-        assert.equal(exists("paideuo_v2_device_sync_reports"),false,
-          "V2 device queue reports survived rollback");
-        assert.equal(exists("paideuo_v2_device_registry"),false,
-          "Provisional V2 device inventory survived rollback");
+        assert.equal(
+          exists("paideuo_v2_execution_reservations"),
+          false,
+          "V2 execution reservations survived rollback",
+        );
+        assert.equal(
+          exists("paideuo_v2_published_executions"),
+          false,
+          "V2 publication snapshots survived rollback",
+        );
+        assert.equal(
+          exists("paideuo_v2_execution_results"),
+          false,
+          "V2 result evidence survived rollback",
+        );
+        assert.equal(
+          exists("paideuo_v2_device_sync_reports"),
+          false,
+          "V2 device queue reports survived rollback",
+        );
+        assert.equal(
+          exists("paideuo_v2_device_registry"),
+          false,
+          "Provisional V2 device inventory survived rollback",
+        );
         const session = db
           .prepare("SELECT id, status, scheduled_date FROM paideuo_scheduled_sessions WHERE id = ?")
           .get(original.data.id);
@@ -2698,31 +3990,49 @@ test(
   },
 );
 
-
 // Real, isolated conversion from a V1 schedule to a draft and dated evidence.
 // Unlike the API draft test above, this invokes the offline candidate CLI.
-for(const restored of [false,true]) test("disposable candidate migration preserves real PocketBase V1 rows and never allocates execution ("+(restored?"restored schema":"migration history")+")", {
-  timeout:180_000, skip:process.env.PMV2_SKIP_POCKETBASE==="1",
-}, async()=>{
-  const {copyFileSync,cpSync,mkdirSync,writeFileSync,readFileSync}=await import("node:fs");
-  const {inspectShadow}=await import("../../../scripts/pmv2-shadow.mjs");
-  const {persistIdentityLedger,buildIdentityLedger}=await import("../../../scripts/pmv2-shadow-reconcile.mjs");
-  const {rehearseCandidate,restoredV2Migrations,buildCandidatePayload,verifyCandidateDraft}=await import("../../../scripts/pmv2-candidate-migrate.mjs");
-  const home=mkdtempSync(join(tmpdir(),"pmv2-real-conversion-"));
-  try{
-    const seedMigrations=join(home,"seed-migrations"),sourceDir=join(home,"source"),candidateDir=join(home,"candidate");
-    const emptyHooks=join(home,"hooks");
-    mkdirSync(emptyHooks);mkdirSync(sourceDir);mkdirSync(candidateDir);
-    cpSync(migrations,seedMigrations,{recursive:true});
-    if(restored){
-      for(const file of restoredV2Migrations)rmSync(join(seedMigrations,file));
-      // Recreate the reviewed initial cutover schema, before native authority.
-      rmSync(join(seedMigrations,"1760000075_v2_native_authority.js"));
-      rmSync(join(seedMigrations,"1760000076_v2_publication_selection_ledger.js"));
-    }
-    const id=n=>String(n).padStart(15,"0");
-    // Legitimate PB records, including a historical snapshot differing from current authoring.
-    const seed=`migrate((app)=>{
+for (const restored of [false, true])
+  test(
+    "disposable candidate migration preserves real PocketBase V1 rows and never allocates execution (" +
+      (restored ? "restored schema" : "migration history") +
+      ")",
+    {
+      timeout: 180_000,
+      skip: process.env.PMV2_SKIP_POCKETBASE === "1",
+    },
+    async () => {
+      const { copyFileSync, cpSync, mkdirSync, writeFileSync, readFileSync } =
+        await import("node:fs");
+      const { inspectShadow } = await import("../../../scripts/pmv2-shadow.mjs");
+      const { persistIdentityLedger, buildIdentityLedger } =
+        await import("../../../scripts/pmv2-shadow-reconcile.mjs");
+      const {
+        rehearseCandidate,
+        restoredV2Migrations,
+        buildCandidatePayload,
+        verifyCandidateDraft,
+      } = await import("../../../scripts/pmv2-candidate-migrate.mjs");
+      const home = mkdtempSync(join(tmpdir(), "pmv2-real-conversion-"));
+      try {
+        const seedMigrations = join(home, "seed-migrations"),
+          sourceDir = join(home, "source"),
+          candidateDir = join(home, "candidate");
+        const emptyHooks = join(home, "hooks");
+        mkdirSync(emptyHooks);
+        mkdirSync(sourceDir);
+        mkdirSync(candidateDir);
+        cpSync(migrations, seedMigrations, { recursive: true });
+        if (restored) {
+          for (const file of restoredV2Migrations) rmSync(join(seedMigrations, file));
+          // Recreate the reviewed initial cutover schema, before native authority.
+          rmSync(join(seedMigrations, "1760000075_v2_native_authority.js"));
+          rmSync(join(seedMigrations, "1760000076_v2_publication_selection_ledger.js"));
+          rmSync(join(seedMigrations, "1760000099_program_display_metadata.js"));
+        }
+        const id = (n) => String(n).padStart(15, "0");
+        // Legitimate PB records, including a historical snapshot differing from current authoring.
+        const seed = `migrate((app)=>{
       const save=(table,fields)=>{const r=new Record(app.findCollectionByNameOrId("paideuo_"+table),fields);app.save(r);return r;};
       const user=new Record(app.findCollectionByNameOrId("paideuo_users"),{id:"${id(1)}",email:"candidate@example.test"});
       user.setPassword("PocketBase-test-password-2027!");app.save(user);
@@ -2743,584 +4053,1222 @@ for(const restored of [false,true]) test("disposable candidate migration preserv
         original_date:"2026-11-29",scheduled_date:"2026-11-29",slot_position:1,status:"completed",
         prescription_snapshot:{title:"One-off strength",sessionType:"strength",components:[]}});
       save("session_completions",{id:"${id(14)}",session:"${id(13)}",completed_date:"2026-11-29",actual_duration_min:35});
-      ${restored?`save("session_slots",{id:"${id(10)}",block:"${id(3)}",weekday:2,position:1,label:"Mobility"});
+      ${
+        restored
+          ? `save("session_slots",{id:"${id(10)}",block:"${id(3)}",weekday:2,position:1,label:"Mobility"});
       save("session_prescriptions",{id:"${id(11)}",program_week:"${id(4)}",slot:"${id(10)}",title:"Mobility",session_type:"mobility"});
       save("scheduled_sessions",{id:"${id(12)}",schedule:"${id(7)}",source_prescription_id:"${id(11)}",
         source_attribution:{blockId:"${id(3)}",weekId:"${id(4)}"},original_date:"2026-12-01",program_date:"2026-12-01",
         scheduled_date:"2026-12-01",slot_position:1,status:"planned",
-        prescription_snapshot:{title:"Mobility",sessionType:"mobility",components:[]}});`:""}
-    });`;
-    writeFileSync(join(seedMigrations,"9999999998_test_seed.js"),seed);
-    const created=spawnSync("pocketbase",["migrate","up","--dir="+sourceDir,"--migrationsDir="+seedMigrations,
-      "--hooksDir="+emptyHooks],{cwd:root,encoding:"utf8",timeout:30000});
-    assert.equal(created.status,0,created.stdout+created.stderr);
-    const sourcePath=join(sourceDir,"data.db"),candidatePath=join(candidateDir,"data.db");
-    const sourceStorage=join(sourceDir,"storage"),candidateStorage=join(candidateDir,"storage");
-    mkdirSync(sourceStorage,{recursive:true});mkdirSync(candidateStorage);
-    // PocketBase creates WAL-mode databases. A read-only shadow scan can
-    // create a WAL/SHM pair even after the server has stopped. Normalize
-    // this private synthetic fixture before making independent copies.
-    const fixtureDb=new DatabaseSync(sourcePath);
-    try{
-      assert.equal(fixtureDb.prepare("PRAGMA journal_mode=DELETE").get().journal_mode,"delete");
-      if(restored){
-        // Simulate collection-import deployment: the V1 schema exists, but the
-        // historical repository migration journal does not. Only in this fixture.
-        fixtureDb.exec("DELETE FROM _migrations WHERE file LIKE '176000%'");
-        assert.equal(fixtureDb.prepare("SELECT count(*) AS n FROM _collections WHERE name LIKE 'paideuo_v2_%'").get().n,0);
-        const {currentPrescriptionSnapshot}=await import("../../../scripts/pmv2-shadow-authoring.mjs");
-        const prescription=fixtureDb.prepare("SELECT * FROM paideuo_session_prescriptions WHERE id=?").get(id(11));
-        fixtureDb.prepare("UPDATE paideuo_scheduled_sessions SET prescription_snapshot=? WHERE id=?")
-          .run(JSON.stringify(currentPrescriptionSnapshot(prescription,[])),id(12));
+        prescription_snapshot:{title:"Mobility",sessionType:"mobility",components:[]}});`
+          : ""
       }
-    }finally{fixtureDb.close();}
-    copyFileSync(sourcePath,candidatePath);
-    const shadow=inspectShadow(sourcePath,id(2)),ledgerPath=join(home,"ledger.db");
-    persistIdentityLedger(ledgerPath,buildIdentityLedger(shadow,shadow));
-    const before=readFileSync(sourcePath),candidateBefore=readFileSync(candidatePath);
-    const outputDir=join(home,"rehearsed");
-    const options={sourcePath,candidatePath,programId:id(2),shadow,ledgerPath,sourceStorage,candidateStorage,outputDir,adoptIdentities:restored};
-    const report=rehearseCandidate(options);
-    assert.equal(report.draftPersisted,true);
-    assert.equal(report.schemaMigrationMode,restored?"restored_schema_v2_only":"repository_history");
-    assert.equal(report.legacyOccurrenceCount,restored?2:1);
-    assert.equal(report.identityClaimsPersisted,restored);
-    assert.equal(report.identityClaimCount,restored?2:0);
-    assert.equal(report.legacyEvidenceLinkCount,restored?1:0);
-    assert.equal(report.legacyEvidenceLinkReadbackVerified,restored);
-    assert.equal(report.currentAuthoringReadbackVerified,true);
-    assert.equal(report.retentionEvidenceVerified,true);
-    assert.equal(report.executionEnabled,false);
-    assert.equal(report.productionCutoverAllowed,false);
-    assert.deepEqual(readFileSync(sourcePath),before);
-    assert.deepEqual(readFileSync(candidatePath),candidateBefore);
-    assert.throws(()=>rehearseCandidate(options),/must not exist/);
-    if(restored){
-      const {reconcileCandidatePublication}=await import("../../../scripts/pmv2-publication-reconcile.mjs");
-      const adoptedPath=join(outputDir,"data.db"),adoptedBefore=readFileSync(adoptedPath);
-      const result=reconcileCandidatePublication({...options,candidatePath:adoptedPath,candidateStorage:join(outputDir,"storage")});
-      assert.equal(result.report.identityClaimCount,2);
-      assert.equal(result.report.dispositions.preserve_completed,1);
-      assert.equal(result.report.hypotheticalCandidateCount,1);
-      assert.equal(result.report.publicationReady,false);
-      assert.equal(result.report.identityClaimHash,report.identityClaimHash);
-      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
-      assert.deepEqual(readFileSync(sourcePath),before);
-      const preparedDir=join(home,"prepared");
-      assert.throws(()=>rehearseCandidate({...options,outputDir:preparedDir,preparePublication:"0".repeat(64)}),
-        /hash mismatch/);
-      const prepared=rehearseCandidate({...options,outputDir:preparedDir,
-        preparePublication:result.report.reconciliationPlanHash});
-      assert.equal(prepared.publicationPreparationReadbackVerified,true);
-      assert.equal(prepared.scheduleAnchorPersisted,true);
-      assert.equal(prepared.compositionBindingCount,1);
-      assert.equal(prepared.identityClaimCount,2);
-      assert.equal(prepared.preflightDiagnostics.conflicts.authoritative_anchor_required,undefined);
-      assert.equal(prepared.preflightDiagnostics.conflicts.composition_revision_required,undefined);
-      assert.equal(prepared.preflightDiagnostics.conflicts.legacy_identity_claims_require_reconciliation,1);
-      assert.equal(prepared.migrationCompositionDiagnostics.unknown.availability_unconfigured,1);
-      assert.equal(prepared.publicationReady,false);
-      assert.equal(prepared.executionEnabled,false);
-      assert.equal(prepared.productionCutoverAllowed,false);
-      const preparedDb=new DatabaseSync(join(preparedDir,"data.db"),{readOnly:true});
-      try{
-        assert.equal(preparedDb.prepare("SELECT start_local_date FROM paideuo_v2_schedule_anchors").get().start_local_date,"2026-11-30");
-        assert.equal(preparedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get().n,0);
-        const receipt=preparedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='composition_edit'").get();
-        assert.equal(JSON.parse(receipt.after_state).migrationEvidence.candidates[0].legacyExecutionId,id(12));
-      }finally{preparedDb.close();}
-      assert.deepEqual(readFileSync(sourcePath),before);
-      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
-      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
-      const {buildLegacyIdentityClaims}=await import("../../../scripts/pmv2-legacy-identity-claims.mjs");
-      const payload=buildCandidatePayload(shadow,{ledgerHash:report.ledgerHash});
-      payload.identityClaims=buildLegacyIdentityClaims(sourcePath,payload);
-      payload.publicationPlan=result.plan;
-      payload.publicationPlanHash=result.report.reconciliationPlanHash;
-      const preparedPath=join(preparedDir,"data.db");
-      const tamper=new DatabaseSync(preparedPath);
-      try{tamper.prepare("UPDATE paideuo_v2_revisions SET request_hash=? WHERE kind='composition_edit'").run("0".repeat(64));}
-      finally{tamper.close();}
-      assert.throws(()=>verifyCandidateDraft(preparedPath,payload),/receipt readback mismatch/);
-      const materializedDir=join(home,"materialized");
-      assert.throws(()=>rehearseCandidate({...options,outputDir:materializedDir,
-        preparePublication:result.report.reconciliationPlanHash,materializeExecutions:"0".repeat(64)}),
-        /preparation hash mismatch/);
-      const materialized=rehearseCandidate({...options,outputDir:materializedDir,
-        preparePublication:result.report.reconciliationPlanHash,materializeExecutions:prepared.publicationPreparationHash});
-      assert.equal(materialized.executionIdentityMaterializationReadbackVerified,true);
-      assert.equal(materialized.materializedStagingCount,1);
-      assert.equal(materialized.materializedExecutionIdentityCount,1);
-      assert.equal(materialized.preservedUnmaterializedLegacyIdentityCount,1);
-      assert.equal(materialized.identityClaimCount,2);
-      assert.equal(materialized.identityClaimHash,prepared.identityClaimHash);
-      assert.equal(materialized.publicationPreparationHash,prepared.publicationPreparationHash);
-      assert.equal(materialized.retentionEvidenceVerified,true);
-      assert.equal(materialized.publicationReady,false);
-      assert.equal(materialized.executionEnabled,false);
-      assert.equal(materialized.completionEnabled,false);
-      assert.equal(materialized.productionCutoverAllowed,false);
-      const materializedPath=join(materializedDir,"data.db");
-      const materializedDb=new DatabaseSync(materializedPath,{readOnly:true});
-      try{
-        const reservation=materializedDb.prepare("SELECT * FROM paideuo_v2_execution_reservations").get();
-        assert.equal(reservation.id,id(12));
-        const stage=materializedDb.prepare("SELECT * FROM paideuo_v2_execution_staging").get();
-        assert.equal(reservation.staging,stage.id);
-        assert.notEqual(stage.id,id(12));
-        assert.equal(materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get().n,0);
-        assert.equal(materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
-        const state=JSON.parse(materializedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='stage'").get().after_state);
-        assert.equal(state.migrationMaterialization.mappings[0].executionId,id(12));
-        assert.equal(state.result,undefined);
-        assert.equal(state.reservationResult,undefined);
-      }finally{materializedDb.close();}
-      assert.deepEqual(readFileSync(sourcePath),before);
-      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
-      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
-      payload.materializationPreparationHash=prepared.publicationPreparationHash;
-      const materializedTamper=new DatabaseSync(materializedPath);
-      try{materializedTamper.prepare("UPDATE paideuo_v2_execution_reservations SET snapshot_hash=? WHERE id=?").run("0".repeat(64),id(12));}
-      finally{materializedTamper.close();}
-      assert.throws(()=>verifyCandidateDraft(materializedPath,payload),/Materialized execution_reservations readback mismatch/);
-      const sealedDir=join(home,"sealed");
-      const reviewed={...options,outputDir:sealedDir,preparePublication:result.report.reconciliationPlanHash,
-        materializeExecutions:prepared.publicationPreparationHash};
-      assert.throws(()=>rehearseCandidate({...reviewed,sealPublication:"0".repeat(64)}),/materialization hash mismatch/);
-      const sealed=rehearseCandidate({...reviewed,sealPublication:materialized.executionIdentityMaterializationHash});
-      assert.equal(sealed.migrationPublicationReadbackVerified,true);
-      assert.equal(sealed.publishedExecutionCount,1);
-      assert.equal(sealed.materializedExecutionIdentityCount,1);
-      assert.equal(sealed.identityClaimCount,2);
-      assert.equal(sealed.executionIdentityMaterializationHash,materialized.executionIdentityMaterializationHash);
-      assert.equal(sealed.retentionEvidenceVerified,true);
-      assert.equal(sealed.publicationReady,false);
-      assert.equal(sealed.executionEnabled,false);
-      assert.equal(sealed.completionEnabled,false);
-      assert.equal(sealed.productionCutoverAllowed,false);
-      const sealedPath=join(sealedDir,"data.db");
-      const sealedDb=new DatabaseSync(sealedPath,{readOnly:true});
-      try{
-        const pub=sealedDb.prepare("SELECT * FROM paideuo_v2_published_executions").get();
-        assert.equal(pub.reservation,id(12));
-        const snapshot=JSON.parse(pub.snapshot);
-        assert.equal(snapshot.executionId,id(12));
-        assert.equal(snapshot.executionEnabled,false);
-        assert.equal(snapshot.completionEnabled,false);
-        assert.equal(sealedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
-        const receipt=JSON.parse(sealedDb.prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='publish'").get().after_state);
-        assert.equal(receipt.migrationPublication.executionIdentityMaterializationHash,materialized.executionIdentityMaterializationHash);
-        assert.equal(receipt.publicationResult.published[0].executionId,id(12));
-        assert.equal(receipt.publicationResult.publicationFingerprint,sealed.migrationPublicationFingerprint);
-      }finally{sealedDb.close();}
-      assert.deepEqual(readFileSync(sourcePath),before);
-      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
-      assert.deepEqual(readFileSync(adoptedPath),adoptedBefore);
-      const historyDir=join(home,"history");
-      const historyOpts={...reviewed,outputDir:historyDir,sealPublication:materialized.executionIdentityMaterializationHash};
-      assert.throws(()=>rehearseCandidate({...historyOpts,integrateHistory:"0".repeat(64)}),/publication hash mismatch/);
-      const integrated=rehearseCandidate({...historyOpts,integrateHistory:sealed.migrationPublicationHash});
-      assert.equal(integrated.legacyHistoryReadbackVerified,true);
-      assert.equal(integrated.legacyHistoryCount,1);
-      assert.deepEqual(integrated.legacyHistoryDispositions,{preserve_completed:1});
-      assert.equal(integrated.legacyHistoryEvidenceLinkCount,1);
-      assert.equal(integrated.migrationPublicationHash,sealed.migrationPublicationHash);
-      assert.equal(integrated.retentionEvidenceVerified,true);
-      assert.equal(integrated.executionEnabled,false);
-      assert.equal(integrated.completionEnabled,false);
-      assert.equal(integrated.productionCutoverAllowed,false);
-      const historyPath=join(historyDir,"data.db"),historyDb=new DatabaseSync(historyPath,{readOnly:true});
-      try{
-        const row=historyDb.prepare("SELECT * FROM paideuo_v2_legacy_history").get();
-        assert.equal(row.id,id(8));
-        assert.equal(row.claim,id(8));
-        const body=JSON.parse(row.payload);
-        assert.equal(body.originalLocalDate,"2026-11-30");
-        assert.equal(body.plannedLocalDate,"2026-12-01");
-        assert.equal(body.evidenceLinks[0].recordId,id(9));
-        assert.equal(historyDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
-        assert.equal(historyDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,1);
-      }finally{historyDb.close();}
-      payload.publicationMaterializationHash=materialized.executionIdentityMaterializationHash;
-      const {readHistoryEvidence}=await import("../../../scripts/pmv2-legacy-history.mjs");
-      payload.historyPublicationHash=sealed.migrationPublicationHash;
-      payload.historyEvidence=readHistoryEvidence(sourcePath,payload);
-      const privateRows=readHistoryEvidence(historyPath,payload,{includeRows:true});
-      assert.deepEqual(privateRows[0].links[0].values.notes,["text","Historical fixture"]);
-      const {inspectCandidateSemanticParity}=await import("../../../scripts/pmv2-candidate-semantic-parity.mjs");
-      const auditOpts={...historyOpts,candidatePath:historyPath,candidateStorage:join(historyDir,"storage"),
-        reviewedHistoryHash:integrated.legacyHistoryHash,reviewedRetentionHash:integrated.retentionReportHash};
-      const beforeAudit=readFileSync(historyPath);
-      const audit=inspectCandidateSemanticParity(auditOpts);
-      assert.equal(audit.candidateSemanticParityVerified,true);
-      assert.equal(audit.parityVerified,false);
-      assert.equal(audit.datedPartitionCount,2);
-      assert.equal(audit.evidenceGraph.inventory.targetDirectLinks,1);
-      assert.equal(audit.evidenceGraph.inventory.targetSessions,2);
-      assert.equal(audit.evidenceGraph.inventory.standaloneSessions,1);
-      assert.equal(audit.evidenceGraph.inventory.standaloneSessionEvidenceRows,1);
-      assert.equal(audit.productionCutoverAllowed,false);
-      assert.deepEqual(inspectCandidateSemanticParity(auditOpts),audit);
-      const {inspectRuntimeConsumerParity}=await import("../../../scripts/pmv2-candidate-runtime-parity.mjs");
-      const runtime=inspectRuntimeConsumerParity(auditOpts,audit.semanticParityHash);
-      assert.equal(runtime.candidateRuntimeReadModelParityVerified,true);
-      assert.equal(runtime.publishedExecutionCount,1);
-      assert.equal(runtime.excludedLegacyIdentityCount,1);
-      assert.equal(runtime.unknownActivityCount,0);
-      assert.equal(runtime.productionCutoverAllowed,false);
-      assert.deepEqual(inspectRuntimeConsumerParity(auditOpts,audit.semanticParityHash),runtime);
-      const {inspectJsonCueParity}=await import("../../../scripts/pmv2-candidate-json-cue-parity.mjs");
-      const jsonCue=inspectJsonCueParity(auditOpts,audit.semanticParityHash,runtime.runtimeParityHash);
-      assert.equal(jsonCue.candidateJsonCueParityVerified,true);
-      assert.equal(jsonCue.declaredJsonPreservationVerified,true);
-      assert.equal(jsonCue.knownCueEvidence.totals.sessions,2);
-      assert.equal(jsonCue.knownCueEvidence.totals.completedSessions,1);
-      assert.equal(jsonCue.arbitraryJsonSemanticsVerified,false);
-      assert.equal(jsonCue.productionCutoverAllowed,false);
-      const {exportAndroidFixture}=await import("../../../scripts/pmv2-candidate-android-fixture.mjs");
-      const fixturePath=join(home,"android-private.json");
-      const exported=exportAndroidFixture(auditOpts,{reviewedSemanticHash:audit.semanticParityHash,
-        reviewedRuntimeHash:runtime.runtimeParityHash,reviewedJsonCueHash:jsonCue.jsonCueParityHash,outputPath:fixturePath});
-      const fixture=JSON.parse(readFileSync(fixturePath,"utf8"));
-      assert.equal(exported.privateFixtureWritten,true);
-      assert.equal(exported.androidReadModelVerified,false);
-      assert.equal(exported.productionCutoverAllowed,false);
-      assert.equal(exported.fixtureHash,createHash("sha256").update(readFileSync(fixturePath)).digest("hex"));
-      assert.equal(fixture.envelope.items[0].executionId,id(12));
-      assert.equal(fixture.expectedPublishedCount,1);
-      assert.equal(fixture.excludedLegacyIdentityCount,1);
-      assert.equal(fixture.expectedReview[0].members[0].activity,"workout");
-      assert.throws(()=>exportAndroidFixture(auditOpts,{reviewedSemanticHash:audit.semanticParityHash,
-        reviewedRuntimeHash:runtime.runtimeParityHash,reviewedJsonCueHash:jsonCue.jsonCueParityHash,
-        outputPath:join(historyDir,"storage","private.json")}),/outside input storage/);
+    });`;
+        writeFileSync(join(seedMigrations, "9999999998_test_seed.js"), seed);
+        const created = spawnSync(
+          "pocketbase",
+          [
+            "migrate",
+            "up",
+            "--dir=" + sourceDir,
+            "--migrationsDir=" + seedMigrations,
+            "--hooksDir=" + emptyHooks,
+          ],
+          { cwd: root, encoding: "utf8", timeout: 30000 },
+        );
+        assert.equal(created.status, 0, created.stdout + created.stderr);
+        const sourcePath = join(sourceDir, "data.db"),
+          candidatePath = join(candidateDir, "data.db");
+        const sourceStorage = join(sourceDir, "storage"),
+          candidateStorage = join(candidateDir, "storage");
+        mkdirSync(sourceStorage, { recursive: true });
+        mkdirSync(candidateStorage);
+        // PocketBase creates WAL-mode databases. A read-only shadow scan can
+        // create a WAL/SHM pair even after the server has stopped. Normalize
+        // this private synthetic fixture before making independent copies.
+        const fixtureDb = new DatabaseSync(sourcePath);
+        try {
+          assert.equal(
+            fixtureDb.prepare("PRAGMA journal_mode=DELETE").get().journal_mode,
+            "delete",
+          );
+          if (restored) {
+            // Simulate collection-import deployment: the V1 schema exists, but the
+            // historical repository migration journal does not. Only in this fixture.
+            fixtureDb.exec("DELETE FROM _migrations WHERE file LIKE '176000%'");
+            assert.equal(
+              fixtureDb
+                .prepare("SELECT count(*) AS n FROM _collections WHERE name LIKE 'paideuo_v2_%'")
+                .get().n,
+              0,
+            );
+            const { currentPrescriptionSnapshot } =
+              await import("../../../scripts/pmv2-shadow-authoring.mjs");
+            const prescription = fixtureDb
+              .prepare("SELECT * FROM paideuo_session_prescriptions WHERE id=?")
+              .get(id(11));
+            fixtureDb
+              .prepare("UPDATE paideuo_scheduled_sessions SET prescription_snapshot=? WHERE id=?")
+              .run(JSON.stringify(currentPrescriptionSnapshot(prescription, [])), id(12));
+          }
+        } finally {
+          fixtureDb.close();
+        }
+        copyFileSync(sourcePath, candidatePath);
+        const shadow = inspectShadow(sourcePath, id(2)),
+          ledgerPath = join(home, "ledger.db");
+        persistIdentityLedger(ledgerPath, buildIdentityLedger(shadow, shadow));
+        const before = readFileSync(sourcePath),
+          candidateBefore = readFileSync(candidatePath);
+        const outputDir = join(home, "rehearsed");
+        const options = {
+          sourcePath,
+          candidatePath,
+          programId: id(2),
+          shadow,
+          ledgerPath,
+          sourceStorage,
+          candidateStorage,
+          outputDir,
+          adoptIdentities: restored,
+        };
+        const report = rehearseCandidate(options);
+        assert.equal(report.draftPersisted, true);
+        assert.equal(
+          report.schemaMigrationMode,
+          restored ? "restored_schema_v2_only" : "repository_history",
+        );
+        assert.equal(report.legacyOccurrenceCount, restored ? 2 : 1);
+        assert.equal(report.identityClaimsPersisted, restored);
+        assert.equal(report.identityClaimCount, restored ? 2 : 0);
+        assert.equal(report.legacyEvidenceLinkCount, restored ? 1 : 0);
+        assert.equal(report.legacyEvidenceLinkReadbackVerified, restored);
+        assert.equal(report.currentAuthoringReadbackVerified, true);
+        assert.equal(report.retentionEvidenceVerified, true);
+        assert.equal(report.executionEnabled, false);
+        assert.equal(report.productionCutoverAllowed, false);
+        assert.deepEqual(readFileSync(sourcePath), before);
+        assert.deepEqual(readFileSync(candidatePath), candidateBefore);
+        assert.throws(() => rehearseCandidate(options), /must not exist/);
+        if (restored) {
+          const { reconcileCandidatePublication } =
+            await import("../../../scripts/pmv2-publication-reconcile.mjs");
+          const adoptedPath = join(outputDir, "data.db"),
+            adoptedBefore = readFileSync(adoptedPath);
+          const result = reconcileCandidatePublication({
+            ...options,
+            candidatePath: adoptedPath,
+            candidateStorage: join(outputDir, "storage"),
+          });
+          assert.equal(result.report.identityClaimCount, 2);
+          assert.equal(result.report.dispositions.preserve_completed, 1);
+          assert.equal(result.report.hypotheticalCandidateCount, 1);
+          assert.equal(result.report.publicationReady, false);
+          assert.equal(result.report.identityClaimHash, report.identityClaimHash);
+          assert.deepEqual(readFileSync(adoptedPath), adoptedBefore);
+          assert.deepEqual(readFileSync(sourcePath), before);
+          const preparedDir = join(home, "prepared");
+          assert.throws(
+            () =>
+              rehearseCandidate({
+                ...options,
+                outputDir: preparedDir,
+                preparePublication: "0".repeat(64),
+              }),
+            /hash mismatch/,
+          );
+          const prepared = rehearseCandidate({
+            ...options,
+            outputDir: preparedDir,
+            preparePublication: result.report.reconciliationPlanHash,
+          });
+          assert.equal(prepared.publicationPreparationReadbackVerified, true);
+          assert.equal(prepared.scheduleAnchorPersisted, true);
+          assert.equal(prepared.compositionBindingCount, 1);
+          assert.equal(prepared.identityClaimCount, 2);
+          assert.equal(
+            prepared.preflightDiagnostics.conflicts.authoritative_anchor_required,
+            undefined,
+          );
+          assert.equal(
+            prepared.preflightDiagnostics.conflicts.composition_revision_required,
+            undefined,
+          );
+          assert.equal(
+            prepared.preflightDiagnostics.conflicts.legacy_identity_claims_require_reconciliation,
+            1,
+          );
+          assert.equal(
+            prepared.migrationCompositionDiagnostics.unknown.availability_unconfigured,
+            1,
+          );
+          assert.equal(prepared.publicationReady, false);
+          assert.equal(prepared.executionEnabled, false);
+          assert.equal(prepared.productionCutoverAllowed, false);
+          const preparedDb = new DatabaseSync(join(preparedDir, "data.db"), { readOnly: true });
+          try {
+            assert.equal(
+              preparedDb.prepare("SELECT start_local_date FROM paideuo_v2_schedule_anchors").get()
+                .start_local_date,
+              "2026-11-30",
+            );
+            assert.equal(
+              preparedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions").get()
+                .n,
+              0,
+            );
+            const receipt = preparedDb
+              .prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='composition_edit'")
+              .get();
+            assert.equal(
+              JSON.parse(receipt.after_state).migrationEvidence.candidates[0].legacyExecutionId,
+              id(12),
+            );
+          } finally {
+            preparedDb.close();
+          }
+          assert.deepEqual(readFileSync(sourcePath), before);
+          assert.deepEqual(readFileSync(candidatePath), candidateBefore);
+          assert.deepEqual(readFileSync(adoptedPath), adoptedBefore);
+          const { buildLegacyIdentityClaims } =
+            await import("../../../scripts/pmv2-legacy-identity-claims.mjs");
+          const payload = buildCandidatePayload(shadow, { ledgerHash: report.ledgerHash });
+          payload.identityClaims = buildLegacyIdentityClaims(sourcePath, payload);
+          payload.publicationPlan = result.plan;
+          payload.publicationPlanHash = result.report.reconciliationPlanHash;
+          const preparedPath = join(preparedDir, "data.db");
+          const tamper = new DatabaseSync(preparedPath);
+          try {
+            tamper
+              .prepare(
+                "UPDATE paideuo_v2_revisions SET request_hash=? WHERE kind='composition_edit'",
+              )
+              .run("0".repeat(64));
+          } finally {
+            tamper.close();
+          }
+          assert.throws(
+            () => verifyCandidateDraft(preparedPath, payload),
+            /receipt readback mismatch/,
+          );
+          const materializedDir = join(home, "materialized");
+          assert.throws(
+            () =>
+              rehearseCandidate({
+                ...options,
+                outputDir: materializedDir,
+                preparePublication: result.report.reconciliationPlanHash,
+                materializeExecutions: "0".repeat(64),
+              }),
+            /preparation hash mismatch/,
+          );
+          const materialized = rehearseCandidate({
+            ...options,
+            outputDir: materializedDir,
+            preparePublication: result.report.reconciliationPlanHash,
+            materializeExecutions: prepared.publicationPreparationHash,
+          });
+          assert.equal(materialized.executionIdentityMaterializationReadbackVerified, true);
+          assert.equal(materialized.materializedStagingCount, 1);
+          assert.equal(materialized.materializedExecutionIdentityCount, 1);
+          assert.equal(materialized.preservedUnmaterializedLegacyIdentityCount, 1);
+          assert.equal(materialized.identityClaimCount, 2);
+          assert.equal(materialized.identityClaimHash, prepared.identityClaimHash);
+          assert.equal(
+            materialized.publicationPreparationHash,
+            prepared.publicationPreparationHash,
+          );
+          assert.equal(materialized.retentionEvidenceVerified, true);
+          assert.equal(materialized.publicationReady, false);
+          assert.equal(materialized.executionEnabled, false);
+          assert.equal(materialized.completionEnabled, false);
+          assert.equal(materialized.productionCutoverAllowed, false);
+          const materializedPath = join(materializedDir, "data.db");
+          const materializedDb = new DatabaseSync(materializedPath, { readOnly: true });
+          try {
+            const reservation = materializedDb
+              .prepare("SELECT * FROM paideuo_v2_execution_reservations")
+              .get();
+            assert.equal(reservation.id, id(12));
+            const stage = materializedDb
+              .prepare("SELECT * FROM paideuo_v2_execution_staging")
+              .get();
+            assert.equal(reservation.staging, stage.id);
+            assert.notEqual(stage.id, id(12));
+            assert.equal(
+              materializedDb
+                .prepare("SELECT count(*) AS n FROM paideuo_v2_published_executions")
+                .get().n,
+              0,
+            );
+            assert.equal(
+              materializedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get()
+                .n,
+              0,
+            );
+            const state = JSON.parse(
+              materializedDb
+                .prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='stage'")
+                .get().after_state,
+            );
+            assert.equal(state.migrationMaterialization.mappings[0].executionId, id(12));
+            assert.equal(state.result, undefined);
+            assert.equal(state.reservationResult, undefined);
+          } finally {
+            materializedDb.close();
+          }
+          assert.deepEqual(readFileSync(sourcePath), before);
+          assert.deepEqual(readFileSync(candidatePath), candidateBefore);
+          assert.deepEqual(readFileSync(adoptedPath), adoptedBefore);
+          payload.materializationPreparationHash = prepared.publicationPreparationHash;
+          const materializedTamper = new DatabaseSync(materializedPath);
+          try {
+            materializedTamper
+              .prepare("UPDATE paideuo_v2_execution_reservations SET snapshot_hash=? WHERE id=?")
+              .run("0".repeat(64), id(12));
+          } finally {
+            materializedTamper.close();
+          }
+          assert.throws(
+            () => verifyCandidateDraft(materializedPath, payload),
+            /Materialized execution_reservations readback mismatch/,
+          );
+          const sealedDir = join(home, "sealed");
+          const reviewed = {
+            ...options,
+            outputDir: sealedDir,
+            preparePublication: result.report.reconciliationPlanHash,
+            materializeExecutions: prepared.publicationPreparationHash,
+          };
+          assert.throws(
+            () => rehearseCandidate({ ...reviewed, sealPublication: "0".repeat(64) }),
+            /materialization hash mismatch/,
+          );
+          const sealed = rehearseCandidate({
+            ...reviewed,
+            sealPublication: materialized.executionIdentityMaterializationHash,
+          });
+          assert.equal(sealed.migrationPublicationReadbackVerified, true);
+          assert.equal(sealed.publishedExecutionCount, 1);
+          assert.equal(sealed.materializedExecutionIdentityCount, 1);
+          assert.equal(sealed.identityClaimCount, 2);
+          assert.equal(
+            sealed.executionIdentityMaterializationHash,
+            materialized.executionIdentityMaterializationHash,
+          );
+          assert.equal(sealed.retentionEvidenceVerified, true);
+          assert.equal(sealed.publicationReady, false);
+          assert.equal(sealed.executionEnabled, false);
+          assert.equal(sealed.completionEnabled, false);
+          assert.equal(sealed.productionCutoverAllowed, false);
+          const sealedPath = join(sealedDir, "data.db");
+          const sealedDb = new DatabaseSync(sealedPath, { readOnly: true });
+          try {
+            const pub = sealedDb.prepare("SELECT * FROM paideuo_v2_published_executions").get();
+            assert.equal(pub.reservation, id(12));
+            const snapshot = JSON.parse(pub.snapshot);
+            assert.equal(snapshot.executionId, id(12));
+            assert.equal(snapshot.executionEnabled, false);
+            assert.equal(snapshot.completionEnabled, false);
+            assert.equal(
+              sealedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,
+              0,
+            );
+            const receipt = JSON.parse(
+              sealedDb
+                .prepare("SELECT after_state FROM paideuo_v2_revisions WHERE kind='publish'")
+                .get().after_state,
+            );
+            assert.equal(
+              receipt.migrationPublication.executionIdentityMaterializationHash,
+              materialized.executionIdentityMaterializationHash,
+            );
+            assert.equal(receipt.publicationResult.published[0].executionId, id(12));
+            assert.equal(
+              receipt.publicationResult.publicationFingerprint,
+              sealed.migrationPublicationFingerprint,
+            );
+          } finally {
+            sealedDb.close();
+          }
+          assert.deepEqual(readFileSync(sourcePath), before);
+          assert.deepEqual(readFileSync(candidatePath), candidateBefore);
+          assert.deepEqual(readFileSync(adoptedPath), adoptedBefore);
+          const historyDir = join(home, "history");
+          const historyOpts = {
+            ...reviewed,
+            outputDir: historyDir,
+            sealPublication: materialized.executionIdentityMaterializationHash,
+          };
+          assert.throws(
+            () => rehearseCandidate({ ...historyOpts, integrateHistory: "0".repeat(64) }),
+            /publication hash mismatch/,
+          );
+          const integrated = rehearseCandidate({
+            ...historyOpts,
+            integrateHistory: sealed.migrationPublicationHash,
+          });
+          assert.equal(integrated.legacyHistoryReadbackVerified, true);
+          assert.equal(integrated.legacyHistoryCount, 1);
+          assert.deepEqual(integrated.legacyHistoryDispositions, { preserve_completed: 1 });
+          assert.equal(integrated.legacyHistoryEvidenceLinkCount, 1);
+          assert.equal(integrated.migrationPublicationHash, sealed.migrationPublicationHash);
+          assert.equal(integrated.retentionEvidenceVerified, true);
+          assert.equal(integrated.executionEnabled, false);
+          assert.equal(integrated.completionEnabled, false);
+          assert.equal(integrated.productionCutoverAllowed, false);
+          const historyPath = join(historyDir, "data.db"),
+            historyDb = new DatabaseSync(historyPath, { readOnly: true });
+          try {
+            const row = historyDb.prepare("SELECT * FROM paideuo_v2_legacy_history").get();
+            assert.equal(row.id, id(8));
+            assert.equal(row.claim, id(8));
+            const body = JSON.parse(row.payload);
+            assert.equal(body.originalLocalDate, "2026-11-30");
+            assert.equal(body.plannedLocalDate, "2026-12-01");
+            assert.equal(body.evidenceLinks[0].recordId, id(9));
+            assert.equal(
+              historyDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,
+              0,
+            );
+            assert.equal(
+              historyDb.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get()
+                .n,
+              1,
+            );
+          } finally {
+            historyDb.close();
+          }
+          payload.publicationMaterializationHash =
+            materialized.executionIdentityMaterializationHash;
+          const { readHistoryEvidence } = await import("../../../scripts/pmv2-legacy-history.mjs");
+          payload.historyPublicationHash = sealed.migrationPublicationHash;
+          payload.historyEvidence = readHistoryEvidence(sourcePath, payload);
+          const privateRows = readHistoryEvidence(historyPath, payload, { includeRows: true });
+          assert.deepEqual(privateRows[0].links[0].values.notes, ["text", "Historical fixture"]);
+          const { inspectCandidateSemanticParity } =
+            await import("../../../scripts/pmv2-candidate-semantic-parity.mjs");
+          const auditOpts = {
+            ...historyOpts,
+            candidatePath: historyPath,
+            candidateStorage: join(historyDir, "storage"),
+            reviewedHistoryHash: integrated.legacyHistoryHash,
+            reviewedRetentionHash: integrated.retentionReportHash,
+          };
+          const beforeAudit = readFileSync(historyPath);
+          const audit = inspectCandidateSemanticParity(auditOpts);
+          assert.equal(audit.candidateSemanticParityVerified, true);
+          assert.equal(audit.parityVerified, false);
+          assert.equal(audit.datedPartitionCount, 2);
+          assert.equal(audit.evidenceGraph.inventory.targetDirectLinks, 1);
+          assert.equal(audit.evidenceGraph.inventory.targetSessions, 2);
+          assert.equal(audit.evidenceGraph.inventory.standaloneSessions, 1);
+          assert.equal(audit.evidenceGraph.inventory.standaloneSessionEvidenceRows, 1);
+          assert.equal(audit.productionCutoverAllowed, false);
+          assert.deepEqual(inspectCandidateSemanticParity(auditOpts), audit);
+          const { inspectRuntimeConsumerParity } =
+            await import("../../../scripts/pmv2-candidate-runtime-parity.mjs");
+          const runtime = inspectRuntimeConsumerParity(auditOpts, audit.semanticParityHash);
+          assert.equal(runtime.candidateRuntimeReadModelParityVerified, true);
+          assert.equal(runtime.publishedExecutionCount, 1);
+          assert.equal(runtime.excludedLegacyIdentityCount, 1);
+          assert.equal(runtime.unknownActivityCount, 0);
+          assert.equal(runtime.productionCutoverAllowed, false);
+          assert.deepEqual(
+            inspectRuntimeConsumerParity(auditOpts, audit.semanticParityHash),
+            runtime,
+          );
+          const { inspectJsonCueParity } =
+            await import("../../../scripts/pmv2-candidate-json-cue-parity.mjs");
+          const jsonCue = inspectJsonCueParity(
+            auditOpts,
+            audit.semanticParityHash,
+            runtime.runtimeParityHash,
+          );
+          assert.equal(jsonCue.candidateJsonCueParityVerified, true);
+          assert.equal(jsonCue.declaredJsonPreservationVerified, true);
+          assert.equal(jsonCue.knownCueEvidence.totals.sessions, 2);
+          assert.equal(jsonCue.knownCueEvidence.totals.completedSessions, 1);
+          assert.equal(jsonCue.arbitraryJsonSemanticsVerified, false);
+          assert.equal(jsonCue.productionCutoverAllowed, false);
+          const { exportAndroidFixture } =
+            await import("../../../scripts/pmv2-candidate-android-fixture.mjs");
+          const fixturePath = join(home, "android-private.json");
+          const exported = exportAndroidFixture(auditOpts, {
+            reviewedSemanticHash: audit.semanticParityHash,
+            reviewedRuntimeHash: runtime.runtimeParityHash,
+            reviewedJsonCueHash: jsonCue.jsonCueParityHash,
+            outputPath: fixturePath,
+          });
+          const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
+          assert.equal(exported.privateFixtureWritten, true);
+          assert.equal(exported.androidReadModelVerified, false);
+          assert.equal(exported.productionCutoverAllowed, false);
+          assert.equal(
+            exported.fixtureHash,
+            createHash("sha256").update(readFileSync(fixturePath)).digest("hex"),
+          );
+          assert.equal(fixture.envelope.items[0].executionId, id(12));
+          assert.equal(fixture.expectedPublishedCount, 1);
+          assert.equal(fixture.excludedLegacyIdentityCount, 1);
+          assert.equal(fixture.expectedReview[0].members[0].activity, "workout");
+          assert.throws(
+            () =>
+              exportAndroidFixture(auditOpts, {
+                reviewedSemanticHash: audit.semanticParityHash,
+                reviewedRuntimeHash: runtime.runtimeParityHash,
+                reviewedJsonCueHash: jsonCue.jsonCueParityHash,
+                outputPath: join(historyDir, "storage", "private.json"),
+              }),
+            /outside input storage/,
+          );
 
-      assert.throws(()=>inspectJsonCueParity(auditOpts,audit.semanticParityHash,"0".repeat(64)),/Reviewed runtime parity mismatch/);
+          assert.throws(
+            () => inspectJsonCueParity(auditOpts, audit.semanticParityHash, "0".repeat(64)),
+            /Reviewed runtime parity mismatch/,
+          );
 
-      assert.throws(()=>inspectRuntimeConsumerParity(auditOpts,"0".repeat(64)),/Reviewed semantic parity mismatch/);
+          assert.throws(
+            () => inspectRuntimeConsumerParity(auditOpts, "0".repeat(64)),
+            /Reviewed semantic parity mismatch/,
+          );
 
-      assert.deepEqual(readFileSync(historyPath),beforeAudit);
-      // Test the runtime observation guard with real PocketBase records on
-      // another stopped copy, never against the reviewed source/candidate.
-      const observationDir=join(home,"observation"),observationMigrations=join(home,"observation-migrations");
-      mkdirSync(observationDir);mkdirSync(observationMigrations);
-      cpSync(historyDir,observationDir,{recursive:true});
-      copyFileSync(join(root,"scripts/pmv2-completion-rehearsal-migrations/1760000098_v2_rehearsal_results.js"),
-        join(observationMigrations,"1760000098_v2_rehearsal_results.js"));
-      const observationHelper=join(hooks,"program-model-v2-migration-observation.cjs");
-      writeFileSync(join(observationMigrations,"1999999999_observation_probe.js"),`migrate((app)=>{
+          assert.deepEqual(readFileSync(historyPath), beforeAudit);
+          // Test the runtime observation guard with real PocketBase records on
+          // another stopped copy, never against the reviewed source/candidate.
+          const observationDir = join(home, "observation"),
+            observationMigrations = join(home, "observation-migrations");
+          mkdirSync(observationDir);
+          mkdirSync(observationMigrations);
+          cpSync(historyDir, observationDir, { recursive: true });
+          copyFileSync(
+            join(
+              root,
+              "scripts/pmv2-completion-rehearsal-migrations/1760000098_v2_rehearsal_results.js",
+            ),
+            join(observationMigrations, "1760000098_v2_rehearsal_results.js"),
+          );
+          const observationHelper = join(hooks, "program-model-v2-migration-observation.cjs");
+          writeFileSync(
+            join(observationMigrations, "1999999999_observation_probe.js"),
+            `migrate((app)=>{
         const programId="${id(2)}",owner="${id(1)}";
         const schedules=app.findRecordsByFilter("paideuo_program_schedules","program = {:programId}","id",0,0,{programId});
-        require(${JSON.stringify(observationHelper.replaceAll("\\\\","/"))}).requireMigrationObservation(
+        require(${JSON.stringify(observationHelper.replaceAll("\\\\", "/"))}).requireMigrationObservation(
           app,programId,owner,schedules,"V1 blocked");
-      },()=>{});`);
-      const observationProbe=spawnSync("pocketbase",["migrate","up","--dir="+observationDir,
-        "--migrationsDir="+observationMigrations,"--hooksDir="+emptyHooks,"--automigrate=false"],{
-        encoding:"utf8",timeout:30_000,env:{...process.env,
-          PAIDEUO_PMV2_OBSERVATION_PUBLICATION_HASH:sealed.migrationPublicationHash,
-          PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH:integrated.legacyHistoryHash},
-      });
-      assert.equal(observationProbe.status,0,observationProbe.stdout+"\\n"+observationProbe.stderr);
-      assert.deepEqual(readFileSync(historyPath),beforeAudit);
-      // Actual HTTP rehearsal on a separate, sealed candidate. No real result
-      // rows, publication edits or V1 mutations may be introduced.
-      const completionPort=await freePort();
-      const completionBase="http://127.0.0.1:"+completionPort;
-      let completionOutput="";
-      const completionServer=spawn("pocketbase",["serve","--http=127.0.0.1:"+completionPort,
-        "--dir="+observationDir,"--migrationsDir="+observationMigrations,"--hooksDir="+hooks,
-        "--automigrate=false"],{cwd:root,stdio:["ignore","pipe","pipe"],env:{...process.env,
-        PAIDEUO_PMV2_OBSERVATION_PUBLICATION_HASH:sealed.migrationPublicationHash,
-        PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH:integrated.legacyHistoryHash,
-        PAIDEUO_PMV2_COMPLETION_REHEARSAL_PROGRAM:id(2),
-        PAIDEUO_PMV2_COMPLETION_REHEARSAL_OWNER:id(1),
-      }});
-      for(const stream of [completionServer.stdout,completionServer.stderr])
-        stream.on("data",data=>{completionOutput=(completionOutput+String(data)).slice(-10000);});
-      try{
-        let ready=false;
-        for(let i=0;i<100;i++){
-          if(completionServer.exitCode!==null)break;
-          try{if((await fetch(completionBase+"/api/health")).ok){ready=true;break;}}catch{}
-          await sleep(150);
-        }
-        assert.ok(ready,"Completion rehearsal server failed: "+completionOutput);
-        const http=async(method,path,input,token)=>{
-          const response=await fetch(completionBase+path,{method,headers:{
-            ...(input===undefined?{}:{"Content-Type":"application/json"}),
-            ...(token?{Authorization:token}:{}),
-          },...(input===undefined?{}:{body:JSON.stringify(input)})});
-          return {status:response.status,data:await response.json()};
-        };
-        const auth=await http("POST","/api/collections/paideuo_users/auth-with-password",
-          {identity:"candidate@example.test",password:"PocketBase-test-password-2027!"});
-        assert.equal(auth.status,200,JSON.stringify(auth.data));
-        const token=auth.data.token,program="/api/paideuo/programs/"+id(2)+"/v2";
-        const rehearsal=program+"/completion-rehearsal";
-        const plan=await http("GET",rehearsal+"/plan",undefined,token);
-        assert.equal(plan.status,200,JSON.stringify(plan.data));
-        assert.equal(plan.data.executionEnabled,false);
-        assert.equal(plan.data.completionEnabled,false);
-        assert.equal(plan.data.offlineSyncAuthority,"unverified");
-        const item=plan.data.items[0],seal=plan.data.seals.find(s=>s.executionId===item.executionId);
-        const result={rehearsal:true};
-        const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:id(2),
-          executionId:item.executionId,logicalKey:item.logicalKey,executionRevision:item.revision,
-          attemptId:"rehearsal-fixture-1",operationId:"complete:rehearsal-fixture-1",
-          state:"finished",snapshotHash:seal.snapshotHash,finishedAt:"2026-12-19T12:00:00Z",elapsedMs:0,
-          componentResults:item.members.map(m=>({componentKey:m.componentKey,
-            contributionIdentity:m.contributionIdentity,result,
-            resultHash:createHash("sha256").update(JSON.stringify(result)).digest("hex")}))};
-        const submit=rehearsal+"/executions/"+item.executionId;
-        const ordinary=program+"/executions/"+item.executionId+"/completion";
-        assert.equal((await http("POST",ordinary,attempt,token)).status,409);
-        assert.equal((await http("GET",rehearsal+"/plan")).status,401);
-        assert.equal((await http("POST",submit,{...attempt,snapshotHash:"0".repeat(64)},token)).status,409);
-        const first=await http("POST",submit,attempt,token);
-        assert.equal(first.status,201,JSON.stringify(first.data));
-        assert.equal(first.data.status,"accepted");
-        assert.match(first.data.receiptId,/^[a-z0-9]{15}$/);
-        const request={schemaVersion:2,kind:"v2_receipt_parity_request",entries:[{
-          executionId:item.executionId,attemptId:attempt.attemptId,operationId:attempt.operationId,
-          localState:"pending",localReceiptId:null,payload:attempt}],reports:[]};
-        const preview=await http("POST",rehearsal+"/receipt-parity",request,token);
-        assert.equal(preview.status,200,JSON.stringify(preview.data));
-        assert.equal(preview.data.results[0].status,"matched_pending");
-        assert.equal(preview.data.results[0].serverReceiptId,first.data.receiptId);
-        assert.equal(preview.data.serverReceiptCount,1);
-        assert.equal(preview.data.unverifiableServerReceiptCount,0);
-        assert.equal(preview.data.executionEnabled,false);
-        const normalPreview=await http("POST",program+"/receipt-parity/preview",request,token);
-        assert.equal(normalPreview.status,200);
-        assert.equal(normalPreview.data.serverReceiptCount,0);
-        assert.equal(normalPreview.data.results[0].status,"missing_server_receipt");
-        const replay=await http("POST",submit,attempt,token);
-        assert.equal(replay.status,200,JSON.stringify(replay.data));
-        assert.equal(replay.data.status,"replayed");
-        assert.equal(replay.data.receiptId,first.data.receiptId);
-        const acknowledged=await http("POST",rehearsal+"/receipt-parity",{
-          ...request,entries:[{...request.entries[0],localState:"acknowledged",localReceiptId:first.data.receiptId}],
-        },token);
-        assert.equal(acknowledged.status,200,JSON.stringify(acknowledged.data));
-        assert.equal(acknowledged.data.results[0].status,"matched_acknowledged");
-        assert.equal(acknowledged.data.results[0].serverReceiptId,first.data.receiptId);
-        for(const changed of [
-          {...attempt,finishedAt:"2026-12-19T12:00:01Z"},
-          {...attempt,executionId:"foreign"},
-          {...attempt,componentResults:attempt.componentResults.map(c=>({...c,result:{rehearsal:false}}))},
-        ])assert.equal((await http("POST",submit,changed,token)).status,409);
-        assert.equal((await http("POST",ordinary,attempt,token)).status,409);
-        assert.equal((await http("GET",rehearsal+"/plan",undefined,token)).status,200,
-          "Rehearsal receipts must not invalidate the original migration seal");
-        const db=new DatabaseSync(join(observationDir,"data.db"),{readOnly:true});
-        try{
-          assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_rehearsal_results").get().n,1);
-          const row=db.prepare("SELECT id, acknowledgement FROM paideuo_v2_rehearsal_results").get();
-          assert.equal(row.id,first.data.receiptId);
-          assert.deepEqual(JSON.parse(row.acknowledgement),first.data);
-          assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,0);
-        }finally{db.close();}
-      }finally{
-        if(completionServer.exitCode===null){
-          completionServer.kill("SIGTERM");
-          await Promise.race([new Promise(done=>completionServer.once("exit",done)),sleep(3000)]);
-          if(completionServer.exitCode===null)completionServer.kill("SIGKILL");
-        }
-      }
-      assert.deepEqual(readFileSync(historyPath),beforeAudit);
+      },()=>{});`,
+          );
+          const observationProbe = spawnSync(
+            "pocketbase",
+            [
+              "migrate",
+              "up",
+              "--dir=" + observationDir,
+              "--migrationsDir=" + observationMigrations,
+              "--hooksDir=" + emptyHooks,
+              "--automigrate=false",
+            ],
+            {
+              encoding: "utf8",
+              timeout: 30_000,
+              env: {
+                ...process.env,
+                PAIDEUO_PMV2_OBSERVATION_PUBLICATION_HASH: sealed.migrationPublicationHash,
+                PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH: integrated.legacyHistoryHash,
+              },
+            },
+          );
+          assert.equal(
+            observationProbe.status,
+            0,
+            observationProbe.stdout + "\\n" + observationProbe.stderr,
+          );
+          assert.deepEqual(readFileSync(historyPath), beforeAudit);
+          // Actual HTTP rehearsal on a separate, sealed candidate. No real result
+          // rows, publication edits or V1 mutations may be introduced.
+          const completionPort = await freePort();
+          const completionBase = "http://127.0.0.1:" + completionPort;
+          let completionOutput = "";
+          const completionServer = spawn(
+            "pocketbase",
+            [
+              "serve",
+              "--http=127.0.0.1:" + completionPort,
+              "--dir=" + observationDir,
+              "--migrationsDir=" + observationMigrations,
+              "--hooksDir=" + hooks,
+              "--automigrate=false",
+            ],
+            {
+              cwd: root,
+              stdio: ["ignore", "pipe", "pipe"],
+              env: {
+                ...process.env,
+                PAIDEUO_PMV2_OBSERVATION_PUBLICATION_HASH: sealed.migrationPublicationHash,
+                PAIDEUO_PMV2_OBSERVATION_HISTORY_HASH: integrated.legacyHistoryHash,
+                PAIDEUO_PMV2_COMPLETION_REHEARSAL_PROGRAM: id(2),
+                PAIDEUO_PMV2_COMPLETION_REHEARSAL_OWNER: id(1),
+              },
+            },
+          );
+          for (const stream of [completionServer.stdout, completionServer.stderr])
+            stream.on("data", (data) => {
+              completionOutput = (completionOutput + String(data)).slice(-10000);
+            });
+          try {
+            let ready = false;
+            for (let i = 0; i < 100; i++) {
+              if (completionServer.exitCode !== null) break;
+              try {
+                if ((await fetch(completionBase + "/api/health")).ok) {
+                  ready = true;
+                  break;
+                }
+              } catch {}
+              await sleep(150);
+            }
+            assert.ok(ready, "Completion rehearsal server failed: " + completionOutput);
+            const http = async (method, path, input, token) => {
+              const response = await fetch(completionBase + path, {
+                method,
+                headers: {
+                  ...(input === undefined ? {} : { "Content-Type": "application/json" }),
+                  ...(token ? { Authorization: token } : {}),
+                },
+                ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+              });
+              return { status: response.status, data: await response.json() };
+            };
+            const auth = await http("POST", "/api/collections/paideuo_users/auth-with-password", {
+              identity: "candidate@example.test",
+              password: "PocketBase-test-password-2027!",
+            });
+            assert.equal(auth.status, 200, JSON.stringify(auth.data));
+            const token = auth.data.token,
+              program = "/api/paideuo/programs/" + id(2) + "/v2";
+            const rehearsal = program + "/completion-rehearsal";
+            const plan = await http("GET", rehearsal + "/plan", undefined, token);
+            assert.equal(plan.status, 200, JSON.stringify(plan.data));
+            assert.equal(plan.data.executionEnabled, false);
+            assert.equal(plan.data.completionEnabled, false);
+            assert.equal(plan.data.offlineSyncAuthority, "unverified");
+            const item = plan.data.items[0],
+              seal = plan.data.seals.find((s) => s.executionId === item.executionId);
+            const result = { rehearsal: true };
+            const attempt = {
+              schemaVersion: 2,
+              kind: "v2_completion_attempt",
+              programId: id(2),
+              executionId: item.executionId,
+              logicalKey: item.logicalKey,
+              executionRevision: item.revision,
+              attemptId: "rehearsal-fixture-1",
+              operationId: "complete:rehearsal-fixture-1",
+              state: "finished",
+              snapshotHash: seal.snapshotHash,
+              finishedAt: "2026-12-19T12:00:00Z",
+              elapsedMs: 0,
+              componentResults: item.members.map((m) => ({
+                componentKey: m.componentKey,
+                contributionIdentity: m.contributionIdentity,
+                result,
+                resultHash: createHash("sha256").update(JSON.stringify(result)).digest("hex"),
+              })),
+            };
+            const submit = rehearsal + "/executions/" + item.executionId;
+            const ordinary = program + "/executions/" + item.executionId + "/completion";
+            assert.equal((await http("POST", ordinary, attempt, token)).status, 409);
+            assert.equal((await http("GET", rehearsal + "/plan")).status, 401);
+            assert.equal(
+              (await http("POST", submit, { ...attempt, snapshotHash: "0".repeat(64) }, token))
+                .status,
+              409,
+            );
+            const first = await http("POST", submit, attempt, token);
+            assert.equal(first.status, 201, JSON.stringify(first.data));
+            assert.equal(first.data.status, "accepted");
+            assert.match(first.data.receiptId, /^[a-z0-9]{15}$/);
+            const request = {
+              schemaVersion: 2,
+              kind: "v2_receipt_parity_request",
+              entries: [
+                {
+                  executionId: item.executionId,
+                  attemptId: attempt.attemptId,
+                  operationId: attempt.operationId,
+                  localState: "pending",
+                  localReceiptId: null,
+                  payload: attempt,
+                },
+              ],
+              reports: [],
+            };
+            const preview = await http("POST", rehearsal + "/receipt-parity", request, token);
+            assert.equal(preview.status, 200, JSON.stringify(preview.data));
+            assert.equal(preview.data.results[0].status, "matched_pending");
+            assert.equal(preview.data.results[0].serverReceiptId, first.data.receiptId);
+            assert.equal(preview.data.serverReceiptCount, 1);
+            assert.equal(preview.data.unverifiableServerReceiptCount, 0);
+            assert.equal(preview.data.executionEnabled, false);
+            const normalPreview = await http(
+              "POST",
+              program + "/receipt-parity/preview",
+              request,
+              token,
+            );
+            assert.equal(normalPreview.status, 200);
+            assert.equal(normalPreview.data.serverReceiptCount, 0);
+            assert.equal(normalPreview.data.results[0].status, "missing_server_receipt");
+            const replay = await http("POST", submit, attempt, token);
+            assert.equal(replay.status, 200, JSON.stringify(replay.data));
+            assert.equal(replay.data.status, "replayed");
+            assert.equal(replay.data.receiptId, first.data.receiptId);
+            const acknowledged = await http(
+              "POST",
+              rehearsal + "/receipt-parity",
+              {
+                ...request,
+                entries: [
+                  {
+                    ...request.entries[0],
+                    localState: "acknowledged",
+                    localReceiptId: first.data.receiptId,
+                  },
+                ],
+              },
+              token,
+            );
+            assert.equal(acknowledged.status, 200, JSON.stringify(acknowledged.data));
+            assert.equal(acknowledged.data.results[0].status, "matched_acknowledged");
+            assert.equal(acknowledged.data.results[0].serverReceiptId, first.data.receiptId);
+            for (const changed of [
+              { ...attempt, finishedAt: "2026-12-19T12:00:01Z" },
+              { ...attempt, executionId: "foreign" },
+              {
+                ...attempt,
+                componentResults: attempt.componentResults.map((c) => ({
+                  ...c,
+                  result: { rehearsal: false },
+                })),
+              },
+            ])
+              assert.equal((await http("POST", submit, changed, token)).status, 409);
+            assert.equal((await http("POST", ordinary, attempt, token)).status, 409);
+            assert.equal(
+              (await http("GET", rehearsal + "/plan", undefined, token)).status,
+              200,
+              "Rehearsal receipts must not invalidate the original migration seal",
+            );
+            const db = new DatabaseSync(join(observationDir, "data.db"), { readOnly: true });
+            try {
+              assert.equal(
+                db.prepare("SELECT count(*) AS n FROM paideuo_v2_rehearsal_results").get().n,
+                1,
+              );
+              const row = db
+                .prepare("SELECT id, acknowledgement FROM paideuo_v2_rehearsal_results")
+                .get();
+              assert.equal(row.id, first.data.receiptId);
+              assert.deepEqual(JSON.parse(row.acknowledgement), first.data);
+              assert.equal(
+                db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results").get().n,
+                0,
+              );
+            } finally {
+              db.close();
+            }
+          } finally {
+            if (completionServer.exitCode === null) {
+              completionServer.kill("SIGTERM");
+              await Promise.race([
+                new Promise((done) => completionServer.once("exit", done)),
+                sleep(3000),
+              ]);
+              if (completionServer.exitCode === null) completionServer.kill("SIGKILL");
+            }
+          }
+          assert.deepEqual(readFileSync(historyPath), beforeAudit);
 
-      // Production-shaped cutover uses fresh stopped copies, not the prior
-      // rehearsal output. Exercise persisted authority with no runtime env.
-      const {prepareCutover}=await import("../../../scripts/pmv2-production-cutover.mjs");
-      const cutoverDir=join(home,"cutover");
-      const cutover=prepareCutover({sourcePath,candidatePath,programId:id(2),sourceStorage,candidateStorage,outputDir:cutoverDir});
-      assert.equal(cutover.v2AuthorityPersisted,true);
-      assert.equal(cutover.publishedExecutionCount,1);
-      assert.equal(cutover.legacyHistoryCount,1);
-      const {retiredCollections}=await import("../../../scripts/pmv2-retire-observations.mjs");
-      assert.deepEqual([...cutover.retiredObservationCollections].sort(),
-        retiredCollections.filter(n=>n!=="paideuo_v2_rehearsal_results").sort());
-      const cutoverDb=new DatabaseSync(join(cutoverDir,"data.db"));
-      try{
-        for(const name of retiredCollections){
-          assert.equal(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name),undefined);
-          assert.equal(cutoverDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name),undefined);
-        }
-        for(const name of ["paideuo_v2_execution_results","paideuo_v2_published_executions",
-          "paideuo_v2_legacy_history","paideuo_v2_legacy_execution_identities","paideuo_v2_cutover_authority"])
-          assert.ok(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name));
-        assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_scheduled_sessions SET status='skipped' WHERE id=?").run(id(12)),
-          /V1 workout writes are disabled/);
-        assert.throws(()=>cutoverDb.prepare("UPDATE paideuo_session_completions SET notes='changed' WHERE id=?").run(id(9)),
-          /V1 workout writes are disabled/);
-        cutoverDb.prepare("UPDATE paideuo_session_completions SET notes='standalone works' WHERE id=?").run(id(14));
-      }finally{cutoverDb.close();}
-      const cutoverPort=await freePort(),cutoverBase="http://127.0.0.1:"+cutoverPort;
-      const env={...process.env};
-      for(const name of Object.keys(env))if(name.startsWith("PAIDEUO_PMV2_"))delete env[name];
-      // Restored collection-import schemas have no V1 migration journal.
-      // --automigrate=false does not prevent replay of files in migrationsDir.
-      const cutoverServeMigrations=join(home,"cutover-serve-migrations");
-      mkdirSync(cutoverServeMigrations);
-      if(restored){
-        // Explicit forward-only native upgrade on the already activated,
-        // restored-schema fixture. Do not replay the V1 or initial V2 journal.
-        const db=new DatabaseSync(join(cutoverDir,"data.db"),{readOnly:true});
-        let before,oldFences;
-        try{
-          before=db.prepare("SELECT * FROM paideuo_v2_cutover_authority").all();
-          oldFences=db.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name").all();
-        }finally{db.close();}
-        assert.ok(before.length&&oldFences.length);
-        copyFileSync(join(migrations,"1760000075_v2_native_authority.js"),join(cutoverServeMigrations,"1760000075_v2_native_authority.js"));
-        copyFileSync(join(migrations,"1760000076_v2_publication_selection_ledger.js"),join(cutoverServeMigrations,"1760000076_v2_publication_selection_ledger.js"));
-        const upgraded=spawnSync("pocketbase",["migrate","up","--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+emptyHooks],
-          {cwd:root,encoding:"utf8",timeout:30000});
-        assert.equal(upgraded.status,0,upgraded.stdout+upgraded.stderr);
-        const checked=new DatabaseSync(join(cutoverDir,"data.db"),{readOnly:true});
-        try{
-          assert.deepEqual(checked.prepare("SELECT * FROM paideuo_v2_cutover_authority").all(),before);
-          assert.deepEqual(checked.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name").all(),oldFences);
-          assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,0);
-          assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get().n,0);
-          assert.equal(checked.prepare("SELECT count(*) AS n FROM paideuo_v2_legacy_history").get().n,1);
-        }finally{checked.close();}
-      }
-      const cutoverServer=spawn("pocketbase",["serve","--http=127.0.0.1:"+cutoverPort,
-        "--dir="+cutoverDir,"--migrationsDir="+cutoverServeMigrations,"--hooksDir="+hooks,"--automigrate=false"],
-        {cwd:root,stdio:["ignore","pipe","pipe"],env});
-      let cutoverOutput="";
-      for(const stream of [cutoverServer.stdout,cutoverServer.stderr])
-        stream.on("data",data=>{cutoverOutput=(cutoverOutput+String(data)).slice(-10000);});
-      try{
-        let ready=false;
-        for(let i=0;i<100;i++){
-          if(cutoverServer.exitCode!==null)break;
-          try{if((await fetch(cutoverBase+"/api/health")).ok){ready=true;break;}}catch{}
-          await sleep(150);
-        }
-        assert.ok(ready,"Cutover fixture failed: "+cutoverOutput);
-        const http=async(method,path,input,token)=>{
-          const response=await fetch(cutoverBase+path,{method,headers:{
-            ...(input===undefined?{}:{"Content-Type":"application/json"}),...(token?{Authorization:token}:{})
-          },...(input===undefined?{}:{body:JSON.stringify(input)})});
-          return {status:response.status,data:await response.json()};
-        };
-        const auth=await http("POST","/api/collections/paideuo_users/auth-with-password",
-          {identity:"candidate@example.test",password:"PocketBase-test-password-2027!"});
-        assert.equal(auth.status,200,JSON.stringify(auth.data));
-        const token=auth.data.token,v2="/api/paideuo/programs/"+id(2)+"/v2";
-        const runtime=await http("GET",v2+"/runtime",undefined,token);
-        assert.equal(runtime.status,200,JSON.stringify(runtime.data));
-        assert.deepEqual(runtime.data,{programId:id(2),enabled:true,completedExecutionIds:[]});
-        const published=await http("GET",v2+"/published-executions",undefined,token);
-        assert.equal(published.status,200);
-        assert.equal(published.data.items[0].executionId,id(12));
-        assert.equal(published.data.executionEnabled,false);
-        const day="/api/paideuo/calendar?start=2026-12-01&end=2026-12-01";
-        const beforeCalendar=await http("GET",day,undefined,token);
-        assert.equal(beforeCalendar.status,200,JSON.stringify(beforeCalendar.data));
-        const beforeSessions=Array.isArray(beforeCalendar.data)?beforeCalendar.data:beforeCalendar.data.sessions;
-        const history=beforeSessions.find(s=>s.id==="v2-history:"+id(8));
-        assert.equal(history.completion.actualDurationMin,55);
-        assert.equal(beforeSessions.find(s=>s.id==="v2-runtime:"+id(12)).status,"planned");
-        assert.equal(beforeSessions.length,2);
-        const item=published.data.items[0],seal=published.data.seals[0];
-        const startedAt=Date.parse("2026-12-01T12:00:00Z"),stoppedAt=startedAt+600000;
-        const result={kind:"v2_workout_member_result",components:[],completion:{
-          completedDate:"2026-12-01",notes:"Migrated workout",sessionRpe:7,aerobicMeasurements:[],
-          timing:{startedAt,stoppedAt,activeDurationMs:600000,sections:[]}}};
-        const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:id(2),
-          executionId:item.executionId,logicalKey:item.logicalKey,executionRevision:item.revision,
-          attemptId:"migrated-actual-1",operationId:"complete:migrated-actual-1",state:"finished",
-          snapshotHash:seal.snapshotHash,finishedAt:new Date(stoppedAt).toISOString(),elapsedMs:600000,
-          componentResults:item.members.map(m=>({componentKey:m.componentKey,contributionIdentity:m.contributionIdentity,
-            result,resultHash:createHash("sha256").update(domain.serialize(result)).digest("hex")}))};
-        const complete=v2+"/executions/"+item.executionId+"/completion";
-        const accepted=await http("POST",complete,attempt,token);
-        assert.equal(accepted.status,201,JSON.stringify(accepted.data));
-        const replay=await http("POST",complete,attempt,token);
-        assert.equal(replay.status,200,JSON.stringify(replay.data));
-        assert.equal(replay.data.receiptId,accepted.data.receiptId);
-        const afterCalendar=await http("GET",day,undefined,token);
-        assert.equal(afterCalendar.status,200,JSON.stringify(afterCalendar.data));
-        const afterSessions=Array.isArray(afterCalendar.data)?afterCalendar.data:afterCalendar.data.sessions;
-        assert.equal(afterSessions.length,2);
-        assert.deepEqual(afterSessions.find(s=>s.id===history.id),history);
-        const actual=afterSessions.find(s=>s.id==="v2-runtime:"+id(12));
-        assert.equal(actual.status,"completed");
-        assert.equal(actual.completion.actualDurationMin,10);
-        assert.equal(actual.completion.notes,"Migrated workout");
-        const denied=await http("PATCH","/api/paideuo/calendar/sessions/"+id(12)+"/execution",
-          {action:"skip",revision:"old-client"},token);
-        assert.equal(denied.status,409,JSON.stringify(denied.data));
-        assert.match(denied.data.message,/V1 workout writes are disabled/);
-        assert.equal((await http("GET",v2+"/completion-rehearsal/plan",undefined,token)).status,403);
-        for(const path of [v2+"/devices/declared",v2+"/device-sync/preflight",
-          "/api/paideuo/v2/devices/account-inventory"])
-          assert.equal((await http("GET",path,undefined,token)).status,403);
-        assert.equal((await http("POST",v2+"/devices/declare",{},token)).status,403);
-        assert.equal((await http("POST",v2+"/receipt-parity/preview",{},token)).status,403);
-      }finally{
-        if(cutoverServer.exitCode===null){
-          cutoverServer.kill("SIGTERM");
-          await Promise.race([new Promise(done=>cutoverServer.once("exit",done)),sleep(3000)]);
-          if(cutoverServer.exitCode===null)cutoverServer.kill("SIGKILL");
-        }
-      }
-      assert.deepEqual(readFileSync(sourcePath),before);
-      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
+          // Production-shaped cutover uses fresh stopped copies, not the prior
+          // rehearsal output. Exercise persisted authority with no runtime env.
+          const { prepareCutover } = await import("../../../scripts/pmv2-production-cutover.mjs");
+          const cutoverDir = join(home, "cutover");
+          const cutover = prepareCutover({
+            sourcePath,
+            candidatePath,
+            programId: id(2),
+            sourceStorage,
+            candidateStorage,
+            outputDir: cutoverDir,
+          });
+          assert.equal(cutover.v2AuthorityPersisted, true);
+          assert.equal(cutover.publishedExecutionCount, 1);
+          assert.equal(cutover.legacyHistoryCount, 1);
+          const { retiredCollections } =
+            await import("../../../scripts/pmv2-retire-observations.mjs");
+          assert.deepEqual(
+            [...cutover.retiredObservationCollections].sort(),
+            retiredCollections.filter((n) => n !== "paideuo_v2_rehearsal_results").sort(),
+          );
+          const cutoverDb = new DatabaseSync(join(cutoverDir, "data.db"));
+          try {
+            for (const name of retiredCollections) {
+              assert.equal(
+                cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name),
+                undefined,
+              );
+              assert.equal(
+                cutoverDb
+                  .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")
+                  .get(name),
+                undefined,
+              );
+            }
+            for (const name of [
+              "paideuo_v2_execution_results",
+              "paideuo_v2_published_executions",
+              "paideuo_v2_legacy_history",
+              "paideuo_v2_legacy_execution_identities",
+              "paideuo_v2_cutover_authority",
+            ])
+              assert.ok(cutoverDb.prepare("SELECT 1 FROM _collections WHERE name=?").get(name));
+            assert.throws(
+              () =>
+                cutoverDb
+                  .prepare("UPDATE paideuo_scheduled_sessions SET status='skipped' WHERE id=?")
+                  .run(id(12)),
+              /V1 workout writes are disabled/,
+            );
+            assert.throws(
+              () =>
+                cutoverDb
+                  .prepare("UPDATE paideuo_session_completions SET notes='changed' WHERE id=?")
+                  .run(id(9)),
+              /V1 workout writes are disabled/,
+            );
+            cutoverDb
+              .prepare("UPDATE paideuo_session_completions SET notes='standalone works' WHERE id=?")
+              .run(id(14));
+          } finally {
+            cutoverDb.close();
+          }
+          const cutoverPort = await freePort(),
+            cutoverBase = "http://127.0.0.1:" + cutoverPort;
+          const env = { ...process.env };
+          for (const name of Object.keys(env))
+            if (name.startsWith("PAIDEUO_PMV2_")) delete env[name];
+          // Restored collection-import schemas have no V1 migration journal.
+          // --automigrate=false does not prevent replay of files in migrationsDir.
+          const cutoverServeMigrations = join(home, "cutover-serve-migrations");
+          mkdirSync(cutoverServeMigrations);
+          if (restored) {
+            // Explicit forward-only native upgrade on the already activated,
+            // restored-schema fixture. Do not replay the V1 or initial V2 journal.
+            const db = new DatabaseSync(join(cutoverDir, "data.db"), { readOnly: true });
+            let before, oldFences;
+            try {
+              before = db.prepare("SELECT * FROM paideuo_v2_cutover_authority").all();
+              oldFences = db
+                .prepare(
+                  "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name",
+                )
+                .all();
+            } finally {
+              db.close();
+            }
+            assert.ok(before.length && oldFences.length);
+            copyFileSync(
+              join(migrations, "1760000075_v2_native_authority.js"),
+              join(cutoverServeMigrations, "1760000075_v2_native_authority.js"),
+            );
+            copyFileSync(
+              join(migrations, "1760000076_v2_publication_selection_ledger.js"),
+              join(cutoverServeMigrations, "1760000076_v2_publication_selection_ledger.js"),
+            );
+            copyFileSync(
+              join(migrations, "1760000099_program_display_metadata.js"),
+              join(cutoverServeMigrations, "1760000099_program_display_metadata.js"),
+            );
+            const upgraded = spawnSync(
+              "pocketbase",
+              [
+                "migrate",
+                "up",
+                "--dir=" + cutoverDir,
+                "--migrationsDir=" + cutoverServeMigrations,
+                "--hooksDir=" + emptyHooks,
+              ],
+              { cwd: root, encoding: "utf8", timeout: 30000 },
+            );
+            assert.equal(upgraded.status, 0, upgraded.stdout + upgraded.stderr);
+            const checked = new DatabaseSync(join(cutoverDir, "data.db"), { readOnly: true });
+            try {
+              assert.deepEqual(
+                checked.prepare("SELECT * FROM paideuo_v2_cutover_authority").all(),
+                before,
+              );
+              assert.deepEqual(
+                checked
+                  .prepare(
+                    "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'pmv2_fence_%' ORDER BY name",
+                  )
+                  .all(),
+                oldFences,
+              );
+              assert.equal(
+                checked.prepare("SELECT count(*) AS n FROM paideuo_v2_native_authority").get().n,
+                0,
+              );
+              assert.equal(
+                checked.prepare("SELECT count(*) AS n FROM paideuo_v2_publication_selections").get()
+                  .n,
+                0,
+              );
+              assert.equal(
+                checked.prepare("SELECT count(*) AS n FROM paideuo_v2_legacy_history").get().n,
+                1,
+              );
+            } finally {
+              checked.close();
+            }
+          }
+          const cutoverServer = spawn(
+            "pocketbase",
+            [
+              "serve",
+              "--http=127.0.0.1:" + cutoverPort,
+              "--dir=" + cutoverDir,
+              "--migrationsDir=" + cutoverServeMigrations,
+              "--hooksDir=" + hooks,
+              "--automigrate=false",
+            ],
+            { cwd: root, stdio: ["ignore", "pipe", "pipe"], env },
+          );
+          let cutoverOutput = "";
+          for (const stream of [cutoverServer.stdout, cutoverServer.stderr])
+            stream.on("data", (data) => {
+              cutoverOutput = (cutoverOutput + String(data)).slice(-10000);
+            });
+          try {
+            let ready = false;
+            for (let i = 0; i < 100; i++) {
+              if (cutoverServer.exitCode !== null) break;
+              try {
+                if ((await fetch(cutoverBase + "/api/health")).ok) {
+                  ready = true;
+                  break;
+                }
+              } catch {}
+              await sleep(150);
+            }
+            assert.ok(ready, "Cutover fixture failed: " + cutoverOutput);
+            const http = async (method, path, input, token) => {
+              const response = await fetch(cutoverBase + path, {
+                method,
+                headers: {
+                  ...(input === undefined ? {} : { "Content-Type": "application/json" }),
+                  ...(token ? { Authorization: token } : {}),
+                },
+                ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+              });
+              return { status: response.status, data: await response.json() };
+            };
+            const auth = await http("POST", "/api/collections/paideuo_users/auth-with-password", {
+              identity: "candidate@example.test",
+              password: "PocketBase-test-password-2027!",
+            });
+            assert.equal(auth.status, 200, JSON.stringify(auth.data));
+            const token = auth.data.token,
+              v2 = "/api/paideuo/programs/" + id(2) + "/v2";
+            const runtime = await http("GET", v2 + "/runtime", undefined, token);
+            assert.equal(runtime.status, 200, JSON.stringify(runtime.data));
+            assert.deepEqual(runtime.data, {
+              programId: id(2),
+              enabled: true,
+              completedExecutionIds: [],
+            });
+            const published = await http("GET", v2 + "/published-executions", undefined, token);
+            assert.equal(published.status, 200);
+            assert.equal(published.data.items[0].executionId, id(12));
+            assert.equal(published.data.executionEnabled, false);
+            const workspace = await http("GET", v2 + "/published-workspace", undefined, token);
+            assert.equal(workspace.status, 200, JSON.stringify(workspace.data));
+            assert.equal(workspace.data.programId, id(2));
+            const assignments = workspace.data.cycles.flatMap((c) => c.assignments);
+            assert.deepEqual(
+              assignments.map((a) => a.contributionIdentity).sort(),
+              published.data.items
+                .flatMap((item) => item.members.map((m) => m.contributionIdentity))
+                .sort(),
+            );
+            assert.ok(
+              workspace.data.cycles.some((c) => c.days.some((d) => d.date === "2026-12-01")),
+            );
+            const renamed = await http(
+              "PATCH",
+              "/api/paideuo/programs/" + id(2),
+              { name: "Renamed migrated program" },
+              token,
+            );
+            assert.equal(renamed.status, 200, JSON.stringify(renamed.data));
+            assert.equal(
+              (await http("GET", "/api/paideuo/programs/" + id(2), undefined, token)).data.name,
+              "Renamed migrated program",
+            );
+            assert.equal(
+              (await http("POST", "/api/paideuo/programs/" + id(2) + "/delete", undefined, token))
+                .status,
+              409,
+            );
+            assert.deepEqual(
+              (await http("GET", v2 + "/published-executions", undefined, token)).data,
+              published.data,
+            );
+            const day = "/api/paideuo/calendar?start=2026-12-01&end=2026-12-01";
+            const beforeCalendar = await http("GET", day, undefined, token);
+            assert.equal(beforeCalendar.status, 200, JSON.stringify(beforeCalendar.data));
+            const beforeSessions = Array.isArray(beforeCalendar.data)
+              ? beforeCalendar.data
+              : beforeCalendar.data.sessions;
+            const history = beforeSessions.find((s) => s.id === "v2-history:" + id(8));
+            assert.equal(history.completion.actualDurationMin, 55);
+            assert.equal(
+              beforeSessions.find((s) => s.id === "v2-runtime:" + id(12)).status,
+              "planned",
+            );
+            assert.equal(beforeSessions.length, 2);
+            const item = published.data.items[0],
+              seal = published.data.seals[0];
+            const startedAt = Date.parse("2026-12-01T12:00:00Z"),
+              stoppedAt = startedAt + 600000;
+            const result = {
+              kind: "v2_workout_member_result",
+              components: [],
+              completion: {
+                completedDate: "2026-12-01",
+                notes: "Migrated workout",
+                sessionRpe: 7,
+                aerobicMeasurements: [],
+                timing: { startedAt, stoppedAt, activeDurationMs: 600000, sections: [] },
+              },
+            };
+            const attempt = {
+              schemaVersion: 2,
+              kind: "v2_completion_attempt",
+              programId: id(2),
+              executionId: item.executionId,
+              logicalKey: item.logicalKey,
+              executionRevision: item.revision,
+              attemptId: "migrated-actual-1",
+              operationId: "complete:migrated-actual-1",
+              state: "finished",
+              snapshotHash: seal.snapshotHash,
+              finishedAt: new Date(stoppedAt).toISOString(),
+              elapsedMs: 600000,
+              componentResults: item.members.map((m) => ({
+                componentKey: m.componentKey,
+                contributionIdentity: m.contributionIdentity,
+                result,
+                resultHash: createHash("sha256").update(domain.serialize(result)).digest("hex"),
+              })),
+            };
+            const complete = v2 + "/executions/" + item.executionId + "/completion";
+            const accepted = await http("POST", complete, attempt, token);
+            assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
+            const replay = await http("POST", complete, attempt, token);
+            assert.equal(replay.status, 200, JSON.stringify(replay.data));
+            assert.equal(replay.data.receiptId, accepted.data.receiptId);
+            const afterCalendar = await http("GET", day, undefined, token);
+            assert.equal(afterCalendar.status, 200, JSON.stringify(afterCalendar.data));
+            const afterSessions = Array.isArray(afterCalendar.data)
+              ? afterCalendar.data
+              : afterCalendar.data.sessions;
+            assert.equal(afterSessions.length, 2);
+            assert.deepEqual(
+              afterSessions.find((s) => s.id === history.id),
+              history,
+            );
+            const actual = afterSessions.find((s) => s.id === "v2-runtime:" + id(12));
+            assert.equal(actual.status, "completed");
+            assert.equal(actual.completion.actualDurationMin, 10);
+            assert.equal(actual.completion.notes, "Migrated workout");
+            const denied = await http(
+              "PATCH",
+              "/api/paideuo/calendar/sessions/" + id(12) + "/execution",
+              { action: "skip", revision: "old-client" },
+              token,
+            );
+            assert.equal(denied.status, 409, JSON.stringify(denied.data));
+            assert.match(denied.data.message, /V1 workout writes are disabled/);
+            assert.equal(
+              (await http("GET", v2 + "/completion-rehearsal/plan", undefined, token)).status,
+              403,
+            );
+            for (const path of [
+              v2 + "/devices/declared",
+              v2 + "/device-sync/preflight",
+              "/api/paideuo/v2/devices/account-inventory",
+            ])
+              assert.equal((await http("GET", path, undefined, token)).status, 403);
+            assert.equal((await http("POST", v2 + "/devices/declare", {}, token)).status, 403);
+            assert.equal(
+              (await http("POST", v2 + "/receipt-parity/preview", {}, token)).status,
+              403,
+            );
+          } finally {
+            if (cutoverServer.exitCode === null) {
+              cutoverServer.kill("SIGTERM");
+              await Promise.race([
+                new Promise((done) => cutoverServer.once("exit", done)),
+                sleep(3000),
+              ]);
+              if (cutoverServer.exitCode === null) cutoverServer.kill("SIGKILL");
+            }
+          }
+          assert.deepEqual(readFileSync(sourcePath), before);
+          assert.deepEqual(readFileSync(candidatePath), candidateBefore);
 
-      assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedHistoryHash:"0".repeat(64)}),/history hash mismatch/);
-      assert.throws(()=>inspectCandidateSemanticParity({...auditOpts,reviewedRetentionHash:"0".repeat(64)}),/retention evidence mismatch/);
-      // Reject a changed additive history seal at either audit gate. Verify
-      // the downstream readback independently so an earlier retention
-      // rejection cannot conceal a missing record-level check.
-      const v2Tamper=new DatabaseSync(historyPath);
-      let originalHistoryHash;
-      try{
-        originalHistoryHash=v2Tamper.prepare("SELECT payload_hash FROM paideuo_v2_legacy_history WHERE id=?").get(id(8)).payload_hash;
-        v2Tamper.prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?").run("0".repeat(64),id(8));
-      }finally{v2Tamper.close();}
-      assert.throws(()=>verifyCandidateDraft(historyPath,payload),/Materialized legacy_history readback mismatch/);
-      assert.throws(()=>inspectCandidateSemanticParity(auditOpts),
-        /Reviewed retention evidence mismatch|Materialized legacy_history readback mismatch/);
-      const restoreHistory=new DatabaseSync(historyPath);
-      try{restoreHistory.prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?").run(originalHistoryHash,id(8));}
-      finally{restoreHistory.close();}
-      const historyTamper=new DatabaseSync(historyPath);
-      try{historyTamper.prepare("UPDATE paideuo_session_completions SET notes=? WHERE id=?").run("Changed",id(9));}
-      finally{historyTamper.close();}
-      assert.throws(()=>verifyCandidateDraft(historyPath,payload),/Historical source evidence hash mismatch/);
-      assert.throws(()=>inspectCandidateSemanticParity(auditOpts),/retention evidence mismatch|standalone database required/);
-      delete payload.historyPublicationHash;
-      delete payload.historyEvidence;
-      assert.deepEqual(readFileSync(sourcePath),before);
-      assert.deepEqual(readFileSync(candidatePath),candidateBefore);
-      const sealTamper=new DatabaseSync(sealedPath);
-      try{sealTamper.prepare("UPDATE paideuo_v2_published_executions SET snapshot_hash=? WHERE reservation=?").run("0".repeat(64),id(12));}
-      finally{sealTamper.close();}
-      assert.throws(()=>verifyCandidateDraft(sealedPath,payload),/Materialized published_executions readback mismatch/);
-    }
-    const db=new DatabaseSync(join(outputDir,"data.db"),{readOnly:true});
-    try{
-      assert.equal(db.prepare("SELECT status FROM paideuo_scheduled_sessions WHERE id=?").get(id(8)).status,"completed");
-      if(restored){
-        assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000001_prefix_collections.js").n,0);
-        assert.equal(db.prepare("SELECT count(*) AS n FROM _collections WHERE name='planner_users'").get().n,0);
-        assert.equal(db.prepare("SELECT count(*) AS n FROM _migrations WHERE file=?").get("1760000071_v2_legacy_occurrence_evidence.js").n,1);
+          assert.throws(
+            () =>
+              inspectCandidateSemanticParity({ ...auditOpts, reviewedHistoryHash: "0".repeat(64) }),
+            /history hash mismatch/,
+          );
+          assert.throws(
+            () =>
+              inspectCandidateSemanticParity({
+                ...auditOpts,
+                reviewedRetentionHash: "0".repeat(64),
+              }),
+            /retention evidence mismatch/,
+          );
+          // Reject a changed additive history seal at either audit gate. Verify
+          // the downstream readback independently so an earlier retention
+          // rejection cannot conceal a missing record-level check.
+          const v2Tamper = new DatabaseSync(historyPath);
+          let originalHistoryHash;
+          try {
+            originalHistoryHash = v2Tamper
+              .prepare("SELECT payload_hash FROM paideuo_v2_legacy_history WHERE id=?")
+              .get(id(8)).payload_hash;
+            v2Tamper
+              .prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?")
+              .run("0".repeat(64), id(8));
+          } finally {
+            v2Tamper.close();
+          }
+          assert.throws(
+            () => verifyCandidateDraft(historyPath, payload),
+            /Materialized legacy_history readback mismatch/,
+          );
+          assert.throws(
+            () => inspectCandidateSemanticParity(auditOpts),
+            /Reviewed retention evidence mismatch|Materialized legacy_history readback mismatch/,
+          );
+          const restoreHistory = new DatabaseSync(historyPath);
+          try {
+            restoreHistory
+              .prepare("UPDATE paideuo_v2_legacy_history SET payload_hash=? WHERE id=?")
+              .run(originalHistoryHash, id(8));
+          } finally {
+            restoreHistory.close();
+          }
+          const historyTamper = new DatabaseSync(historyPath);
+          try {
+            historyTamper
+              .prepare("UPDATE paideuo_session_completions SET notes=? WHERE id=?")
+              .run("Changed", id(9));
+          } finally {
+            historyTamper.close();
+          }
+          assert.throws(
+            () => verifyCandidateDraft(historyPath, payload),
+            /Historical source evidence hash mismatch/,
+          );
+          assert.throws(
+            () => inspectCandidateSemanticParity(auditOpts),
+            /retention evidence mismatch|standalone database required/,
+          );
+          delete payload.historyPublicationHash;
+          delete payload.historyEvidence;
+          assert.deepEqual(readFileSync(sourcePath), before);
+          assert.deepEqual(readFileSync(candidatePath), candidateBefore);
+          const sealTamper = new DatabaseSync(sealedPath);
+          try {
+            sealTamper
+              .prepare(
+                "UPDATE paideuo_v2_published_executions SET snapshot_hash=? WHERE reservation=?",
+              )
+              .run("0".repeat(64), id(12));
+          } finally {
+            sealTamper.close();
+          }
+          assert.throws(
+            () => verifyCandidateDraft(sealedPath, payload),
+            /Materialized published_executions readback mismatch/,
+          );
+        }
+        const db = new DatabaseSync(join(outputDir, "data.db"), { readOnly: true });
+        try {
+          assert.equal(
+            db.prepare("SELECT status FROM paideuo_scheduled_sessions WHERE id=?").get(id(8))
+              .status,
+            "completed",
+          );
+          if (restored) {
+            assert.equal(
+              db
+                .prepare("SELECT count(*) AS n FROM _migrations WHERE file=?")
+                .get("1760000001_prefix_collections.js").n,
+              0,
+            );
+            assert.equal(
+              db.prepare("SELECT count(*) AS n FROM _collections WHERE name='planner_users'").get()
+                .n,
+              0,
+            );
+            assert.equal(
+              db
+                .prepare("SELECT count(*) AS n FROM _migrations WHERE file=?")
+                .get("1760000071_v2_legacy_occurrence_evidence.js").n,
+              1,
+            );
+          }
+          const archive = db
+            .prepare(
+              "SELECT id,legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence WHERE legacy_session_id=?",
+            )
+            .get(id(8));
+          if (restored) {
+            const claim = db
+              .prepare("SELECT * FROM paideuo_v2_legacy_execution_identities WHERE id=?")
+              .get(id(8));
+            assert.equal(claim.id, id(8));
+            assert.equal(claim.legacy_session, id(8));
+            assert.equal(claim.archive, archive.id);
+            assert.equal(claim.disposition, "completed");
+            assert.deepEqual(JSON.parse(claim.payload).links, [
+              { table: "paideuo_session_completions", field: "session", recordId: id(9) },
+            ]);
+            assert.equal(
+              db.prepare("SELECT notes FROM paideuo_session_completions WHERE id=?").get(id(9))
+                .notes,
+              "Historical fixture",
+            );
+          }
+          assert.equal(archive.legacy_session_id, id(8));
+          assert.equal(
+            JSON.parse(JSON.parse(archive.payload).source.row.prescription_snapshot).title,
+            "Historical strength",
+          );
+          assert.equal(
+            db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,
+            0,
+          );
+        } finally {
+          db.close();
+        }
+      } finally {
+        rmSync(home, { recursive: true, force: true });
       }
-      const archive=db.prepare("SELECT id,legacy_session_id,payload FROM paideuo_v2_legacy_occurrence_evidence WHERE legacy_session_id=?").get(id(8));
-      if(restored){
-        const claim=db.prepare("SELECT * FROM paideuo_v2_legacy_execution_identities WHERE id=?").get(id(8));
-        assert.equal(claim.id,id(8));assert.equal(claim.legacy_session,id(8));assert.equal(claim.archive,archive.id);
-        assert.equal(claim.disposition,"completed");
-        assert.deepEqual(JSON.parse(claim.payload).links,[{table:"paideuo_session_completions",field:"session",recordId:id(9)}]);
-        assert.equal(db.prepare("SELECT notes FROM paideuo_session_completions WHERE id=?").get(id(9)).notes,"Historical fixture");
-      }
-      assert.equal(archive.legacy_session_id,id(8));
-      assert.equal(JSON.parse(JSON.parse(archive.payload).source.row.prescription_snapshot).title,"Historical strength");
-      assert.equal(db.prepare("SELECT count(*) AS n FROM paideuo_v2_execution_reservations").get().n,0);
-    }finally{db.close();}
-  }finally{rmSync(home,{recursive:true,force:true});}
-});
-
+    },
+  );

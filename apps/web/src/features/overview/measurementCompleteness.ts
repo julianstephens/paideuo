@@ -33,7 +33,9 @@ export type MeasurementCompleteness = {
   indeterminate: IndeterminateMeasurement[];
   state: "complete" | "incomplete" | "resolved-unavailable" | "indeterminate" | "not-applicable";
 };
-export function evaluateMeasurementCompleteness(session: CalendarSession): MeasurementCompleteness {
+export const evaluateMeasurementCompleteness = (
+  session: CalendarSession,
+): MeasurementCompleteness => {
   const indeterminate: IndeterminateMeasurement[] = [];
   const allMissing = collectMissing(session, true, indeterminate);
   const missing = allMissing.filter(
@@ -62,18 +64,18 @@ export function evaluateMeasurementCompleteness(session: CalendarSession): Measu
             ? "resolved-unavailable"
             : "complete",
   };
-}
-export function missingRequiredMeasurements(
+};
+export const missingRequiredMeasurements = (
   session: CalendarSession,
   includeUnavailable = false,
-): MissingMeasurement[] {
+): MissingMeasurement[] => {
   return collectMissing(session, includeUnavailable, []);
-}
-function collectMissing(
+};
+const collectMissing = (
   session: CalendarSession,
   includeUnavailable: boolean,
   indeterminate: IndeterminateMeasurement[],
-): MissingMeasurement[] {
+): MissingMeasurement[] => {
   const prescription = session.prescription;
   if (
     session.status !== "completed" ||
@@ -212,7 +214,7 @@ function collectMissing(
     }
   }
   return missing;
-}
+};
 
 export const measurementKey = (measurement: MissingMeasurement["measurement"]) =>
   JSON.stringify(
@@ -232,9 +234,9 @@ export const sameMeasurement = (
 
 // Persisted records use the server projection. The fallback supports older servers;
 // draft evaluation deliberately remains local and never consults a saved projection.
-export function persistedMeasurementCompleteness(
+export const persistedMeasurementCompleteness = (
   session: CalendarSession,
-): MeasurementCompleteness {
+): MeasurementCompleteness => {
   const projection = session.measurementCompleteness;
   if (!projection) return evaluateMeasurementCompleteness(session);
   return {
@@ -256,4 +258,4 @@ export function persistedMeasurementCompleteness(
         return { measurement, component: item.component, field, label };
       }),
   };
-}
+};

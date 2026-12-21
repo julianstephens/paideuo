@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectedProgramId, blockWeekSpans, displayProgramStatus, showProgramBrowser, programWorkspaceStatus } from "./workspace.ts";
+import {
+  selectedProgramId,
+  blockWeekSpans,
+  displayProgramStatus,
+  showProgramBrowser,
+  programWorkspaceStatus,
+} from "./workspace.ts";
 
 test("explicit program route wins over list filtering and default selection", () => {
   const programs = [
@@ -43,11 +49,10 @@ test("native runtime discovery overrides a legacy draft label, not explicit life
   const legacy = { id: "legacy", status: "draft", nativeRuntime: false };
   assert.equal(displayProgramStatus(native), "active");
   assert.equal(displayProgramStatus(legacy), "draft");
-  assert.equal(displayProgramStatus({...native, status: "completed"}), "completed");
-  assert.equal(displayProgramStatus({...native, status: "archived"}), "archived");
+  assert.equal(displayProgramStatus({ ...native, status: "completed" }), "completed");
+  assert.equal(displayProgramStatus({ ...native, status: "archived" }), "archived");
   assert.equal(selectedProgramId([legacy, native]), "native");
 });
-
 
 test("direct program navigation focuses the editor while browse and creation remain available", () => {
   assert.equal(showProgramBrowser(undefined, false, false), true);

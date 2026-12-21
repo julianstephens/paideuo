@@ -177,6 +177,7 @@ directory. Put the candidate data.db and storage in the appropriate data directo
 preserving other production support files/settings. For the in-place path the
 production data is already migrated; do not copy a candidate over it.
 Do not copy temporary rehearsal migrations or enable rehearsal variables.
+
 ### Deploy with the existing Build and Release workflow
 
 Before creating or pushing the production release tag, set the repository
