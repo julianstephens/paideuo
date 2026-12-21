@@ -227,7 +227,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
       </Dialog.Content></Dialog.Positioner></Portal>
     </Dialog.Root>
     <Drawer.Root open={dialog==="session"} onOpenChange={e=>{if(!e.open)close();}} placement="end" size="md" closeOnEscape={!locked} closeOnInteractOutside={false}>
-      <Portal><Drawer.Backdrop/><Drawer.Positioner><Drawer.Content w={{base:"100%",md:"420px"}} maxW="100vw" bg="bg.panel">
+      <Portal><Drawer.Backdrop/><Drawer.Positioner p="0" justifyContent="flex-end"><Drawer.Content data-session-drawer w={{base:"100%",md:"420px"}} maxW="100vw" m="0" bg="bg.panel">
         <Drawer.Header borderBottomWidth="1px" px="5" py="4"><Stack gap="1" pr="8">
           <Drawer.Title fontSize="xl" lineHeight="short">{active?.title.trim()||"Session editor"}</Drawer.Title>
           <Text fontSize="sm" color="fg.muted">{draft.tracks.find(t=>t.workoutKeys.includes(activeKey))?.name??"Unassigned"} · Day {selectedDay} · Shared pattern</Text>

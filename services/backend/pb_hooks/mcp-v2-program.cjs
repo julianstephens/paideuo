@@ -46,6 +46,8 @@ add("create_program_details","Create a draft with program details only; append n
   ["name","startLocalDate","timezone","operationId"],false,"program-model-v2-phase-plan.cjs","create");
 add("get_program_phase_plan","Read the owned draft's ordered mesocycles and derived dates.",
   {programId:id},["programId"],true,"program-model-v2-phase-plan.cjs","read");
+add("preview_program_phase_schedule","Review one cycle of the saved phased draft calendar and publication blockers. This does not stage, publish or activate workouts.",
+  {programId:id,cycleIndex:{type:"integer",minimum:1,maximum:520}},["programId","cycleIndex"],true,"program-model-v2-phase-plan.cjs","previewSchedule");
 pair("mesocycle","Append an independent named phase after the current draft horizon.",
   {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
     repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",enum:require("./phase-starting-patterns.cjs").startingPatternIds,description:"Length-aware editable day-type preset; empty is always available."}},
@@ -156,4 +158,5 @@ const run=(event,principal,name,args)=>{
     interchange.exportDraft(request):interchange.importDraft(request);
 };
 module.exports={tools,readOnly,names,run};
+
 

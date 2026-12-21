@@ -9,8 +9,8 @@ const path = require("node:path");
 const hook = fs.readFileSync(path.join(__dirname, "program-model-v2.cjs"), "utf8");
 const routes = fs.readFileSync(path.join(__dirname, "program-model-v2.pb.js"), "utf8");
 test("V2 API requires authentication and an owned program", () => {
-  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 60);
-  assert.equal((routes.match(/\brouterAdd\(/g) || []).length, 60);
+  assert.equal((routes.match(/\$apis\.requireAuth\("paideuo_users"\)/g) || []).length, 61);
+  assert.equal((routes.match(/\brouterAdd\(/g) || []).length, 61);
   assert.match(hook, /owner = \{:owner\}/);
   assert.match(hook, /model\.programKey !== programId/);
   assert.match(hook, /validateModelGraph\(model\)/);
@@ -106,6 +106,7 @@ test("phase-authoring routes individually require athlete authentication",()=>{
   for(const [method,endpoint] of [
     ["POST","/api/paideuo/v2/programs/details"],
     ["GET","/api/paideuo/programs/{programId}/v2/phase-plan"],
+    ["POST","/api/paideuo/programs/{programId}/v2/phase-schedule/preview"],
     ...["mesocycles","phase-pattern"].flatMap(name=>["preview","confirm"].map(action=>["POST","/api/paideuo/programs/{programId}/v2/"+name+"/"+action])),
   ]){
     const matching=routes.split(/\brouterAdd\(/).slice(1).filter(v=>v.includes('"'+endpoint+'"'));
@@ -114,4 +115,5 @@ test("phase-authoring routes individually require athlete authentication",()=>{
     assert.match(matching[0],/\$apis\.requireAuth\("paideuo_users"\)/,endpoint);
   }
 });
+
 

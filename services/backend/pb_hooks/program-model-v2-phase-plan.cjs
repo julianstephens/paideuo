@@ -318,6 +318,54 @@ const confirm=event=>{
   });
   return event.json(200,{...result,replayed});
 };
+// Calendar review expands the audited, saved phase pattern, never an unsaved
+// client model. This is a planning projection, not scheduler preflight or a
+// grant of publication authority. Return one cycle at a time for long programs.
+const scheduleReview=(state,cycleIndex)=>{
+  if(!Number.isSafeInteger(cycleIndex)||cycleIndex<1||cycleIndex>520)bad("Select a valid cycle.");
+  let count=0,assignments=0,unassigned=0,protectedRestDays=0,selected=null,days=0;
+  for(const phase of state.phases){
+    const pattern=state.patterns[phase.key]??emptyPattern(),byDay=new Map(pattern.days.map(d=>[d.dayIndex,d]));
+    const bySession=new Map(pattern.tracks.flatMap(t=>t.workoutKeys.map(key=>[key,t])));
+    for(let ordinal=1;ordinal<=phase.repeatCount;ordinal++){
+      count++;const visible=count===cycleIndex,reviewDays=[];
+      for(let i=1;i<=phase.microcycleDays;i++){
+        days++;const day=byDay.get(i),sessions=[];
+        if(day?.protectedRest)protectedRestDays++;
+        for(const w of day?.workouts??[]){
+          const track=bySession.get(w.key);
+          if(!track){unassigned++;if(visible)sessions.push({key:w.key,title:w.title,track:null,priority:w.priority??"required",durationMinutes:w.durationMinutes??null});continue;}
+          const repeats=track.repeatAssignments?.find(r=>r.workoutKey===w.key)?.ordinals;
+          if(repeats&&!repeats.includes(ordinal))continue;
+          assignments++;
+          if(visible)sessions.push({key:w.key,title:w.title,track:track.name,priority:w.priority??"required",durationMinutes:w.durationMinutes??null});
+        }
+        if(visible)reviewDays.push({date:offset(phase.startLocalDate,(ordinal-1)*phase.microcycleDays+i-1),dayIndex:i,
+          kind:day?.kind??"unplanned",protectedRest:day?.protectedRest??false,sessions});
+      }
+      if(visible)selected={index:cycleIndex,phaseKey:phase.key,phaseName:phase.name,ordinal,days:reviewDays,
+        startLocalDate:reviewDays[0].date,endLocalDate:reviewDays[reviewDays.length-1].date};
+    }
+  }
+  if(cycleIndex>Math.max(1,count))bad("Select a cycle within the saved program.");
+  const blockers=[
+    ...(!count?[{code:"no_phases",message:"Add a training phase before publication."}]:[]),
+    ...(!assignments?[{code:"no_assignments",message:"Assign at least one session to a training track."}]:[]),
+    ...(unassigned?[{code:"unassigned_sessions",message:"Assign all planned sessions to training tracks."}]:[]),
+    {code:"authoritative_anchor_required",message:"The phased draft does not yet have an authoritative publication anchor."},
+    {code:"executable_composition_required",message:"Draft session components must be bound to executable prescriptions and validated by the scheduler."},
+  ];
+  return {kind:"phase_schedule_review",programId:state.programId,stateHash:state.stateHash,revision:state.revision,
+    timezone:state.timezone,startLocalDate:state.startLocalDate,endLocalDate:state.endLocalDate,
+    counts:{microcycles:count,assignments,days,unassigned,protectedRestDays},cycle:selected,
+    draftSaved:true,published:false,publicationReady:false,blockers,previewHash:hash({stateHash:state.stateHash,kind:"phase_schedule_review",cycleIndex})};
+};
+const previewSchedule=event=>{
+  const raw=event.requestInfo().body;
+  if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).join(",")!=="cycleIndex")bad("Select a cycle.");
+  let review;event.app.runInTransaction(db=>{review=scheduleReview(owned(db,event.request.pathValue("programId"),event.auth.id).state,raw.cycleIndex);});
+  return event.json(200,review);
+};
 const previewPattern=event=>{
   const cmd=patternCommand(event.requestInfo().body);let p;
   event.app.runInTransaction(db=>{p=patternFor(owned(db,event.request.pathValue("programId"),event.auth.id).state,cmd);});
@@ -356,4 +404,5 @@ const confirmPattern=event=>{
   });
   return event.json(200,{...result,replayed});
 };
-module.exports={create,read,preview,confirm,hasDetails,audit,previewPattern,confirmPattern};
+module.exports={create,read,preview,confirm,hasDetails,audit,previewPattern,confirmPattern,previewSchedule};
+

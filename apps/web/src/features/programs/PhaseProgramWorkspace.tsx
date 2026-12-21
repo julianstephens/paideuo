@@ -7,6 +7,7 @@ import { apiRequest } from "../../lib/api/request";
 import { colorForTrack, trackColorMap } from "./phaseTrackColors";
 import { timelineDate, timelineWindow } from "./phaseTimelineWindow";
 import { orderedTracks } from "./phaseTrackOrder";
+import { PhaseCalendarReview } from "./PhaseCalendarReview";
 import { PhasePatternEditor } from "./PhasePatternEditor";
 import type { MatrixClipboard } from "./phaseMatrixClipboard";
 import type { PhasePattern } from "./PhasePatternEditor";
@@ -45,6 +46,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const timelineRef=useRef<HTMLDivElement>(null);
   const [timelineWidth,setTimelineWidth]=useState(0);
   const [clipboard,setClipboard]=useState<MatrixClipboard>();
+  const [calendar,setCalendar]=useState(false);
   const [selected,setSelected]=useState<{key:string;ordinal:number}>();
   const base="/api/paideuo/programs/"+encodeURIComponent(plan.programId)+"/v2/mesocycles";
   const start=plan.endLocalDate?addDays(plan.endLocalDate,1):plan.startLocalDate;
@@ -84,7 +86,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
     const measure=()=>setTimelineWidth(element.clientWidth);
     measure();const observer=new ResizeObserver(measure);observer.observe(element);
     return ()=>observer.disconnect();
-  },[selected,columns.length]);
+  },[selected,calendar,columns.length]);
   const window=timelineWindow(timelineWidth,columns.length,offset);
   const visible=columns.slice(window.start,window.end);
   const bands=visible.reduce<{phase:Phase;count:number}[]>((a,c)=>{const last=a.at(-1);if(last?.phase.key===c.phase.key)last.count++;else a.push({phase:c.phase,count:1});return a;},[]);
@@ -103,10 +105,11 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
       {objective&&<Text color="fg.muted">{objective}</Text>}
       <Text color="fg.muted" fontSize="sm">{plan.startLocalDate}{plan.endLocalDate?" – "+plan.endLocalDate:" · End date not set"} · {plan.timezone}</Text></Stack>
     <Flex gap="2" borderBottomWidth="1px" pb="2">
-      <Button size="sm" variant={!selected?"subtle":"ghost"} onClick={()=>setSelected(undefined)}>Program</Button>
-      <Button size="sm" variant={selected?"subtle":"ghost"} disabled={!plan.phases.length} onClick={()=>setSelected({key:plan.phases[0].key,ordinal:1})}>Microcycle</Button>
+      <Button size="sm" variant={!selected&&!calendar?"subtle":"ghost"} aria-pressed={!selected&&!calendar} onClick={()=>{setCalendar(false);setSelected(undefined);}}>Program</Button>
+      <Button size="sm" variant={selected&&!calendar?"subtle":"ghost"} aria-pressed={!!selected&&!calendar} disabled={!plan.phases.length} onClick={()=>{setCalendar(false);setSelected(selected??{key:plan.phases[0].key,ordinal:1});}}>Microcycle</Button>
+      <Button size="sm" variant={calendar?"subtle":"ghost"} aria-pressed={calendar} onClick={()=>setCalendar(true)}>Calendar</Button>
     </Flex>
-    {selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} clipboard={clipboard} onCopy={setClipboard} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
+    {calendar?<PhaseCalendarReview plan={plan} onRefreshDraft={onConfirmed} onBack={()=>{setCalendar(false);setSelected(undefined);}}/>:selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} clipboard={clipboard} onCopy={setClipboard} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
     <Flex align="center" justify="space-between" gap="3" wrap="wrap">
       <Stack gap="1" minW="0"><Heading size="md">Program timeline</Heading><Text fontSize="xs" color="fg.muted">Select a cycle to place sessions. Counts show assignments.</Text></Stack>
       <Button variant="outline" onClick={()=>setOpened(true)}>+ Add mesocycle</Button>
@@ -138,6 +141,9 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
       </Box>
     </>}
     </>}
+    {!calendar&&<Flex position="sticky" bottom="0" zIndex={1} bg="bg.panel" borderTopWidth="1px" py="3" px="3" gap="2" align="center" justify="space-between" wrap="wrap">
+      <Text fontSize="sm" color="fg.muted">All draft changes saved · Not published</Text><Flex gap="2"><Button variant="outline" onClick={()=>setCalendar(true)}>Preview schedule</Button><Button colorPalette="teal" disabled title="Changes are already saved by the builder">Save draft</Button></Flex>
+    </Flex>}
     <Dialog.Root open={opened} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
       <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
         <Dialog.Header><Stack gap="1"><Dialog.Title>Add mesocycle</Dialog.Title><Text color="fg.muted" fontSize="sm">Define the next training phase and its repeated cycles.</Text></Stack></Dialog.Header>
@@ -170,3 +176,4 @@ const PhaseGroup=({name,color,titles,visible,sessions,onOpen}:{name:string;color
     <Button size="xs" variant="outline" h="7" w="full" minW="0" px="1" data-track-color={color.id} bg={sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.light:undefined} _dark={{bg:sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.dark:undefined}} color="fg" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
   </Table.Cell>)}</Table.Row>)}
 </>;
+

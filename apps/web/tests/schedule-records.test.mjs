@@ -314,6 +314,29 @@ test("details-first workspace appends independent phases and authors a session i
     if(pathname.endsWith("/v2/runtime"))return route.fulfill({json:{programId:id,enabled:false,completedExecutionIds:[]}});
     if(pathname.endsWith("/v2/published-executions"))return route.fulfill({json:{executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",schemaVersion:2,kind:"v2_published_execution_collection",programId:id,items:[],seals:[]}});
     if(pathname.endsWith("/v2/phase-plan"))return route.fulfill({json:plan});
+    if(pathname.endsWith("/v2/phase-schedule/preview")){
+      const {cycleIndex}=route.request().postDataJSON();
+      const cycles=plan.phases.flatMap(p=>Array.from({length:p.repeatCount},(_,i)=>({p,ordinal:i+1})));
+      let assignments=0,unassigned=0,protectedRestDays=0;
+      const projected=cycles.map(({p,ordinal},i)=>{
+        const pattern=plan.patterns[p.key]??{days:[],tracks:[]};
+        const days=Array.from({length:p.microcycleDays},(_,j)=>{
+          const d=pattern.days.find(d=>d.dayIndex===j+1),date=new Date(Date.parse(p.startLocalDate+"T00:00:00Z")+((ordinal-1)*p.microcycleDays+j)*86400000).toISOString().slice(0,10);
+          if(d?.protectedRest)protectedRestDays++;
+          const sessions=(d?.workouts??[]).flatMap(w=>{
+            const track=pattern.tracks.find(t=>t.workoutKeys.includes(w.key)),repeats=track?.repeatAssignments?.find(r=>r.workoutKey===w.key)?.ordinals;
+            if(repeats&&!repeats.includes(ordinal))return [];
+            if(track)assignments++;else unassigned++;
+            return [{key:w.key,title:w.title,track:track?.name??null,priority:w.priority??"required",durationMinutes:w.durationMinutes??null}];
+          });
+          return {date,dayIndex:j+1,kind:d?.kind??"unplanned",protectedRest:d?.protectedRest??false,sessions};
+        });
+        return {index:i+1,phaseKey:p.key,phaseName:p.name,ordinal,days,startLocalDate:days[0].date,endLocalDate:days.at(-1).date};
+      });
+      return route.fulfill({json:{kind:"phase_schedule_review",programId:id,stateHash:plan.stateHash,revision:plan.revision,previewHash:"d".repeat(64),
+        timezone:plan.timezone,startLocalDate:plan.startLocalDate,endLocalDate:plan.endLocalDate,counts:{microcycles:cycles.length,assignments,days:plan.phases.reduce((n,p)=>n+p.durationDays,0),unassigned,protectedRestDays},
+        cycle:projected[cycleIndex-1]??null,draftSaved:true,published:false,publicationReady:false,blockers:[{code:"executable_composition_required",message:"Draft session components must be bound to executable prescriptions and validated by the scheduler."}]}});
+    }
     if(pathname.includes("/v2/mesocycles/")){
       const body=route.request().postDataJSON(),index=plan.phases.length+1,elapsed=plan.phases.reduce((n,p)=>n+p.durationDays,0);
       const date=n=>new Date(Date.parse(plan.startLocalDate+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
@@ -364,7 +387,9 @@ test("details-first workspace appends independent phases and authors a session i
   await page.getByRole("button",{name:"Climbing",exact:true}).waitFor();
   await page.getByRole("row").filter({has:page.getByRole("button",{name:"Climbing",exact:true})}).getByRole("button",{name:"+ Add session",exact:true}).first().click();
   await dialog.getByLabel("Session name").fill("Technique");
-  await page.waitForFunction(()=>{const el=document.querySelector('[role="dialog"]');return el&&Math.abs(el.getBoundingClientRect().right-window.innerWidth)<3;});
+  await page.locator("[data-session-drawer]").waitFor();
+  const drawerBounds=await page.locator("[data-session-drawer]").boundingBox();
+  assert.ok(drawerBounds&&drawerBounds.width<=470&&drawerBounds.x>page.viewportSize().width/2,"session drawer must use the right edge rather than a centered modal");
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)",{exact:true}).fill("60");
   await dialog.getByRole("button",{name:"+ Add component",exact:true}).click();
@@ -466,6 +491,20 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(plan.endLocalDate,"2027-01-28");
   assert.equal(plan.patterns["phase-1"].days[0].workouts[0].title,"Technique");
   assert.equal(plan.patterns["phase-2"],undefined);
+  const savedBeforeCalendar=JSON.stringify(plan);
+  await page.getByRole("button",{name:"Preview schedule",exact:true}).click();
+  await page.getByRole("heading",{name:"Review schedule",exact:true}).waitFor();
+  await page.getByRole("heading",{name:"Base · Cycle 1",exact:true}).waitFor();
+  await page.getByText("60 min",{exact:true}).first().waitFor();
+  assert.equal(await page.getByRole("button",{name:"Publish program",exact:true}).isDisabled(),true);
+  await page.getByRole("button",{name:"Next cycle",exact:true}).click();
+  await page.getByRole("heading",{name:"Base · Cycle 2",exact:true}).waitFor();
+  await page.getByRole("button",{name:"Next cycle",exact:true}).click();
+  await page.getByRole("heading",{name:"Performance · Cycle 3",exact:true}).waitFor();
+  await page.getByText("Unplanned",{exact:true}).first().waitFor();
+  await page.getByRole("button",{name:"Back to builder",exact:true}).click();
+  await page.getByRole("heading",{name:"Program timeline",exact:true}).waitFor();
+  assert.equal(JSON.stringify(plan),savedBeforeCalendar);
   // A full program window fits the actual workspace width; narrow windows
   // paginate without horizontal scrolling or dropping cycle identities.
   await page.getByRole("button",{name:"+ Add mesocycle",exact:true}).click();
@@ -895,5 +934,6 @@ test("a planned legacy link can recover an open browser timing draft and save it
     null,
   );
 });
+
 
 
