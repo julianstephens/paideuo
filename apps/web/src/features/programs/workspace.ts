@@ -18,8 +18,11 @@ export const blockWeekSpans = (blocks: Block[]) => {
 
 // Explicit program routes open a focused workspace. The browser remains available
 // without unmounting the selected editor; creation never hides its retry state.
-export const showProgramBrowser = (requested: string | undefined, expanded: boolean, creating: boolean) =>
-  !requested || expanded || creating;
+export const showProgramBrowser = (
+  requested: string | undefined,
+  expanded: boolean,
+  creating: boolean,
+) => !requested || expanded || creating;
 
 export const programWorkspaceStatus = (
   status: ProgramStatus,

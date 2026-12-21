@@ -86,12 +86,10 @@ const establish = (tx, programId, owner, raw) => {
       );
     return { result: publicAnchor(existing), replayed: true };
   }
-  const revisions = find(
-    tx,
-    "paideuo_v2_revisions",
-    "program = {:programId} && owner = {:owner}",
-    { programId, owner },
-  );
+  const revisions = find(tx, "paideuo_v2_revisions", "program = {:programId} && owner = {:owner}", {
+    programId,
+    owner,
+  });
   // A persisted source model is authoritative for the draft timezone.
   const initial = revisions.find((r) => r.getString("kind") === "structure_edit");
   if (!initial)
@@ -161,6 +159,9 @@ const create = (event) => {
   event.app.runInTransaction((tx) => {
     response = establish(tx, programId, owner, input);
   });
-  return event.json(response.replayed ? 200 : 201, { ...response.result, replayed: response.replayed });
+  return event.json(response.replayed ? 200 : 201, {
+    ...response.result,
+    replayed: response.replayed,
+  });
 };
 module.exports = { create, read, publicAnchor, active, establish };

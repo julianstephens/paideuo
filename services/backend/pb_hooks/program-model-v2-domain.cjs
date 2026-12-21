@@ -233,8 +233,10 @@ const validateModelGraph = (model) => {
       const d = array(recurrence.dayIndices, "cycle-relative day indices");
       unique(d, "recurrence days");
       check(
-        (d.length > 0 || (/^track-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(track.key) &&
-          Array.isArray(track.prescriptionRules) && track.prescriptionRules.length === 0)) &&
+        (d.length > 0 ||
+          (/^track-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(track.key) &&
+            Array.isArray(track.prescriptionRules) &&
+            track.prescriptionRules.length === 0)) &&
           d.every((x) => natural(x) && x <= byCycle.get(track.scopeCycleKey).durationDays),
         "cycle-relative recurrence out of range",
       );

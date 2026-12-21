@@ -91,4 +91,5 @@ const reachedCueRequirements = (component, completion, result) => {
   }
   return [...new Map(cues.map((c) => [c.cueKey + ":" + c.field, c])).values()];
 };
+// oxlint-disable-next-line import/no-commonjs
 module.exports = { reachedCueRequirements, actualComponentSeconds };

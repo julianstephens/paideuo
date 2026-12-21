@@ -233,9 +233,12 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
       prescription: snapshot,
       componentResults: resultsBySession.get(row.id),
     });
-    return {...projected, planned:projected.prescription.plannedDurationMin??null,
-      plannedIntensity:projected.prescription.plannedIntensity??null,
-      actual:projected.completion?.actualDurationMin??null};
+    return {
+      ...projected,
+      planned: projected.prescription.plannedDurationMin ?? null,
+      plannedIntensity: projected.prescription.plannedIntensity ?? null,
+      actual: projected.completion?.actualDurationMin ?? null,
+    };
   });
 };
 
@@ -363,11 +366,13 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
     );
     const [schedule] = schedules;
     const dated = view === "custom" || view === "weekly";
-    const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
-    const nativeSessions=dated||programId&&!schedule?native.read(tx,{owner,programId}):[];
-    if(programId&&!schedule){
-      if(!nativeSessions.length)throw new NotFoundError("Program schedule not found.");
-      if(!dated)throw new BadRequestError("Native V2 cycle metrics require an explicit date range.");
+    const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+    const nativeSessions =
+      dated || (programId && !schedule) ? native.read(tx, { owner, programId }) : [];
+    if (programId && !schedule) {
+      if (!nativeSessions.length) throw new NotFoundError("Program schedule not found.");
+      if (!dated)
+        throw new BadRequestError("Native V2 cycle metrics require an explicit date range.");
     }
     const startDate = query.get("start");
     const endDate = query.get("end");
@@ -383,12 +388,12 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       const today = Date.parse(todayFor(schedule));
       start = Math.max(programStart, Math.min(today, programEnd));
     }
-    if(view==="weekly"&&!startDate&&!schedule&&programId&&nativeSessions.length){
-      const {calendarTodayIn}=require(__hooks+"/calendar-sessions.js");
-      const first=Date.parse(nativeSessions[0].scheduledDate);
-      const last=Date.parse(nativeSessions[nativeSessions.length-1].scheduledDate);
-      const today=Date.parse(calendarTodayIn(nativeSessions[0].timezone));
-      if(Number.isFinite(today))start=Math.max(first,Math.min(today,last));
+    if (view === "weekly" && !startDate && !schedule && programId && nativeSessions.length) {
+      const { calendarTodayIn } = require(__hooks + "/calendar-sessions.js");
+      const first = Date.parse(nativeSessions[0].scheduledDate);
+      const last = Date.parse(nativeSessions[nativeSessions.length - 1].scheduledDate);
+      const today = Date.parse(calendarTodayIn(nativeSessions[0].timezone));
+      if (Number.isFinite(today)) start = Math.max(first, Math.min(today, last));
     }
     if (view === "weekly" && start !== undefined) {
       start = monday(start);
@@ -409,18 +414,24 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       (dated ? ` && ${prefix}scheduled_date >= {:start} && ${prefix}scheduled_date <= {:end}` : "");
     if (dated) Object.assign(params, windowFor(start, end));
     const allSessions = readSessions(tx, sessionFilter, params, bySchedule);
-    if(dated){
-      const {calendarTodayIn}=require(__hooks+"/calendar-sessions.js");
-      const todayByTimezone=new Map();
-      for(const session of nativeSessions){
-        if(session.scheduledDate<params.start||session.scheduledDate>params.end)continue;
-        if(!todayByTimezone.has(session.timezone))todayByTimezone.set(session.timezone,calendarTodayIn(session.timezone));
-        allSessions.push({...native.enrich(session),today:todayByTimezone.get(session.timezone),
-          source:null,planned:session.prescription.plannedDurationMin??null,
-          plannedIntensity:session.prescription.plannedIntensity??null,actual:session.completion?.actualDurationMin??null});
+    if (dated) {
+      const { calendarTodayIn } = require(__hooks + "/calendar-sessions.js");
+      const todayByTimezone = new Map();
+      for (const session of nativeSessions) {
+        if (session.scheduledDate < params.start || session.scheduledDate > params.end) continue;
+        if (!todayByTimezone.has(session.timezone))
+          todayByTimezone.set(session.timezone, calendarTodayIn(session.timezone));
+        allSessions.push({
+          ...native.enrich(session),
+          today: todayByTimezone.get(session.timezone),
+          source: null,
+          planned: session.prescription.plannedDurationMin ?? null,
+          plannedIntensity: session.prescription.plannedIntensity ?? null,
+          actual: session.completion?.actualDurationMin ?? null,
+        });
       }
-      if(new Set(allSessions.map(session=>session.id)).size!==allSessions.length)
-        throw new ApiError(409,"Metrics execution identities require reconciliation.");
+      if (new Set(allSessions.map((session) => session.id)).size !== allSessions.length)
+        throw new ApiError(409, "Metrics execution identities require reconciliation.");
     }
     const { analysisEvidence, matchesAnalysisFocus } = require(__hooks + "/analysis-evidence.cjs");
     const sessions = focus

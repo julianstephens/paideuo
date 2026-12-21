@@ -133,7 +133,7 @@ migrate(
     );
     app.save(instances);
 
-    const days = create(
+    create(
       "relative_days",
       [
         relation("program", programs, true),

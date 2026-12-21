@@ -182,34 +182,53 @@ routerAdd(
           results.get(id).push(resultData(record));
         }
       }
-      result = candidates.map(({ row, prescription, status, timezone, sourceProgram }) => v2.project(row, {
-        id: row.id,
-        programId: sourceProgram?.id ?? null,
-        programName: sourceProgram?.getString("name") ?? null,
-        timezone,
-        scheduledDate: row.getString("scheduled_date"),
-        originalDate: row.getString("original_date"),
-        manuallyMoved: row.getBool("manually_moved"),
-        ...state(row, completionData(completions.get(row.id)), status, results.get(row.id) ?? []),
-        prescription,
-      })).filter(session => {
-        if (!v2.activated(session.programId)) return true;
-        if (session.status === "rest" || session.prescription.optional) return false;
-        if (session.status === "planned") {
-          const today = calendarTodayIn(session.timezone, now);
-          return today && session.scheduledDate < today;
-        }
-        return session.status === "completed" &&
-          (session.prescription.requiredMeasurements?.length ||
-           (session.prescription.components ?? []).some(c => !c.optional &&
-             (c.targets?.requiredMeasurements?.length || c.samplingProtocol?.requiredCueMeasurements?.length)));
-      });
+      result = candidates
+        .map(({ row, prescription, status, timezone, sourceProgram }) =>
+          v2.project(row, {
+            id: row.id,
+            programId: sourceProgram?.id ?? null,
+            programName: sourceProgram?.getString("name") ?? null,
+            timezone,
+            scheduledDate: row.getString("scheduled_date"),
+            originalDate: row.getString("original_date"),
+            manuallyMoved: row.getBool("manually_moved"),
+            ...state(
+              row,
+              completionData(completions.get(row.id)),
+              status,
+              results.get(row.id) ?? [],
+            ),
+            prescription,
+          }),
+        )
+        .filter((session) => {
+          if (!v2.activated(session.programId)) return true;
+          if (session.status === "rest" || session.prescription.optional) return false;
+          if (session.status === "planned") {
+            const today = calendarTodayIn(session.timezone, now);
+            return today && session.scheduledDate < today;
+          }
+          return (
+            session.status === "completed" &&
+            (session.prescription.requiredMeasurements?.length ||
+              (session.prescription.components ?? []).some(
+                (c) =>
+                  !c.optional &&
+                  (c.targets?.requiredMeasurements?.length ||
+                    c.samplingProtocol?.requiredCueMeasurements?.length),
+              ))
+          );
+        });
       // No program parameter means standalone workouts, not every program.
-      if(program){
-        const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
-        const projected=native.read(tx,{owner:params.owner,programId:program});
-        result.push(...native.attention(projected,timezone=>calendarTodayIn(timezone,now)).map(native.enrich));
-        result.sort((a,b)=>a.scheduledDate.localeCompare(b.scheduledDate));
+      if (program) {
+        const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+        const projected = native.read(tx, { owner: params.owner, programId: program });
+        result.push(
+          ...native
+            .attention(projected, (timezone) => calendarTodayIn(timezone, now))
+            .map(native.enrich),
+        );
+        result.sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
       }
     });
     return event.json(200, result);
@@ -308,15 +327,15 @@ routerAdd(
           prescription: JSON.parse(row.getString("prescription_snapshot")),
         });
       });
-      const native=require(__hooks+"/program-model-v2-native-calendar.cjs");
-      for(const session of native.read(tx,{owner:params.owner,start,end})){
-        if(!todayByTimezone.has(session.timezone))
-          todayByTimezone.set(session.timezone,calendarTodayIn(session.timezone,now));
+      const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+      for (const session of native.read(tx, { owner: params.owner, start, end })) {
+        if (!todayByTimezone.has(session.timezone))
+          todayByTimezone.set(session.timezone, calendarTodayIn(session.timezone, now));
         sessions.push(native.enrich(session));
       }
-      if(new Set(sessions.map(session=>session.id)).size!==sessions.length)
-        throw new ApiError(409,"Calendar execution identities require reconciliation.");
-      sessions.sort((a,b)=>a.scheduledDate.localeCompare(b.scheduledDate));
+      if (new Set(sessions.map((session) => session.id)).size !== sessions.length)
+        throw new ApiError(409, "Calendar execution identities require reconciliation.");
+      sessions.sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
       result = includeSummary
         ? {
             sessions,
@@ -359,7 +378,11 @@ routerAdd(
     const { revision } = event.requestInfo().body;
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
-      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(
+        tx,
+        "paideuo_scheduled_sessions",
+        row,
+      );
       const [completion] = tx.findRecordsByFilter(
         completionCollection,
         "session = {:id}",
@@ -412,7 +435,11 @@ routerAdd(
     if (!dates.parse(scheduledDate)) throw new BadRequestError("Choose a valid calendar date.");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
-      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(
+        tx,
+        "paideuo_scheduled_sessions",
+        row,
+      );
       const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (statusFor(row, today) !== "planned") {
         throw new BadRequestError("Only planned sessions can be moved.");
@@ -444,7 +471,11 @@ routerAdd(
     const id = event.request.pathValue("id");
     event.app.runInTransaction((tx) => {
       const row = ownSession(tx, id, event.auth.id);
-      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(
+        tx,
+        "paideuo_scheduled_sessions",
+        row,
+      );
       const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (statusFor(row, today) !== "planned") {
         throw new ApiError(409, "Only planned workouts can be edited.");
@@ -500,7 +531,11 @@ routerAdd(
     event.app.runInTransaction((tx) => {
       const id = event.request.pathValue("id");
       const row = ownSession(tx, id, event.auth.id);
-      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(tx, "paideuo_scheduled_sessions", row);
+      require(__hooks + "/program-model-v2-v1-guard.cjs").guard(
+        tx,
+        "paideuo_scheduled_sessions",
+        row,
+      );
       const [record] = tx.findRecordsByFilter(completionCollection, "session = {:id}", "", 1, 0, {
         id,
       });

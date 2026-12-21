@@ -1,0 +1,465 @@
+import { Badge, Box, Button, Flex, Heading, Stack, Table, Text } from "@chakra-ui/react";
+import { useEffect, useRef, useState } from "react";
+import { Notice } from "../../components/ui";
+import { timelineDate, timelineWindow } from "./phaseTimelineWindow";
+import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import type { PublishedWorkout } from "./v2PublishedPlanModel";
+
+type Assignment = {
+  executionId: string;
+  contributionIdentity: string;
+  trackKey: string;
+  trackName: string;
+  date: string;
+};
+type Cycle = {
+  key: string;
+  phaseKey: string | null;
+  phaseName: string | null;
+  startLocalDate: string;
+  endLocalDate: string;
+  days: { date: string; kind: string; protectedRest: boolean }[];
+  assignments: Assignment[];
+};
+export type PublishedWorkspace = {
+  kind: "published_program_workspace";
+  programId: string;
+  anchor: { startLocalDate: string; endLocalDate: string; timezone: string };
+  cycles: Cycle[];
+};
+const offsetDate = (date: string, n: number) =>
+  new Date(Date.parse(date + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const dateValid = (v: unknown): v is string =>
+  typeof v === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  Number.isFinite(Date.parse(v + "T00:00:00Z")) &&
+  offsetDate(v, 0) === v;
+const fail = (): never => {
+  throw Error("Published matrix does not match the sealed schedule.");
+};
+export const inspectPublishedWorkspace = (
+  value: PublishedWorkspace,
+  programId: string,
+  workouts: PublishedWorkout[],
+) => {
+  if (
+    !value ||
+    value.kind !== "published_program_workspace" ||
+    value.programId !== programId ||
+    !dateValid(value.anchor?.startLocalDate) ||
+    !dateValid(value.anchor?.endLocalDate) ||
+    !value.anchor.timezone ||
+    !Array.isArray(value.cycles) ||
+    !value.cycles.length
+  )
+    fail();
+  const expected = new Map(
+    workouts.flatMap((w) => w.members.map((m) => [m.contributionIdentity, { w, m }] as const)),
+  );
+  const keys = new Set<string>();
+  let prior = "";
+  for (const c of value.cycles) {
+    if (
+      !c.key ||
+      keys.has(c.key) ||
+      !dateValid(c.startLocalDate) ||
+      !dateValid(c.endLocalDate) ||
+      c.startLocalDate <= prior ||
+      c.startLocalDate < value.anchor.startLocalDate ||
+      c.endLocalDate > value.anchor.endLocalDate ||
+      !Array.isArray(c.days) ||
+      !c.days.length ||
+      c.days.length > 365 ||
+      !Array.isArray(c.assignments) ||
+      c.days.at(-1)?.date !== c.endLocalDate
+    )
+      fail();
+    keys.add(c.key);
+    prior = c.endLocalDate;
+    c.days.forEach((d, i) => {
+      if (
+        d.date !== offsetDate(c.startLocalDate, i) ||
+        typeof d.protectedRest !== "boolean" ||
+        typeof d.kind !== "string"
+      )
+        fail();
+    });
+    for (const a of c.assignments) {
+      const item = expected.get(a.contributionIdentity);
+      if (
+        !item ||
+        item.w.executionId !== a.executionId ||
+        item.w.plannedLocalDate !== a.date ||
+        item.w.timezone !== value.anchor.timezone ||
+        item.m.trackKey !== a.trackKey ||
+        !a.trackName ||
+        !c.days.some((d) => d.date === a.date)
+      )
+        fail();
+      expected.delete(a.contributionIdentity);
+    }
+  }
+  if (expected.size) fail();
+  return value;
+};
+
+export const PublishedProgramMatrix = ({
+  workspace,
+  workouts,
+  cycleKey,
+  onCycle,
+  mode,
+  completed,
+}: {
+  workspace: PublishedWorkspace;
+  workouts: PublishedWorkout[];
+  cycleKey?: string;
+  onCycle: (key: string) => void;
+  mode: "Program" | "Microcycle";
+  completed: Set<string>;
+}) => {
+  const [offset, setOffset] = useState(0),
+    [width, setWidth] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    setWidth(node.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [mode]);
+  const { cycles } = workspace,
+    window = timelineWindow(width, cycles.length, offset);
+  const index = Math.max(
+      0,
+      cycles.findIndex((c) => c.key === cycleKey),
+    ),
+    cycle = cycles[index];
+  const visible = cycles.slice(window.start, window.end);
+  const [dayOffset, setDayOffset] = useState(0);
+  const daysWindow = timelineWindow(width, cycle.days.length, dayOffset);
+  const days = cycle.days.slice(daysWindow.start, daysWindow.end);
+  const byContribution = new Map(
+    workouts.flatMap((w) => w.members.map((m) => [m.contributionIdentity, m] as const)),
+  );
+  const trackNames = [...new Set(cycles.flatMap((c) => c.assignments.map((a) => a.trackName)))];
+  const palette = trackColorMap(trackNames);
+  const fill = (name: string) => {
+    const c = colorForTrack(palette, name);
+    return { bg: c.light, _dark: { bg: c.dark } };
+  };
+  const choose = (key: string) => {
+    setDayOffset(0);
+    onCycle(key);
+  };
+  return (
+    <Stack gap="3" minW="0" ref={ref}>
+      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+        <Stack gap="1">
+          <Heading as="h3" size="md">
+            {mode === "Program"
+              ? "Program timeline"
+              : (cycle.phaseName ? cycle.phaseName + " · " : "") + "Cycle " + (index + 1)}
+          </Heading>
+          <Text fontSize="sm" color="fg.muted">
+            {mode === "Program"
+              ? cycles.length + " microcycles · Published assignments"
+              : cycle.startLocalDate +
+                " – " +
+                cycle.endLocalDate +
+                " · " +
+                cycle.days.length +
+                " days"}
+          </Text>
+        </Stack>
+        <Badge colorPalette="gray">Read only</Badge>
+        {mode === "Microcycle" && (
+          <Flex gap="2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={index === 0}
+              onClick={() => choose(cycles[index - 1].key)}
+            >
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={index === cycles.length - 1}
+              onClick={() => choose(cycles[index + 1].key)}
+            >
+              Next cycle
+            </Button>
+          </Flex>
+        )}
+      </Flex>
+      {mode === "Program" ? (
+        <>
+          {cycles.length > window.pageSize && (
+            <Flex gap="2" align="center" wrap="wrap">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!window.start}
+                onClick={() => setOffset(Math.max(0, window.start - window.pageSize))}
+              >
+                Previous cycles
+              </Button>
+              <Text fontSize="xs">
+                Cycles {window.start + 1}–{window.end} of {cycles.length}
+              </Text>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={window.end === cycles.length}
+                onClick={() => setOffset(window.end)}
+              >
+                Next cycles
+              </Button>
+            </Flex>
+          )}
+          <Box
+            borderWidth="1px"
+            borderRadius="md"
+            minW="0"
+            maxH="max(18rem, 65dvh)"
+            overflow="auto"
+            tabIndex={0}
+            role="region"
+            aria-label="Scrollable program matrix"
+          >
+            <Table.Root size="sm" tableLayout="fixed" w="full" aria-label="Program matrix">
+              <colgroup>
+                <col style={{ width: window.labelWidth }} />
+                {visible.map((c) => (
+                  <col key={c.key} />
+                ))}
+              </colgroup>
+              <Table.Header position="sticky" top="0" zIndex={1} bg="bg.panel">
+                <Table.Row>
+                  <Table.ColumnHeader>Training sessions</Table.ColumnHeader>
+                  {visible.map((c) => (
+                    <Table.ColumnHeader key={c.key} textAlign="center" px="1" whiteSpace="normal">
+                      <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
+                        {c.phaseName?.replace(/[-_]/g, " ")}
+                      </Text>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        px="1"
+                        w="full"
+                        onClick={() => choose(c.key)}
+                      >
+                        Cycle {cycles.indexOf(c) + 1}
+                      </Button>
+                      <Text fontSize="xs">
+                        {timelineDate(c.startLocalDate)} · {c.days.length} days
+                      </Text>
+                    </Table.ColumnHeader>
+                  ))}
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {trackNames.map((name) => {
+                  const titles = [
+                    ...new Set(
+                      cycles.flatMap((c) =>
+                        c.assignments
+                          .filter((a) => a.trackName === name)
+                          .map((a) => byContribution.get(a.contributionIdentity)!.title),
+                      ),
+                    ),
+                  ];
+                  return (
+                    <TrackRows
+                      key={name}
+                      name={name}
+                      titles={titles}
+                      cycles={visible}
+                      byContribution={byContribution}
+                      fill={fill(name)}
+                      onCycle={choose}
+                    />
+                  );
+                })}
+              </Table.Body>
+              <Table.Footer position="sticky" bottom="0" zIndex={1} bg="bg.panel">
+                <Table.Row>
+                  <Table.Cell as="th" scope="row" fontWeight="semibold" whiteSpace="normal">
+                    Total assignments
+                  </Table.Cell>
+                  {visible.map((c) => (
+                    <Table.Cell key={c.key} textAlign="center">
+                      {c.assignments.length}
+                    </Table.Cell>
+                  ))}
+                </Table.Row>
+              </Table.Footer>
+            </Table.Root>
+          </Box>
+        </>
+      ) : (
+        <>
+          {cycle.days.length > daysWindow.pageSize && (
+            <Flex gap="2" align="center" wrap="wrap">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!daysWindow.start}
+                onClick={() => setDayOffset(Math.max(0, daysWindow.start - daysWindow.pageSize))}
+              >
+                Previous days
+              </Button>
+              <Text fontSize="xs">
+                Days {daysWindow.start + 1}–{daysWindow.end} of {cycle.days.length}
+              </Text>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={daysWindow.end === cycle.days.length}
+                onClick={() => setDayOffset(daysWindow.end)}
+              >
+                Next days
+              </Button>
+            </Flex>
+          )}
+          <Box borderWidth="1px" borderRadius="md" minW="0">
+            <Table.Root
+              size="sm"
+              tableLayout="fixed"
+              w="full"
+              aria-label="Published microcycle day grid"
+            >
+              <colgroup>
+                <col style={{ width: daysWindow.labelWidth }} />
+                {days.map((d) => (
+                  <col key={d.date} />
+                ))}
+              </colgroup>
+              <Table.Header>
+                <Table.Row>
+                  <Table.ColumnHeader>Training track</Table.ColumnHeader>
+                  {days.map((d, i) => (
+                    <Table.ColumnHeader key={d.date} textAlign="center" px="1" whiteSpace="normal">
+                      <Text>Day {daysWindow.start + i + 1}</Text>
+                      <Text fontSize="xs">{timelineDate(d.date)}</Text>
+                      <Text fontSize="xs" color="fg.muted">
+                        {d.protectedRest
+                          ? "Protected rest"
+                          : d.kind === "rest"
+                            ? "Rest"
+                            : d.kind === "training"
+                              ? "Training"
+                              : d.kind === "mixed"
+                                ? "Mixed"
+                                : "Unspecified"}
+                      </Text>
+                    </Table.ColumnHeader>
+                  ))}
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {trackNames.map((name) => (
+                  <Table.Row key={name}>
+                    <Table.Cell fontWeight="semibold" overflowWrap="anywhere" whiteSpace="normal">
+                      {name}
+                    </Table.Cell>
+                    {days.map((d) => (
+                      <Table.Cell key={d.date} px="1" verticalAlign="top">
+                        <Stack gap="1">
+                          {cycle.assignments
+                            .filter((a) => a.trackName === name && a.date === d.date)
+                            .map((a) => (
+                              <Box
+                                key={a.contributionIdentity}
+                                {...fill(name)}
+                                p="2"
+                                borderRadius="md"
+                                minH="16"
+                              >
+                                <Text fontSize="xs" fontWeight="medium" overflowWrap="anywhere">
+                                  {byContribution.get(a.contributionIdentity)!.title}
+                                </Text>
+                                {completed.has(a.executionId) && (
+                                  <Text fontSize="xs">Completed</Text>
+                                )}
+                              </Box>
+                            ))}
+                          {d.protectedRest && (
+                            <Text color="fg.muted" fontSize="xs" textAlign="center">
+                              Rest
+                            </Text>
+                          )}
+                        </Stack>
+                      </Table.Cell>
+                    ))}
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table.Root>
+          </Box>
+          {!cycle.assignments.length && <Notice>No published assignments in this cycle.</Notice>}
+        </>
+      )}
+    </Stack>
+  );
+};
+const TrackRows = ({
+  name,
+  titles,
+  cycles,
+  byContribution,
+  fill,
+  onCycle,
+}: {
+  name: string;
+  titles: string[];
+  cycles: Cycle[];
+  byContribution: Map<string, PublishedWorkout["members"][number]>;
+  fill: { bg: string; _dark: { bg: string } };
+  onCycle: (key: string) => void;
+}) => (
+  <>
+    <Table.Row>
+      <Table.Cell
+        colSpan={cycles.length + 1}
+        bg="bg.subtle"
+        fontWeight="semibold"
+        overflowWrap="anywhere"
+        whiteSpace="normal"
+      >
+        {name}
+      </Table.Cell>
+    </Table.Row>
+    {titles.map((title) => (
+      <Table.Row key={title}>
+        <Table.Cell overflowWrap="anywhere" whiteSpace="normal">
+          {title}
+        </Table.Cell>
+        {cycles.map((c) => {
+          const count = c.assignments.filter(
+            (a) =>
+              a.trackName === name && byContribution.get(a.contributionIdentity)?.title === title,
+          ).length;
+          return (
+            <Table.Cell key={c.key} px="1" py="1">
+              <Button
+                size="xs"
+                w="full"
+                variant="plain"
+                {...(count ? fill : { bg: "bg.subtle" })}
+                color={count ? "white" : undefined}
+                aria-label={title + ", " + count + " assignments, open " + c.startLocalDate}
+                onClick={() => onCycle(c.key)}
+              >
+                {count || "–"}
+              </Button>
+            </Table.Cell>
+          );
+        })}
+      </Table.Row>
+    ))}
+  </>
+);

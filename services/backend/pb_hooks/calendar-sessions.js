@@ -139,7 +139,8 @@ const trainingWeeks = (db, { owner, start, end }, dates) => {
       for (let index = firstIndex; index <= lastIndex; index++) {
         weeks.push({
           programId: program.id,
-          programName: program.getString("name"),
+          programName: require(__hooks + "/program-model-v2-lifecycle.cjs").metadata(db, program)
+            .name,
           blockName: block.getString("name"),
           week: index + 1,
           durationWeeks,

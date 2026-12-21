@@ -61,6 +61,7 @@ reviewed and applied; a code-only PR should not advance the baseline.
    Do not point the command at the repository's complete historical migration
    directory. The example assumes the new migrations and helpers have been
    specifically reviewed and copied; it is not a general migration runner.
+
 4. Verify SQLite integrity, collection/field changes, persisted authority, V1
    trigger fences, history, unrelated applications and unchanged retained
    evidence. Confirm retired observation collections are still absent. Smoke

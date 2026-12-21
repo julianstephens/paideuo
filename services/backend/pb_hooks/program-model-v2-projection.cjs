@@ -43,7 +43,6 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
   if (typeof timezone !== "string" || !timezone.trim()) {
     throw new Error("IANA timezone is required");
   }
-  const cycles = new Map((model.cycles ?? []).map((c) => [c.key, c]));
   const instances = (model.instances ?? [])
     .slice()
     .sort((a, b) => a.startRelativeDay - b.startRelativeDay || a.key.localeCompare(b.key));
@@ -64,7 +63,6 @@ const projectSchedule = ({ program, model, throughLocalDate }) => {
   for (const track of (model.tracks ?? [])
     .slice()
     .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || a.key.localeCompare(b.key))) {
-    const cycle = track.scopeCycleKey ? cycles.get(track.scopeCycleKey) : null;
     const resolved = resolveEffectivePolicy({ program, cycles: model.cycles ?? [], track });
     const policy = resolved.policy;
     const windows = windowsFor(track.scopeCycleKey);

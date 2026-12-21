@@ -213,8 +213,10 @@ export async function synchronizeCollections({
   // An activated V2 database must use explicitly reviewed native migrations.
   // Merely merging collections can rebuild tables, losing SQLite write fences
   // or recreating retired rehearsal storage. Refuse even a V2-ready schema.
-  if (initial.some(collection => collection.name === "paideuo_v2_cutover_authority")) {
-    throw new Error("V2 authority schema detected; legacy collection import is disabled. Use the reviewed native upgrade and skip schema synchronization.");
+  if (initial.some((collection) => collection.name === "paideuo_v2_cutover_authority")) {
+    throw new Error(
+      "V2 authority schema detected; legacy collection import is disabled. Use the reviewed native upgrade and skip schema synchronization.",
+    );
   }
   const planned = planCollectionImport(exported, initial);
   if (!planned.changes.length) return planned;

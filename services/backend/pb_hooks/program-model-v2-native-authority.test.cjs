@@ -1,501 +1,953 @@
 /* oxlint-disable import/no-commonjs */
-const test=require("node:test");
-const assert=require("node:assert/strict");
-const {createHash}=require("node:crypto");
-const {serialize}=require("./program-model-v2-domain.cjs");
-const {inspect}=require("./program-model-v2-native-authority.cjs");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const { serialize } = require("./program-model-v2-domain.cjs");
+const { inspect } = require("./program-model-v2-native-authority.cjs");
 
-const setup=(timerReady=false)=>{
-  const digest=value=>createHash("sha256").update(value).digest("hex");
-  const hash=value=>digest(serialize(value));
-  const record=(id,fields)=>({id,fields,getString:key=>typeof fields[key]==="object"?
-    JSON.stringify(fields[key]):fields[key]??"",getInt:key=>fields[key]??0});
-  const member=(key,order)=>({contributionIdentity:key,componentKey:"v2-member:"+key,
-    trackKey:"track-"+order,sourceRuleKey:key,recurrenceOrdinal:1,prescriptionVersion:1,
-    prescriptionSnapshot:{title:key,sessionType:"strength",description:"",notes:"",plannedDurationMin:20,plannedIntensity:null,
-      components:[{key:"shared",name:"Pull up",instructions:"",durationMin:null,classification:"strength",targets:{sets:1,reps:"5"},
-        ...(!timerReady?{routine:{id:"routine",name:"Routine",round:1}}:{})}]},order,required:true});
-  const snapshot=(n)=>({schemaVersion:2,kind:"v2_published_execution",state:"published",
-    programId:"program1",executionId:"execution"+n,stagingId:"stage"+n,
-    logicalKey:"host:"+n,hostIdentity:"host-"+n,plannedLocalDate:"2027-01-0"+n,
-    timezone:"America/New_York",revision:1,executionEnabled:false,completionEnabled:false,
-    offlineSyncAuthority:"unverified",members:[member("climb-"+n,0),member("strength-"+n,1)]});
-  const snapshots=[snapshot(1),snapshot(2)];
-  const fingerprint=hash(snapshots.map(s=>({reservationId:s.executionId,
-    executionKey:"reserved:"+s.stagingId,snapshot:s})));
-  const owner="owner1",program="program1",operationId="publish-1";
-  const published=snapshots.map((s,i)=>({publicationId:"publication"+(i+1),
-    executionId:s.executionId,logicalKey:s.logicalKey}));
-  const tables={
-    paideuo_programs:[record(program,{owner,status:"draft"}),record("other",{owner:"owner2",status:"draft"})],
-    paideuo_program_schedules:[],paideuo_v2_cutover_authority:[],
-    paideuo_v2_legacy_execution_identities:[],paideuo_v2_legacy_history:[],paideuo_v2_execution_results:[],
-    paideuo_v2_execution_staging:snapshots.map(s=>record(s.stagingId,{
-      owner,program,logical_key:s.logicalKey,host_identity:s.hostIdentity,
-      planned_local_date:s.plannedLocalDate,timezone:s.timezone})),
-    paideuo_v2_execution_reservations:snapshots.map(s=>record(s.executionId,{
-      owner,program,staging:s.stagingId,logical_key:s.logicalKey,execution_key:"reserved:"+s.stagingId})),
-    paideuo_v2_published_executions:snapshots.map((s,i)=>record(published[i].publicationId,{
-      owner,program,reservation:s.executionId,logical_key:s.logicalKey,
-      execution_key:"reserved:"+s.stagingId,revision:1,snapshot:s,snapshot_hash:hash(s),operation_id:operationId})),
-    paideuo_v2_revisions:[record("receipt1",{owner,program,kind:"publish",operation_id:operationId,
-      request_hash:hash({operationId,expectedFingerprint:fingerprint}),
-      before_state:{fingerprint,publishedCount:0},affected_ids:published.map(p=>p.publicationId),
-      after_state:{publicationResult:{kind:"v2_publication",status:"published",programId:program,
-        publicationFingerprint:fingerprint,publishedCount:published.length,published,
-        executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",v1CalendarChanged:false}}})],
+const setup = (timerReady = false) => {
+  const digest = (value) => createHash("sha256").update(value).digest("hex");
+  const hash = (value) => digest(serialize(value));
+  const record = (id, fields) => ({
+    id,
+    fields,
+    getString: (key) =>
+      typeof fields[key] === "object" ? JSON.stringify(fields[key]) : (fields[key] ?? ""),
+    getInt: (key) => fields[key] ?? 0,
+  });
+  const member = (key, order) => ({
+    contributionIdentity: key,
+    componentKey: "v2-member:" + key,
+    trackKey: "track-" + order,
+    sourceRuleKey: key,
+    recurrenceOrdinal: 1,
+    prescriptionVersion: 1,
+    prescriptionSnapshot: {
+      title: key,
+      sessionType: "strength",
+      description: "",
+      notes: "",
+      plannedDurationMin: 20,
+      plannedIntensity: null,
+      components: [
+        {
+          key: "shared",
+          name: "Pull up",
+          instructions: "",
+          durationMin: null,
+          classification: "strength",
+          targets: { sets: 1, reps: "5" },
+          ...(!timerReady ? { routine: { id: "routine", name: "Routine", round: 1 } } : {}),
+        },
+      ],
+    },
+    order,
+    required: true,
+  });
+  const snapshot = (n) => ({
+    schemaVersion: 2,
+    kind: "v2_published_execution",
+    state: "published",
+    programId: "program1",
+    executionId: "execution" + n,
+    stagingId: "stage" + n,
+    logicalKey: "host:" + n,
+    hostIdentity: "host-" + n,
+    plannedLocalDate: "2027-01-0" + n,
+    timezone: "America/New_York",
+    revision: 1,
+    executionEnabled: false,
+    completionEnabled: false,
+    offlineSyncAuthority: "unverified",
+    members: [member("climb-" + n, 0), member("strength-" + n, 1)],
+  });
+  const snapshots = [snapshot(1), snapshot(2)];
+  const fingerprint = hash(
+    snapshots.map((s) => ({
+      reservationId: s.executionId,
+      executionKey: "reserved:" + s.stagingId,
+      snapshot: s,
+    })),
+  );
+  const owner = "owner1",
+    program = "program1",
+    operationId = "publish-1";
+  const published = snapshots.map((s, i) => ({
+    publicationId: "publication" + (i + 1),
+    executionId: s.executionId,
+    logicalKey: s.logicalKey,
+  }));
+  const tables = {
+    paideuo_programs: [
+      record(program, { owner, status: "draft" }),
+      record("other", { owner: "owner2", status: "draft" }),
+    ],
+    paideuo_program_schedules: [],
+    paideuo_v2_cutover_authority: [],
+    paideuo_v2_legacy_execution_identities: [],
+    paideuo_v2_legacy_history: [],
+    paideuo_v2_execution_results: [],
+    paideuo_v2_execution_staging: snapshots.map((s) =>
+      record(s.stagingId, {
+        owner,
+        program,
+        logical_key: s.logicalKey,
+        host_identity: s.hostIdentity,
+        planned_local_date: s.plannedLocalDate,
+        timezone: s.timezone,
+      }),
+    ),
+    paideuo_v2_execution_reservations: snapshots.map((s) =>
+      record(s.executionId, {
+        owner,
+        program,
+        staging: s.stagingId,
+        logical_key: s.logicalKey,
+        execution_key: "reserved:" + s.stagingId,
+      }),
+    ),
+    paideuo_v2_published_executions: snapshots.map((s, i) =>
+      record(published[i].publicationId, {
+        owner,
+        program,
+        reservation: s.executionId,
+        logical_key: s.logicalKey,
+        execution_key: "reserved:" + s.stagingId,
+        revision: 1,
+        snapshot: s,
+        snapshot_hash: hash(s),
+        operation_id: operationId,
+      }),
+    ),
+    paideuo_v2_revisions: [
+      record("receipt1", {
+        owner,
+        program,
+        kind: "publish",
+        operation_id: operationId,
+        request_hash: hash({ operationId, expectedFingerprint: fingerprint }),
+        before_state: { fingerprint, publishedCount: 0 },
+        affected_ids: published.map((p) => p.publicationId),
+        after_state: {
+          publicationResult: {
+            kind: "v2_publication",
+            status: "published",
+            programId: program,
+            publicationFingerprint: fingerprint,
+            publishedCount: published.length,
+            published,
+            executionEnabled: false,
+            completionEnabled: false,
+            offlineSyncAuthority: "unverified",
+            v1CalendarChanged: false,
+          },
+        },
+      }),
+    ],
   };
-  const db={findRecordsByFilter:(table,filter,sort,limit,offset,params)=>{
-    assert.ok(tables[table],"Unavailable table: "+table);
-    return tables[table].filter(row=>{
-      const id=table==="paideuo_programs"?row.id:row.getString("program");
-      return (!params.programId||id===params.programId)&&
-        (!filter.includes("owner =")||row.getString("owner")===params.owner||
-          filter.includes("program.owner")&&tables.paideuo_programs.some(p=>p.id===id&&p.getString("owner")===params.owner));
-    });
-  }};
-  global.$security={sha256:digest};
-  global.ApiError=class extends Error{constructor(status,message){super(message);this.status=status;}};
-  global.NotFoundError=class extends Error{};
-  return {tables,db,record,fingerprint,receipt:tables.paideuo_v2_revisions[0].fields,
-    inspect:()=>inspect(db,program,owner)};
+  const db = {
+    findRecordsByFilter: (table, filter, sort, limit, offset, params) => {
+      assert.ok(tables[table], "Unavailable table: " + table);
+      return tables[table].filter((row) => {
+        const id = table === "paideuo_programs" ? row.id : row.getString("program");
+        return (
+          (!params.programId || id === params.programId) &&
+          (!filter.includes("owner =") ||
+            row.getString("owner") === params.owner ||
+            (filter.includes("program.owner") &&
+              tables.paideuo_programs.some(
+                (p) => p.id === id && p.getString("owner") === params.owner,
+              )))
+        );
+      });
+    },
+  };
+  global.$security = { sha256: digest };
+  global.ApiError = class extends Error {
+    constructor(status, message) {
+      super(message);
+      this.status = status;
+    }
+  };
+  global.NotFoundError = class extends Error {};
+  return {
+    tables,
+    db,
+    record,
+    fingerprint,
+    receipt: tables.paideuo_v2_revisions[0].fields,
+    inspect: () => inspect(db, program, owner),
+  };
 };
-test("initial native activation basis binds a complete multi-member publication without granting authority",()=>{
-  const f=setup();
-  const before=JSON.stringify(f.tables);
-  const basis=f.inspect();
-  assert.equal(basis.publishedCount,2);
-  assert.equal(basis.receiptId,"receipt1");
-  assert.equal(basis.publicationFingerprint,f.fingerprint);
-  assert.equal(basis.activationEnabled,false);
-  assert.equal(basis.executionEnabled,false);
-  assert.equal(basis.completionEnabled,false);
-  assert.equal(basis.offlineSyncAuthority,"unverified");
-  assert.match(basis.basisHash,/^[a-f0-9]{64}$/);
-  assert.equal(f.inspect().basisHash,basis.basisHash);
-  assert.equal(JSON.stringify(f.tables),before);
-  f.tables.paideuo_programs[0].fields.status="active";
-  assert.notEqual(f.inspect().basisHash,basis.basisHash);
+test("initial native activation basis binds a complete multi-member publication without granting authority", () => {
+  const f = setup();
+  const before = JSON.stringify(f.tables);
+  const basis = f.inspect();
+  assert.equal(basis.publishedCount, 2);
+  assert.equal(basis.receiptId, "receipt1");
+  assert.equal(basis.publicationFingerprint, f.fingerprint);
+  assert.equal(basis.activationEnabled, false);
+  assert.equal(basis.executionEnabled, false);
+  assert.equal(basis.completionEnabled, false);
+  assert.equal(basis.offlineSyncAuthority, "unverified");
+  assert.match(basis.basisHash, /^[a-f0-9]{64}$/);
+  assert.equal(f.inspect().basisHash, basis.basisHash);
+  assert.equal(JSON.stringify(f.tables), before);
+  f.tables.paideuo_programs[0].fields.status = "active";
+  assert.notEqual(f.inspect().basisHash, basis.basisHash);
 });
-test("ownership is checked before evidence and unrelated program state does not block native inspection",()=>{
-  const f=setup();
-  assert.throws(()=>inspect(f.db,"program1","owner2"),/Program not found/);
-  f.tables.paideuo_v2_cutover_authority.push(f.record("foreign",{program:"other",owner:"owner2"}));
-  assert.equal(f.inspect().publishedCount,2);
-  f.tables.paideuo_v2_execution_staging.push(f.record("bad",{program:"program1",owner:"owner2"}));
-  assert.throws(f.inspect,/reconciliation/);
+test("ownership is checked before evidence and unrelated program state does not block native inspection", () => {
+  const f = setup();
+  assert.throws(() => inspect(f.db, "program1", "owner2"), /Program not found/);
+  f.tables.paideuo_v2_cutover_authority.push(
+    f.record("foreign", { program: "other", owner: "owner2" }),
+  );
+  assert.equal(f.inspect().publishedCount, 2);
+  f.tables.paideuo_v2_execution_staging.push(
+    f.record("bad", { program: "program1", owner: "owner2" }),
+  );
+  assert.throws(f.inspect, /reconciliation/);
 });
-test("existing V1 schedules, migrated authority, legacy evidence and completion records block initial activation",()=>{
-  for(const table of ["paideuo_program_schedules","paideuo_v2_cutover_authority",
-    "paideuo_v2_legacy_execution_identities","paideuo_v2_legacy_history","paideuo_v2_execution_results"]){
-    const f=setup();
-    f.tables[table].push(f.record("unexpected",{program:"program1",owner:"owner2"}));
-    assert.throws(f.inspect,/reconciliation/,table);
+test("existing V1 schedules, migrated authority, legacy evidence and completion records block initial activation", () => {
+  for (const table of [
+    "paideuo_program_schedules",
+    "paideuo_v2_cutover_authority",
+    "paideuo_v2_legacy_execution_identities",
+    "paideuo_v2_legacy_history",
+    "paideuo_v2_execution_results",
+  ]) {
+    const f = setup();
+    f.tables[table].push(f.record("unexpected", { program: "program1", owner: "owner2" }));
+    assert.throws(f.inspect, /reconciliation/, table);
   }
-  const f=setup();
+  const f = setup();
   delete f.tables.paideuo_v2_execution_results;
-  assert.throws(f.inspect,/Unavailable table/);
+  assert.throws(f.inspect, /Unavailable table/);
 });
-test("missing, altered, duplicate or mismatched publication evidence cannot authorize a basis",()=>{
-  for(const mutate of [
-    f=>f.tables.paideuo_v2_revisions.push(f.tables.paideuo_v2_revisions[0]),
-    f=>f.tables.paideuo_v2_published_executions.pop(),
-    f=>f.tables.paideuo_v2_execution_staging.push(f.record("surplus",{program:"program1",owner:"owner1"})),
-    f=>{f.tables.paideuo_v2_published_executions[0].fields.revision=2;},
-    f=>{f.receipt.request_hash="bad";},
-    f=>{f.receipt.before_state.publishedCount=1;},
-    f=>{f.receipt.affected_ids.reverse();},
-    f=>{f.receipt.after_state.publicationResult.published[0].logicalKey="other";},
-    f=>{f.receipt.after_state.publicationResult.executionEnabled=true;},
-    f=>{f.tables.paideuo_v2_published_executions[0].fields.snapshot.members[0].prescriptionVersion=2;},
-    f=>{f.tables.paideuo_programs[0].fields.status="archived";},
-  ]){
-    const f=setup();
+test("missing, altered, duplicate or mismatched publication evidence cannot authorize a basis", () => {
+  for (const mutate of [
+    (f) => f.tables.paideuo_v2_revisions.push(f.tables.paideuo_v2_revisions[0]),
+    (f) => f.tables.paideuo_v2_published_executions.pop(),
+    (f) =>
+      f.tables.paideuo_v2_execution_staging.push(
+        f.record("surplus", { program: "program1", owner: "owner1" }),
+      ),
+    (f) => {
+      f.tables.paideuo_v2_published_executions[0].fields.revision = 2;
+    },
+    (f) => {
+      f.receipt.request_hash = "bad";
+    },
+    (f) => {
+      f.receipt.before_state.publishedCount = 1;
+    },
+    (f) => {
+      f.receipt.affected_ids.reverse();
+    },
+    (f) => {
+      f.receipt.after_state.publicationResult.published[0].logicalKey = "other";
+    },
+    (f) => {
+      f.receipt.after_state.publicationResult.executionEnabled = true;
+    },
+    (f) => {
+      f.tables.paideuo_v2_published_executions[0].fields.snapshot.members[0].prescriptionVersion = 2;
+    },
+    (f) => {
+      f.tables.paideuo_programs[0].fields.status = "archived";
+    },
+  ]) {
+    const f = setup();
     mutate(f);
-    assert.throws(f.inspect,/reconciliation|receipt/);
+    assert.throws(f.inspect, /reconciliation|receipt/);
   }
 });
 
-const {preview,confirm,statements,selectionStatements}=require("./program-model-v2-native-activation.cjs");
-const {access}=require("./program-model-v2-runtime.cjs");
-const activationSetup=(timerReady=false)=>{
-  const f=setup(timerReady);
-  const table="paideuo_v2_native_authority",receipts="paideuo_v2_activation_receipts";
-  const selections="paideuo_v2_publication_selections";
-  f.tables[table]=[];f.tables[receipts]=[];f.tables[selections]=[];
-  const triggerSql=new Map([...statements(),...selectionStatements()].map(sql=>[sql.split(" ")[2],sql]));
-  global.DynamicModel=class{constructor(fields){Object.assign(this,fields);}};
-  global.BadRequestError=class extends Error{};
-  global.Record=class{
-    constructor(collection,fields){this.collectionName=collection.name;this.fields=fields;}
-    getString(key){return this.fields[key]??"";}
+const {
+  preview,
+  confirm,
+  statements,
+  selectionStatements,
+} = require("./program-model-v2-native-activation.cjs");
+const { access } = require("./program-model-v2-runtime.cjs");
+const activationSetup = (timerReady = false) => {
+  const f = setup(timerReady);
+  const table = "paideuo_v2_native_authority",
+    receipts = "paideuo_v2_activation_receipts";
+  const selections = "paideuo_v2_publication_selections";
+  f.tables[table] = [];
+  f.tables[receipts] = [];
+  f.tables[selections] = [];
+  const triggerSql = new Map(
+    [...statements(), ...selectionStatements()].map((sql) => [sql.split(" ")[2], sql]),
+  );
+  global.DynamicModel = class {
+    constructor(fields) {
+      Object.assign(this, fields);
+    }
   };
-  let nextId=0;
-  f.db.findCollectionByNameOrId=name=>({name});
-  f.db.db=()=>({newQuery:()=>({bind:({name})=>({one:row=>{
-    if(!triggerSql.has(name))throw Error("missing fence");
-    row.sql=triggerSql.get(name);
-  }})})});
-  f.db.runInTransaction=fn=>{
-    const backup=Object.fromEntries(Object.entries(f.tables).map(([name,items])=>[name,[...items]]));
-    try{fn(f.db);}catch(error){Object.assign(f.tables,backup);throw error;}
+  global.BadRequestError = class extends Error {};
+  global.Record = class {
+    constructor(collection, fields) {
+      this.collectionName = collection.name;
+      this.fields = fields;
+    }
+    getString(key) {
+      return this.fields[key] ?? "";
+    }
   };
-  f.db.save=row=>{
-    if((row.collectionName===table&&f.failSave)||(row.collectionName===selections&&f.failSelectionSave))throw Error("injected authority save failure");
-    row.id="new"+(++nextId);
-    f.tables[row.collectionName].push(f.record(row.id,row.fields));
+  let nextId = 0;
+  f.db.findCollectionByNameOrId = (name) => ({ name });
+  f.db.db = () => ({
+    newQuery: () => ({
+      bind: ({ name }) => ({
+        one: (row) => {
+          if (!triggerSql.has(name)) throw Error("missing fence");
+          row.sql = triggerSql.get(name);
+        },
+      }),
+    }),
+  });
+  f.db.runInTransaction = (fn) => {
+    const backup = Object.fromEntries(
+      Object.entries(f.tables).map(([name, items]) => [name, [...items]]),
+    );
+    try {
+      fn(f.db);
+    } catch (error) {
+      Object.assign(f.tables, backup);
+      throw error;
+    }
   };
-  const event=(body={},owner="owner1")=>({app:f.db,auth:{id:owner},
-    request:{pathValue:()=>"program1"},requestInfo:()=>({body}),
-    json:(status,value)=>({status,value})});
-  const input=()=>({operationId:"activate-1",expectedBasisHash:preview(event()).value.basisHash,expectedAuthorityVersion:0});
-  return Object.assign(f,{event,input,table,receipts,selections,triggerSql});
+  f.db.save = (row) => {
+    if (
+      (row.collectionName === table && f.failSave) ||
+      (row.collectionName === selections && f.failSelectionSave)
+    )
+      throw Error("injected authority save failure");
+    row.id = "new" + ++nextId;
+    f.tables[row.collectionName].push(f.record(row.id, row.fields));
+  };
+  const event = (body = {}, owner = "owner1") => ({
+    app: f.db,
+    auth: { id: owner },
+    request: { pathValue: () => "program1" },
+    requestInfo: () => ({ body }),
+    json: (status, value) => ({ status, value }),
+  });
+  const input = () => ({
+    operationId: "activate-1",
+    expectedBasisHash: preview(event()).value.basisHash,
+    expectedAuthorityVersion: 0,
+  });
+  return Object.assign(f, { event, input, table, receipts, selections, triggerSql });
 };
-test("native selection atomically stores an exact receipt and replays without granting runtime permission",()=>{
-  const f=activationSetup(),input=f.input();
-  assert.equal(confirm(f.event(input)).status,201);
-  const receipt=f.tables[f.receipts][0],authority=f.tables[f.table][0];
-  assert.equal(authority.getString("activation_receipt"),receipt.id);
-  assert.equal(authority.getInt("version"),1);
-  const replay=confirm(f.event(input));
-  assert.equal(replay.status,200);
-  assert.equal(replay.value.replayed,true);
-  assert.equal(replay.value.activationReceiptId,receipt.id);
-  assert.equal(replay.value.executionEnabled,false);
-  assert.equal(preview(f.event()).value.status,"selected");
-  assert.equal(f.tables[f.table].length,1);
-  assert.equal(f.tables[f.receipts].length,1);
-  assert.throws(()=>confirm(f.event({...input,operationId:"other"})),/already selected/);
-  global.__hooks=__dirname;
-  global.$os={getenv:key=>key.endsWith("PROGRAM")?"program1":"owner1"};
-  try{assert.equal(access(f.db,"program1","owner1").enabled,false);}
-  finally{delete global.$os;delete global.__hooks;}
+test("native selection atomically stores an exact receipt and replays without granting runtime permission", () => {
+  const f = activationSetup(),
+    input = f.input();
+  assert.equal(confirm(f.event(input)).status, 201);
+  const receipt = f.tables[f.receipts][0],
+    authority = f.tables[f.table][0];
+  assert.equal(authority.getString("activation_receipt"), receipt.id);
+  assert.equal(authority.getInt("version"), 1);
+  const replay = confirm(f.event(input));
+  assert.equal(replay.status, 200);
+  assert.equal(replay.value.replayed, true);
+  assert.equal(replay.value.activationReceiptId, receipt.id);
+  assert.equal(replay.value.executionEnabled, false);
+  assert.equal(preview(f.event()).value.status, "selected");
+  assert.equal(f.tables[f.table].length, 1);
+  assert.equal(f.tables[f.receipts].length, 1);
+  assert.throws(() => confirm(f.event({ ...input, operationId: "other" })), /already selected/);
+  global.__hooks = __dirname;
+  global.$os = { getenv: (key) => (key.endsWith("PROGRAM") ? "program1" : "owner1") };
+  try {
+    assert.equal(access(f.db, "program1", "owner1").enabled, false);
+  } finally {
+    delete global.$os;
+    delete global.__hooks;
+  }
 });
-test("initial activation rechecks owner, input, basis, fences, and existing state before writing",()=>{
-  const f=activationSetup(),input=f.input();
-  assert.throws(()=>confirm(f.event(input,"owner2")),/Program not found/);
-  assert.throws(()=>confirm(f.event({...input,executionEnabled:true})),/Invalid initial/);
-  assert.throws(()=>confirm(f.event({...input,expectedBasisHash:"f".repeat(64)})),/stale/);
-  assert.throws(()=>confirm(f.event({...input,operationId:"publish-1"})),/already belongs/);
-  const name=f.triggerSql.keys().next().value,sql=f.triggerSql.get(name);
+test("initial activation rechecks owner, input, basis, fences, and existing state before writing", () => {
+  const f = activationSetup(),
+    input = f.input();
+  assert.throws(() => confirm(f.event(input, "owner2")), /Program not found/);
+  assert.throws(() => confirm(f.event({ ...input, executionEnabled: true })), /Invalid initial/);
+  assert.throws(() => confirm(f.event({ ...input, expectedBasisHash: "f".repeat(64) })), /stale/);
+  assert.throws(() => confirm(f.event({ ...input, operationId: "publish-1" })), /already belongs/);
+  const name = f.triggerSql.keys().next().value,
+    sql = f.triggerSql.get(name);
   f.triggerSql.delete(name);
-  assert.throws(()=>confirm(f.event(input)),/fences/);
-  f.triggerSql.set(name,sql+" ");
-  assert.throws(()=>confirm(f.event(input)),/fences/);
-  f.triggerSql.set(name,sql);
-  f.failSave=true;
-  assert.throws(()=>confirm(f.event(input)),/injected/);
-  assert.equal(f.tables[f.receipts].length,0);
-  assert.equal(f.tables[f.table].length,0);
-  f.failSave=false;
-  assert.equal(confirm(f.event(input)).status,201);
-  f.tables[f.receipts][0].fields.request_hash="bad";
-  assert.throws(()=>confirm(f.event(input)),/reconciliation/);
+  assert.throws(() => confirm(f.event(input)), /fences/);
+  f.triggerSql.set(name, sql + " ");
+  assert.throws(() => confirm(f.event(input)), /fences/);
+  f.triggerSql.set(name, sql);
+  f.failSave = true;
+  assert.throws(() => confirm(f.event(input)), /injected/);
+  assert.equal(f.tables[f.receipts].length, 0);
+  assert.equal(f.tables[f.table].length, 0);
+  f.failSave = false;
+  assert.equal(confirm(f.event(input)).status, 201);
+  f.tables[f.receipts][0].fields.request_hash = "bad";
+  assert.throws(() => confirm(f.event(input)), /reconciliation/);
 });
-test("native selection rejects incomplete persisted state and disposable runtime opt-in",()=>{
-  const f=activationSetup(),input=f.input();
-  global.$os={getenv:key=>key.endsWith("PROGRAM")?"program1":"owner1"};
-  try{assert.throws(()=>confirm(f.event(input)),/opt-in/);}
-  finally{delete global.$os;}
-  f.tables[f.receipts].push(f.record("orphan",{program:"program1",owner:"owner1"}));
-  assert.throws(()=>confirm(f.event(input)),/reconciliation/);
+test("native selection rejects incomplete persisted state and disposable runtime opt-in", () => {
+  const f = activationSetup(),
+    input = f.input();
+  global.$os = { getenv: (key) => (key.endsWith("PROGRAM") ? "program1" : "owner1") };
+  try {
+    assert.throws(() => confirm(f.event(input)), /opt-in/);
+  } finally {
+    delete global.$os;
+  }
+  f.tables[f.receipts].push(f.record("orphan", { program: "program1", owner: "owner1" }));
+  assert.throws(() => confirm(f.event(input)), /reconciliation/);
 });
 
-const nativeRead=require("./program-model-v2-native-read.cjs");
-const {project}=require("./program-model-v2-native-projection.cjs");
-const {acknowledgement}=require("./program-model-v2-result-integrity.cjs");
-const completedFixture=(timerReady=false)=>{
-  const f=activationSetup(timerReady),input=f.input();
-  assert.equal(confirm(f.event(input)).status,201);
-  const plan=nativeRead.read(f.db,"program1","owner1").plan;
-  const published=plan.items[0],snapshotHash=plan.seals.find(s=>s.executionId===published.executionId).snapshotHash;
-  const digest=value=>createHash("sha256").update(serialize(value)).digest("hex");
-  const start=Date.parse("2027-01-01T12:00:00Z"),stop=start+120000;
-  const evidence=published.members.map((member,i)=>{
-    const result={kind:"v2_workout_member_result",components:[{componentKey:"shared",status:"completed",
-      actual:{componentKey:"shared",sets:1,reps:String(5-i),strengthSets:[{setNumber:1,reps:String(5-i),load:{value:15+5*i,unit:"lb"}}]}}],
-      completion:{completedDate:"2027-01-01",notes:"one composed workout",sessionRpe:8,
-        aerobicMeasurements:timerReady?[]:[{componentKey:"shared",protocol:{},samples:[{value:i}]}],
-        unavailableMeasurements:[{measurement:{scope:"session",field:"rpe"},reason:"unavailable"},
-          {measurement:{scope:"component",componentKey:"shared",field:"load"},reason:"unavailable"}],
-        timing:{startedAt:start,stoppedAt:stop,activeDurationMs:120000,sections:[
-          {startedAt:start+i*60000,stoppedAt:start+(i+1)*60000,activeDurationMs:60000,label:"Pull up",target:{kind:"component",key:"shared"}}]}}};
-    return {componentKey:member.componentKey,contributionIdentity:member.contributionIdentity,result,resultHash:digest(result)};
+const nativeRead = require("./program-model-v2-native-read.cjs");
+const { project } = require("./program-model-v2-native-projection.cjs");
+const { acknowledgement } = require("./program-model-v2-result-integrity.cjs");
+const completedFixture = (timerReady = false) => {
+  const f = activationSetup(timerReady),
+    input = f.input();
+  assert.equal(confirm(f.event(input)).status, 201);
+  const plan = nativeRead.read(f.db, "program1", "owner1").plan;
+  const published = plan.items[0],
+    snapshotHash = plan.seals.find((s) => s.executionId === published.executionId).snapshotHash;
+  const digest = (value) => createHash("sha256").update(serialize(value)).digest("hex");
+  const start = Date.parse("2027-01-01T12:00:00Z"),
+    stop = start + 120000;
+  const evidence = published.members.map((member, i) => {
+    const result = {
+      kind: "v2_workout_member_result",
+      components: [
+        {
+          componentKey: "shared",
+          status: "completed",
+          actual: {
+            componentKey: "shared",
+            sets: 1,
+            reps: String(5 - i),
+            strengthSets: [
+              { setNumber: 1, reps: String(5 - i), load: { value: 15 + 5 * i, unit: "lb" } },
+            ],
+          },
+        },
+      ],
+      completion: {
+        completedDate: "2027-01-01",
+        notes: "one composed workout",
+        sessionRpe: 8,
+        aerobicMeasurements: timerReady
+          ? []
+          : [{ componentKey: "shared", protocol: {}, samples: [{ value: i }] }],
+        unavailableMeasurements: [
+          { measurement: { scope: "session", field: "rpe" }, reason: "unavailable" },
+          {
+            measurement: { scope: "component", componentKey: "shared", field: "load" },
+            reason: "unavailable",
+          },
+        ],
+        timing: {
+          startedAt: start,
+          stoppedAt: stop,
+          activeDurationMs: 120000,
+          sections: [
+            {
+              startedAt: start + i * 60000,
+              stoppedAt: start + (i + 1) * 60000,
+              activeDurationMs: 60000,
+              label: "Pull up",
+              target: { kind: "component", key: "shared" },
+            },
+          ],
+        },
+      },
+    };
+    return {
+      componentKey: member.componentKey,
+      contributionIdentity: member.contributionIdentity,
+      result,
+      resultHash: digest(result),
+    };
   });
   // Result array order is independent of publication member order.
-  const attempt={schemaVersion:2,kind:"v2_completion_attempt",programId:"program1",executionId:published.executionId,
-    logicalKey:published.logicalKey,executionRevision:1,attemptId:"attempt-1",operationId:"complete:attempt-1",
-    state:"finished",snapshotHash,finishedAt:new Date(stop).toISOString(),elapsedMs:120000,componentResults:evidence.reverse()};
-  const fields={owner:"owner1",program:"program1",execution:published.executionId,publication:"publication1",
-    attempt_id:attempt.attemptId,operation_id:attempt.operationId,execution_revision:1,snapshot_hash:snapshotHash,
-    evidence:attempt,request_hash:digest(attempt),acknowledgement:acknowledgement(attempt,"result1","accepted")};
-  f.tables.paideuo_v2_execution_results.push(f.record("result1",fields));
-  return Object.assign(f,{published,attempt,fields,digest});
+  const attempt = {
+    schemaVersion: 2,
+    kind: "v2_completion_attempt",
+    programId: "program1",
+    executionId: published.executionId,
+    logicalKey: published.logicalKey,
+    executionRevision: 1,
+    attemptId: "attempt-1",
+    operationId: "complete:attempt-1",
+    state: "finished",
+    snapshotHash,
+    finishedAt: new Date(stop).toISOString(),
+    elapsedMs: 120000,
+    componentResults: evidence.reverse(),
+  };
+  const fields = {
+    owner: "owner1",
+    program: "program1",
+    execution: published.executionId,
+    publication: "publication1",
+    attempt_id: attempt.attemptId,
+    operation_id: attempt.operationId,
+    execution_revision: 1,
+    snapshot_hash: snapshotHash,
+    evidence: attempt,
+    request_hash: digest(attempt),
+    acknowledgement: acknowledgement(attempt, "result1", "accepted"),
+  };
+  f.tables.paideuo_v2_execution_results.push(f.record("result1", fields));
+  return Object.assign(f, { published, attempt, fields, digest });
 };
-test("selected publication revalidates authority and retained results without initial activation eligibility",()=>{
-  const f=completedFixture();
-  assert.throws(f.inspect,/reconciliation/);
-  const selected=nativeRead.read(f.db,"program1","owner1");
-  assert.equal(selected.completed.size,1);
-  assert.equal(preview(f.event()).value.status,"selected");
-  const replay=confirm(f.event({operationId:"activate-1",expectedAuthorityVersion:0,expectedBasisHash:selected.basis.basisHash}));
-  assert.equal(replay.status,200);
-  assert.equal(replay.value.replayed,true);
-  assert.deepEqual(selected.completed.get(f.published.executionId),f.attempt);
-  assert.throws(()=>nativeRead.read(f.db,"program1","owner2"),/not found/);
-  const sessions=nativeRead.sessions(selected,"Native program");
-  assert.equal(sessions.length,2);
-  const completed=sessions[0],next=sessions[1];
-  assert.equal(completed.id,"v2-runtime:"+f.published.executionId);
-  assert.equal(completed.status,"completed");
-  assert.equal(next.status,"planned");
-  assert.equal(next.completion,null);
-  assert.equal(completed.completion.actualDurationMin,2);
-  assert.equal(completed.completion.sessionRpe,8);
-  assert.equal(completed.prescription.plannedDurationMin,40);
-  assert.equal(completed.prescription.title,"climb-1 / strength-1");
-  assert.deepEqual(completed.prescription.components.map(c=>c.key),["v2-component:0","v2-component:1"]);
-  assert.deepEqual(completed.prescription.components.map(c=>c.routine.id),["v2-routine:0:routine","v2-routine:1:routine"]);
-  assert.deepEqual(completed.componentResults.map(c=>c.reps),["5","4"]);
-  assert.deepEqual(completed.componentResults.map(c=>c.strengthSets[0].load.value),[15,20]);
-  assert.deepEqual(completed.completion.aerobicMeasurements.map(c=>c.componentKey),["v2-component:0","v2-component:1"]);
-  assert.deepEqual(completed.completion.timing.sections.map(c=>c.target.key),["v2-component:0","v2-component:1"]);
-  assert.equal(completed.completion.unavailableMeasurements.length,3);
-  assert.equal(f.published.members[0].prescriptionSnapshot.components[0].key,"shared");
-  assert.equal(f.attempt.componentResults[0].result.components[0].componentKey,"shared");
+test("selected publication revalidates authority and retained results without initial activation eligibility", () => {
+  const f = completedFixture();
+  assert.throws(f.inspect, /reconciliation/);
+  const selected = nativeRead.read(f.db, "program1", "owner1");
+  assert.equal(selected.completed.size, 1);
+  assert.equal(preview(f.event()).value.status, "selected");
+  const replay = confirm(
+    f.event({
+      operationId: "activate-1",
+      expectedAuthorityVersion: 0,
+      expectedBasisHash: selected.basis.basisHash,
+    }),
+  );
+  assert.equal(replay.status, 200);
+  assert.equal(replay.value.replayed, true);
+  assert.deepEqual(selected.completed.get(f.published.executionId), f.attempt);
+  assert.throws(() => nativeRead.read(f.db, "program1", "owner2"), /not found/);
+  const sessions = nativeRead.sessions(selected, "Native program");
+  assert.equal(sessions.length, 2);
+  const completed = sessions[0],
+    next = sessions[1];
+  assert.equal(completed.id, "v2-runtime:" + f.published.executionId);
+  assert.equal(completed.status, "completed");
+  assert.equal(next.status, "planned");
+  assert.equal(next.completion, null);
+  assert.equal(completed.completion.actualDurationMin, 2);
+  assert.equal(completed.completion.sessionRpe, 8);
+  assert.equal(completed.prescription.plannedDurationMin, 40);
+  assert.equal(completed.prescription.title, "climb-1 / strength-1");
+  assert.deepEqual(
+    completed.prescription.components.map((c) => c.key),
+    ["v2-component:0", "v2-component:1"],
+  );
+  assert.deepEqual(
+    completed.prescription.components.map((c) => c.routine.id),
+    ["v2-routine:0:routine", "v2-routine:1:routine"],
+  );
+  assert.deepEqual(
+    completed.componentResults.map((c) => c.reps),
+    ["5", "4"],
+  );
+  assert.deepEqual(
+    completed.componentResults.map((c) => c.strengthSets[0].load.value),
+    [15, 20],
+  );
+  assert.deepEqual(
+    completed.completion.aerobicMeasurements.map((c) => c.componentKey),
+    ["v2-component:0", "v2-component:1"],
+  );
+  assert.deepEqual(
+    completed.completion.timing.sections.map((c) => c.target.key),
+    ["v2-component:0", "v2-component:1"],
+  );
+  assert.equal(completed.completion.unavailableMeasurements.length, 3);
+  assert.equal(f.published.members[0].prescriptionSnapshot.components[0].key, "shared");
+  assert.equal(f.attempt.componentResults[0].result.components[0].componentKey, "shared");
 });
-test("native read fails closed on incomplete selection, corrupt fences, foreign or tampered completion receipts",()=>{
-  for(const mutate of [
-    f=>f.tables[f.receipts].pop(),
-    f=>{f.tables[f.table][0].fields.publication_receipt="wrong";},
-    f=>f.triggerSql.delete(f.triggerSql.keys().next().value),
-    f=>{f.fields.owner="foreign";},
-    f=>{f.fields.publication="other";},
-    f=>{f.fields.execution_revision=2;},
-    f=>{f.fields.request_hash="bad";},
-    f=>{f.fields.acknowledgement.receiptId="other";},
-    f=>f.tables.paideuo_v2_execution_results.push(f.record("duplicate",f.fields)),
-  ]){
-    const f=completedFixture();mutate(f);
-    assert.throws(()=>nativeRead.read(f.db,"program1","owner1"),/reconciliation|fences/);
-  }
-});
-test("projection refuses incomplete timer prescriptions and globally overlapping member intervals",()=>{
-  const f=completedFixture();
-  const bad=structuredClone(f.published);
-  delete bad.members[0].prescriptionSnapshot.components;
-  assert.throws(()=>project(bad),/reconciliation/);
-  const overlap=structuredClone(f.attempt);
-  overlap.componentResults[0].result.completion.timing.sections[0].startedAt-=30000;
-  assert.throws(()=>project(f.published,overlap),/reconciliation/);
-});
-
-const nativeCalendar=require("./program-model-v2-native-calendar.cjs");
-test("ordinary native runtime and dated consumers agree without disposable opt-in",()=>{
-  const f=completedFixture(true);
-  const selection=nativeRead.read(f.db,"program1","owner1");
-  const sessions=nativeRead.ready(selection,"Native program");
-  assert.ok(sessions,"fully formed timer-compatible plan must become executable");
-  global.__hooks=__dirname;
-  try{
-    assert.deepEqual(access(f.db,"program1","owner1"),{
-      programId:"program1",enabled:true,completedExecutionIds:["execution1"],native:true});
-  }finally{delete global.__hooks;}
-  assert.equal(nativeCalendar.read(f.db,{owner:"owner1",start:"2027-01-01",end:"2027-01-01"}).length,1);
-  const next=nativeCalendar.read(f.db,{owner:"owner1",programId:"program1",start:"2027-01-02",end:"2027-01-02"});
-  assert.deepEqual(next.map(s=>[s.id,s.status]),[["v2-runtime:execution2","planned"]]);
-  assert.deepEqual(nativeCalendar.read(f.db,{owner:"owner2"}),[]);
-  assert.deepEqual(nativeCalendar.attention(next,()=>"2027-01-03").map(s=>s.id),["v2-runtime:execution2"]);
-  nativeRead.assertResult(f.published,f.attempt);
-  const invalid=structuredClone(f.attempt);
-  delete invalid.componentResults[0].result.completion.timing.sections[0].label;
-  assert.throws(()=>nativeRead.assertResult(f.published,invalid),/reconciliation/);
-});
-test("incompatible timer publications remain selected but cannot enter ordinary consumers",()=>{
-  const f=activationSetup(),input=f.input();
-  assert.equal(confirm(f.event(input)).status,201);
-  const selection=nativeRead.read(f.db,"program1","owner1");
-  assert.equal(nativeRead.ready(selection,"Native program"),null,"routine timing is unsupported");
-  assert.deepEqual(nativeCalendar.read(f.db,{owner:"owner1"}),[]);
-  const p=structuredClone(selection);
-  for(const item of p.plan.items)for(const m of item.members)delete m.prescriptionSnapshot.components[0].routine;
-  p.plan.items[0].members[0].prescriptionSnapshot.optional=true;
-  assert.equal(nativeRead.ready(p,"Native program"),null,"first member optional disagrees with aggregate");
-  p.plan.items[0].members[0].prescriptionSnapshot.optional=false;
-  delete p.plan.items[1].members[0].prescriptionSnapshot.description;
-  assert.equal(nativeRead.ready(p,"Native program"),null,"generated prescription contract must hold");
-});
-
-const revisionPublication=require("./program-model-v2-revision-publication.cjs");
-test("native revision impact protects every member of a composed execution and treats missing receipts as unknown offline state",()=>{
-  const f=activationSetup(true);
-  confirm(f.event(f.input()));
-  const before=JSON.stringify(f.tables);
-  const publication=revisionPublication.inspect(f.db,"program1","owner1");
-  const impact=revisionPublication.impact(publication,"strength-1");
-  assert.equal(impact.authorityVersion,1);
-  assert.equal(impact.affectedExecution.executionId,"execution1");
-  assert.deepEqual(impact.affectedExecution.memberIdentities,["climb-1","strength-1"]);
-  assert.equal(impact.affectedExecution.completionStatus,"not_received");
-  assert.deepEqual(impact.conflicts.map(c=>c.code),["published_revision_transaction_required",
-    "offline_execution_evidence_unverified","sealed_composition_impact_review_required"]);
-  const historical={evidence:["climb-1","strength-1","climb-2","strength-2","unsealed"].map(identity=>({identity,state:"draft"})),
-    versionRows:[],unverified:[]};
-  const assessed=revisionPublication.apply(historical,publication);
-  assert.deepEqual(assessed.evidence.map(r=>r.state),["planned","planned","planned","planned","unverified"]);
-  assert.throws(()=>revisionPublication.assertDraftOnly(f.db,"program1"),/Published V2/);
-  assert.doesNotThrow(()=>revisionPublication.assertDraftOnly(f.db,"other"));
-  assert.equal(JSON.stringify(f.tables),before);
-});
-test("native completion changes the revision basis and remains protected without exposing actuals",()=>{
-  const f=completedFixture();
-  const publication=revisionPublication.inspect(f.db,"program1","owner1");
-  const impact=revisionPublication.impact(publication,"strength-1");
-  assert.equal(impact.affectedExecution.completionStatus,"completed");
-  assert.ok(impact.conflicts.some(c=>c.code==="sealed_execution_completed"));
-  assert.ok(!JSON.stringify(impact).includes("strengthSets"));
-  const withResult=serialize(publication.versionRows);
-  f.tables.paideuo_v2_execution_results.pop();
-  const withoutResult=revisionPublication.inspect(f.db,"program1","owner1");
-  assert.notEqual(serialize(withoutResult.versionRows),withResult);
-  f.tables[f.receipts].pop();
-  assert.throws(()=>revisionPublication.inspect(f.db,"program1","owner1"),/reconciliation/);
-});
-test("even unselected or incompletely persisted publications prevent new draft confirmations",()=>{
-  const f=activationSetup();
-  assert.equal(revisionPublication.inspect(f.db,"program1","owner1").kind,"published_unselected");
-  f.tables.paideuo_v2_published_executions=[];
-  assert.throws(()=>revisionPublication.assertDraftOnly(f.db,"program1"),/Published V2/);
-  f.tables.paideuo_v2_revisions=[];
-  assert.doesNotThrow(()=>revisionPublication.assertDraftOnly(f.db,"program1"));
-});
-
-
-test("versioned ledger genesis is atomic and identical replay does not append",()=>{
-  const f=activationSetup(true),input=f.input();
-  f.failSelectionSave=true;
-  assert.throws(()=>confirm(f.event(input)),/injected/);
-  for(const name of [f.table,f.receipts,f.selections])assert.equal(f.tables[name].length,0);
-  f.failSelectionSave=false;
-  assert.equal(confirm(f.event(input)).status,201);
-  const selection=f.tables[f.selections][0];
-  assert.equal(selection.getInt("version"),1);
-  assert.equal(selection.getString("authority"),f.tables[f.table][0].id);
-  assert.equal(selection.getString("publication_receipt"),"receipt1");
-  assert.equal(confirm(f.event(input)).status,200);
-  assert.equal(f.tables[f.selections].length,1);
-  assert.equal(nativeRead.read(f.db,"program1","owner1").selectionId,selection.id);
-});
-test("absent, foreign, corrupt or unsupported successors fail closed without altering results",()=>{
-  for(const mutate of [
-    (f)=>f.tables[f.selections].pop(),
-    (f)=>{f.tables[f.selections][0].fields.owner="owner2";},
-    (f)=>{f.tables[f.selections][0].fields.previous_selection="unexpected";},
-    (f)=>{f.tables[f.selections][0].fields.request_hash="bad";},
-    (f)=>{f.tables[f.selections][0].fields.version=2;},
-    (f)=>f.tables[f.selections].push(f.record("successor",{...f.tables[f.selections][0].fields,version:2})),
-  ]){
-    const f=activationSetup(true),input=f.input();
-    confirm(f.event(input));
-    const results=JSON.stringify(f.tables.paideuo_v2_execution_results);
+test("native read fails closed on incomplete selection, corrupt fences, foreign or tampered completion receipts", () => {
+  for (const mutate of [
+    (f) => f.tables[f.receipts].pop(),
+    (f) => {
+      f.tables[f.table][0].fields.publication_receipt = "wrong";
+    },
+    (f) => f.triggerSql.delete(f.triggerSql.keys().next().value),
+    (f) => {
+      f.fields.owner = "foreign";
+    },
+    (f) => {
+      f.fields.publication = "other";
+    },
+    (f) => {
+      f.fields.execution_revision = 2;
+    },
+    (f) => {
+      f.fields.request_hash = "bad";
+    },
+    (f) => {
+      f.fields.acknowledgement.receiptId = "other";
+    },
+    (f) => f.tables.paideuo_v2_execution_results.push(f.record("duplicate", f.fields)),
+  ]) {
+    const f = completedFixture();
     mutate(f);
-    assert.throws(()=>nativeRead.read(f.db,"program1","owner1"),/reconciliation/);
-    assert.throws(()=>confirm(f.event(input)),/reconciliation/);
-    assert.equal(JSON.stringify(f.tables.paideuo_v2_execution_results),results);
+    assert.throws(() => nativeRead.read(f.db, "program1", "owner1"), /reconciliation|fences/);
+  }
+});
+test("projection refuses incomplete timer prescriptions and globally overlapping member intervals", () => {
+  const f = completedFixture();
+  const bad = structuredClone(f.published);
+  delete bad.members[0].prescriptionSnapshot.components;
+  assert.throws(() => project(bad), /reconciliation/);
+  const overlap = structuredClone(f.attempt);
+  overlap.componentResults[0].result.completion.timing.sections[0].startedAt -= 30000;
+  assert.throws(() => project(f.published, overlap), /reconciliation/);
+});
+
+const nativeCalendar = require("./program-model-v2-native-calendar.cjs");
+test("ordinary native runtime and dated consumers agree without disposable opt-in", () => {
+  const f = completedFixture(true);
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const sessions = nativeRead.ready(selection, "Native program");
+  assert.ok(sessions, "fully formed timer-compatible plan must become executable");
+  global.__hooks = __dirname;
+  try {
+    assert.deepEqual(access(f.db, "program1", "owner1"), {
+      programId: "program1",
+      enabled: true,
+      completedExecutionIds: ["execution1"],
+      native: true,
+    });
+  } finally {
+    delete global.__hooks;
+  }
+  assert.equal(
+    nativeCalendar.read(f.db, { owner: "owner1", start: "2027-01-01", end: "2027-01-01" }).length,
+    1,
+  );
+  const next = nativeCalendar.read(f.db, {
+    owner: "owner1",
+    programId: "program1",
+    start: "2027-01-02",
+    end: "2027-01-02",
+  });
+  assert.deepEqual(
+    next.map((s) => [s.id, s.status]),
+    [["v2-runtime:execution2", "planned"]],
+  );
+  assert.deepEqual(nativeCalendar.read(f.db, { owner: "owner2" }), []);
+  assert.deepEqual(
+    nativeCalendar.attention(next, () => "2027-01-03").map((s) => s.id),
+    ["v2-runtime:execution2"],
+  );
+  nativeRead.assertResult(f.published, f.attempt);
+  const invalid = structuredClone(f.attempt);
+  delete invalid.componentResults[0].result.completion.timing.sections[0].label;
+  assert.throws(() => nativeRead.assertResult(f.published, invalid), /reconciliation/);
+});
+test("incompatible timer publications remain selected but cannot enter ordinary consumers", () => {
+  const f = activationSetup(),
+    input = f.input();
+  assert.equal(confirm(f.event(input)).status, 201);
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  assert.equal(
+    nativeRead.ready(selection, "Native program"),
+    null,
+    "routine timing is unsupported",
+  );
+  assert.deepEqual(nativeCalendar.read(f.db, { owner: "owner1" }), []);
+  const p = structuredClone(selection);
+  for (const item of p.plan.items)
+    for (const m of item.members) delete m.prescriptionSnapshot.components[0].routine;
+  p.plan.items[0].members[0].prescriptionSnapshot.optional = true;
+  assert.equal(
+    nativeRead.ready(p, "Native program"),
+    null,
+    "first member optional disagrees with aggregate",
+  );
+  p.plan.items[0].members[0].prescriptionSnapshot.optional = false;
+  delete p.plan.items[1].members[0].prescriptionSnapshot.description;
+  assert.equal(
+    nativeRead.ready(p, "Native program"),
+    null,
+    "generated prescription contract must hold",
+  );
+});
+
+const revisionPublication = require("./program-model-v2-revision-publication.cjs");
+test("native revision impact protects every member of a composed execution and treats missing receipts as unknown offline state", () => {
+  const f = activationSetup(true);
+  confirm(f.event(f.input()));
+  const before = JSON.stringify(f.tables);
+  const publication = revisionPublication.inspect(f.db, "program1", "owner1");
+  const impact = revisionPublication.impact(publication, "strength-1");
+  assert.equal(impact.authorityVersion, 1);
+  assert.equal(impact.affectedExecution.executionId, "execution1");
+  assert.deepEqual(impact.affectedExecution.memberIdentities, ["climb-1", "strength-1"]);
+  assert.equal(impact.affectedExecution.completionStatus, "not_received");
+  assert.deepEqual(
+    impact.conflicts.map((c) => c.code),
+    [
+      "published_revision_transaction_required",
+      "offline_execution_evidence_unverified",
+      "sealed_composition_impact_review_required",
+    ],
+  );
+  const historical = {
+    evidence: ["climb-1", "strength-1", "climb-2", "strength-2", "unsealed"].map((identity) => ({
+      identity,
+      state: "draft",
+    })),
+    versionRows: [],
+    unverified: [],
+  };
+  const assessed = revisionPublication.apply(historical, publication);
+  assert.deepEqual(
+    assessed.evidence.map((r) => r.state),
+    ["planned", "planned", "planned", "planned", "unverified"],
+  );
+  assert.throws(() => revisionPublication.assertDraftOnly(f.db, "program1"), /Published V2/);
+  assert.doesNotThrow(() => revisionPublication.assertDraftOnly(f.db, "other"));
+  assert.equal(JSON.stringify(f.tables), before);
+});
+test("native completion changes the revision basis and remains protected without exposing actuals", () => {
+  const f = completedFixture();
+  const publication = revisionPublication.inspect(f.db, "program1", "owner1");
+  const impact = revisionPublication.impact(publication, "strength-1");
+  assert.equal(impact.affectedExecution.completionStatus, "completed");
+  assert.ok(impact.conflicts.some((c) => c.code === "sealed_execution_completed"));
+  assert.ok(!JSON.stringify(impact).includes("strengthSets"));
+  const withResult = serialize(publication.versionRows);
+  f.tables.paideuo_v2_execution_results.pop();
+  const withoutResult = revisionPublication.inspect(f.db, "program1", "owner1");
+  assert.notEqual(serialize(withoutResult.versionRows), withResult);
+  f.tables[f.receipts].pop();
+  assert.throws(() => revisionPublication.inspect(f.db, "program1", "owner1"), /reconciliation/);
+});
+test("even unselected or incompletely persisted publications prevent new draft confirmations", () => {
+  const f = activationSetup();
+  assert.equal(
+    revisionPublication.inspect(f.db, "program1", "owner1").kind,
+    "published_unselected",
+  );
+  f.tables.paideuo_v2_published_executions = [];
+  assert.throws(() => revisionPublication.assertDraftOnly(f.db, "program1"), /Published V2/);
+  f.tables.paideuo_v2_revisions = [];
+  assert.doesNotThrow(() => revisionPublication.assertDraftOnly(f.db, "program1"));
+});
+
+test("versioned ledger genesis is atomic and identical replay does not append", () => {
+  const f = activationSetup(true),
+    input = f.input();
+  f.failSelectionSave = true;
+  assert.throws(() => confirm(f.event(input)), /injected/);
+  for (const name of [f.table, f.receipts, f.selections]) assert.equal(f.tables[name].length, 0);
+  f.failSelectionSave = false;
+  assert.equal(confirm(f.event(input)).status, 201);
+  const selection = f.tables[f.selections][0];
+  assert.equal(selection.getInt("version"), 1);
+  assert.equal(selection.getString("authority"), f.tables[f.table][0].id);
+  assert.equal(selection.getString("publication_receipt"), "receipt1");
+  assert.equal(confirm(f.event(input)).status, 200);
+  assert.equal(f.tables[f.selections].length, 1);
+  assert.equal(nativeRead.read(f.db, "program1", "owner1").selectionId, selection.id);
+});
+test("absent, foreign, corrupt or unsupported successors fail closed without altering results", () => {
+  for (const mutate of [
+    (f) => f.tables[f.selections].pop(),
+    (f) => {
+      f.tables[f.selections][0].fields.owner = "owner2";
+    },
+    (f) => {
+      f.tables[f.selections][0].fields.previous_selection = "unexpected";
+    },
+    (f) => {
+      f.tables[f.selections][0].fields.request_hash = "bad";
+    },
+    (f) => {
+      f.tables[f.selections][0].fields.version = 2;
+    },
+    (f) =>
+      f.tables[f.selections].push(
+        f.record("successor", { ...f.tables[f.selections][0].fields, version: 2 }),
+      ),
+  ]) {
+    const f = activationSetup(true),
+      input = f.input();
+    confirm(f.event(input));
+    const results = JSON.stringify(f.tables.paideuo_v2_execution_results);
+    mutate(f);
+    assert.throws(() => nativeRead.read(f.db, "program1", "owner1"), /reconciliation/);
+    assert.throws(() => confirm(f.event(input)), /reconciliation/);
+    assert.equal(JSON.stringify(f.tables.paideuo_v2_execution_results), results);
   }
 });
 
-const {assessSuccessor,requireSealedExecution}=require("./program-model-v2-successor-assessment.cjs");
-const successorFixture=()=>{
-  const f=completedFixture(true),selection=nativeRead.read(f.db,"program1","owner1");
-  const candidate=structuredClone(selection.plan);
-  const newItem=structuredClone(candidate.items[1]);
-  Object.assign(newItem,{executionId:"new-execution",stagingId:"new-stage",logicalKey:"new-logical",
-    hostIdentity:"new-host",plannedLocalDate:"2027-01-03",revision:2});
-  for(const [i,member] of newItem.members.entries()){
-    member.contributionIdentity="new-contribution-"+i;
-    member.componentKey="new-component-"+i;
+const {
+  assessSuccessor,
+  requireSealedExecution,
+} = require("./program-model-v2-successor-assessment.cjs");
+const successorFixture = () => {
+  const f = completedFixture(true),
+    selection = nativeRead.read(f.db, "program1", "owner1");
+  const candidate = structuredClone(selection.plan);
+  const newItem = structuredClone(candidate.items[1]);
+  Object.assign(newItem, {
+    executionId: "new-execution",
+    stagingId: "new-stage",
+    logicalKey: "new-logical",
+    hostIdentity: "new-host",
+    plannedLocalDate: "2027-01-03",
+    revision: 2,
+  });
+  for (const [i, member] of newItem.members.entries()) {
+    member.contributionIdentity = "new-contribution-" + i;
+    member.componentKey = "new-component-" + i;
   }
-  const seal=item=>({executionId:item.executionId,snapshotHash:f.digest(item)});
-  candidate.items.push(newItem);candidate.seals.push(seal(newItem));
-  const assess=()=>assessSuccessor({selection,candidate,expectedAuthorityVersion:1,
-    expectedSelectionId:selection.selectionId,todayLocalDate:"2027-01-01"});
-  return {f,selection,candidate,newItem,seal,assess};
+  const seal = (item) => ({ executionId: item.executionId, snapshotHash: f.digest(item) });
+  candidate.items.push(newItem);
+  candidate.seals.push(seal(newItem));
+  const assess = () =>
+    assessSuccessor({
+      selection,
+      candidate,
+      expectedAuthorityVersion: 1,
+      expectedSelectionId: selection.selectionId,
+      todayLocalDate: "2027-01-01",
+    });
+  return { f, selection, candidate, newItem, seal, assess };
 };
-test("successor evidence gate permits additive future membership only, without write permission",()=>{
-  const {selection,candidate,assess}=successorFixture();
-  const original=serialize(candidate),result=assess();
-  assert.equal(result.evidenceEligible,true);
-  assert.equal(result.commitEnabled,false);
-  assert.equal(result.offlineSyncStatus,"unverified");
-  assert.equal(result.successorVersion,2);
-  assert.deepEqual(result.retained.map(r=>[r.executionId,r.completionStatus]),[["execution1","completed"],["execution2","not_received"]]);
-  assert.deepEqual(result.added.map(r=>r.executionId),["new-execution"]);
-  assert.equal(serialize(candidate),original);
-  assert.equal(assess().evidenceHash,result.evidenceHash);
+test("successor evidence gate permits additive future membership only, without write permission", () => {
+  const { selection, candidate, assess } = successorFixture();
+  const original = serialize(candidate),
+    result = assess();
+  assert.equal(result.evidenceEligible, true);
+  assert.equal(result.commitEnabled, false);
+  assert.equal(result.offlineSyncStatus, "unverified");
+  assert.equal(result.successorVersion, 2);
+  assert.deepEqual(
+    result.retained.map((r) => [r.executionId, r.completionStatus]),
+    [
+      ["execution1", "completed"],
+      ["execution2", "not_received"],
+    ],
+  );
+  assert.deepEqual(
+    result.added.map((r) => r.executionId),
+    ["new-execution"],
+  );
+  assert.equal(serialize(candidate), original);
+  assert.equal(assess().evidenceHash, result.evidenceHash);
   assert.ok(!serialize(result).includes("one composed workout"));
   selection.completed.clear();
-  assert.notEqual(assess().evidenceHash,result.evidenceHash);
-  assert.throws(()=>assessSuccessor({selection,candidate,expectedAuthorityVersion:0,
-    expectedSelectionId:selection.selectionId,todayLocalDate:"2027-01-01"}),/stale/);
+  assert.notEqual(assess().evidenceHash, result.evidenceHash);
+  assert.throws(
+    () =>
+      assessSuccessor({
+        selection,
+        candidate,
+        expectedAuthorityVersion: 0,
+        expectedSelectionId: selection.selectionId,
+        todayLocalDate: "2027-01-01",
+      }),
+    /stale/,
+  );
 });
-test("successor evidence gate blocks removal of completed and unconfirmed offline executions",()=>{
-  for(const id of ["execution1","execution2"]){
-    const {candidate,assess}=successorFixture();
-    candidate.items=candidate.items.filter(i=>i.executionId!==id);
-    candidate.seals=candidate.seals.filter(i=>i.executionId!==id);
-    const result=assess();
-    assert.equal(result.evidenceEligible,false);
-    assert.ok(result.conflicts.some(c=>c.executionId===id&&c.code===(id==="execution1"?
-      "sealed_execution_completed":"offline_execution_evidence_unverified")));
+test("successor evidence gate blocks removal of completed and unconfirmed offline executions", () => {
+  for (const id of ["execution1", "execution2"]) {
+    const { candidate, assess } = successorFixture();
+    candidate.items = candidate.items.filter((i) => i.executionId !== id);
+    candidate.seals = candidate.seals.filter((i) => i.executionId !== id);
+    const result = assess();
+    assert.equal(result.evidenceEligible, false);
+    assert.ok(
+      result.conflicts.some(
+        (c) =>
+          c.executionId === id &&
+          c.code ===
+            (id === "execution1"
+              ? "sealed_execution_completed"
+              : "offline_execution_evidence_unverified"),
+      ),
+    );
   }
 });
-test("successor evidence gate rejects old identity reuse, resealed changes, duplicate members and nonfuture additions",()=>{
-  const code=(change,expected)=>{
-    const x=successorFixture();change(x);
-    assert.ok(x.assess().conflicts.some(c=>c.code===expected),expected);
+test("successor evidence gate rejects old identity reuse, resealed changes, duplicate members and nonfuture additions", () => {
+  const code = (change, expected) => {
+    const x = successorFixture();
+    change(x);
+    assert.ok(
+      x.assess().conflicts.some((c) => c.code === expected),
+      expected,
+    );
   };
-  code(({candidate,seal})=>{
-    candidate.items[1].plannedLocalDate="2027-01-04";
-    candidate.seals[1]=seal(candidate.items[1]);
-  },"sealed_execution_identity_reused");
-  code(({candidate,newItem,seal})=>{
+  code(({ candidate, seal }) => {
+    candidate.items[1].plannedLocalDate = "2027-01-04";
+    candidate.seals[1] = seal(candidate.items[1]);
+  }, "sealed_execution_identity_reused");
+  code(({ candidate, newItem, seal }) => {
     // A replacement with a different execution ID still cannot reuse member identity.
-    const removed=candidate.items[1];
-    newItem.members[0].contributionIdentity=removed.members[0].contributionIdentity;
-    candidate.items.splice(1,1);candidate.seals.splice(1,1);candidate.seals[1]=seal(newItem);
-  },"historical_identity_reused");
-  code(({candidate,newItem,seal})=>{newItem.plannedLocalDate="2027-01-01";candidate.seals[2]=seal(newItem);},"new_execution_not_future");
-  code(({candidate,newItem,seal})=>{newItem.revision=1;candidate.seals[2]=seal(newItem);},"successor_execution_revision_invalid");
-  const x=successorFixture();
-  x.newItem.members[0].contributionIdentity=x.candidate.items[0].members[0].contributionIdentity;
-  x.candidate.seals[2]=x.seal(x.newItem);
-  assert.throws(x.assess,/reconciliation/);
+    const removed = candidate.items[1];
+    newItem.members[0].contributionIdentity = removed.members[0].contributionIdentity;
+    candidate.items.splice(1, 1);
+    candidate.seals.splice(1, 1);
+    candidate.seals[1] = seal(newItem);
+  }, "historical_identity_reused");
+  code(({ candidate, newItem, seal }) => {
+    newItem.plannedLocalDate = "2027-01-01";
+    candidate.seals[2] = seal(newItem);
+  }, "new_execution_not_future");
+  code(({ candidate, newItem, seal }) => {
+    newItem.revision = 1;
+    candidate.seals[2] = seal(newItem);
+  }, "successor_execution_revision_invalid");
+  const x = successorFixture();
+  x.newItem.members[0].contributionIdentity = x.candidate.items[0].members[0].contributionIdentity;
+  x.candidate.seals[2] = x.seal(x.newItem);
+  assert.throws(x.assess, /reconciliation/);
 });
-test("runtime completion authority requires exact selected snapshot and seal before accepting or replaying",()=>{
-  const {f,selection,newItem,seal}=successorFixture();
-  const snapshot=selection.plan.items[0],snapshotHash=selection.plan.seals.find(s=>s.executionId===snapshot.executionId).snapshotHash;
-  assert.deepEqual(requireSealedExecution(selection.plan,snapshot,snapshotHash),snapshot);
-  global.__hooks=__dirname;
-  try{
-    assert.equal(access(f.db,"program1","owner1",{snapshot,snapshotHash}).enabled,true);
-    assert.throws(()=>access(f.db,"program1","owner1",{snapshot:newItem,snapshotHash:seal(newItem).snapshotHash}),/not authorized/);
-    const changed=structuredClone(snapshot);changed.plannedLocalDate="2027-01-02";
-    assert.throws(()=>access(f.db,"program1","owner1",{snapshot:changed,snapshotHash:seal(changed).snapshotHash}),/not authorized/);
-    assert.throws(()=>access(f.db,"program1","owner2",{snapshot,snapshotHash}),/not found/);
-  }finally{delete global.__hooks;}
+test("runtime completion authority requires exact selected snapshot and seal before accepting or replaying", () => {
+  const { f, selection, newItem, seal } = successorFixture();
+  const snapshot = selection.plan.items[0],
+    snapshotHash = selection.plan.seals.find(
+      (s) => s.executionId === snapshot.executionId,
+    ).snapshotHash;
+  assert.deepEqual(requireSealedExecution(selection.plan, snapshot, snapshotHash), snapshot);
+  global.__hooks = __dirname;
+  try {
+    assert.equal(access(f.db, "program1", "owner1", { snapshot, snapshotHash }).enabled, true);
+    assert.throws(
+      () =>
+        access(f.db, "program1", "owner1", {
+          snapshot: newItem,
+          snapshotHash: seal(newItem).snapshotHash,
+        }),
+      /not authorized/,
+    );
+    const changed = structuredClone(snapshot);
+    changed.plannedLocalDate = "2027-01-02";
+    assert.throws(
+      () =>
+        access(f.db, "program1", "owner1", {
+          snapshot: changed,
+          snapshotHash: seal(changed).snapshotHash,
+        }),
+      /not authorized/,
+    );
+    assert.throws(
+      () => access(f.db, "program1", "owner2", { snapshot, snapshotHash }),
+      /not found/,
+    );
+  } finally {
+    delete global.__hooks;
+  }
 });
 
-
-test("activation preview reports candidate compatibility without granting or writing authority",()=>{
-  for(const compatible of [true,false]){
-    const f=activationSetup(compatible),before=JSON.stringify(f.tables);
-    const result=preview(f.event()).value;
-    assert.equal(result.status,"ready");
-    assert.equal(result.runtimeCompatible,compatible);
-    assert.equal(result.executionEnabled,false);
-    assert.equal(result.completionEnabled,false);
-    assert.equal(JSON.stringify(f.tables),before);
-    assert.throws(()=>preview(f.event({},"owner2")),/Program not found/);
+test("activation preview reports candidate compatibility without granting or writing authority", () => {
+  for (const compatible of [true, false]) {
+    const f = activationSetup(compatible),
+      before = JSON.stringify(f.tables);
+    const result = preview(f.event()).value;
+    assert.equal(result.status, "ready");
+    assert.equal(result.runtimeCompatible, compatible);
+    assert.equal(result.executionEnabled, false);
+    assert.equal(result.completionEnabled, false);
+    assert.equal(JSON.stringify(f.tables), before);
+    assert.throws(() => preview(f.event({}, "owner2")), /Program not found/);
   }
 });
