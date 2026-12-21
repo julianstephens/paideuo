@@ -378,7 +378,9 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(await cell(2).getAttribute("aria-selected"),"false");
   await cell(1).press("Control+c");
   await page.getByRole("status").filter({hasText:"1 session copied"}).waitFor();
-  await cell(2).click({position:{x:3,y:3}});
+  await cell(2).locator('[data-matrix-tile="empty"]').click();
+  assert.equal(await cell(2).getAttribute("aria-selected"),"true");
+  await dialog.waitFor({state:"hidden"});
   await cell(3).click({modifiers:["Control"]});
   await cell(3).press("Control+v");
   await page.getByRole("status").filter({hasText:"Cannot paste sessions onto rest days"}).waitFor();
@@ -445,6 +447,35 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(plan.endLocalDate,"2027-01-28");
   assert.equal(plan.patterns["phase-1"].days[0].workouts[0].title,"Technique");
   assert.equal(plan.patterns["phase-2"],undefined);
+  // A full program window fits the actual workspace width; narrow windows
+  // paginate without horizontal scrolling or dropping cycle identities.
+  await page.getByRole("button",{name:"+ Add mesocycle",exact:true}).click();
+  await dialog.getByLabel("Phase name").fill("Final");
+  await dialog.getByLabel("Microcycle length (days)").fill("7");
+  await dialog.getByLabel("Number of repeats").fill("7");
+  await dialog.getByRole("button",{name:"Add mesocycle",exact:true}).click();
+  await page.getByRole("columnheader",{name:"Final",exact:true}).waitFor();
+  const timeline=page.locator("[data-program-timeline]");
+  const matrix=page.getByRole("table",{name:"Program matrix"});
+  const noOverflow=()=>timeline.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
+  assert.equal(await noOverflow(),true);
+  await matrix.getByRole("button",{name:"Cycle 8",exact:true}).waitFor();
+  assert.equal(await matrix.getByRole("button",{name:/^Cycle \d+$/}).count(),8);
+  await page.getByRole("button",{name:"Next cycles",exact:true}).click();
+  await matrix.getByRole("button",{name:"Cycle 10",exact:true}).waitFor();
+  assert.equal(await noOverflow(),true);
+  await page.getByRole("button",{name:"Previous cycles",exact:true}).click();
+  await matrix.getByRole("button",{name:"Cycle 1",exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:900});
+  await page.waitForFunction(()=>document.querySelector('[data-program-timeline]')?.clientWidth<390);
+  await page.waitForFunction(()=>document.querySelectorAll('[data-program-timeline] thead button').length<=3);
+  assert.equal(await noOverflow(),true);
+  const narrowCount=await matrix.getByRole("button",{name:/^Cycle \d+$/}).count();
+  assert.ok(narrowCount>=1&&narrowCount<8);
+  await page.getByRole("button",{name:"Next cycles",exact:true}).click();
+  await matrix.getByRole("button",{name:"Cycle "+(narrowCount+1),exact:true}).waitFor();
+  assert.equal(await noOverflow(),true);
+
 });
 for (const width of [1440, 390]) {
   test(`native draft authoring views retain local inputs at ${width}px`, async (t) => {

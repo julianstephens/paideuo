@@ -1,10 +1,11 @@
 import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, NativeSelect, Portal, Stack, Table, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { timelineDate, timelineWindow } from "./phaseTimelineWindow";
 import { orderedTracks } from "./phaseTrackOrder";
 import { PhasePatternEditor } from "./PhasePatternEditor";
 import type { MatrixClipboard } from "./phaseMatrixClipboard";
@@ -41,6 +42,8 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const [pending,setPending]=useState<(Command&{previewHash:string;operationId:string})>();
   const [uncertain,setUncertain]=useState(false);
   const [offset,setOffset]=useState(0);
+  const timelineRef=useRef<HTMLDivElement>(null);
+  const [timelineWidth,setTimelineWidth]=useState(0);
   const [clipboard,setClipboard]=useState<MatrixClipboard>();
   const [selected,setSelected]=useState<{key:string;ordinal:number}>();
   const base="/api/paideuo/programs/"+encodeURIComponent(plan.programId)+"/v2/mesocycles";
@@ -76,12 +79,20 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
     setUncertain(!rejected);if(rejected)setPending(undefined);}});
   const locked=save.isPending||uncertain;
   const columns=plan.phases.flatMap(p=>Array.from({length:p.repeatCount},(_,i)=>({phase:p,ordinal:i+1,start:addDays(p.startLocalDate,i*p.microcycleDays)})));
-  const visible=columns.slice(offset,offset+8);
+  useEffect(()=>{
+    const element=timelineRef.current;if(!element)return;
+    const measure=()=>setTimelineWidth(element.clientWidth);
+    measure();const observer=new ResizeObserver(measure);observer.observe(element);
+    return ()=>observer.disconnect();
+  },[selected,columns.length]);
+  const window=timelineWindow(timelineWidth,columns.length,offset);
+  const visible=columns.slice(window.start,window.end);
   const bands=visible.reduce<{phase:Phase;count:number}[]>((a,c)=>{const last=a.at(-1);if(last?.phase.key===c.phase.key)last.count++;else a.push({phase:c.phase,count:1});return a;},[]);
   const close=()=>{if(!locked){setOpened(false);setPending(undefined);save.reset();}};
   const selectedPhase=plan.phases.find(p=>p.key===selected?.key);
   const groups=[...new Set(plan.phases.flatMap(p=>(plan.patterns[p.key]?orderedTracks(plan.patterns[p.key]):[]).map(t=>t.name)))];
   const palette=trackColorMap(groups);
+  const phasePalette=trackColorMap(["Climbing","Strength","Conditioning"]);
   const sessions=(p:Phase,trackName:string,ordinal?:number)=>{const pattern=plan.patterns[p.key];
     const assigned=pattern?.tracks.filter(t=>t.name===trackName).flatMap(t=>t.workoutKeys.filter(k=>ordinal==null||(t.repeatAssignments?.find(r=>r.workoutKey===k)?.ordinals.includes(ordinal)??true)))??[];
     return pattern?.days.flatMap(d=>d.workouts.filter(w=>assigned.includes(w.key)))??[];};
@@ -97,30 +108,34 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
     </Flex>
     {selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} clipboard={clipboard} onCopy={setClipboard} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
     <Flex align="center" justify="space-between" gap="3" wrap="wrap">
-      <Heading size="md">Program timeline</Heading>
+      <Stack gap="1" minW="0"><Heading size="md">Program timeline</Heading><Text fontSize="xs" color="fg.muted">Select a cycle to place sessions. Counts show assignments.</Text></Stack>
       <Button variant="outline" onClick={()=>setOpened(true)}>+ Add mesocycle</Button>
     </Flex>
     {!columns.length?<Stack borderWidth="1px" borderRadius="md" p="5" align="start">
       <Heading size="sm">No training phases yet</Heading><Text color="fg.muted">Add a mesocycle to define the first repeating training pattern.</Text>
       <Button colorPalette="teal" onClick={()=>setOpened(true)}>Add first mesocycle</Button>
     </Stack>:<>
-      <Flex justify="space-between" wrap="wrap" gap="2"><Text fontSize="sm" color="fg.muted">{columns.length} microcycles · {plan.phases.length} mesocycles</Text>
-      {columns.length>8&&<Flex gap="2"><Button size="xs" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-8))}>Previous cycles</Button><Button size="xs" disabled={offset+8>=columns.length} onClick={()=>setOffset(offset+8)}>Next cycles</Button></Flex>}</Flex>
-      <Box overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%">
-        <Table.Root size="sm" aria-label="Program matrix" style={{minWidth:visible.length*125+200}}>
-          <Table.Header><Table.Row><Table.ColumnHeader>Training sessions</Table.ColumnHeader>
-            {bands.map(b=><Table.ColumnHeader key={b.phase.key} colSpan={b.count} bg="teal.subtle" textAlign="center">{b.phase.name}</Table.ColumnHeader>)}
-          </Table.Row><Table.Row><Table.ColumnHeader>Microcycles</Table.ColumnHeader>
-            {visible.map((c,i)=><Table.ColumnHeader key={c.phase.key+"-"+c.ordinal} textAlign="center"><Button size="sm" variant="ghost" onClick={()=>setSelected({key:c.phase.key,ordinal:c.ordinal})}>Cycle {offset+i+1}</Button><Text fontSize="xs" color="fg.muted">{c.start} · {c.phase.microcycleDays} days</Text></Table.ColumnHeader>)}
-          </Table.Row></Table.Header>
-          <Table.Body>
-            {!groups.length&&<Table.Row><Table.Cell colSpan={visible.length+1}>Select a cycle to add training tracks and sessions.</Table.Cell></Table.Row>}
-            {groups.map(group=><PhaseGroup key={group} name={group} color={colorForTrack(palette,group)} titles={titles(group)} visible={visible} sessions={sessions} onOpen={(key,ordinal)=>setSelected({key,ordinal})}/>)}
-            <Table.Row><Table.Cell fontWeight="semibold">Total assignments</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center">{totals(c.phase,c.ordinal)}</Table.Cell>)}</Table.Row>
-          </Table.Body>
-        </Table.Root>
+      <Flex justify="space-between" align="center" wrap="wrap" gap="2"><Text fontSize="xs" color="fg.muted">{columns.length} {columns.length===1?"microcycle":"microcycles"} · {plan.phases.length} {plan.phases.length===1?"mesocycle":"mesocycles"}</Text>
+      {columns.length>window.pageSize&&<Flex gap="2" align="center" wrap="wrap"><Button size="xs" variant="outline" disabled={!window.start} onClick={()=>setOffset(Math.max(0,window.start-window.pageSize))}>Previous cycles</Button><Text fontSize="xs" color="fg.muted" aria-live="polite">Cycles {window.start+1}–{window.end} of {columns.length}</Text><Button size="xs" variant="outline" disabled={window.end>=columns.length} onClick={()=>setOffset(window.end)}>Next cycles</Button></Flex>}</Flex>
+      <Box ref={timelineRef} w="full" minW="0" data-program-timeline>
+        <Box borderWidth="1px" borderRadius="md" w="full" maxW={window.maxWidth+"px"} minW="0">
+          <Table.Root size="sm" aria-label="Program matrix" tableLayout="fixed" w="full">
+            <colgroup><col style={{width:window.labelWidth}}/>{visible.map(c=><col key={c.phase.key+"-"+c.ordinal}/>)}</colgroup>
+            <Table.Header><Table.Row><Table.ColumnHeader rowSpan={2} px="3" py="2" fontSize="xs" verticalAlign="top" whiteSpace="normal">Training sessions</Table.ColumnHeader>
+              {bands.map(b=>{const color=colorForTrack(phasePalette,["Climbing","Strength","Conditioning"][(b.phase.index-1)%3]);return <Table.ColumnHeader key={b.phase.key} colSpan={b.count} px="1" py="1" textAlign="center"><Box bg={color.light} _dark={{bg:color.dark}} color="fg" fontSize="xs" fontWeight="semibold" borderRadius="md" px="1" py="2" whiteSpace="normal" overflowWrap="anywhere" lineClamp={2} title={b.phase.name}>{b.phase.name}</Box></Table.ColumnHeader>;})}
+            </Table.Row><Table.Row>
+              {visible.map((c,i)=><Table.ColumnHeader key={c.phase.key+"-"+c.ordinal} textAlign="center" px="1" py="1"><Stack bg="bg.muted" borderRadius="md" align="center" justify="center" h="16" gap="1" minW="0">
+                <Button size="xs" variant="ghost" h="auto" minH="6" px="1" w="full" fontWeight="semibold" color="fg" onClick={()=>setSelected({key:c.phase.key,ordinal:c.ordinal})}>Cycle {window.start+i+1}</Button><Text fontSize="xs" color="fg.muted" lineHeight="short" textAlign="center">{timelineDate(c.start)}<Text as="span" display="block">{c.phase.microcycleDays} days</Text></Text>
+              </Stack></Table.ColumnHeader>)}
+            </Table.Row></Table.Header>
+            <Table.Body>
+              {!groups.length&&<Table.Row><Table.Cell colSpan={visible.length+1} fontSize="sm" whiteSpace="normal">Select a cycle to add training tracks and sessions.</Table.Cell></Table.Row>}
+              {groups.map(group=><PhaseGroup key={group} name={group} color={colorForTrack(palette,group)} titles={titles(group)} visible={visible} sessions={sessions} onOpen={(key,ordinal)=>setSelected({key,ordinal})}/>)}
+              <Table.Row><Table.Cell fontSize="xs" fontWeight="semibold" px="3" py="3" whiteSpace="normal">Total assignments</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center" fontSize="sm" fontWeight="semibold" px="1" py="3">{totals(c.phase,c.ordinal)}</Table.Cell>)}</Table.Row>
+            </Table.Body>
+          </Table.Root>
+        </Box>
       </Box>
-
     </>}
     </>}
     <Dialog.Root open={opened} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
@@ -150,8 +165,8 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
 
 const PhaseGroup=({name,color,titles,visible,sessions,onOpen}:{name:string;color:ReturnType<typeof colorForTrack>;titles:string[];visible:{phase:Phase;ordinal:number}[];
   sessions:(p:Phase,name:string,ordinal?:number)=>{title:string}[];onOpen:(key:string,ordinal:number)=>void})=><>
-  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" colSpan={visible.length+1}><Flex align="center" gap="2"><Box aria-hidden="true" boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/>{name}</Flex></Table.Cell></Table.Row>
-  {titles.map(title=><Table.Row key={title}><Table.Cell>{title}</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center">
-    <Button size="sm" variant="outline" w="full" data-track-color={color.id} bg={sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.light:undefined} _dark={{bg:sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.dark:undefined}} color="fg" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
+  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" fontSize="xs" py="1.5" px="3" colSpan={visible.length+1}><Flex align="center" gap="2"><Box aria-hidden="true" boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/>{name}</Flex></Table.Cell></Table.Row>
+  {titles.map(title=><Table.Row key={title}><Table.Cell px="3" py="1" fontSize="sm" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short">{title}</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center" px="1" py="1">
+    <Button size="xs" variant="outline" h="7" w="full" minW="0" px="1" data-track-color={color.id} bg={sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.light:undefined} _dark={{bg:sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.dark:undefined}} color="fg" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
   </Table.Cell>)}</Table.Row>)}
 </>;

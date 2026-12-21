@@ -125,7 +125,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
     <Flex justify="space-between" align="center" wrap="wrap" gap="2"><Stack gap="1"><Heading size="md">{phase.name} · Microcycle {ordinal}</Heading>
       <Text fontSize="sm" color="fg.muted">{phase.microcycleDays} days · {phase.repeatCount===1?"1 repeat":phase.repeatCount+" repeats"} · Shared phase pattern</Text></Stack>
       <Flex gap="2" wrap="wrap"><Button variant="outline" disabled={locked} onClick={onBack}>Program timeline</Button><Button colorPalette="teal" disabled={locked} onClick={addTrack}>+ Add training track</Button></Flex></Flex>
-    <Text fontSize="sm" color="fg.muted">Click a cell to select it, Shift-click for a range, or Ctrl/⌘-click to select individual cells. Click a session to edit it. Drag track handles to reorder.</Text>
+    <Text fontSize="sm" color="fg.muted">Click a cell to select it; Shift-click or Ctrl/⌘-click for multiple cells. Use + Add to create a session. Drag track handles to reorder.</Text>
     {phase.microcycleDays>pageSize&&<Flex gap="2"><Button size="xs" disabled={!dayOffset} onClick={()=>setDayOffset(Math.max(0,dayOffset-pageSize))}>Previous days</Button>
       <Button size="xs" disabled={dayOffset+pageSize>=phase.microcycleDays} onClick={()=>setDayOffset(dayOffset+pageSize)}>Next days</Button></Flex>}
     <Flex align="center" gap="2" wrap="wrap">
@@ -175,7 +175,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
                 </Button>)}
                 {d?.kind==="rest"?<Flex data-matrix-tile="rest" h="20" borderWidth="1px" borderRadius="md" bg="bg.muted" align="center" justify="center" color="fg.muted" fontSize="xs">Rest</Flex>:
                   items.length?<Button aria-label="+ Add session" title="Add session" size="xs" variant="ghost" position="absolute" bottom="1" right="1" minW="6" boxSize="6" p="0" color="fg" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+</Button>:
-                  <Button data-matrix-tile="empty" aria-label="+ Add session" size="xs" variant="outline" h="20" w="full" borderRadius="md" fontWeight="normal" color="fg.muted" bg="bg" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+ Add</Button>}
+                  <Flex data-matrix-tile="empty" h="20" w="full" borderWidth="1px" borderRadius="md" bg={selected?"teal.subtle":"bg"} align="flex-end" justify="flex-end" p="1" cursor="cell"><Button aria-label="+ Add session" size="xs" variant="ghost" minH="6" h="6" px="2" color="fg.muted" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+ Add</Button></Flex>}
               </Stack></Table.Cell>;})}
         </Table.Row>;})}</Table.Body>
       </Table.Root>
