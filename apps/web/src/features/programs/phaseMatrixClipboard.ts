@@ -59,14 +59,17 @@ export const copyMatrixCells = (
     const track = rows[c.row];
     const sessions = (pattern.days.find((d) => d.dayIndex === c.day)?.workouts ?? [])
       .filter((w) => track?.workoutKeys.includes(w.key))
-      .map(({ key, title, notes, priority, durationMinutes, components }) => {
+      .map(({ key, title, notes, sessionType, priority, durationMinutes, components }) => {
         const ordinals = track.repeatAssignments?.find((r) => r.workoutKey === key)?.ordinals;
         return {
           title,
           notes,
+          ...(sessionType !== undefined ? { sessionType } : {}),
           ...(priority !== undefined ? { priority } : {}),
           ...(durationMinutes !== undefined ? { durationMinutes } : {}),
-          ...(components !== undefined ? { components: components.map((c) => ({ ...c })) } : {}),
+          ...(components !== undefined
+            ? { components: components.map((c) => structuredClone(c)) }
+            : {}),
           ...(ordinals ? { ordinals: [...ordinals] } : {}),
         };
       });
@@ -141,7 +144,7 @@ export const pasteMatrixCells = (
         ...(components !== undefined
           ? {
               components: components.map((c) => ({
-                ...c,
+                ...structuredClone(c),
                 key: makeKey().replace(/^session-/, "component-"),
               })),
             }

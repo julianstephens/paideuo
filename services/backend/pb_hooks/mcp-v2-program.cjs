@@ -181,18 +181,53 @@ const phaseWorkout = {
   properties: {
     ...workout.properties,
     priority: { type: "string", enum: ["required", "optional"] },
+    sessionType: {
+      type: "string",
+      enum: ["climbing", "strength", "conditioning", "mobility", "other"],
+    },
     durationMinutes: phaseDuration,
     components: {
       type: "array",
       maxItems: 24,
       description:
-        "Ordered freeform components; included in fixed-day publication after validation.",
+        "Ordered authored components; exercise references and targets are validated before publication.",
       items: {
         type: "object",
         properties: {
           key: { type: "string", pattern: "^component-" + uuid + "$" },
           title: { type: "string", minLength: 1, maxLength: 100 },
           durationMinutes: phaseDuration,
+          exerciseId: { type: "string", pattern: "^[a-z0-9]{15}$" },
+          classification: {
+            type: "string",
+            enum: ["strength", "movement", "aerobic", "mobility", "other"],
+          },
+          instructions: { type: "string", maxLength: 10000 },
+          optional: { type: "boolean" },
+          targets: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              sets: { type: "integer", minimum: 1, maximum: 1000 },
+              reps: { type: "string", minLength: 1, maxLength: 100 },
+              load: {
+                type: "object",
+                additionalProperties: false,
+                required: ["value", "unit"],
+                properties: {
+                  value: { type: "number", minimum: 0, maximum: 10000 },
+                  unit: { type: "string", enum: ["kg", "lb"] },
+                },
+              },
+              work_seconds: { type: "integer", minimum: 1, maximum: 86400 },
+              rest_seconds: { type: "integer", minimum: 0, maximum: 86400 },
+              requiredMeasurements: {
+                type: "array",
+                uniqueItems: true,
+                items: { type: "string", enum: ["duration", "sets", "reps", "load", "rpe"] },
+              },
+            },
+          },
         },
         required: ["key", "title"],
         additionalProperties: false,

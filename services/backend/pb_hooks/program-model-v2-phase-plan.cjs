@@ -3,6 +3,7 @@
 // until a separate audited publication workflow can bind the complete horizon.
 const { serialize, validateModelGraph } = require("./program-model-v2-domain.cjs");
 const { snapshot, createDraft } = require("./program-model-v2.cjs");
+const { normalizeDetails, assertReferences } = require("./program-model-v2-phase-components.cjs");
 const { initialPattern } = require("./phase-starting-patterns.cjs");
 const hash = (value) => $security.sha256(serialize(value));
 const same = (a, b) => serialize(a) === serialize(b);
@@ -159,6 +160,7 @@ const normalizePhaseWorkouts = (list) => {
               "priority",
               "durationMinutes",
               "components",
+              "sessionType",
             ].includes(k),
         )
       )
@@ -167,7 +169,12 @@ const normalizePhaseWorkouts = (list) => {
     }),
   );
   return base.map((w, i) => {
-    const { priority, durationMinutes, components } = list[i];
+    const { priority, durationMinutes, components, sessionType } = list[i];
+    if (
+      sessionType !== undefined &&
+      !["climbing", "strength", "conditioning", "mobility", "other"].includes(sessionType)
+    )
+      bad("Invalid session type.");
     if (priority !== undefined && !["required", "optional"].includes(priority))
       bad("Invalid session priority.");
     if (durationMinutes !== undefined && !durationValid(durationMinutes))
@@ -179,7 +186,19 @@ const normalizePhaseWorkouts = (list) => {
         !c ||
         typeof c !== "object" ||
         Array.isArray(c) ||
-        Object.keys(c).some((k) => !["key", "title", "durationMinutes"].includes(k)) ||
+        Object.keys(c).some(
+          (k) =>
+            ![
+              "key",
+              "title",
+              "durationMinutes",
+              "exerciseId",
+              "classification",
+              "instructions",
+              "optional",
+              "targets",
+            ].includes(k),
+        ) ||
         typeof c.key !== "string" ||
         !c.key.startsWith("component-") ||
         !uuid.test(c.key.slice(10)) ||
@@ -193,12 +212,14 @@ const normalizePhaseWorkouts = (list) => {
         key: c.key,
         title: c.title.trim(),
         ...(c.durationMinutes !== undefined ? { durationMinutes: c.durationMinutes } : {}),
+        ...normalizeDetails(c),
       };
     });
     if (normalized && new Set(normalized.map((c) => c.key)).size !== normalized.length)
       bad("Duplicate component identity.");
     return {
       ...w,
+      ...(sessionType !== undefined ? { sessionType } : {}),
       ...(priority !== undefined ? { priority } : {}),
       ...(durationMinutes !== undefined ? { durationMinutes } : {}),
       ...(normalized !== undefined ? { components: normalized } : {}),
@@ -995,7 +1016,7 @@ const previewSchedule = (event) => {
     const draft = owned(db, programId, owner),
       publication = require("./program-model-v2-phase-publication.cjs");
     publication.checkFresh(db, programId, owner);
-    const evaluated = publication.evaluate(draft);
+    const evaluated = publication.evaluate(draft, db, owner);
     review = {
       ...scheduleReview(draft.state, raw.cycleIndex),
       publicationReady: evaluated.publicationReady,
@@ -1011,6 +1032,7 @@ const previewPattern = (event) => {
   let p;
   event.app.runInTransaction((db) => {
     p = patternFor(owned(db, event.request.pathValue("programId"), event.auth.id).state, cmd);
+    assertReferences(db, event.auth.id, [cmd]);
   });
   return event.json(200, p);
 };
@@ -1044,6 +1066,7 @@ const confirmPattern = (event) => {
     }
     const p = patternFor(a.state, cmd);
     if (raw.previewHash !== p.previewHash) conflict();
+    assertReferences(db, owner, [cmd]);
     const phase = a.state.phases.find((x) => x.key === cmd.phaseKey),
       m = patternModel(phase, cmd),
       before = a.patternRows[phase.key] ?? { days: [], tracks: [] };

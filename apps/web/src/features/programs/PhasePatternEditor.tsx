@@ -31,15 +31,34 @@ import { moveTrack, orderedTracks } from "./phaseTrackOrder";
 import { colorForTrack, trackColorMap, unassignedColor } from "./phaseTrackColors";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
+import { PhaseComponentFields } from "./PhaseComponentFields";
 import { errorMessage } from "./programs";
 import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
 
-export type PhaseComponent = { key: string; title: string; durationMinutes?: number };
+export type PhaseComponentTargets = {
+  sets?: number;
+  reps?: string;
+  load?: { value: number; unit: "kg" | "lb" };
+  work_seconds?: number;
+  rest_seconds?: number;
+  requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe")[];
+};
+export type PhaseComponent = {
+  key: string;
+  title: string;
+  durationMinutes?: number;
+  exerciseId?: string;
+  classification?: "strength" | "movement" | "aerobic" | "mobility" | "other";
+  instructions?: string;
+  optional?: boolean;
+  targets?: PhaseComponentTargets;
+};
 export type PhaseWorkout = {
   key: string;
   type: "workout";
   title: string;
   notes: string;
+  sessionType?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
   priority?: "required" | "optional";
   durationMinutes?: number;
   components?: PhaseComponent[];
@@ -1111,6 +1130,29 @@ export const PhasePatternEditor = ({
                           </FormField>
                         </Box>
                       </Flex>
+                      <FormField htmlFor="phase-session-type">
+                        Session type
+                        <NativeSelect.Root disabled={locked}>
+                          <NativeSelect.Field
+                            id="phase-session-type"
+                            value={active.sessionType ?? "other"}
+                            onChange={(e) =>
+                              patchSession({
+                                sessionType: e.target.value as PhaseWorkout["sessionType"],
+                              })
+                            }
+                          >
+                            {["climbing", "strength", "conditioning", "mobility", "other"].map(
+                              (t) => (
+                                <option key={t} value={t}>
+                                  {t[0].toUpperCase() + t.slice(1)}
+                                </option>
+                              ),
+                            )}
+                          </NativeSelect.Field>
+                          <NativeSelect.Indicator />
+                        </NativeSelect.Root>
+                      </FormField>
                       <Stack gap="2">
                         <Heading size="md">Session components</Heading>
                         {!components.length && (
@@ -1206,6 +1248,12 @@ export const PhasePatternEditor = ({
                                     }
                                   />
                                 </FormField>
+                                <PhaseComponentFields
+                                  programId={plan.programId}
+                                  component={c}
+                                  locked={locked}
+                                  onChange={(patch) => editComponent(c.key, patch)}
+                                />
                                 <Button
                                   variant="ghost"
                                   colorPalette="red"

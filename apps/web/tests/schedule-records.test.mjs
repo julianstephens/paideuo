@@ -547,6 +547,17 @@ test("details-first workspace appends independent phases and authors a session i
           },
         });
       if (pathname.endsWith("/v2/phase-plan")) return route.fulfill({ json: plan });
+      if (pathname === "/api/paideuo/exercises")
+        return route.fulfill({
+          json: [
+            {
+              id: "abc123456789012",
+              name: "Warm-up",
+              isLoaded: true,
+              instructions: "Controlled movement",
+            },
+          ],
+        });
       if (pathname.endsWith("/v2/phase-publication/confirm")) {
         publicationRequest = route.request().postDataJSON();
         return route.fulfill({
@@ -732,7 +743,10 @@ test("details-first workspace appends independent phases and authors a session i
   await page.getByRole("button", { name: "Program settings" }).click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("button", { name: "Delete program", exact: true }).click();
-  await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+  await settings.getByRole("heading", { name: "Delete program?", exact: true }).waitFor();
+  await settings.getByRole("button", { name: "Back", exact: true }).click();
+  await settings.getByRole("heading", { name: "Program settings", exact: true }).waitFor();
+  assert.equal(deleted, false);
   await settings.getByLabel("Name", { exact: true }).fill("Climbing Performance Renamed");
   await settings.getByRole("button", { name: "Save changes" }).click();
   await settings.waitFor({ state: "hidden" });
@@ -783,7 +797,14 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
   await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Session type").selectOption("strength");
+  await dialog.getByLabel("Library exercise").selectOption("abc123456789012");
   await dialog.getByLabel("Component name").fill("Warm-up");
+  await dialog.getByLabel("Component type").selectOption("strength");
+  await dialog.getByLabel("Sets", { exact: true }).fill("3");
+  await dialog.getByLabel("Reps", { exact: true }).fill("5");
+  await dialog.getByLabel("Load", { exact: true }).fill("20");
+  await dialog.getByLabel("Rest (sec)", { exact: true }).fill("60");
   await dialog.getByLabel("Component duration (min)").fill("15");
   await dialog.getByRole("button", { name: "Save session", exact: true }).click();
   await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
@@ -846,6 +867,24 @@ test("details-first workspace appends independent phases and authors a session i
     ),
   );
   assert.equal(new Set(pasted.map((w) => w.components[0].key)).size, 3);
+  assert.ok(
+    pasted.every(
+      (w) =>
+        w.sessionType === "strength" &&
+        w.components[0].exerciseId === "abc123456789012" &&
+        w.components[0].classification === "strength" &&
+        w.components[0].instructions === "Controlled movement",
+    ),
+  );
+  assert.ok(
+    pasted.every(
+      (w) =>
+        w.components[0].targets.sets === 3 &&
+        w.components[0].targets.reps === "5" &&
+        w.components[0].targets.load.value === 20 &&
+        w.components[0].targets.rest_seconds === 60,
+    ),
+  );
   // Single session, empty and protected rest tiles have the same footprint.
   const sessionTile = cell(1).locator('[data-matrix-tile="session"]');
   const emptyTile = cell(5).locator('[data-matrix-tile="empty"]');
@@ -1473,6 +1512,11 @@ for (const width of [1440, 390]) {
     assert.equal(await day.getAttribute("aria-pressed"), "true");
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Browse programs" }).click();
+    assert.equal(new URL(page.url()).pathname, "/programs/" + id);
+    assert.equal(
+      await page.getByRole("button", { name: "Focus on program" }).getAttribute("aria-expanded"),
+      "true",
+    );
     await page.getByRole("button", { name: "Drafts", exact: true }).click();
     await page
       .getByRole("navigation", { name: "Programs", exact: true })

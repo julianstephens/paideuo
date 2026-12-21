@@ -150,9 +150,17 @@ test("copying session details retains component order and allocates independent 
   const pattern = source();
   const details = {
     priority: "optional",
+    sessionType: "strength",
     durationMinutes: 90,
     components: [
-      { key: "component-original", title: "Warm-up", durationMinutes: 15 },
+      {
+        key: "component-original",
+        title: "Warm-up",
+        durationMinutes: 15,
+        exerciseId: "abc123456789012",
+        classification: "strength",
+        targets: { sets: 3, load: { value: 20, unit: "kg" } },
+      },
       { key: "component-second", title: "Practice" },
     ],
   };
@@ -180,4 +188,15 @@ test("copying session details retains component order and allocates independent 
   assert.ok(copies.every((w) => w.priority === "optional" && w.durationMinutes === 90));
   assert.equal(new Set(copies.flatMap((w) => w.components.map((c) => c.key))).size, 4);
   assert.equal(pattern.days[0].workouts[0].components[0].key, "component-original");
+  assert.ok(
+    copies.every(
+      (w) =>
+        w.sessionType === "strength" &&
+        w.components[0].exerciseId === "abc123456789012" &&
+        w.components[0].targets.load.value === 20,
+    ),
+  );
+  copies[0].components[0].targets.load.value = 99;
+  assert.equal(copies[1].components[0].targets.load.value, 20);
+  assert.equal(pattern.days[0].workouts[0].components[0].targets.load.value, 20);
 });

@@ -3076,10 +3076,30 @@ test(
       );
       const newLegacy = await http("GET", newNativeEndpoint, undefined, ownerToken);
       assert.equal(newLegacy.status, 200, JSON.stringify(newLegacy.data));
+      // Native program details are editable without granting legacy structure or lifecycle writes.
+      const newNativeName = "Renamed native creation HTTP regression";
+      const nativeRename = await http(
+        "PATCH",
+        newNativeEndpoint,
+        { name: newNativeName },
+        ownerToken,
+      );
+      assert.equal(nativeRename.status, 200, JSON.stringify(nativeRename.data));
       assert.equal(
-        (await http("PATCH", newNativeEndpoint, { name: "Invalid legacy edit" }, ownerToken))
-          .status,
-        409,
+        (await http("PATCH", newNativeEndpoint, { name: "Foreign edit" }, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (await http("PATCH", newNativeEndpoint, { status: "active" }, ownerToken)).status,
+        400,
+      );
+      const nativeRenamed = await http("GET", newNativeEndpoint, undefined, ownerToken);
+      assert.equal(nativeRenamed.status, 200, JSON.stringify(nativeRenamed.data));
+      assert.equal(nativeRenamed.data.name, newNativeName);
+      assert.equal(nativeRenamed.data.status, "draft");
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/anchor", undefined, ownerToken)).data,
+        newAnchor.data,
       );
       const newRuntime = await http(
         "GET",
@@ -3750,6 +3770,24 @@ test(
       );
       assert.equal(blockedReview.publicationReady, false);
       assert.ok(blockedReview.blockers.some((b) => b.code === "missing_components"));
+      const exerciseCreated = await http(
+        "POST",
+        "/api/paideuo/exercises",
+        {
+          name: "Native phase regression exercise",
+          isLoaded: true,
+          instructions: "Controlled movement",
+        },
+        ownerToken,
+      );
+      assert.equal(exerciseCreated.status, 201, JSON.stringify(exerciseCreated.data));
+      const authoredTargets = {
+        sets: 3,
+        reps: "5",
+        load: { value: 20, unit: "kg" },
+        rest_seconds: 60,
+        requiredMeasurements: ["sets", "reps", "load"],
+      };
       const completePattern = {
         ...orderedPattern,
         days: [
@@ -3760,11 +3798,16 @@ test(
                 ...workoutInput.workouts[0],
                 durationMinutes: 60,
                 priority: "required",
+                sessionType: "strength",
                 components: [
                   {
                     key: "component-00000000-0000-4000-8000-000000000001",
                     title: "Warm-up",
                     durationMinutes: 15,
+                    classification: "strength",
+                    exerciseId: exerciseCreated.data.id,
+                    instructions: "Controlled movement",
+                    targets: authoredTargets,
                   },
                 ],
               },
@@ -3846,6 +3889,12 @@ test(
       );
       assert.equal(phaseInventory.status, 200, JSON.stringify(phaseInventory.data));
       assert.equal(phaseInventory.data.items.length, 4);
+      for (const item of phaseInventory.data.items) {
+        const prescription = item.members[0].prescriptionSnapshot;
+        assert.equal(prescription.sessionType, "strength");
+        assert.equal(prescription.components[0].exerciseId, exerciseCreated.data.id);
+        assert.deepEqual(prescription.components[0].targets, authoredTargets);
+      }
       assert.equal(
         (await http("GET", phaseRoot + "/runtime", undefined, ownerToken)).data.enabled,
         false,

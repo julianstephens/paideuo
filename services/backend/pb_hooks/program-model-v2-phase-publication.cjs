@@ -7,6 +7,7 @@ const { serialize } = require("./program-model-v2-domain.cjs");
 const { projectSchedule } = require("./program-model-v2-projection.cjs");
 const { publicationPreflight } = require("./program-model-v2-publication-preflight.cjs");
 const { validProjection } = require("./program-model-v2-consumer-contract.cjs");
+const { referenceProblem, toPrescription } = require("./program-model-v2-phase-components.cjs");
 const hash = (x) => $security.sha256(serialize(x));
 const same = (a, b) => serialize(a) === serialize(b);
 const rows = (db, table, programId) =>
@@ -63,7 +64,7 @@ const checkFresh = (db, programId, owner) => {
 };
 const prescription = (w) => ({
   title: w.title,
-  sessionType: "other",
+  sessionType: w.sessionType ?? "other",
   description: "",
   notes: w.notes,
   requiredMeasurements: [],
@@ -71,16 +72,9 @@ const prescription = (w) => ({
   plannedDurationMax: w.durationMinutes ?? null,
   plannedIntensity: null,
   optional: w.priority === "optional",
-  components: (w.components ?? []).map((c) => ({
-    key: c.key,
-    name: c.title,
-    instructions: "",
-    durationMin: c.durationMinutes ?? null,
-    durationMax: c.durationMinutes ?? null,
-    classification: "other",
-  })),
+  components: (w.components ?? []).map(toPrescription),
 });
-const evaluate = ({ state, model }) => {
+const evaluate = ({ state, model }, db, owner) => {
   const blockers = [],
     block = (code, message) => blockers.push({ code, message });
   if (!state.phases.length) block("no_phases", "Add a training phase before publication.");
@@ -112,6 +106,8 @@ const evaluate = ({ state, model }) => {
         (missingComponents === 1 ? " needs" : "s need") +
         " at least one component before publication.",
     );
+  const referenceError = referenceProblem(db, owner, Object.values(state.patterns));
+  if (referenceError) block("invalid_exercise_reference", referenceError);
   const anchor = {
     startLocalDate: state.startLocalDate,
     endLocalDate: state.endLocalDate,
@@ -263,7 +259,7 @@ const confirm = (event) => {
     )
       fail();
     const draft = require("./program-model-v2-phase-plan.cjs").owned(tx, programId, owner);
-    const preview = evaluate(draft);
+    const preview = evaluate(draft, tx, owner);
     if (!preview.publicationReady || preview.publicationPreviewHash !== input.expectedPreviewHash)
       fail("Publication preview is stale or blocked.");
     const { anchor } = preview,
