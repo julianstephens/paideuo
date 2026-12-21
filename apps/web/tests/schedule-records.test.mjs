@@ -794,10 +794,47 @@ test("details-first workspace appends independent phases and authors a session i
     drawerBounds && drawerBounds.width <= 470 && drawerBounds.x > page.viewportSize().width / 2,
     "session drawer must use the right edge rather than a centered modal",
   );
+  const sessionDrawer = page.locator("[data-session-drawer]");
+  assert.equal(
+    await sessionDrawer.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(22, 37, 45)",
+    "dark authoring drawer uses the Figma panel color",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Resizing an open drawer changes its responsive styles while the entrance
+  // animation may still be settling. Wait for the final geometry, not a frame
+  // captured immediately after the resize. Keep coverage for both edges.
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector("[data-session-drawer]");
+    if (!drawer || window.innerWidth !== 390) return false;
+    const rect = drawer.getBoundingClientRect();
+    return rect.width >= 370 && rect.width <= 391 && rect.left >= -1 && rect.right <= 391;
+  });
+  const mobileDrawerBounds = await sessionDrawer.boundingBox();
+  assert.ok(
+    mobileDrawerBounds &&
+      mobileDrawerBounds.width >= 370 &&
+      mobileDrawerBounds.width <= 391 &&
+      mobileDrawerBounds.x >= -1 &&
+      mobileDrawerBounds.x + mobileDrawerBounds.width <= 391,
+    "390px drawer must fill the available viewport without horizontal overflow",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector("[data-session-drawer]");
+    if (!drawer || window.innerWidth !== 1440) return false;
+    const rect = drawer.getBoundingClientRect();
+    return Math.abs(rect.width - 440) <= 1 && rect.right >= 1420 && rect.right <= 1441;
+  });
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
-  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByText("Session settings", { exact: true }).click();
   await dialog.getByLabel("Session type").selectOption("strength");
+  await dialog.getByText("Session settings", { exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="component"]').waitFor();
+  assert.equal(await dialog.getByLabel("Session name").count(), 0);
+  assert.equal(await dialog.getByRole("button", { name: "Save session", exact: true }).count(), 0);
   await dialog.getByLabel("Library exercise").selectOption("abc123456789012");
   await dialog.getByLabel("Component name").fill("Warm-up");
   await dialog.getByLabel("Component type").selectOption("strength");
@@ -806,6 +843,59 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Load", { exact: true }).fill("20");
   await dialog.getByLabel("Rest (sec)", { exact: true }).fill("60");
   await dialog.getByLabel("Component duration (min)").fill("15");
+  await dialog.getByLabel("RPE target / minimum", { exact: true }).fill("7");
+  await dialog.getByLabel("RPE maximum", { exact: true }).fill("9");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="session"]').waitFor();
+  assert.equal(await dialog.getByLabel("RPE maximum").count(), 0);
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
+  assert.equal(await dialog.getByLabel("RPE maximum").inputValue(), "9");
+  await dialog.getByLabel("RPE maximum").fill("10");
+  await dialog.getByRole("button", { name: "Cancel component", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
+  assert.equal(await dialog.getByLabel("RPE maximum").inputValue(), "9");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Board practice");
+  await dialog.getByLabel("Component type").selectOption("movement");
+  await dialog.getByLabel("Minimum grade").fill("V5");
+  await dialog.getByLabel("Maximum grade").fill("V7");
+  await dialog.getByLabel("Wall angle (degrees)").fill("45");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Bike intervals");
+  await dialog.getByLabel("Component type").selectOption("aerobic");
+  await dialog.getByLabel("Aerobic sampling protocol").selectOption("cycling_4x4");
+  await dialog.getByLabel("Require power at each applicable reached cue").check();
+  await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
+  await dialog.getByLabel("Segment duration (sec)").fill("240");
+  await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
+  await dialog.getByLabel("Segment 2 type", { exact: true }).selectOption("recovery");
+  await dialog.getByLabel("Segment duration (sec)").last().fill("180");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Discarded component");
+  await dialog.getByRole("button", { name: "Cancel component", exact: true }).click();
+  assert.equal(await dialog.getByRole("button", { name: "Edit Discarded component" }).count(), 0);
+  const secondHandle = dialog.getByRole("button", { name: "Reorder component 2 (use arrow keys)" });
+  await secondHandle.press("ArrowUp");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: /^Edit / })
+      .first()
+      .getAttribute("aria-label"),
+    "Edit Board practice",
+  );
+  await dialog
+    .getByRole("button", { name: "Reorder component 1 (use arrow keys)" })
+    .press("ArrowDown");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: /^Edit / })
+      .first()
+      .getAttribute("aria-label"),
+    "Edit Warm-up",
+  );
   await dialog.getByRole("button", { name: "Save session", exact: true }).click();
   await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
   const cell = (day) => page.getByRole("gridcell", { name: "Climbing · Day " + day, exact: true });
@@ -885,6 +975,24 @@ test("details-first workspace appends independent phases and authors a session i
         w.components[0].targets.rest_seconds === 60,
     ),
   );
+  for (const workout of pasted) {
+    assert.deepEqual(workout.components[0].targets.intensity, { scale: "RPE", min: 7, max: 9 });
+    assert.deepEqual(workout.components[1].targets, {
+      grade: { min: "V5", max: "V7" },
+      angle_degrees: 45,
+    });
+    assert.deepEqual(workout.components[2].samplingProtocol, {
+      kind: "cycling_4x4",
+      requiredCueMeasurements: ["watts"],
+    });
+    assert.deepEqual(workout.components[2].targets, {
+      segments: [
+        { type: "work", duration_seconds: 240 },
+        { type: "recovery", duration_seconds: 180 },
+      ],
+    });
+  }
+  assert.equal(new Set(pasted.flatMap((w) => w.components.map((c) => c.key))).size, 9);
   // Single session, empty and protected rest tiles have the same footprint.
   const sessionTile = cell(1).locator('[data-matrix-tile="session"]');
   const emptyTile = cell(5).locator('[data-matrix-tile="empty"]');

@@ -204,6 +204,12 @@ const phaseWorkout = {
           },
           instructions: { type: "string", maxLength: 10000 },
           optional: { type: "boolean" },
+          samplingProtocol: {
+            ...require("./aerobic-measurements.cjs").protocolSchema,
+            type: "object",
+            description:
+              "Optional aerobic-only sampling protocol; cue measurements must match the protocol.",
+          },
           targets: {
             type: "object",
             additionalProperties: false,
@@ -219,12 +225,60 @@ const phaseWorkout = {
                   unit: { type: "string", enum: ["kg", "lb"] },
                 },
               },
+              repetitions: {
+                type: "integer",
+                minimum: 1,
+                maximum: 360,
+                description:
+                  "Repeated work/rest mode; omit with segments. Cycling intervals allow at most four work bouts.",
+              },
+              segments: {
+                type: "array",
+                minItems: 1,
+                maxItems: 100,
+                description:
+                  "Complete ordered interval timeline; omit repetitions, work_seconds and rest_seconds.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["type", "duration_seconds"],
+                  properties: {
+                    type: { enum: ["warmup", "work", "recovery", "cooldown"] },
+                    duration_seconds: { type: "integer", minimum: 1, maximum: 86400 },
+                    modality: { enum: ["running", "walking"] },
+                  },
+                },
+              },
+              intensity: {
+                type: "object",
+                additionalProperties: false,
+                required: ["scale"],
+                properties: {
+                  scale: { const: "RPE" },
+                  value: { type: "number", minimum: 1, maximum: 10 },
+                  min: { type: "number", minimum: 1, maximum: 10 },
+                  max: { type: "number", minimum: 1, maximum: 10 },
+                },
+              },
+              grade: {
+                type: "object",
+                additionalProperties: false,
+                minProperties: 1,
+                properties: {
+                  min: { type: "string", maxLength: 64 },
+                  max: { type: "string", maxLength: 64 },
+                },
+              },
+              angle_degrees: { type: "number", minimum: 0, maximum: 180 },
               work_seconds: { type: "integer", minimum: 1, maximum: 86400 },
               rest_seconds: { type: "integer", minimum: 0, maximum: 86400 },
               requiredMeasurements: {
                 type: "array",
                 uniqueItems: true,
-                items: { type: "string", enum: ["duration", "sets", "reps", "load", "rpe"] },
+                items: {
+                  type: "string",
+                  enum: ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"],
+                },
               },
             },
           },
