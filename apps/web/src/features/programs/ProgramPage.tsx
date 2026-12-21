@@ -1,3 +1,4 @@
+import { ProgramWorkspaceHeader } from "./ProgramWorkspaceChrome";
 import {
   Badge,
   Box,
@@ -173,25 +174,23 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
 
   const lifecycle = programWorkspaceStatus(program.status, mode);
   const closed = program.status === "completed" || program.status === "archived";
-  if (mode === "sealed") return (
-    <Stack gap="5">
-      <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge>{lifecycle}</Badge></Flex>
-      {!closed && <V2Activation programId={program.id} ownerId={ownerId} publishedCount={published.data?.length ?? 0} />}
-      {closed && <Notice>This program is read-only.</Notice>}
-      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
-    </Stack>
-  );
-
-  if (mode === "active") return (
-    <Stack gap="5">
-      <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge colorPalette={closed ? "gray" : "teal"}>{lifecycle}</Badge></Flex>
-      <Text fontSize="sm" color="fg.muted">{closed ? "Published training history." : "Record workouts in Android Today."}</Text>
-      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
-      {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
-      <ProgramTargets ownerId={ownerId} program={program} />
-      <SavedReviews ownerId={ownerId} programId={program.id} />
-    </Stack>
-  );
+  if (mode === "sealed" || mode === "active") {
+    const workouts = published.data ?? [];
+    const first = workouts[0], last = workouts.at(-1);
+    const dates = first && last ? `${first.plannedLocalDate} – ${last.plannedLocalDate} · ${first.timezone === last.timezone && workouts.every(w => w.timezone === first.timezone) ? first.timezone : "Multiple timezones"} · Published sessions` : undefined;
+    return (
+      <Stack gap="4" minW="0">
+        <ProgramWorkspaceHeader name={program.name} status={lifecycle} objective={program.objective} dates={dates}/>
+        {mode === "sealed" && !closed && <V2Activation programId={program.id} ownerId={ownerId} publishedCount={workouts.length} />}
+        <V2PublishedPlan programId={program.id} ownerId={ownerId} />
+        {mode === "active" && <Disclosure label="Program analysis and nutrition">
+          {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
+          <ProgramTargets ownerId={ownerId} program={program} />
+          <SavedReviews ownerId={ownerId} programId={program.id} />
+        </Disclosure>}
+      </Stack>
+    );
+  }
 
   if (!program.scheduled && program.status==="draft" && (phasePlan.isPending||phasePlan.isError)) return (
     <Panel gap="3"><Heading as="h2" size="xl">{program.name}</Heading>
@@ -211,13 +210,10 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     </Panel>
   );
   if (!program.scheduled && anchor.data) return (
-    <Stack gap="5">
-      <Stack gap="2" px={{base:"0",md:"2"}}>
-        <Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="2xl">{program.name}</Heading><Badge colorPalette={program.status==="draft"?"teal":"gray"} textTransform="uppercase">{lifecycle}</Badge></Flex>
-        {program.objective && <Text color="fg.muted">{program.objective}</Text>}
-        <Text color="fg.muted" fontSize="sm" overflowWrap="anywhere">{anchor.data.startLocalDate} – {anchor.data.endLocalDate} · {anchor.data.timezone}</Text>
-        {program.status!=="draft"&&<Notice>This training plan is read-only.</Notice>}
-      </Stack>
+    <Stack gap="4" minW="0">
+      <ProgramWorkspaceHeader name={program.name} status={lifecycle} objective={program.objective}
+        dates={`${anchor.data.startLocalDate} – ${anchor.data.endLocalDate} · ${anchor.data.timezone}`}/>
+      {program.status!=="draft"&&<Notice>This training plan is read-only.</Notice>}
       <V2ProgramPlan programId={program.id} ownerId={ownerId} nativeDraft anchor={anchor.data} readOnly={program.status !== "draft"} />
     </Stack>
   );

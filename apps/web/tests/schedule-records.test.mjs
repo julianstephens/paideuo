@@ -200,7 +200,7 @@ for (const width of [1440, 390]) {
       const { pathname } = new URL(route.request().url());
       requests.push(pathname);
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
-      if (pathname === root) return route.fulfill({ json: [program] });
+      if (pathname === root) return route.fulfill({ json: [program, {...program, id: "other-draft", name: "Another draft", nativeRuntime: false}] });
       if (pathname === root + "/" + id) return route.fulfill({ json: {
         ...program, blocks: [], schedule: null, pendingScheduleChanges: false,
       } });
@@ -210,7 +210,23 @@ for (const width of [1440, 390]) {
       if (pathname === root + "/" + id + "/v2/published-executions") return route.fulfill({ json: published });
       return route.fulfill({ status: 404, json: {} });
     });
-    await page.goto(origin + "/programs/" + id);
+    await page.goto(origin + "/programs");
+    const cards = page.getByRole("navigation", { name: "Programs", exact: true });
+    const card = cards.getByRole("link", { name: program.name, exact: true });
+    await card.waitFor();
+    assert.equal(await cards.getByRole("link").count(), 2);
+    assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
+    assert.equal(requests.includes(root + "/" + id), false);
+    const first = await card.boundingBox(), second = await cards.getByRole("link", { name: "Another draft" }).boundingBox();
+    assert.ok(second.x >= first.x + first.width + 8 || second.y >= first.y + first.height + 8);
+    await card.click({ position: { x: 5, y: 5 } });
+    await page.waitForURL("**/programs/" + id);
+    const workspace = page.getByRole("group", { name: "Authoring views" });
+    await workspace.getByRole("button", { name: "Program", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Program timeline" }).waitFor();
+    await workspace.getByRole("button", { name: "Microcycle", exact: true }).click();
+    await page.getByText("The published execution record does not include a verified microcycle pattern.", { exact: false }).waitFor();
+    await workspace.getByRole("button", { name: "Calendar", exact: true }).click();
     const list = page.getByRole("list", { name: "Published sessions" });
     await list.getByText("Strength 13", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 8);
@@ -233,6 +249,7 @@ for (const width of [1440, 390]) {
     await list.getByText("Strength 0", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 5);
     assert.equal(await list.getByText(/Execution:/).count(), 0);
+    await page.getByText("Program analysis and nutrition", { exact: true }).click();
     await page.getByRole("heading", { name: "Nutrition targets" }).waitFor();
     await page.getByRole("heading", { name: "Saved reviews" }).waitFor();
     assert.equal(requests.some(path => path.endsWith("/interchange/revision-state")), false);
@@ -364,6 +381,9 @@ test("details-first workspace appends independent phases and authors a session i
     return route.fulfill({status:404,json:{}});
   });
   await page.goto(origin+"/programs/"+id);
+  const workspaceTabs=page.getByRole("group",{name:"Authoring views"});
+  await workspaceTabs.getByRole("button",{name:"Program",exact:true}).waitFor();
+  assert.equal(await workspaceTabs.getByRole("button",{name:"Microcycle",exact:true}).isDisabled(),true);
   await page.getByRole("button",{name:"Add first mesocycle"}).click();
   const dialog=page.getByRole("dialog");
   await dialog.getByLabel("Phase name").fill("Base");

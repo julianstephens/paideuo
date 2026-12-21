@@ -1,3 +1,4 @@
+import { ProgramWorkspaceTabs } from "./ProgramWorkspaceChrome";
 import { Badge, Box, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -80,14 +81,7 @@ export const V2ProgramPlan = ({ programId, ownerId, nativeDraft = false, readOnl
       {matrixError && <Notice role="alert">The program matrix could not be verified against the saved dates. Editing is disabled until the plan can be reconciled.</Notice>}
       {plan.isSuccess && plan.data && !matrixError && (
         <Stack gap="4">
-          <Flex role="group" aria-label="Authoring views" gap="5" wrap="wrap" borderBottomWidth="1px">
-            {(["Program", "Microcycle", "Calendar"] as const).map(tab => (
-              <Button key={tab} size="sm" variant="plain" borderRadius="0" px="2" borderBottomWidth="3px"
-                borderColor={view===tab?"teal.400":"transparent"} color={view===tab?"teal.300":"fg.muted"} aria-pressed={view === tab}
-                aria-controls={"authoring-" + programId + "-" + tab}
-                onClick={() => setView(tab)}>{tab}</Button>
-            ))}
-          </Flex>
+          <ProgramWorkspaceTabs view={view} onChange={setView} panelPrefix={"authoring-" + programId + "-"}/>
           {/* Keep each editor mounted while navigating: an unconfirmed input or
               ambiguous confirmation retry belongs to this draft and section. */}
           <Stack id={"authoring-" + programId + "-Program"} gap="4"

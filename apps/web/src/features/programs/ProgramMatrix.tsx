@@ -67,22 +67,23 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
       </Flex>}
     </Flex>
     <Box overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%" tabIndex={0} aria-label="Scrollable program matrix">
-      <Table.Root size="sm" aria-label="Program matrix" style={{ minWidth: columns.length * 130 + 267 }}>
+      <Table.Root size="sm" aria-label="Program matrix" tableLayout="fixed" w="full" style={{ minWidth: columns.length * 100 + 155 }}>
+        <colgroup><col style={{ width: "clamp(155px, 20%, 240px)" }}/>{columns.map(c=><col key={c.key}/>)}</colgroup>
         <Table.Header>
           {(["macrocycle", "mesocycle"] as const).filter(kind => columns.some(c => c[kind])).map(kind =>
             <Table.Row key={kind}>
-              <Table.ColumnHeader {...sticky} minW={{base:"155px",md:"267px"}}>{kind === "macrocycle" ? "Macrocycle" : ""}</Table.ColumnHeader>
-              {bands(kind).map(b => <Table.ColumnHeader key={b.key} colSpan={b.count} textAlign="center" bg="teal.subtle" color="fg">
+              <Table.ColumnHeader {...sticky}>{kind === "macrocycle" ? "Macrocycle" : ""}</Table.ColumnHeader>
+              {bands(kind).map(b => <Table.ColumnHeader key={b.key} colSpan={b.count} textAlign="center" bg="teal.subtle" color="fg" whiteSpace="normal" overflowWrap="anywhere">
                 {label(b.title)}
               </Table.ColumnHeader>)}
             </Table.Row>)}
           <Table.Row>
-            <Table.ColumnHeader {...sticky} minW={{base:"155px",md:"267px"}}>Training sessions</Table.ColumnHeader>
-            {columns.map(c => <Table.ColumnHeader key={c.key} minW="112px" textAlign="center">
-              <Button size="sm" variant="ghost" colorPalette="teal"
+            <Table.ColumnHeader {...sticky}>Training sessions</Table.ColumnHeader>
+            {columns.map(c => <Table.ColumnHeader key={c.key} textAlign="center" px="1">
+              <Button size="xs" variant="ghost" colorPalette="teal" w="full" px="1"
                 aria-label={"Open microcycle " + c.ordinal + ", " + c.start + " to " + c.end}
                 onClick={() => onOpenCycle(c)}>Cycle {c.ordinal}</Button>
-              <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">{c.start.slice(5)} · {matrix.daysPerCycle} days</Text>
+              <Text fontSize="xs" color="fg.muted" whiteSpace="normal">{c.start.slice(5)} · {matrix.daysPerCycle} days</Text>
 
             </Table.ColumnHeader>)}
           </Table.Row>
@@ -114,7 +115,7 @@ export const ProgramMatrix = ({ matrix, onOpenCycle, onAddPhase, onManageTracks,
 const GroupRows = ({ group, columns, onOpenCycle, onToggleRepeat, locked, onAssignWorkout, onEditTrack, tone }: { group: Matrix["groups"][number]; columns: MatrixColumn[]; tone:string;
   onOpenCycle: Props["onOpenCycle"]; onToggleRepeat: Props["onToggleRepeat"]; locked:boolean; onAssignWorkout?:Props["onAssignWorkout"]; onEditTrack?:Props["onEditTrack"] }) => <>
   <Table.Row>
-    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted"><Flex gap="2" align="center"><Box w="2" h="2" borderRadius="sm" bg={tone+".500"}/>{group.key&&onEditTrack?<Button variant="ghost" size="sm" aria-label={"Edit track "+group.name} onClick={()=>onEditTrack(group.key!)}>{group.name} · Edit</Button>:group.name}</Flex></Table.Cell>
+    <Table.Cell {...sticky} fontWeight="semibold" bg="bg.muted" whiteSpace="normal" overflowWrap="anywhere"><Flex gap="2" align="center">{group.key&&onEditTrack?<Button variant="ghost" size="sm" h="auto" whiteSpace="normal" overflowWrap="anywhere" textAlign="start" aria-label={"Edit track "+group.name} onClick={()=>onEditTrack(group.key!)}>{group.name} · Edit</Button>:group.name}</Flex></Table.Cell>
     {columns.map(c => <Table.Cell key={c.key} bg="bg.muted" textAlign="center" fontWeight="medium">
       {group.key === null ? "—" : group.rows.filter(r=>r.ordinals.includes(c.ordinal)).length}
     </Table.Cell>)}

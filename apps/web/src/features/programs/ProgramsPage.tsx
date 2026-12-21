@@ -1,12 +1,12 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
-import { Notice, PageHeader, Panel, ProgramStatusBadge } from "../../components/ui";
+import { Notice, PageHeader, ProgramStatusBadge } from "../../components/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
-import { displayProgramStatus, selectedProgramId, showProgramBrowser } from "./workspace";
+import { displayProgramStatus, showProgramBrowser } from "./workspace";
 import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
@@ -43,7 +43,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     retry: false,
   });
   const visible = programs.data?.filter((p) => filter === "all" || displayProgramStatus(p) === filter) ?? [];
-  const selectedId = selectedProgramId(visible, programId);
+  const selectedId = programId;
   // Keep visited editor panes mounted across selection and filter changes. Local
   // unsaved forms belong to their program, never to the newly selected record.
   if (selectedId && !visited.includes(selectedId))
@@ -113,11 +113,13 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
       )}
       <Grid
         hidden={creating} display={creating ? "none" : undefined}
-        templateColumns={{ base: "minmax(0, 1fr)", lg: browserVisible && !creating ? "minmax(14rem, 20rem) minmax(0, 1fr)" : "minmax(0, 1fr)" }}
+        templateColumns="minmax(0, 1fr)"
         gap="4"
         alignItems="start"
       >
-        <Stack gap="3" as="nav" aria-label="Programs" id="program-browser" hidden={!browserVisible || creating} display={!browserVisible || creating ? "none" : undefined}>
+        <Grid as="nav" aria-label="Programs" id="program-browser" gap="3"
+          templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))", xl: "repeat(3, minmax(0, 1fr))" }}
+          hidden={!browserVisible || creating} display={!browserVisible || creating ? "none" : "grid"}>
           {programs.isSuccess && visible.length === 0 && <Notice>No programs in this view.</Notice>}
           {visible.map((program) => {
             const currentWeek = plan.data?.programs
@@ -125,27 +127,17 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
               ?.blocks.flatMap((block) => block.weeks)
               .find((week) => week.start <= todayKey && week.end >= todayKey);
             return (
-              <Box
-                key={program.id}
-                borderWidth="1px"
-                borderRadius="lg"
-                p="3"
+              <Link asChild key={program.id} variant="plain" display="flex" alignItems="stretch"
+                minW="0" borderWidth="1px" borderRadius="lg" p="4"
                 bg={program.id === selectedId ? "teal.subtle" : "bg.panel"}
                 borderColor={program.id === selectedId ? "teal.muted" : "border"}
-              >
-                <Stack gap="1">
+                _hover={{ bg: "bg.muted", borderColor: "teal.muted", textDecoration: "none" }}
+                _focusVisible={{ outline: "2px solid", outlineColor: "teal.solid", outlineOffset: "2px" }}
+                aria-label={program.name} aria-current={program.id === selectedId ? "page" : undefined}>
+                <RouterLink to={`/programs/${encodeURIComponent(program.id)}`} onClick={() => setBrowseOpen(false)}>
+                <Stack gap="2" w="full" minW="0" align="start">
+                  <Heading as="h2" size="md" color="fg" overflowWrap="anywhere">{program.name}</Heading>
                   <Flex align="center" gap="2" wrap="wrap">
-                    <Heading as="h2" size="md">
-                      <Link
-                        asChild
-                        variant="plain"
-                        aria-current={program.id === selectedId ? "page" : undefined}
-                      >
-                        <RouterLink to={`/programs/${encodeURIComponent(program.id)}`} onClick={() => setBrowseOpen(false)}>
-                          {program.name}
-                        </RouterLink>
-                      </Link>
-                    </Heading>
                     {program.nativeRuntime && displayProgramStatus(program) === "active" ?
                       <Badge colorPalette="teal">Active</Badge> :
                       <ProgramStatusBadge status={displayProgramStatus(program)} />}
@@ -168,30 +160,12 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
                     <Text fontSize="xs" color="fg.muted">Unscheduled program</Text>
                   ) : null}
                 </Stack>
-              </Box>
+                </RouterLink>
+              </Link>
             );
           })}
-        </Stack>
-        <Stack minW="0" gap="4" hidden={creating} display={creating ? "none" : undefined}>
-          {browserVisible && programId &&
-            programs.isSuccess &&
-            !visible.some((p) => p.id === programId) &&
-            programs.data?.some((p) => p.id === programId) && (
-              <Flex align="center" gap="2" wrap="wrap">
-                <Badge>Selection outside filter</Badge>
-                <Button size="xs" variant="ghost" onClick={() => setFilter("all")}>
-                  Show all programs
-                </Button>
-              </Flex>
-            )}
-          {!selectedId && programs.isSuccess && (
-            <Panel>
-              <Heading as="h2" size="md">
-                Select a program
-              </Heading>
-              <Text color="fg.muted">Choose a training program or create a new draft.</Text>
-            </Panel>
-          )}
+        </Grid>
+        <Stack minW="0" gap="4" hidden={creating || browserVisible} display={creating || browserVisible ? "none" : undefined}>
           {mounted.map((id) => (
             <Box key={id} hidden={id !== selectedId} minW="0">
               <ProgramDetail id={id} ownerId={ownerId} embedded />

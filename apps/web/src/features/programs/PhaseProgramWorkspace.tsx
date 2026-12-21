@@ -1,3 +1,4 @@
+import { ProgramWorkspaceHeader, ProgramWorkspaceTabs } from "./ProgramWorkspaceChrome";
 import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, NativeSelect, Portal, Stack, Table, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
@@ -101,17 +102,14 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const titles=(group:string)=>[...new Set(plan.phases.flatMap(p=>sessions(p,group).map(w=>w.title)))];
   const totals=(p:Phase,ordinal:number)=>groups.reduce((n,g)=>n+sessions(p,g,ordinal).length,0);
   return <Stack gap="4" minW="0">
-    <Stack gap="1"><Flex align="center" gap="3" wrap="wrap"><Heading as="h2" size="xl" lineHeight="short">{name}</Heading><Badge colorPalette="teal">Draft</Badge></Flex>
-      {objective&&<Text color="fg.muted">{objective}</Text>}
-      <Text color="fg.muted" fontSize="sm">{plan.startLocalDate}{plan.endLocalDate?" – "+plan.endLocalDate:" · End date not set"} · {plan.timezone}</Text></Stack>
-    <Flex gap="2" borderBottomWidth="1px" pb="2">
-      <Button size="sm" variant={!selected&&!calendar?"subtle":"ghost"} aria-pressed={!selected&&!calendar} onClick={()=>{setCalendar(false);setSelected(undefined);}}>Program</Button>
-      <Button size="sm" variant={selected&&!calendar?"subtle":"ghost"} aria-pressed={!!selected&&!calendar} disabled={!plan.phases.length} onClick={()=>{setCalendar(false);setSelected(selected??{key:plan.phases[0].key,ordinal:1});}}>Microcycle</Button>
-      <Button size="sm" variant={calendar?"subtle":"ghost"} aria-pressed={calendar} onClick={()=>setCalendar(true)}>Calendar</Button>
-    </Flex>
+    <ProgramWorkspaceHeader name={name} status="Draft" objective={objective}
+      dates={plan.startLocalDate+(plan.endLocalDate?" – "+plan.endLocalDate:" · End date not set")+" · "+plan.timezone}/>
+    <ProgramWorkspaceTabs view={calendar?"Calendar":selected?"Microcycle":"Program"} microcycleDisabled={!plan.phases.length}
+      onChange={view=>{setCalendar(view==="Calendar");if(view==="Program")setSelected(undefined);
+        if(view==="Microcycle")setSelected(selected??{key:plan.phases[0].key,ordinal:1});}}/>
     {calendar?<PhaseCalendarReview plan={plan} onRefreshDraft={onConfirmed} onBack={()=>{setCalendar(false);setSelected(undefined);}}/>:selectedPhase&&selected?<PhasePatternEditor key={selectedPhase.key+"-"+selected.ordinal+"-"+plan.revision} plan={plan} phase={selectedPhase} ordinal={selected.ordinal} clipboard={clipboard} onCopy={setClipboard} onConfirmed={onConfirmed} onBack={()=>setSelected(undefined)}/>:<>
     <Flex align="center" justify="space-between" gap="3" wrap="wrap">
-      <Stack gap="1" minW="0"><Heading size="md">Program timeline</Heading><Text fontSize="xs" color="fg.muted">Select a cycle to place sessions. Counts show assignments.</Text></Stack>
+      <Stack gap="1" minW="0"><Heading size="md">Program timeline</Heading><Text fontSize="sm" color="fg.muted">Select a cycle to place sessions. Counts show assignments.</Text></Stack>
       <Button variant="outline" onClick={()=>setOpened(true)}>+ Add mesocycle</Button>
     </Flex>
     {!columns.length?<Stack borderWidth="1px" borderRadius="md" p="5" align="start">

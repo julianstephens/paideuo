@@ -1,3 +1,4 @@
+import { ProgramWorkspaceTabs, type ProgramWorkspaceView } from "./ProgramWorkspaceChrome";
 import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -44,6 +45,8 @@ const WorkoutDetails = ({ workout }: { workout: PublishedWorkout }) => (
 export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; ownerId: string }) => {
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
+  const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>("Program");
+  const [summaryPage, setSummaryPage] = useState(0);
   const [filter, setFilter] = useState<PublishedPlanFilter>();
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string>();
@@ -53,7 +56,48 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
   const completedCount = (plan.data ?? []).filter(w => completed.has(w.executionId)).length;
   const enabled = runtime.data?.enabled === true;
   if (plan.data?.length === 0 && !plan.isError) return null;
+  const titles = new Map<string, number>();
+  for (const workout of plan.data ?? []) for (const member of workout.members) {
+    titles.set(member.title, (titles.get(member.title) ?? 0) + 1);
+  }
+  const summaryPageCount = Math.max(1, Math.ceil(titles.size / 8));
+  const summaryIndex = Math.min(summaryPage, summaryPageCount - 1);
   return (
+    <Stack gap="4" minW="0">
+      <ProgramWorkspaceTabs view={workspaceView} onChange={setWorkspaceView}/>
+      {workspaceView === "Program" && <Panel gap="3" minW="0">
+        <Flex align="center" justify="space-between" wrap="wrap" gap="2">
+          <Heading as="h3" size="md">Program timeline</Heading>
+          <Badge colorPalette="gray">Read only</Badge>
+        </Flex>
+        <Text fontSize="sm" color="fg.muted">Published assignments · {enabled ? "Record workouts in Android Today." : "Not active."}</Text>
+        {plan.isPending ? <Notice role="status">Loading published plan…</Notice> : plan.isError ?
+          <Notice role="alert">Published plan unavailable or inconsistent.</Notice> : <>
+          <Grid templateColumns="repeat(3, minmax(0, 1fr))" gap="2">
+            <Box bg="bg.subtle" p="3" borderRadius="md"><Heading size="lg">{view.total}</Heading><Text fontSize="xs" color="fg.muted">Sessions</Text></Box>
+            <Box bg="bg.subtle" p="3" borderRadius="md"><Heading size="lg">{enabled ? completedCount : "—"}</Heading><Text fontSize="xs" color="fg.muted">Completed</Text></Box>
+            <Box bg="bg.subtle" p="3" borderRadius="md"><Heading size="lg">{view.upcomingCount}</Heading><Text fontSize="xs" color="fg.muted">Today or later</Text></Box>
+          </Grid>
+          <Text fontSize="sm" color="fg.muted">Published assignments by session name. Open Calendar to see individual dates and results.</Text>
+          <Stack gap="0" borderWidth="1px" borderRadius="md" p="3">
+            {[...titles].slice(summaryIndex * 8, (summaryIndex + 1) * 8).map(([title, count]) => <Flex key={title} justify="space-between" align="center" gap="2" fontSize="sm" py="2" borderBottomWidth="1px">
+              <Text overflowWrap="anywhere">{title}</Text><Text fontVariantNumeric="tabular-nums">{count}</Text>
+            </Flex>)}
+          </Stack>
+          {summaryPageCount > 1 && <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+            <Text fontSize="xs" color="fg.muted">Session types {summaryIndex*8+1}–{Math.min(titles.size,(summaryIndex+1)*8)} of {titles.size}</Text>
+            <Flex gap="2"><Button size="xs" variant="outline" disabled={summaryIndex===0} onClick={()=>setSummaryPage(summaryIndex-1)}>Previous types</Button>
+              <Button size="xs" variant="outline" disabled={summaryIndex+1>=summaryPageCount} onClick={()=>setSummaryPage(summaryIndex+1)}>Next types</Button></Flex>
+          </Flex>}
+          <Button alignSelf="start" variant="outline" onClick={() => setWorkspaceView("Calendar")}>View published schedule</Button>
+        </>}
+      </Panel>}
+      {workspaceView === "Microcycle" && <Panel gap="3">
+        <Heading as="h3" size="md">Microcycle</Heading>
+        <Notice>The published execution record does not include a verified microcycle pattern. The saved schedule and workout history are available in Calendar.</Notice>
+        <Button alignSelf="start" variant="outline" onClick={() => setWorkspaceView("Calendar")}>View published schedule</Button>
+      </Panel>}
+      <Box hidden={workspaceView !== "Calendar"} display={workspaceView !== "Calendar" ? "none" : undefined}>
     <Panel gap="3" minW="0">
       <Flex align="center" justify="space-between" gap="2" wrap="wrap">
         <Heading as="h3" size="lg">Published plan</Heading>
@@ -131,5 +175,7 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
         </Stack>
       )}
     </Panel>
+      </Box>
+    </Stack>
   );
 };
