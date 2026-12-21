@@ -161,11 +161,29 @@ The web and MCP surfaces invoke the same owner-scoped program handlers:
 | Confirm independent cycle-relative tracks and assignments | `confirm_program_tracks` | `programs:write` |
 | Read audited current draft state | `export_v2_program_revision_state` | `programs:read` |
 
+Cycle hierarchy authoring optionally accepts `microcyclesPerMesocycle` in the
+preview and confirm command. It must be a positive integer divisor of the
+initial repeat count. The resulting equal-length mesocycle instances contain
+the existing microcycle instances without changing their keys, ordinal,
+dates or the anchor. Omitting the property preserves the original one-container
+command and its historical receipt hashes. This is available before the first
+relative-day edit only; each mesocycle uses the same microcycle definition.
+Independent phase patterns and unequal grouping are not supported by this command.
+
+Track authoring optionally accepts `repeatAssignments` on each track: a list
+of `{workoutKey, ordinals}` entries selecting a nonempty subset of the actual
+microcycle ordinals for a workout assigned to that track. Omission means every
+repeat. The server persists matching rule selectors and explicit relative-day
+bindings; a whole track/day recurrence is omitted only when every assigned
+workout on that slot is inactive. The remaining contributions retain their
+original identities. Preview/confirm, ownership, replay and revision audit
+are unchanged. No published or migrated data is modified.
+
 For each edit, pass the returned canonical command plus `programId`,
 `previewHash`, and an operation ID with the required prefix and UUID
 (`hierarchy:`, `relative-days:`, `workouts:`, or `tracks:`). Retry the exact same
 confirmation after an uncertain outcome. Creation accepts an unprefixed
-UUID. Draft workouts are intentions, not executable prescriptions. Tracks assign existing workouts to cycle-relative rules, but do not materialize contributions or publish sessions. Initially tracks require one or more assigned workouts; calendar-relative and absolute tracks and structured exercise authoring remain later increments. The first track confirmation locks further edits to the workout intentions for this draft, including after clearing the tracks.
+UUID. Draft workouts are intentions, not executable prescriptions. Tracks assign existing workouts to cycle-relative rules, but do not materialize contributions or publish sessions. Tracks may be named and saved empty after saving a classified day pattern. An optional `dayEdit: {dayIndex, workouts}` on the track preview/confirm command atomically replaces the ordered intentions for a classified training or mixed day and the complete track assignments. Preserve existing session keys when editing; omit deleted keys from track assignments. Empty tracks produce no recurrence slots. Confirmed day edits update rule snapshots and retain track IDs; the same reviewed command and operation ID replay safely after later edits. The separate workouts endpoint remains the pre-track compatibility path. Calendar-relative and absolute tracks, later day-pattern changes, and structured exercise authoring remain subsequent increments.
 Neither surface bypasses protected rest, stale previews, migration fences,
 publication restrictions or offline evidence checks. Old MCP tool names and
 wire versions stay supported; the old `create_draft` tool is for the
@@ -180,3 +198,4 @@ semantics, and operation identity. Add tests for tool discovery, scope denial,
 foreign ownership, invalid and stale requests, REST/MCP cross-channel
 confirmation and replay, and absence of unauthorized runtime/publication
 changes. A UI-only authoring operation is not complete.
+

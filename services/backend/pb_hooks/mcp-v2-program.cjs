@@ -40,17 +40,50 @@ const pair=(suffix,description,properties,required,prefix,hook)=>{
     {programId:id,...properties,previewHash,operationId:editOperation(prefix)},
     ["programId",...required,"previewHash","operationId"],false,hook,"confirm");
 };
-pair("cycle_structure","Add containing cycles before the first relative-day edit.",
-  {mesocycleKey:cycleKey,macrocycleKey:{anyOf:[cycleKey,{type:"null"}]}},["mesocycleKey"],"hierarchy","program-model-v2-cycle-structure.cjs");
+add("create_program_details","Create a draft with program details only; append named mesocycles separately.",
+  {name:{type:"string",minLength:1,maxLength:100},objective:{type:"string",maxLength:10000},
+    startLocalDate:{type:"string",format:"date"},timezone:{type:"string",minLength:1,maxLength:100},operationId:uuidSchema},
+  ["name","startLocalDate","timezone","operationId"],false,"program-model-v2-phase-plan.cjs","create");
+add("get_program_phase_plan","Read the owned draft's ordered mesocycles and derived dates.",
+  {programId:id},["programId"],true,"program-model-v2-phase-plan.cjs","read");
+add("preview_program_phase_schedule","Review one cycle of the saved phased draft calendar and publication blockers. This does not stage, publish or activate workouts.",
+  {programId:id,cycleIndex:{type:"integer",minimum:1,maximum:520}},["programId","cycleIndex"],true,"program-model-v2-phase-plan.cjs","previewSchedule");
+add("confirm_program_phase_publication","Publish the complete saved fixed-day phased draft as immutable workout snapshots; does not activate execution.",
+  {programId:id,expectedPreviewHash:previewHash,operationId:editOperation("phase-publish")},["programId","expectedPreviewHash","operationId"],false,"program-model-v2-phase-publication.cjs","confirm");
+pair("mesocycle","Append an independent named phase after the current draft horizon.",
+  {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
+    repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",enum:require("./phase-starting-patterns.cjs").startingPatternIds,description:"Length-aware editable day-type preset; empty is always available."}},
+  ["name","microcycleDays","repeatCount","startingPattern"],"phase-append","program-model-v2-phase-plan.cjs");
+const phaseDuration={type:"integer",minimum:1,maximum:1440};
+const phaseWorkout={...workout,properties:{...workout.properties,priority:{type:"string",enum:["required","optional"]},
+  durationMinutes:phaseDuration,components:{type:"array",maxItems:24,description:"Ordered freeform components; included in fixed-day publication after validation.",
+    items:{type:"object",properties:{key:{type:"string",pattern:"^component-"+uuid+"$"},title:{type:"string",minLength:1,maxLength:100},durationMinutes:phaseDuration},
+      required:["key","title"],additionalProperties:false}}}};
+const phasePattern={phaseKey:cycleKey,trackOrder:{type:"array",maxItems:24,uniqueItems:true,items:cycleKey,description:"Optional presentation order: every track key exactly once. Omit to retain saved ordering."},days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
+  workouts:{type:"array",maxItems:12,items:phaseWorkout}},required:["dayIndex","kind","protectedRest","workouts"],additionalProperties:false}},
+  tracks:{type:"array",maxItems:24,items:{type:"object",properties:{key:cycleKey,name:{type:"string",minLength:1,maxLength:100},
+    workoutKeys:{type:"array",items:workout.properties.key},repeatAssignments:{type:"array",items:{type:"object",properties:{
+      workoutKey:workout.properties.key,ordinals:{type:"array",minItems:1,items:{type:"integer",minimum:1,maximum:520}}},required:["workoutKey","ordinals"],additionalProperties:false}}},
+    required:["key","name","workoutKeys"],additionalProperties:false}}};
+add("preview_program_phase_pattern","Preview the complete day, session and track pattern for one phase.",
+  {programId:id,...phasePattern},["programId","phaseKey","days","tracks"],true,"program-model-v2-phase-plan.cjs","previewPattern");
+add("confirm_program_phase_pattern","Save the exact reviewed phase pattern atomically. Omitted days or tracks are removed only from this phase.",
+  {programId:id,...phasePattern,previewHash,operationId:editOperation("phase-pattern")},["programId","phaseKey","days","tracks","previewHash","operationId"],false,
+  "program-model-v2-phase-plan.cjs","confirmPattern");
+pair("cycle_structure","Add equal-length containing mesocycles before the first relative-day edit. Optional microcyclesPerMesocycle must divide the total repeats exactly; omission creates one mesocycle.",
+  {mesocycleKey:cycleKey,macrocycleKey:{anyOf:[cycleKey,{type:"null"}]},microcyclesPerMesocycle:{type:"integer",minimum:1,maximum:520}},["mesocycleKey"],"hierarchy","program-model-v2-cycle-structure.cjs");
 pair("relative_days","Replace the complete classified day pattern for every repeat of the microcycle; omitted days are unspecified. Protected rest is valid only for rest days.",
   {cycleKey,days:{type:"array",maxItems:365,items:day}},["cycleKey","days"],"relative-days","program-model-v2-relative-day-authoring.cjs");
 pair("workouts","Replace the ordered draft workout intentions on one training or mixed day. Preserve keys when editing; send an empty list to clear. Unbound intentions are not executable.",
   {cycleKey,dayIndex,workouts:{type:"array",maxItems:12,items:workout}},["cycleKey","dayIndex","workouts"],"workouts","program-model-v2-workout-authoring.cjs");
-pair("tracks","Replace the complete set of named cycle-relative tracks and explicit workout assignments. Each track needs an assigned workout, and workouts may be left unbound. No contributions or sessions are generated.",
-  {cycleKey,tracks:{type:"array",maxItems:24,items:{type:"object",properties:{
+pair("tracks","Replace the complete set of named cycle-relative tracks and explicit workout assignments. Tracks may be empty. Optional dayEdit replaces one classified day’s ordered workouts atomically with the track assignments. Optional repeatAssignments select nonempty microcycle ordinals per bound workout; omission means all repeats. No contributions or sessions are generated.",
+  {cycleKey,dayEdit:{type:"object",properties:{dayIndex,workouts:{type:"array",maxItems:12,items:workout}},required:["dayIndex","workouts"],additionalProperties:false},tracks:{type:"array",maxItems:24,items:{type:"object",properties:{
     key:{type:"string",pattern:"^track-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
     name:{type:"string",minLength:1,maxLength:100},
-    workoutKeys:{type:"array",minItems:1,maxItems:4380,uniqueItems:true,items:workout.properties.key}},
+    workoutKeys:{type:"array",minItems:0,maxItems:4380,uniqueItems:true,items:workout.properties.key},
+    repeatAssignments:{type:"array",minItems:1,maxItems:4380,items:{type:"object",properties:{
+      workoutKey:workout.properties.key,ordinals:{type:"array",minItems:1,maxItems:520,uniqueItems:true,
+        items:{type:"integer",minimum:1,maximum:520}}},required:["workoutKey","ordinals"],additionalProperties:false}}},
     required:["key","name","workoutKeys"],additionalProperties:false}}},
   ["cycleKey","tracks"],"tracks","program-model-v2-track-authoring.cjs");
 const tools=[
@@ -127,3 +160,6 @@ const run=(event,principal,name,args)=>{
     interchange.exportDraft(request):interchange.importDraft(request);
 };
 module.exports={tools,readOnly,names,run};
+
+
+

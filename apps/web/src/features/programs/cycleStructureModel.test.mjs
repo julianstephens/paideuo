@@ -20,3 +20,17 @@ test("only a matching authoritative cycle hierarchy preview is accepted",()=>{
   assert.throws(()=>inspectCycleStructure({...preview,cycles:preview.cycles.slice(1)},"p",command));
   assert.throws(()=>inspectCycleStructure({...preview,command:{...command,mesocycleKey:"other"}},"p",command));
 });
+
+
+test("mesocycle grouping preview verifies equal lengths, repeat count and exact command",()=>{
+  const grouped=cycleStructureCommand("capacity","season","initial-microcycle",1,2);
+  assert.equal(grouped.microcyclesPerMesocycle,1);
+  assert.equal(cycleStructureCommand("capacity","season","initial-microcycle",3,2),undefined);
+  const p={...preview,command:grouped,microcyclesPerMesocycle:1,mesocycleCount:2,
+    cycles:preview.cycles.map(c=>c.kind==="meso"?{...c,durationDays:9}:c)};
+  assert.deepEqual(inspectCycleStructure(p,"p",grouped,2),p);
+  assert.throws(()=>inspectCycleStructure({...p,mesocycleCount:1},"p",grouped,2));
+  assert.throws(()=>inspectCycleStructure({...p,microcyclesPerMesocycle:2},"p",grouped,2));
+  assert.throws(()=>inspectCycleStructure(p,"p",grouped,4));
+  assert.throws(()=>inspectCycleStructure({...p,cycles:preview.cycles},"p",grouped,2));
+});

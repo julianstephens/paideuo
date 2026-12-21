@@ -107,19 +107,9 @@ const preview=event=>{
     conflicts:exists.length?[{code:"already_published"}]:[],
   });
 };
-const publish=event=>{
-  const programId=event.request.pathValue("programId"),owner=event.auth.id;
-  const input=event.requestInfo().body;
-  if(!input||typeof input!=="object"||Array.isArray(input)||
-     Object.keys(input).some(k=>!["operationId","expectedFingerprint"].includes(k))||
-     typeof input.operationId!=="string"||
-     !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.operationId)||
-     typeof input.expectedFingerprint!=="string"||
-     !/^[a-f0-9]{64}$/.test(input.expectedFingerprint))
-    throw new BadRequestError("Invalid V2 publication request.");
+const publishInTransaction=(tx,programId,owner,input)=>{
   const hash=$security.sha256(serialize(input));
   let result,replayed=false;
-  event.app.runInTransaction(tx=>{
     owned(tx,programId,owner);
     const receipts=find(tx,"paideuo_v2_revisions",
       "program = {:programId} && owner = {:owner}",{programId,owner});
@@ -133,7 +123,7 @@ const publish=event=>{
         throw new ApiError(409,"Migration publication cannot be replayed through ordinary publication.");
       if(!previous?.publicationResult)
         throw new ApiError(409,"Publication receipt is incomplete.");
-      result=previous.publicationResult;replayed=true;return;
+      result=previous.publicationResult;replayed=true;return {result,replayed};
     }
     const snapshots=entries(tx,programId,owner);
     if(fingerprint(snapshots)!==input.expectedFingerprint)
@@ -169,7 +159,22 @@ const publish=event=>{
       after_state:{publicationResult:result},
       affected_ids:published.map(x=>x.publicationId),
     }));
-  });
+  return {result,replayed};
+};
+const publish=event=>{
+  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+  const input=event.requestInfo().body;
+  if(!input||typeof input!=="object"||Array.isArray(input)||
+     Object.keys(input).some(k=>!["operationId","expectedFingerprint"].includes(k))||
+     typeof input.operationId!=="string"||
+     !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.operationId)||
+     typeof input.expectedFingerprint!=="string"||
+     !/^[a-f0-9]{64}$/.test(input.expectedFingerprint))
+    throw new BadRequestError("Invalid V2 publication request.");
+  let outcome;
+  event.app.runInTransaction(tx=>{outcome=publishInTransaction(tx,programId,owner,input);});
+  const {result,replayed}=outcome;
   return event.json(replayed?200:201,{...result,replayed});
 };
-module.exports={preview,publish,entries};
+module.exports={preview,publish,entries,publishInTransaction,fingerprint};
+

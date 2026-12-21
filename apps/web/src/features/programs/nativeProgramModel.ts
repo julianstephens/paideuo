@@ -38,13 +38,18 @@ const validTimezone = (zone: string) => {
   }
 };
 
-export function validateNativeProgram(fields: NativeProgramFields) {
+export function validateNativeProgramDetails(fields: NativeProgramFields) {
   const errors: FieldErrors = {};
   const name = fields.name.trim(), objective = fields.objective.trim();
   if (!name || name.length > 100) errors.name = "Enter a name between 1 and 100 characters.";
   if (objective.length > 10000) errors.objective = "Use no more than 10,000 characters.";
   if (!date(fields.startLocalDate)) errors.startLocalDate = "Enter a valid calendar date.";
   if (!validTimezone(fields.timezone)) errors.timezone = "Enter a valid named IANA timezone.";
+  return { errors, name, objective };
+}
+
+export function validateNativeProgram(fields: NativeProgramFields) {
+  const { errors, name, objective } = validateNativeProgramDetails(fields);
   const microcycleDays = Number(fields.microcycleDays), repeatCount = Number(fields.repeatCount);
   if (!Number.isSafeInteger(microcycleDays) || microcycleDays < 1 || microcycleDays > 365)
     errors.microcycleDays = "Enter 1–365 whole days.";

@@ -2478,7 +2478,7 @@ test(
       assert.equal(finalRestState.status,200,JSON.stringify(finalRestState.data));
       assert.deepEqual(finalMcpState,finalRestState.data);
       assert.equal(finalMcpState.revisionCount,5);
-      assert.equal(finalMcpState.workoutsEditable,false);
+      assert.equal(finalMcpState.workoutsEditable,true);
       assert.equal(finalMcpState.tracksEditable,true);
       assert.equal(finalMcpState.model.tracks.length,2);
       assert.deepEqual(finalMcpState.model.contributions,[]);
@@ -2487,6 +2487,96 @@ test(
       assert.deepEqual(bound.map(w=>w.binding.trackKey),trackInput.tracks.map(t=>t.key));
       assert.equal(finalMcpState.executionEnabled,false);
       assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
+
+      // A saved track need not contain a session. Edit bound intentions and
+      // assignments in one transaction, without creating runtime authority.
+      const emptyTrack={key:"track-00000000-0000-4000-8000-000000000003",name:"Mobility",workoutKeys:[]};
+      const expanded={...trackInput,tracks:[...trackInput.tracks,emptyTrack]};
+      const emptyPreview=await mcpPreview("tracks","/tracks",expanded);
+      await mcpConfirm("tracks","/tracks",expanded,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feaea",emptyPreview.previewHash);
+      const revised={...expanded,dayEdit:{dayIndex:2,workouts:workoutInput.workouts.map((w,i)=>i===0?{...w,title:"Revised climbing"}:w)}};
+      const revisedPreview=await mcpPreview("tracks","/tracks",revised);
+      await mcpConfirm("tracks","/tracks",revised,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feaeb",revisedPreview.previewHash);
+      const revisedState=await author("export_v2_program_revision_state",{programId:native.id},mcpReader);
+      assert.equal(revisedState.revisionCount,7);
+      assert.deepEqual(revisedState.model.tracks.find(t=>t.key===emptyTrack.key).recurrence.dayIndices,[]);
+      assert.equal(revisedState.model.tracks.find(t=>t.key===trackInput.tracks[0].key).prescriptionRules[0].snapshot.title,"Revised climbing");
+      assert.equal(revisedState.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[0].key,workoutInput.workouts[0].key);
+      assert.equal(revisedState.executionEnabled,false);
+      assert.deepEqual(revisedState.model.contributions,[]);
+      await mcpConfirm("tracks","/tracks",trackInput,"tracks:3e455673-1fb0-4bb3-8ab2-d947170feae9",trackPreview.previewHash);
+      assert.deepEqual((await http("GET",nativeEndpoint+"/published-executions",undefined,ownerToken)).data.items,[]);
+
+      // Details-only creation and genuine independent phase append through the same REST/MCP authority.
+      const phaseDetails={name:"Independent phase authoring",objective:"Plan",startLocalDate:"2027-01-04",timezone:"America/New_York",operationId:"7e455673-1fb0-4bb3-8ab2-d947170feae9"};
+      const phaseCreated=await http("POST","/api/paideuo/v2/programs/details",phaseDetails,ownerToken);
+      assert.equal(phaseCreated.status,201,JSON.stringify(phaseCreated.data));
+      const phasedId=phaseCreated.data.id,phaseRoot="/api/paideuo/programs/"+phasedId+"/v2";
+      assert.equal((await author("create_program_details",phaseDetails)).id,phasedId);
+      assert.equal((await http("GET",phaseRoot+"/anchor",undefined,ownerToken)).status,404);
+      const createPhase=async(name,microcycleDays,repeatCount,operationId,startingPattern="empty")=>{
+        const command={name,microcycleDays,repeatCount,startingPattern};
+        const p=await author("preview_program_mesocycle",{programId:phasedId,...command},mcpReader);
+        const result=await http("POST",phaseRoot+"/mesocycles/confirm",{...command,previewHash:p.previewHash,operationId},ownerToken);
+        assert.equal(result.status,200,JSON.stringify(result.data));
+        return result.data;
+      };
+      const basePhase=await createPhase("Base",8,4,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feae9","two-on-v1");
+      assert.deepEqual(basePhase.patterns["phase-1"].days.map(d=>d.kind),["training","training","rest","training","training","rest","training","rest"]);
+      assert.equal(basePhase.endLocalDate,"2027-02-04");
+      const phasePattern={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[workoutInput.workouts[0]]}],
+        tracks:[{key:"track-00000000-0000-4000-8000-000000000009",name:"Climbing",workoutKeys:[workoutInput.workouts[0].key]}]};
+      const phasePreview=await http("POST",phaseRoot+"/phase-pattern/preview",phasePattern,ownerToken);
+      assert.equal(phasePreview.status,200,JSON.stringify(phasePreview.data));
+      const phaseSaved=await author("confirm_program_phase_pattern",{programId:phasedId,...phasePattern,previewHash:phasePreview.data.previewHash,
+        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feae9"});
+      assert.equal(phaseSaved.patterns["phase-1"].tracks[0].name,"Climbing");
+      const buildPhase=await createPhase("Build",9,2,"phase-append:7e455673-1fb0-4bb3-8ab2-d947170feaea");
+      assert.equal(buildPhase.phases[1].startLocalDate,"2027-02-05");
+      assert.equal(buildPhase.endLocalDate,"2027-02-22");
+      assert.deepEqual(buildPhase.patterns["phase-1"],phaseSaved.patterns["phase-1"]);
+      const firstTrack=phasePattern.tracks[0],secondTrack={key:"track-00000000-0000-4000-8000-000000000010",name:"Strength",workoutKeys:[]};
+      const orderedPattern={...phasePattern,tracks:[firstTrack,secondTrack],trackOrder:[secondTrack.key,firstTrack.key]};
+      const orderPreview=await author("preview_program_phase_pattern",{programId:phasedId,...orderedPattern},mcpReader);
+      const orderResult=await http("POST",phaseRoot+"/phase-pattern/confirm",{...orderedPattern,previewHash:orderPreview.previewHash,
+        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaea"},ownerToken);
+      assert.equal(orderResult.status,200,JSON.stringify(orderResult.data));
+      assert.deepEqual(orderResult.data.patterns["phase-1"].trackOrder,orderedPattern.trackOrder);
+
+      assert.deepEqual(await author("get_program_phase_plan",{programId:phasedId},mcpReader),
+        (await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).data);
+      assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,otherToken)).status,404);
+      assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.deepEqual((await http("GET",phaseRoot+"/published-executions",undefined,ownerToken)).data.items,[]);
+
+      // Fixed-day phase publication uses the existing immutable stage/reserve/seal authority.
+      const blockedReview=await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader);
+      assert.equal(blockedReview.publicationReady,false);
+      assert.ok(blockedReview.blockers.some(b=>b.code==="missing_components"));
+      const completePattern={...orderedPattern,days:[{...orderedPattern.days[0],workouts:[{...workoutInput.workouts[0],
+        durationMinutes:60,priority:"required",components:[{key:"component-00000000-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15}]}]}]};
+      const compositionPreview=await author("preview_program_phase_pattern",{programId:phasedId,...completePattern},mcpReader);
+      await author("confirm_program_phase_pattern",{programId:phasedId,...completePattern,previewHash:compositionPreview.previewHash,
+        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaeb"});
+      const fullReview=await http("POST",phaseRoot+"/phase-schedule/preview",{cycleIndex:1},ownerToken);
+      assert.equal(fullReview.status,200,JSON.stringify(fullReview.data));
+      assert.equal(fullReview.data.publicationReady,true,JSON.stringify(fullReview.data.blockers));
+      assert.equal(fullReview.data.counts.assignments,4);
+      assert.deepEqual(fullReview.data,await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader));
+      const phasePublish={expectedPreviewHash:fullReview.data.publicationPreviewHash,operationId:"phase-publish:7e455673-1fb0-4bb3-8ab2-d947170feae9"};
+      assert.equal((await http("POST",phaseRoot+"/phase-publication/confirm",phasePublish,otherToken)).status,404);
+      assert.equal((await http("POST",phaseRoot+"/phase-publication/confirm",{...phasePublish,expectedPreviewHash:"0".repeat(64)},ownerToken)).status,409);
+      const publishedPhase=await http("POST",phaseRoot+"/phase-publication/confirm",phasePublish,ownerToken);
+      assert.equal(publishedPhase.status,201,JSON.stringify(publishedPhase.data));
+      assert.equal(publishedPhase.data.publishedCount,4);
+      assert.equal(publishedPhase.data.executionEnabled,false);
+      const replayPhase=await author("confirm_program_phase_publication",{programId:phasedId,...phasePublish});
+      assert.deepEqual(replayPhase,{...publishedPhase.data,replayed:true});
+      const phaseInventory=await http("GET",phaseRoot+"/published-executions",undefined,ownerToken);
+      assert.equal(phaseInventory.status,200,JSON.stringify(phaseInventory.data));
+      assert.equal(phaseInventory.data.items.length,4);
+      assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
+      assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).status,409);
 
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.

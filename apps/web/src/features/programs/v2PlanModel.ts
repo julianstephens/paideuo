@@ -34,6 +34,7 @@ export type V2PlanRead = {
   contributions: V2PlanContribution[];
   executable: false;
   hierarchyEditable: boolean;
+  matrixSource?: { instances: unknown; draft: { tracks: TrackDraft[]; workouts: TrackWorkout[] } };
 };
 
 const object = (value: unknown): Record<string, unknown> => {
@@ -125,10 +126,10 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
     throw new Error("Duplicate V2 contribution.");
   }
   const micro=cycles.filter(c=>c.kind==="micro");
-  const workoutsEditable=data.workoutsEditable===true&&micro.length===1&&tracks.length===0&&contributions.length===0&&
+  const workoutsEditable=data.workoutsEditable===true&&micro.length===1&&(tracks.length===0||data.tracksEditable===true)&&contributions.length===0&&
     rawDays.every(d=>d.cycleKey===micro[0].key&&d.recoveryAssignment==null);
   const workoutDays:V2PlanRead["workoutDays"]=workoutsEditable?rawDays.flatMap((d):V2PlanRead["workoutDays"]=>{
-    const workouts=inspectWorkouts(d.prescriptions??[]);
+    const workouts=inspectWorkouts(items(d.prescriptions??[]).map(({binding: _binding,...w})=>w));
     if(d.kind!=="training"&&d.kind!=="mixed"||d.protectedRest===true){
       if(workouts.length)throw Error("Rest days cannot contain workout intentions.");
       return [];
@@ -139,8 +140,19 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
     throw Error("Duplicate workout identity.");
   const tracksEditable=data.tracksEditable===true&&micro.length===1&&contributions.length===0;
   const trackDraft=tracksEditable?inspectTrackDraft(model.tracks,model.relativeDays,micro[0].key):{tracks:[],workouts:[]};
+  // Only the audited shared-pattern authoring subset can supply assignment counts.
+  // Older graphs or materialized contributions must not be interpreted as intentions.
+  const matrixSource = micro.length === 1 && contributions.length === 0 && cycles.every(c =>
+      ["micro", "meso", "macro"].includes(c.kind)) &&
+    (data.hierarchyEditable === true || data.relativeDaysEditable === true ||
+      data.workoutsEditable === true || data.tracksEditable === true) &&
+    (tracksEditable || tracks.length === 0)
+    ? { instances: model.instances, draft: tracksEditable ? trackDraft :
+        inspectTrackDraft(model.tracks, model.relativeDays, micro[0].key) }
+    : undefined;
   return {
-    tracksEditable:tracksEditable&&trackDraft.workouts.length>0,trackDraft,
+    matrixSource,
+    tracksEditable,trackDraft,
     workoutsEditable:workoutsEditable&&workoutDays.length>0,workoutDays,
     programId, revisionCount, stateHash, cycles, tracks, protectedDays, relativeDays,
     relativeDaysEditable: data.relativeDaysEditable === true && cycles.filter(c=>c.kind==="micro").length===1 &&
@@ -153,4 +165,5 @@ export const inspectV2PlanState = (value: unknown, programId: string): V2PlanRea
       Array.isArray(model.relativeDays) && model.relativeDays.length === 0,
   };
 };
+
 

@@ -130,4 +130,4 @@ const confirm=event=>{
   });
   return event.json(200,{...result,replayed});
 };
-module.exports={preview,confirm,auditWorkouts,auditWorkoutsBase,receipt};
+module.exports={preview,confirm,auditWorkouts,auditWorkoutsBase,receipt,normalizeList};

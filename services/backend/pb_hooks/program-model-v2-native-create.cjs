@@ -23,14 +23,14 @@ const text = (value, label, max, required = false) => {
     fail("Enter a valid " + label + ".");
   return value.trim();
 };
-const normalize = (input) => {
+const normalizeDetails = (input) => {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-    Object.keys(input).some((key) => !["name", "objective", "startLocalDate", "timezone", "microcycleDays", "repeatCount", "operationId"].includes(key)))
+    Object.keys(input).some((key) => !["name", "objective", "startLocalDate", "timezone", "operationId"].includes(key)))
     fail("Invalid native program creation request.");
   const name = text(input.name, "program name", 100, true);
   const objective = text(input.objective ?? "", "training objective", 10000);
-  const start = civil(input.startLocalDate);
-  const { timezone, microcycleDays, repeatCount, operationId } = input;
+  civil(input.startLocalDate);
+  const { timezone, operationId } = input;
   if (typeof timezone !== "string" || timezone.length > 100 ||
     !(timezone === "UTC" || /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(timezone)))
     fail("Choose a valid named IANA timezone.");
@@ -39,15 +39,21 @@ const normalize = (input) => {
       if (new Timezone(timezone).string() !== timezone) fail("Choose a valid named IANA timezone.");
     } else new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
   } catch { fail("Choose a valid named IANA timezone."); }
+  if (typeof operationId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operationId))
+    fail("A stable operation ID is required.");
+  return { name, objective, startLocalDate: input.startLocalDate, timezone, operationId };
+};
+const normalize = (input) => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) fail("Invalid native program creation request.");
+  const { microcycleDays, repeatCount, ...details } = input;
+  const normalized = normalizeDetails(details), start = civil(normalized.startLocalDate);
   if (!Number.isSafeInteger(microcycleDays) || microcycleDays < 1 || microcycleDays > 365 ||
     !Number.isSafeInteger(repeatCount) || repeatCount < 1 || repeatCount > 520 ||
     microcycleDays * repeatCount > 3650)
     fail("Choose 1–365 days per microcycle and a total horizon of at most 3650 days.");
-  if (typeof operationId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operationId))
-    fail("A stable operation ID is required.");
   const endLocalDate = new Date(start + (microcycleDays * repeatCount - 1) * 86400000).toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(endLocalDate)) fail("The schedule horizon is outside the supported calendar.");
-  return { name, objective, startLocalDate: input.startLocalDate, endLocalDate, timezone, microcycleDays, repeatCount, operationId };
+  return { ...normalized, endLocalDate, microcycleDays, repeatCount };
 };
 
 const modelFor = (programId, input) => ({
@@ -141,6 +147,7 @@ const isNativeCreated = (db, programId, owner) => {
   if (!anchorsExist && !revisionsExist) return false;
   if (!anchorsExist || !revisionsExist)
     throw new ApiError(409, "V2 draft schema is incomplete; apply the required migrations.");
+  if (require("./program-model-v2-phase-plan.cjs").hasDetails(db, programId, owner)) return true;
   return find(db, "paideuo_v2_schedule_anchors",
   "program = {:programId} && owner = {:owner}", { programId, owner })
   .some((row) => {
@@ -158,4 +165,4 @@ const isNativeCreated = (db, programId, owner) => {
     });
   });
 };
-module.exports = { create, normalize, modelFor, isNativeCreated };
+module.exports = { create, normalize, normalizeDetails, modelFor, isNativeCreated };

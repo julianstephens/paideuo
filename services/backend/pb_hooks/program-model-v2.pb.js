@@ -407,3 +407,24 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-track-authoring.cjs").confirm(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd("POST","/api/paideuo/v2/programs/details",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").create(event),$apis.requireAuth("paideuo_users"));
+routerAdd("GET","/api/paideuo/programs/{programId}/v2/phase-plan",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").read(event),$apis.requireAuth("paideuo_users"));
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/mesocycles/preview",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").preview(event),$apis.requireAuth("paideuo_users"));
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/mesocycles/confirm",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").confirm(event),$apis.requireAuth("paideuo_users"));
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-pattern/preview",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").previewPattern(event),$apis.requireAuth("paideuo_users"));
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-pattern/confirm",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").confirmPattern(event),$apis.requireAuth("paideuo_users"));
+
+
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-schedule/preview",
+  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").previewSchedule(event),$apis.requireAuth("paideuo_users"));
+
+
+routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-publication/confirm",
+  event=>require(__hooks+"/program-model-v2-phase-publication.cjs").confirm(event),$apis.requireAuth("paideuo_users"));

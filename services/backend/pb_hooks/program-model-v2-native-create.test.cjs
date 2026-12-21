@@ -352,7 +352,7 @@ test("independent tracks preserve workout identities and create explicit recurre
   assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,first,"owner2")),NotFoundError);
   trackAuthoring.confirm(hierarchyEvent(f,id,req));
   const read=audit(snapshot(f.app,id,"owner1"),id);
-  assert.equal(read.tracksEditable,true);assert.equal(read.workoutsEditable,false);
+  assert.equal(read.tracksEditable,true);assert.equal(read.workoutsEditable,true);
   const climb=read.model.tracks.find(t=>t.name==="Climbing");
   assert.deepEqual(climb.recurrence.dayIndices,[2,7]);
   assert.deepEqual(climb.prescriptionRules.map(r=>r.key),[a.key,c.key]);
@@ -379,11 +379,11 @@ test("independent tracks preserve workout identities and create explicit recurre
   const cleared=audit(snapshot(f.app,id,"owner1"),id);
   assert.equal(cleared.model.tracks.length,0);
   assert.equal(cleared.model.relativeDays.find(d=>d.dayIndex===2).prescriptions[0].binding,undefined);
-  assert.equal(cleared.tracksEditable,true);assert.equal(cleared.workoutsEditable,false);
+  assert.equal(cleared.tracksEditable,true);assert.equal(cleared.workoutsEditable,true);
 });
 test("track authoring rejects duplicate and unknown workouts, stale state, rollback and forged bindings; MCP agrees",()=>{
   const {f,id,a,b}=seedTrackDraft();
-  for(const cmd of [trackCommand([track(1,"Climbing",[])]),trackCommand([track(1,"A",[a.key]),track(2,"B",[a.key])]),
+  for(const cmd of [trackCommand([track(1,"A",[a.key]),track(2,"B",[a.key])]),
     trackCommand([track(1,"A",[workout(99,"Unknown").key])]),trackCommand([track(1,"A",[a.key]),track(2,"a",[b.key])])]){
     assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,cmd)),{status:400});
   }
@@ -405,4 +405,406 @@ test("track authoring rejects duplicate and unknown workouts, stale state, rollb
   const row=f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===2);
   row.set("prescriptions",[a,b]);
   assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
+
+
+test("equal-length mesocycle grouping preserves all repeat identities, audits through track authoring and replays across MCP",()=>{
+  const f=setup(),created=f.call({...input,repeatCount:4}).data,id=created.id;
+  const original=snapshot(f.app,id,"owner1");
+  const invalid=[0,3,5,1.5,null,"2"];
+  for(const size of invalid){
+    assert.throws(()=>hierarchy.preview(hierarchyEvent(f,id,{...hierarchyCommand,microcyclesPerMesocycle:size})),{status:400});
+  }
+  const cmd={...hierarchyCommand,microcyclesPerMesocycle:2};
+  const p=hierarchy.preview(hierarchyEvent(f,id,cmd)).data;
+  assert.equal(p.microcycleCount,4);
+  assert.equal(p.mesocycleCount,2);
+  assert.equal(p.microcyclesPerMesocycle,2);
+  assert.equal(p.cycles.find(c=>c.kind==="meso").durationDays,18);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  const req={...cmd,previewHash:p.previewHash,operationId:"hierarchy:00000000-0000-4000-8000-000000000005"};
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_cycle_structure",cmd),p);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>call("confirm_program_cycle_structure",req),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),original);
+  f.app.failTable="";
+  assert.equal(call("confirm_program_cycle_structure",req).replayed,false);
+  const read=audit(snapshot(f.app,id,"owner1"),id);
+  const containers=read.model.instances.filter(i=>i.cycleKey==="capacity").sort((a,b)=>a.ordinal-b.ordinal);
+  assert.deepEqual(containers.map(i=>[i.key,i.startRelativeDay,i.endRelativeDayExclusive]),[["capacity-1",1,19],["capacity-2",19,37]]);
+  const after=snapshot(f.app,id,"owner1");
+  assert.deepEqual(after.cycle_instances.filter(i=>original.cycle_instances.some(x=>x.id===i.id))
+    .map(i=>[i.id,i.instance_key,i.start_relative_day,i.end_relative_day_exclusive]),
+    original.cycle_instances.map(i=>[i.id,i.instance_key,i.start_relative_day,i.end_relative_day_exclusive]));
+  assert.deepEqual(read.model.instances.filter(i=>i.cycleKey==="initial-microcycle").sort((a,b)=>a.ordinal-b.ordinal).map(i=>i.parentKey),
+    ["capacity-1","capacity-1","capacity-2","capacity-2"]);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.throws(()=>hierarchy.confirm(hierarchyEvent(f,id,{...req,microcyclesPerMesocycle:1})),{status:409});
+  const dr=dayRequest(f,id,[marked(2,"training")],1);
+  dayAuthoring.confirm(hierarchyEvent(f,id,dr));
+  const a=workout(1,"Climbing");
+  workouts.confirm(hierarchyEvent(f,id,workoutRequest(f,id,workoutCommand(2,[a]),1)));
+  trackAuthoring.confirm(hierarchyEvent(f,id,trackRequest(f,id,trackCommand([track(1,"Climbing",[a.key])]),1)));
+  const tracked=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(tracked.tracksEditable,true);
+  const projection=require("./program-model-v2-projection.cjs").projectSchedule({model:tracked.model,
+    program:{key:id,startLocalDate:created.anchor.startLocalDate,endLocalDate:created.anchor.endLocalDate,timezone:created.anchor.timezone}});
+  assert.equal(projection.relativeDayBindings.length,4);
+  assert.equal(projection.prescriptionContributions.length,4);
+  assert.equal(hierarchy.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
+  const micro=f.table("paideuo_v2_cycle_instances").find(i=>i.getString("instance_key")==="initial-microcycle-3");
+  const wrong=f.table("paideuo_v2_cycle_instances").find(i=>i.getString("instance_key")==="capacity-1");
+  micro.set("parent_instance",wrong.id);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
+
+test("per-repeat workout selection is previewed, persisted, projected and replayed through the same track authority",()=>{
+  const {f,id,a,b,c}=seedTrackDraft();
+  const base=trackCommand([track(1,"Climbing",[a.key,b.key,c.key])]);
+  const originalRequest=trackRequest(f,id,base,1);
+  trackAuthoring.confirm(hierarchyEvent(f,id,originalRequest));
+  const before=snapshot(f.app,id,"owner1");
+  const changed=structuredClone(base);
+  changed.tracks[0].repeatAssignments=[{workoutKey:a.key,ordinals:[1]},{workoutKey:c.key,ordinals:[2]}];
+  for(const repeats of [[{workoutKey:a.key,ordinals:[]}],[{workoutKey:a.key,ordinals:[3]}],
+    [{workoutKey:a.key,ordinals:[1,1]}],[{workoutKey:"unknown",ordinals:[1]}],
+    [{workoutKey:a.key,ordinals:[1]},{workoutKey:a.key,ordinals:[2]}]]){
+    const invalid=structuredClone(base);invalid.tracks[0].repeatAssignments=repeats;
+    assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,invalid)),{status:400});
+  }
+  const preview=trackAuthoring.preview(hierarchyEvent(f,id,changed)).data;
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);
+  const request={...preview.command,previewHash:preview.previewHash,operationId:"tracks:00000000-0000-4000-8000-000000000008"};
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_tracks",changed),preview);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>call("confirm_program_tracks",request),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);
+  f.app.failTable="";
+  assert.equal(call("confirm_program_tracks",request).replayed,false);
+  const after=snapshot(f.app,id,"owner1"),read=audit(after,id);
+  assert.deepEqual(before.cycle_instances,after.cycle_instances);
+  assert.equal(before.tracks[0].id,after.tracks[0].id);
+  assert.deepEqual(read.model.tracks[0].exceptions,[{kind:"omit",date:"2027-01-07"}]);
+  const projection=require("./program-model-v2-projection.cjs").projectSchedule({model:read.model,
+    program:{key:id,startLocalDate:"2027-01-01",endLocalDate:"2027-01-18",timezone:"America/New_York"}});
+  assert.deepEqual(projection.relativeDayBindings.map(r=>[r.relativePrescriptionKey,r.date]).sort(),
+    [[a.key,"2027-01-02"],[b.key,"2027-01-02"],[b.key,"2027-01-11"],[c.key,"2027-01-16"]].sort());
+  assert.equal(projection.prescriptionContributions.length,4);
+  assert.equal(projection.conflicts.some(c=>c.code.includes("bound_contribution")),false);
+  assert.equal(projection.unknown.some(c=>c.code==="unattributed_recurrence"),false);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,request)).data.replayed,true);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,originalRequest)).data.replayed,true);
+  const oldRule=read.model.tracks[0].prescriptionRules.find(r=>r.key===a.key);
+  oldRule.when.ordinals=[2];
+  assert.throws(()=>require("./program-model-v2-domain.cjs").validateModelGraph(read.model),/active ordinals/);
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
+  const row=f.table("paideuo_v2_relative_days").find(d=>d.getInt("day_index")===2);
+  const prescriptions=structuredClone(row.get("prescriptions"));
+  delete prescriptions[0].binding.activeOrdinals;
+  row.set("prescriptions",prescriptions);
+  assert.throws(()=>audit(snapshot(f.app,id,"owner1"),id),{status:409});
+});
+
+test("empty tracks and atomic session edits preserve receipts and ownership across REST and MCP",()=>{
+  const f=setup(),id=f.call().data.id;
+  dayAuthoring.confirm(hierarchyEvent(f,id,dayRequest(f,id,[marked(2,"training"),marked(4,"rest",true)],1)));
+  const t=track(1,"Technique",[]),empty=trackCommand([t]);
+  const first=trackRequest(f,id,empty,1);
+  trackAuthoring.confirm(hierarchyEvent(f,id,first));
+  const initial=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(initial.tracksEditable,true);assert.equal(initial.workoutsEditable,true);
+  assert.deepEqual(initial.model.tracks[0].recurrence.dayIndices,[]);
+  const a=workout(1,"Board climbing"),cmd={...trackCommand([{...t,workoutKeys:[a.key]}]),dayEdit:{dayIndex:2,workouts:[a]}};
+  const request=trackRequest(f,id,cmd,2),before=snapshot(f.app,id,"owner1");
+  const mcp=require("./mcp-v2-program.cjs");
+  const call=(name,args)=>mcp.run({app:f.app},{ownerId:"owner1"},name,{programId:id,...args}).value;
+  assert.deepEqual(call("preview_program_tracks",cmd),trackAuthoring.preview(hierarchyEvent(f,id,cmd)).data);
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>call("confirm_program_tracks",request),/injected save failure/);
+  assert.deepEqual(snapshot(f.app,id,"owner1"),before);f.app.failTable="";
+  assert.equal(call("confirm_program_tracks",request).replayed,false);
+  const stored=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(stored.model.tracks[0].prescriptionRules[0].key,a.key);
+  assert.equal(stored.model.relativeDays[0].prescriptions[0].binding.trackKey,t.key);
+  const updated={...cmd,dayEdit:{dayIndex:2,workouts:[{...a,title:"Limit climbing"}]}};
+  const edit=trackRequest(f,id,updated,3);
+  trackAuthoring.confirm(hierarchyEvent(f,id,edit));
+  const after=audit(snapshot(f.app,id,"owner1"),id);
+  assert.equal(after.model.tracks[0].prescriptionRules[0].snapshot.title,"Limit climbing");
+  assert.equal(after.model.tracks[0].persistedId,stored.model.tracks[0].persistedId);
+  assert.equal(call("confirm_program_tracks",request).replayed,true);
+  assert.equal(trackAuthoring.confirm(hierarchyEvent(f,id,first)).data.replayed,true);
+  assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,{...updated,dayEdit:{dayIndex:4,workouts:[a]}})),{status:400});
+  assert.throws(()=>trackAuthoring.preview(hierarchyEvent(f,id,updated,"owner2")),NotFoundError);
+  const clear={...empty,dayEdit:{dayIndex:2,workouts:[]}};
+  trackAuthoring.confirm(hierarchyEvent(f,id,trackRequest(f,id,clear,4)));
+  assert.deepEqual(audit(snapshot(f.app,id,"owner1"),id).model.tracks[0].prescriptionRules,[]);
+  for(const table of ["paideuo_v2_contributions","paideuo_v2_published_executions","paideuo_v2_native_authority","paideuo_v2_execution_results"])
+    assert.equal(f.table(table).length,0,table);
+});
+
+const phased=require("./program-model-v2-phase-plan.cjs");
+const details={name:"Climbing Performance",objective:"Build capacity",startLocalDate:"2027-01-04",timezone:"America/New_York",operationId:"12345678-0000-4000-8000-000000000001"};
+const phaseCommand={name:"Base",microcycleDays:8,repeatCount:4,startingPattern:"empty"};
+const phaseCreate=f=>phased.create(hierarchyEvent(f,"",details));
+const append=(f,id,cmd,n)=>{
+  const p=phased.preview(hierarchyEvent(f,id,cmd)).data;
+  const request={...cmd,previewHash:p.previewHash,operationId:"phase-append:12345678-0000-4000-8000-00000000000"+n};
+  return {request,state:phased.confirm(hierarchyEvent(f,id,request)).data};
+};
+test("details-only draft has no synthetic cycle or schedule anchor; independent phases append with real spans and identities",()=>{
+  const f=setup(),created=phaseCreate(f),id=created.data.id;
+  assert.equal(phaseCreate(f).data.id,id);
+  assert.equal(isNativeCreated(f.app,id,"owner1"),true);
+  assert.deepEqual(phased.read(hierarchyEvent(f,id,{})).data.phases,[]);
+  assert.equal(phased.read(hierarchyEvent(f,id,{})).data.endLocalDate,null);
+  assert.equal(f.table("paideuo_v2_cycles").length,0);
+  const first=append(f,id,phaseCommand,1);
+  assert.equal(first.state.endLocalDate,"2027-02-04");
+  const ids=f.table("paideuo_v2_cycle_instances").map(r=>r.id);
+  const second=append(f,id,{...phaseCommand,name:"Build",microcycleDays:9,repeatCount:2},2);
+  assert.equal(second.state.phases[1].startLocalDate,"2027-02-05");
+  assert.equal(second.state.endLocalDate,"2027-02-22");
+  assert.deepEqual(f.table("paideuo_v2_cycle_instances").slice(0,ids.length).map(r=>r.id),ids);
+  assert.equal(f.table("paideuo_v2_cycles").length,4);
+  assert.equal(phased.confirm(hierarchyEvent(f,id,first.request)).data.replayed,true);
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.cycles.length,4);
+  for(const name of ["schedule_anchors","execution_staging","published_executions","native_authority","contributions"])
+    assert.equal(f.table("paideuo_v2_"+name).length,0);
+});
+test("phase confirmation rejects stale preview, unauthorized writes, tampering and rollback; MCP uses the same command",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  const stale=phased.preview(hierarchyEvent(f,id,phaseCommand)).data;
+  const request={...phaseCommand,previewHash:stale.previewHash,operationId:"phase-append:12345678-0000-4000-8000-000000000009"};
+  f.app.failTable="paideuo_v2_cycle_instances";
+  assert.throws(()=>phased.confirm(hierarchyEvent(f,id,request)),/injected save failure/);
+  assert.equal(f.table("paideuo_v2_cycles").length,0);
+  f.app.failTable="";
+  assert.throws(()=>phased.confirm(hierarchyEvent(f,id,request,"owner2")),NotFoundError);
+  append(f,id,{...phaseCommand,name:"Different"},1);
+  assert.throws(()=>phased.confirm(hierarchyEvent(f,id,request)),{status:409});
+  const mcp=require("./mcp-v2-program.cjs");
+  const preview=mcp.run({app:f.app},{ownerId:"owner1"},"preview_program_mesocycle",{programId:id,...phaseCommand});
+  const result=mcp.run({app:f.app},{ownerId:"owner1"},"confirm_program_mesocycle",{programId:id,...phaseCommand,previewHash:preview.value.previewHash,operationId:request.operationId});
+  assert.equal(result.value.phases.length,2);
+  f.table("paideuo_v2_cycles")[0].set("duration_days",999);
+  assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
+});
+test("phase patterns persist canonical session bindings and independent day types before and after appending another phase",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,phaseCommand,1);
+  const key="session-12345678-0000-4000-8000-000000000001",track="track-12345678-0000-4000-8000-000000000001";
+  const cmd={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Technique",notes:""}]},
+    {dayIndex:2,kind:"rest",protectedRest:true,workouts:[]}],tracks:[{key:track,name:"Climbing",workoutKeys:[key]}]};
+  const p=phased.previewPattern(hierarchyEvent(f,id,cmd)).data;
+  const request={...cmd,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"};
+  const result=phased.confirmPattern(hierarchyEvent(f,id,request)).data;
+  assert.deepEqual(result.patterns["phase-1"].days,cmd.days);
+  assert.equal(f.table("paideuo_v2_relative_days")[0].get("prescriptions")[0].binding.trackKey,track);
+  assert.equal(f.table("paideuo_v2_tracks")[0].getString("name"),"Climbing");
+  const dayIds=f.table("paideuo_v2_relative_days").map(row=>row.id);
+  const next=append(f,id,{...phaseCommand,name:"Performance",microcycleDays:9,repeatCount:1},2);
+  assert.equal(next.state.phases.length,2);
+  assert.deepEqual(next.state.patterns["phase-1"].days,cmd.days);
+  assert.equal(phased.confirmPattern(hierarchyEvent(f,id,request)).data.replayed,true);
+  const second={phaseKey:"phase-2",days:[{dayIndex:9,kind:"rest",protectedRest:true,workouts:[]}],tracks:[]};
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const preview=mcp.run({app:f.app},principal,"preview_program_phase_pattern",{programId:id,...second}).value;
+  const saved=mcp.run({app:f.app},principal,"confirm_program_phase_pattern",{programId:id,...second,previewHash:preview.previewHash,
+    operationId:"phase-pattern:12345678-0000-4000-8000-000000000002"}).value;
+  assert.equal(saved.patterns["phase-2"].days[0].dayIndex,9);
+  assert.deepEqual(f.table("paideuo_v2_relative_days").slice(0,2).map(r=>r.id),dayIds);
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.tracks.length,1);
+  f.table("paideuo_v2_relative_days")[0].set("prescriptions",[]);
+  assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
+});
+
+test("length-aware starting presets agree with web catalog and avoid duplicate options",async()=>{
+  const {startingPatterns}=require("./phase-starting-patterns.cjs");
+  const web=await import("../../../apps/web/src/features/programs/phaseStartingPatterns.ts");
+  for(let length=0;length<=366;length++)
+    assert.deepEqual(web.startingPatterns(length).map(({id,days})=>({id,days})),startingPatterns(length));
+  assert.deepEqual(startingPatterns(1).map(p=>p.id),["empty","training-day-v1","rest-day-v1"]);
+  assert.deepEqual(startingPatterns(2).map(p=>p.id),["empty","alternating-v1"]);
+  assert.deepEqual(startingPatterns(8).map(p=>p.days.filter(d=>d==="training").length),[0,4,5,6]);
+});
+test("seeded phase days are previewed, persisted, editable, replayable and isolated from execution authority",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  const cmd={...phaseCommand,startingPattern:"two-on-v1"};
+  assert.throws(()=>phased.preview(hierarchyEvent(f,id,{...cmd,microcycleDays:2})),{status:400});
+  const p=phased.preview(hierarchyEvent(f,id,cmd)).data;
+  assert.deepEqual(p.startingDays.map(d=>d.kind),["training","training","rest","training","training","rest","training","rest"]);
+  assert.equal(f.table("paideuo_v2_relative_days").length,0);
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  assert.deepEqual(mcp.run({app:f.app},principal,"preview_program_mesocycle",{programId:id,...cmd}).value,p);
+  const request={...cmd,previewHash:p.previewHash,operationId:"phase-append:12345678-0000-4000-8000-000000000001"};
+  f.app.failTable="paideuo_v2_relative_days";
+  assert.throws(()=>phased.confirm(hierarchyEvent(f,id,request)),/injected save failure/);
+  assert.equal(f.table("paideuo_v2_cycles").length,0);
+  f.app.failTable="";
+  const saved=mcp.run({app:f.app},principal,"confirm_program_mesocycle",{programId:id,...request}).value;
+  assert.deepEqual(saved.patterns["phase-1"],{days:p.startingDays,tracks:[]});
+  assert.equal(f.table("paideuo_v2_relative_days").length,8);
+  const ids=f.table("paideuo_v2_relative_days").map(r=>r.id);
+  assert.equal(phased.confirm(hierarchyEvent(f,id,request)).data.replayed,true);
+  const edit={phaseKey:"phase-1",days:[{...p.startingDays[0],kind:"rest"}],tracks:[]};
+  const preview=phased.previewPattern(hierarchyEvent(f,id,edit)).data;
+  phased.confirmPattern(hierarchyEvent(f,id,{...edit,previewHash:preview.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"}));
+  assert.deepEqual(f.table("paideuo_v2_relative_days").map(r=>r.id),[ids[0]]);
+  const next=append(f,id,{...cmd,name:"Build",microcycleDays:1,startingPattern:"training-day-v1"},2);
+  assert.deepEqual(next.state.patterns["phase-1"].days,edit.days);
+  assert.equal(next.state.patterns["phase-2"].days[0].kind,"training");
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.relativeDays.length,2);
+  for(const name of ["schedule_anchors","execution_staging","published_executions","native_authority","contributions"])
+    assert.equal(f.table("paideuo_v2_"+name).length,0);
+  f.table("paideuo_v2_relative_days")[1].set("day_kind","rest");
+  assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
+});
+
+test("phase track order persists independently of identity, remains compatible with older commands and is shared by MCP",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,phaseCommand,1);
+  const a="track-12345678-0000-4000-8000-000000000001",b="track-12345678-0000-4000-8000-000000000002",c="track-12345678-0000-4000-8000-000000000003";
+  const key="session-12345678-0000-4000-8000-000000000001";
+  const command={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Technique",notes:""}]}],
+    tracks:[{key:a,name:"Climbing",workoutKeys:[key]},{key:b,name:"Strength",workoutKeys:[]}]};
+  const save=(cmd,n)=>{
+    const p=phased.previewPattern(hierarchyEvent(f,id,cmd)).data;
+    return phased.confirmPattern(hierarchyEvent(f,id,{...cmd,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-00000000000"+n})).data;
+  };
+  assert.equal(save(command,1).patterns["phase-1"].trackOrder,undefined);
+  const ids=f.table("paideuo_v2_tracks").map(t=>t.id);
+  for(const trackOrder of [[a],[a,a],[a,c],[a,b,c],null])
+    assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,{...command,trackOrder})),{status:400});
+  const ordered={...command,trackOrder:[b,a]},mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const p=mcp.run({app:f.app},principal,"preview_program_phase_pattern",{programId:id,...ordered}).value;
+  const req={...ordered,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000002"};
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>phased.confirmPattern(hierarchyEvent(f,id,req)),/injected save failure/);
+  f.app.failTable="";
+  assert.equal(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].trackOrder,undefined);
+  const result=mcp.run({app:f.app},principal,"confirm_program_phase_pattern",{programId:id,...req}).value;
+  assert.deepEqual(result.patterns["phase-1"].trackOrder,[b,a]);
+  assert.deepEqual(f.table("paideuo_v2_tracks").map(t=>t.id),ids);
+  assert.equal(f.table("paideuo_v2_relative_days")[0].get("prescriptions")[0].binding.trackKey,a);
+  assert.equal(phased.confirmPattern(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.deepEqual(save({...command,tracks:[...command.tracks,{key:c,name:"Mobility",workoutKeys:[]}]},3).patterns["phase-1"].trackOrder,[b,a,c]);
+  assert.deepEqual(save({...command,tracks:[command.tracks[0],{key:c,name:"Mobility",workoutKeys:[]}]},4).patterns["phase-1"].trackOrder,[a,c]);
+  assert.deepEqual(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].trackOrder,[a,c]);
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.tracks.length,2);
+});
+
+test("phase session details are draft-only, audited, editable and shared with MCP",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,phaseCommand,1);
+  const key="session-12345678-0000-4000-8000-000000000001",track="track-12345678-0000-4000-8000-000000000001";
+  const component={key:"component-12345678-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15};
+  const w={key,type:"workout",title:"Technique",notes:"",priority:"optional",durationMinutes:60,components:[component]};
+  const cmd={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[w]}],tracks:[{key:track,name:"Climbing",workoutKeys:[key]}]};
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const withWorkout=workout=>({...cmd,days:[{...cmd.days[0],workouts:[workout]}]});
+  for(const invalid of [{...w,priority:"high"},{...w,durationMinutes:0},{...w,components:[component,component]},{...w,components:[{...component,title:" "}]},{...w,components:[{...component,durationMinutes:0}]}])
+    assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,withWorkout(invalid))),{status:400});
+  const preview=mcp.run({app:f.app},principal,"preview_program_phase_pattern",{programId:id,...cmd}).value;
+  const req={...cmd,previewHash:preview.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"};
+  const saved=mcp.run({app:f.app},principal,"confirm_program_phase_pattern",{programId:id,...req}).value;
+  assert.deepEqual(saved.patterns["phase-1"].days,cmd.days);
+  assert.deepEqual(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].days,cmd.days);
+  assert.equal(phased.confirmPattern(hierarchyEvent(f,id,req)).data.replayed,true);
+  const row=f.table("paideuo_v2_relative_days")[0];
+  assert.deepEqual(row.get("prescriptions")[0].components,[component]);
+  for(const table of ["execution_staging","published_executions","native_authority","contributions"])
+    assert.equal(f.table("paideuo_v2_"+table).length,0);
+  row.set("prescriptions",[{...row.get("prescriptions")[0],durationMinutes:90}]);
+  assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
+});
+
+
+test("calendar review expands saved independent phase patterns, respects repeat inclusion and blocks publication safely",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,{...phaseCommand,microcycleDays:3,repeatCount:2},1);
+  const track="track-12345678-0000-4000-8000-000000000001",key="session-12345678-0000-4000-8000-000000000001";
+  const unassigned="session-12345678-0000-4000-8000-000000000002";
+  const cmd={phaseKey:"phase-1",days:[
+    {dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Technique",notes:"",durationMinutes:60,priority:"optional"},{key:unassigned,type:"workout",title:"Unassigned",notes:""}]},
+    {dayIndex:2,kind:"rest",protectedRest:true,workouts:[]}],
+    tracks:[{key:track,name:"Climbing",workoutKeys:[key],repeatAssignments:[{workoutKey:key,ordinals:[2]}]}]};
+  const p=phased.previewPattern(hierarchyEvent(f,id,cmd)).data;
+  phased.confirmPattern(hierarchyEvent(f,id,{...cmd,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"}));
+  append(f,id,{...phaseCommand,name:"Peak",microcycleDays:2,repeatCount:1},2);
+  const review=n=>phased.previewSchedule(hierarchyEvent(f,id,{cycleIndex:n})).data;
+  const one=review(1),two=review(2),three=review(3);
+  assert.deepEqual(two.counts,{microcycles:3,assignments:1,days:8,unassigned:2,protectedRestDays:2});
+  assert.deepEqual(one.cycle.days[0].sessions.map(s=>s.key),[unassigned]);
+  assert.deepEqual(two.cycle.days[0].sessions[0],{key,title:"Technique",track:"Climbing",priority:"optional",durationMinutes:60});
+  assert.equal(two.cycle.days[1].protectedRest,true);
+  assert.equal(two.cycle.days[2].kind,"unplanned");
+  assert.equal(three.cycle.phaseName,"Peak");
+  assert.equal(three.cycle.startLocalDate,three.cycle.days[0].date);
+  assert.equal(two.publicationReady,false);
+  assert.equal(two.published,false);
+  assert.ok(two.blockers.some(b=>b.code==="missing_components"));
+  assert.ok(two.blockers.some(b=>b.code==="unassigned_sessions"));
+  assert.throws(()=>review(4),{status:400});
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  assert.deepEqual(mcp.run({app:f.app},principal,"preview_program_phase_schedule",{programId:id,cycleIndex:2}).value,two);
+  assert.throws(()=>mcp.run({app:f.app},{ownerId:"other"},"preview_program_phase_schedule",{programId:id,cycleIndex:2}),/Program not found/);
+  for(const table of ["schedule_anchors","execution_staging","execution_reservations","published_executions","native_authority","contributions"])
+    assert.equal(f.table("paideuo_v2_"+table).length,0);
+  const edit={...cmd,days:cmd.days.map(d=>d.dayIndex===1?{...d,workouts:d.workouts.map(w=>w.key===key?{...w,durationMinutes:90}:w)}:d)};
+  const next=phased.previewPattern(hierarchyEvent(f,id,edit)).data;
+  phased.confirmPattern(hierarchyEvent(f,id,{...edit,previewHash:next.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000002"}));
+  assert.notEqual(review(2).previewHash,two.previewHash);
+  assert.equal(review(2).cycle.days[0].sessions[0].durationMinutes,90);
+  f.table("paideuo_v2_relative_days")[0].set("prescriptions",[]);
+  assert.throws(()=>review(1),{status:409});
+});
+
+
+test("phase publication atomically seals authored fixed-day workouts, supports MCP replay and preserves authority boundaries",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,{...phaseCommand,microcycleDays:3,repeatCount:2},1);
+  const track="track-12345678-0000-4000-8000-000000000001",key="session-12345678-0000-4000-8000-000000000001";
+  const other="session-12345678-0000-4000-8000-000000000002";
+  const component={key:"component-12345678-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15};
+  const cmd={phaseKey:"phase-1",days:[
+    {dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Technique",notes:"Practice",durationMinutes:60,priority:"optional",components:[component]},{key:other,type:"workout",title:"Strength",notes:"",priority:"required",components:[{...component,key:"component-12345678-0000-4000-8000-000000000002"}]}]},
+    {dayIndex:2,kind:"rest",protectedRest:true,workouts:[]}],
+    tracks:[{key:track,name:"Climbing",workoutKeys:[key,other],repeatAssignments:[{workoutKey:key,ordinals:[2]}]}]};
+  const p=phased.previewPattern(hierarchyEvent(f,id,cmd)).data;
+  phased.confirmPattern(hierarchyEvent(f,id,{...cmd,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"}));
+  const review=phased.previewSchedule(hierarchyEvent(f,id,{cycleIndex:2})).data;
+  assert.deepEqual(review.blockers,[]);
+  assert.equal(review.publicationReady,true);
+  assert.equal(review.counts.assignments,3);
+  const pub=require("./program-model-v2-phase-publication.cjs");
+  const req={expectedPreviewHash:review.publicationPreviewHash,operationId:"phase-publish:12345678-0000-4000-8000-000000000001"};
+  const tables=["schedule_anchors","execution_staging","execution_reservations","published_executions","native_authority","execution_results"];
+  for(const table of tables)assert.equal(f.table("paideuo_v2_"+table).length,0);
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,{...req,expectedPreviewHash:"0".repeat(64)})),{status:409});
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,req,"owner2")),NotFoundError);
+  f.app.failTable="paideuo_v2_published_executions";
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,req)),/injected save failure/);
+  for(const table of tables)assert.equal(f.table("paideuo_v2_"+table).length,0,table);
+  f.app.failTable="";
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const result=mcp.run({app:f.app},principal,"confirm_program_phase_publication",{programId:id,...req}).value;
+  assert.equal(result.publishedCount,3);
+  assert.equal(result.executionEnabled,false);
+  assert.equal(result.replayed,false);
+  const ids=f.table("paideuo_v2_published_executions").map(r=>r.id);
+  assert.equal(ids.length,3);
+  assert.equal(pub.confirm(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.deepEqual(f.table("paideuo_v2_published_executions").map(r=>r.id),ids);
+  assert.equal(f.table("paideuo_v2_native_authority").length,0);
+  assert.equal(f.table("paideuo_v2_execution_results").length,0);
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,{...req,operationId:"phase-publish:12345678-0000-4000-8000-000000000002"})),{status:409});
+  assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,cmd)),{status:409});
 });

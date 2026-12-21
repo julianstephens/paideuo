@@ -65,6 +65,13 @@ const stageDraft = (event) => {
       !evaluated.publication.candidates.length
     )
       throw new ApiError(409, "Publication preflight is stale or not ready.");
+    result=writeStage(tx,programId,owner,input,evaluated);
+  });
+  return event.json(replayed ? 200 : 201, { ...result, replayed });
+};
+// Shared staging writer. Call only with a verified server-owned preflight inside a transaction.
+const writeStage=(tx,programId,owner,input,evaluated,phasePublication)=>{
+  const hash=$security.sha256(serialize(input));
     const stagingIds = [];
     const keys = new Set();
     for (const candidate of evaluated.publication.candidates) {
@@ -87,7 +94,7 @@ const stageDraft = (event) => {
       tx.save(row);
       stagingIds.push(row.id);
     }
-    result = {
+    const result = {
       status: "staged",
       operationId: input.operationId,
       revisionHash: input.revisionHash,
@@ -104,11 +111,11 @@ const stageDraft = (event) => {
         kind: "stage",
         reason: "Draft V2 execution staging",
         before_state: { stageCount: 0, revisionHash: input.revisionHash },
-        after_state: { result, candidates: evaluated.publication.candidates },
+        after_state: { result, candidates: evaluated.publication.candidates, ...(phasePublication?{phasePublication}:{}) },
         affected_ids: stagingIds,
       }),
     );
-  });
-  return event.json(replayed ? 200 : 201, { ...result, replayed });
+  return result;
 };
-module.exports = { stageDraft };
+module.exports = { stageDraft, writeStage };
+

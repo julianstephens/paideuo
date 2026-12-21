@@ -62,7 +62,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="5" minW="0">
-      <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+      {!creating && <Flex align="center" justify="space-between" gap="2" wrap="wrap">
         <PageHeader title="Programs" />
         {programId && !creating && (
           <Button variant="outline" size="sm" aria-expanded={browserVisible}
@@ -70,8 +70,8 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
             {browserVisible ? "Focus on program" : "Browse programs"}
           </Button>
         )}
-      </Flex>
-      {browserVisible && <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
+      </Flex>}
+      {!creating && browserVisible && <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
         {(["all", ...statuses] as const).map((status) => (
           <Button
             key={status}
@@ -88,19 +88,14 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
         <Button
           size="sm"
           colorPalette="teal"
-          aria-expanded={!!creating}
-          disabled={nativeLocked}
-          onClick={() => {
-            setCreating(open => !open);
-          }}
+          aria-expanded={creating}
+          onClick={() => setCreating(true)}
         >
-          {creating ? "Cancel" : "+ New program"}
+          + New program
         </Button>
       </Flex>}
       {creating && (
-        <Panel gap="4" minW="0">
-          <Heading as="h2" size="lg">Create a training program</Heading>
-          <NativeProgramForm onLockChange={setNativeLocked} onCreated={async (id) => {
+        <NativeProgramForm onLockChange={setNativeLocked} onCancel={() => { if (!nativeLocked) setCreating(false); }} onCreated={async (id) => {
             await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
             setNativeLocked(false);
             setCreating(false);
@@ -108,16 +103,16 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
             setFilter("all");
             void navigate(`/programs/${encodeURIComponent(id)}`);
           }} />
-        </Panel>
       )}
-      {programs.isPending && <Notice role="status">Loading programs…</Notice>}
-      {programs.isError && (
+      {!creating && programs.isPending && <Notice role="status">Loading programs…</Notice>}
+      {!creating && programs.isError && (
         <Stack align="start">
           <Notice role="alert">{errorMessage(programs.error, "Unable to load programs.")}</Notice>
           <Button onClick={() => void programs.refetch()}>Retry</Button>
         </Stack>
       )}
       <Grid
+        hidden={creating} display={creating ? "none" : undefined}
         templateColumns={{ base: "minmax(0, 1fr)", lg: browserVisible && !creating ? "minmax(14rem, 20rem) minmax(0, 1fr)" : "minmax(0, 1fr)" }}
         gap="4"
         alignItems="start"
