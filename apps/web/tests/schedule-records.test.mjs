@@ -796,8 +796,13 @@ test("details-first workspace appends independent phases and authors a session i
   );
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
-  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByText("Session settings", { exact: true }).click();
   await dialog.getByLabel("Session type").selectOption("strength");
+  await dialog.getByText("Session settings", { exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="component"]').waitFor();
+  assert.equal(await dialog.getByLabel("Session name").count(), 0);
+  assert.equal(await dialog.getByRole("button", { name: "Save session", exact: true }).count(), 0);
   await dialog.getByLabel("Library exercise").selectOption("abc123456789012");
   await dialog.getByLabel("Component name").fill("Warm-up");
   await dialog.getByLabel("Component type").selectOption("strength");
@@ -808,12 +813,23 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Component duration (min)").fill("15");
   await dialog.getByLabel("RPE target / minimum", { exact: true }).fill("7");
   await dialog.getByLabel("RPE maximum", { exact: true }).fill("9");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="session"]').waitFor();
+  assert.equal(await dialog.getByLabel("RPE maximum").count(), 0);
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
+  assert.equal(await dialog.getByLabel("RPE maximum").inputValue(), "9");
+  await dialog.getByLabel("RPE maximum").fill("10");
+  await dialog.getByRole("button", { name: "Cancel component", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
+  assert.equal(await dialog.getByLabel("RPE maximum").inputValue(), "9");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
   await dialog.getByLabel("Component name").fill("Board practice");
   await dialog.getByLabel("Component type").selectOption("movement");
   await dialog.getByLabel("Minimum grade").fill("V5");
   await dialog.getByLabel("Maximum grade").fill("V7");
   await dialog.getByLabel("Wall angle (degrees)").fill("45");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
   await dialog.getByLabel("Component name").fill("Bike intervals");
   await dialog.getByLabel("Component type").selectOption("aerobic");
@@ -822,8 +838,32 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
   await dialog.getByLabel("Segment duration (sec)").fill("240");
   await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
-  await dialog.getByLabel("Segment type", { exact: true }).last().selectOption("recovery");
+  await dialog.getByLabel("Segment 2 type", { exact: true }).selectOption("recovery");
   await dialog.getByLabel("Segment duration (sec)").last().fill("180");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Discarded component");
+  await dialog.getByRole("button", { name: "Cancel component", exact: true }).click();
+  assert.equal(await dialog.getByRole("button", { name: "Edit Discarded component" }).count(), 0);
+  const secondHandle = dialog.getByRole("button", { name: "Reorder component 2 (use arrow keys)" });
+  await secondHandle.press("ArrowUp");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: /^Edit / })
+      .first()
+      .getAttribute("aria-label"),
+    "Edit Board practice",
+  );
+  await dialog
+    .getByRole("button", { name: "Reorder component 1 (use arrow keys)" })
+    .press("ArrowDown");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: /^Edit / })
+      .first()
+      .getAttribute("aria-label"),
+    "Edit Warm-up",
+  );
   await dialog.getByRole("button", { name: "Save session", exact: true }).click();
   await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
   const cell = (day) => page.getByRole("gridcell", { name: "Climbing · Day " + day, exact: true });

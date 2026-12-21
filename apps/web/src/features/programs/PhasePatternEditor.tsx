@@ -17,7 +17,7 @@ import {
 } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import {
   cellEquals,
@@ -29,7 +29,7 @@ import {
 import type { MatrixCell, MatrixSelection, MatrixClipboard } from "./phaseMatrixClipboard";
 import { moveTrack, orderedTracks } from "./phaseTrackOrder";
 import { colorForTrack, trackColorMap, unassignedColor } from "./phaseTrackColors";
-import { FormField, Notice } from "../../components/ui";
+import { Disclosure, FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { PhaseComponentFields } from "./PhaseComponentFields";
 import { errorMessage } from "./programs";
@@ -126,7 +126,24 @@ export const PhasePatternEditor = ({
   const [activeKey, setActiveKey] = useState("");
   const [repeatText, setRepeatText] = useState("");
   const [customRepeats, setCustomRepeats] = useState(false);
-  const [componentKey, setComponentKey] = useState("");
+  const [componentDraft, setComponentDraft] = useState<PhaseComponent>();
+  const componentDragKey = useRef<string | undefined>(undefined);
+  const drawerBody = useRef<HTMLDivElement>(null);
+  const componentTitleInput = useRef<HTMLInputElement>(null);
+  const componentReturnKey = useRef<string | undefined>(undefined);
+  const componentRowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const addComponentRef = useRef<HTMLButtonElement>(null);
+  const editingComponentKey = componentDraft?.key;
+  useEffect(() => {
+    if (dialog !== "session") return;
+    if (editingComponentKey) componentTitleInput.current?.focus();
+    else if (componentReturnKey.current) {
+      const button =
+        componentRowRefs.current.get(componentReturnKey.current) ?? addComponentRef.current;
+      componentReturnKey.current = undefined;
+      button?.focus();
+    }
+  }, [dialog, editingComponentKey]);
   const [pending, setPending] = useState<Command & { operationId: string; previewHash: string }>();
   const [uncertain, setUncertain] = useState(false);
   const root = "/api/paideuo/programs/" + encodeURIComponent(plan.programId) + "/v2/phase-pattern";
@@ -227,13 +244,14 @@ export const PhasePatternEditor = ({
       (current.tracks.flatMap((t) => t.repeatAssignments ?? []).find((r) => r.workoutKey === key)
         ?.ordinals.length ?? 0) > 1,
     );
-    setComponentKey("");
+    setComponentDraft(undefined);
     setDialog(kind);
     save.reset();
   };
   const close = () => {
     if (!locked) {
       setDialog(null);
+      setComponentDraft(undefined);
       setDraft(current);
       setPending(undefined);
       save.reset();
@@ -286,7 +304,7 @@ export const PhasePatternEditor = ({
     setActiveKey(w.key);
     setRepeatText("");
     setCustomRepeats(false);
-    setComponentKey("");
+    setComponentDraft(undefined);
     setDialog("session");
     save.reset();
   };
@@ -331,8 +349,31 @@ export const PhasePatternEditor = ({
   const durationValid = (n: number | undefined) =>
     n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 1440);
   const components = active?.components ?? [];
-  const editComponent = (key: string, patch: Partial<PhaseComponent>) =>
-    patchSession({ components: components.map((c) => (c.key === key ? { ...c, ...patch } : c)) });
+  const showComponent = (component: PhaseComponent) => {
+    componentReturnKey.current = component.key;
+    setComponentDraft(component);
+    drawerBody.current?.scrollTo({ top: 0 });
+  };
+  const closeComponent = () => {
+    setComponentDraft(undefined);
+    drawerBody.current?.scrollTo({ top: 0 });
+  };
+  const editComponent = (patch: Partial<PhaseComponent>) =>
+    setComponentDraft((old) => old && { ...old, ...patch });
+  const acceptComponent = () => {
+    if (
+      !componentDraft ||
+      !componentDraft.title.trim() ||
+      !durationValid(componentDraft.durationMinutes)
+    )
+      return;
+    patchSession({
+      components: components.some((c) => c.key === componentDraft.key)
+        ? components.map((c) => (c.key === componentDraft.key ? componentDraft : c))
+        : [...components, componentDraft],
+    });
+    closeComponent();
+  };
   const moveComponent = (index: number, delta: number) => {
     const next = [...components],
       destination = index + delta;
@@ -1041,7 +1082,10 @@ export const PhasePatternEditor = ({
       <Drawer.Root
         open={dialog === "session"}
         onOpenChange={(e) => {
-          if (!e.open) close();
+          if (!e.open) {
+            if (componentDraft) closeComponent();
+            else close();
+          }
         }}
         placement="end"
         size="md"
@@ -1053,26 +1097,35 @@ export const PhasePatternEditor = ({
           <Drawer.Positioner p="0" justifyContent="flex-end">
             <Drawer.Content
               data-session-drawer
-              w={{ base: "100%", md: "420px" }}
+              data-editor-view={componentDraft ? "component" : "session"}
+              w={{ base: "100%", md: "440px" }}
               maxW="100vw"
               m="0"
               bg="bg.panel"
             >
-              <Drawer.Header borderBottomWidth="1px" px="5" py="4">
+              <Drawer.Header borderBottomWidth="1px" px={{ base: "4", md: "6" }} py="4">
                 <Stack gap="1" pr="8">
-                  <Drawer.Title fontSize="xl" lineHeight="short">
-                    {active?.title.trim() || "Session editor"}
+                  <Drawer.Title fontSize="2xl" lineHeight="short" overflowWrap="anywhere">
+                    {componentDraft
+                      ? componentDraft.title.trim() || "New component"
+                      : active?.title.trim() || "Session editor"}
                   </Drawer.Title>
                   <Text fontSize="sm" color="fg.muted">
-                    {draft.tracks.find((t) => t.workoutKeys.includes(activeKey))?.name ??
-                      "Unassigned"}{" "}
-                    · Day {selectedDay} · Shared pattern
+                    {componentDraft ? (
+                      (active?.title.trim() || "Session") + " · Component details"
+                    ) : (
+                      <>
+                        {draft.tracks.find((t) => t.workoutKeys.includes(activeKey))?.name ??
+                          "Unassigned"}{" "}
+                        · Day {selectedDay} · Shared pattern
+                      </>
+                    )}
                   </Text>
                 </Stack>
                 <Drawer.CloseTrigger asChild>
                   <Button
-                    aria-label="Close session editor"
-                    variant="ghost"
+                    aria-label={componentDraft ? "Close component editor" : "Close session editor"}
+                    variant="outline"
                     size="sm"
                     disabled={locked}
                   >
@@ -1080,9 +1133,62 @@ export const PhasePatternEditor = ({
                   </Button>
                 </Drawer.CloseTrigger>
               </Drawer.Header>
-              <Drawer.Body px="5" py="4" overflowY="auto">
+              <Drawer.Body ref={drawerBody} px={{ base: "4", md: "6" }} py="4" overflowY="auto">
                 <Stack gap="4">
-                  {active ? (
+                  {componentDraft ? (
+                    <Stack gap="4" data-component-editor>
+                      <FormField htmlFor={"component-title-" + componentDraft.key}>
+                        Component name
+                        <Input
+                          id={"component-title-" + componentDraft.key}
+                          ref={componentTitleInput}
+                          value={componentDraft.title}
+                          maxLength={100}
+                          disabled={locked}
+                          onChange={(e) => editComponent({ title: e.target.value })}
+                        />
+                      </FormField>
+                      <FormField htmlFor={"component-duration-" + componentDraft.key}>
+                        Component duration (min)
+                        <Input
+                          id={"component-duration-" + componentDraft.key}
+                          type="number"
+                          min={1}
+                          max={1440}
+                          value={componentDraft.durationMinutes ?? ""}
+                          disabled={locked}
+                          onChange={(e) =>
+                            editComponent({
+                              durationMinutes:
+                                e.target.value === "" ? undefined : Number(e.target.value),
+                            })
+                          }
+                        />
+                      </FormField>
+                      <PhaseComponentFields
+                        programId={plan.programId}
+                        component={componentDraft}
+                        locked={locked}
+                        onChange={editComponent}
+                      />
+                      {components.some((c) => c.key === componentDraft.key) && (
+                        <Button
+                          variant="ghost"
+                          colorPalette="red"
+                          alignSelf="start"
+                          disabled={locked}
+                          onClick={() => {
+                            patchSession({
+                              components: components.filter((c) => c.key !== componentDraft.key),
+                            });
+                            closeComponent();
+                          }}
+                        >
+                          Remove component
+                        </Button>
+                      )}
+                    </Stack>
+                  ) : active ? (
                     <>
                       <FormField htmlFor="phase-session-title">
                         Session name
@@ -1136,29 +1242,6 @@ export const PhasePatternEditor = ({
                           </FormField>
                         </Box>
                       </Flex>
-                      <FormField htmlFor="phase-session-type">
-                        Session type
-                        <NativeSelect.Root disabled={locked}>
-                          <NativeSelect.Field
-                            id="phase-session-type"
-                            value={active.sessionType ?? "other"}
-                            onChange={(e) =>
-                              patchSession({
-                                sessionType: e.target.value as PhaseWorkout["sessionType"],
-                              })
-                            }
-                          >
-                            {["climbing", "strength", "conditioning", "mobility", "other"].map(
-                              (t) => (
-                                <option key={t} value={t}>
-                                  {t[0].toUpperCase() + t.slice(1)}
-                                </option>
-                              ),
-                            )}
-                          </NativeSelect.Field>
-                          <NativeSelect.Indicator />
-                        </NativeSelect.Root>
-                      </FormField>
                       <Stack gap="2">
                         <Heading size="md">Session components</Heading>
                         {!components.length && (
@@ -1167,117 +1250,90 @@ export const PhasePatternEditor = ({
                           </Text>
                         )}
                         {components.map((c, i) => (
-                          <Stack
+                          <Flex
                             key={c.key}
                             borderWidth="1px"
                             borderRadius="md"
                             bg="bg.muted"
-                            p="2"
-                            gap="2"
+                            minH="52px"
+                            align="center"
+                            gap="1"
+                            px="2"
+                            onDragOver={(e) => {
+                              if (!locked && componentDragKey.current) e.preventDefault();
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const from = components.findIndex(
+                                (x) => x.key === componentDragKey.current,
+                              );
+                              componentDragKey.current = undefined;
+                              if (!locked && from >= 0 && from !== i) {
+                                const next = [...components];
+                                next.splice(i, 0, ...next.splice(from, 1));
+                                patchSession({ components: next });
+                              }
+                            }}
                           >
-                            <Flex align="center" gap="1">
-                              <Stack gap="0" flexShrink={0}>
-                                <Button
-                                  variant="ghost"
-                                  size="2xs"
-                                  aria-label={"Move component " + (i + 1) + " up"}
-                                  disabled={locked || i === 0}
-                                  onClick={() => moveComponent(i, -1)}
-                                >
-                                  ↑
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="2xs"
-                                  aria-label={"Move component " + (i + 1) + " down"}
-                                  disabled={locked || i === components.length - 1}
-                                  onClick={() => moveComponent(i, 1)}
-                                >
-                                  ↓
-                                </Button>
-                              </Stack>
-                              <Button
-                                variant="ghost"
-                                flex="1"
-                                minW="0"
-                                h="auto"
-                                py="1"
-                                justifyContent="space-between"
-                                textAlign="left"
-                                whiteSpace="normal"
-                                onClick={() => setComponentKey(componentKey === c.key ? "" : c.key)}
-                                aria-expanded={componentKey === c.key}
-                              >
-                                <Stack gap="0" minW="0" align="start">
-                                  <Text fontSize="sm" fontWeight="semibold" overflowWrap="anywhere">
-                                    {c.title || "New component"}
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              px="1"
+                              color="fg.muted"
+                              cursor={locked ? "default" : "grab"}
+                              draggable={!locked}
+                              aria-label={"Reorder component " + (i + 1) + " (use arrow keys)"}
+                              disabled={locked}
+                              onDragStart={(e) => {
+                                componentDragKey.current = c.key;
+                                e.dataTransfer.effectAllowed = "move";
+                                e.dataTransfer.setData("text/plain", c.key);
+                              }}
+                              onDragEnd={() => {
+                                componentDragKey.current = undefined;
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  moveComponent(i, e.key === "ArrowUp" ? -1 : 1);
+                                }
+                              }}
+                            >
+                              ⋮⋮
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              flex="1"
+                              minW="0"
+                              h="auto"
+                              py="2"
+                              px="1"
+                              justifyContent="space-between"
+                              textAlign="left"
+                              whiteSpace="normal"
+                              disabled={locked}
+                              aria-label={"Edit " + (c.title || "component")}
+                              ref={(node) => {
+                                if (node) componentRowRefs.current.set(c.key, node);
+                                else componentRowRefs.current.delete(c.key);
+                              }}
+                              onClick={() => showComponent(c)}
+                            >
+                              <Stack gap="0" minW="0" align="start">
+                                <Text fontSize="sm" fontWeight="semibold" overflowWrap="anywhere">
+                                  {c.title || "New component"}
+                                </Text>
+                                {c.durationMinutes !== undefined && (
+                                  <Text fontSize="xs" color="fg.muted">
+                                    {c.durationMinutes} min
                                   </Text>
-                                  {c.durationMinutes && (
-                                    <Text fontSize="xs" color="fg.muted">
-                                      {c.durationMinutes} min
-                                    </Text>
-                                  )}
-                                </Stack>
-                                <Text aria-hidden="true">›</Text>
-                              </Button>
-                            </Flex>
-                            {componentKey === c.key && (
-                              <Stack gap="2" px="2" pb="2">
-                                <FormField htmlFor={"component-title-" + c.key}>
-                                  Component name
-                                  <Input
-                                    id={"component-title-" + c.key}
-                                    value={c.title}
-                                    maxLength={100}
-                                    disabled={locked}
-                                    onChange={(e) =>
-                                      editComponent(c.key, { title: e.target.value })
-                                    }
-                                  />
-                                </FormField>
-                                <FormField htmlFor={"component-duration-" + c.key}>
-                                  Component duration (min)
-                                  <Input
-                                    id={"component-duration-" + c.key}
-                                    type="number"
-                                    min={1}
-                                    max={1440}
-                                    value={c.durationMinutes ?? ""}
-                                    disabled={locked}
-                                    onChange={(e) =>
-                                      editComponent(c.key, {
-                                        durationMinutes:
-                                          e.target.value === ""
-                                            ? undefined
-                                            : Number(e.target.value),
-                                      })
-                                    }
-                                  />
-                                </FormField>
-                                <PhaseComponentFields
-                                  programId={plan.programId}
-                                  component={c}
-                                  locked={locked}
-                                  onChange={(patch) => editComponent(c.key, patch)}
-                                />
-                                <Button
-                                  variant="ghost"
-                                  colorPalette="red"
-                                  size="sm"
-                                  alignSelf="start"
-                                  disabled={locked}
-                                  onClick={() => {
-                                    patchSession({
-                                      components: components.filter((x) => x.key !== c.key),
-                                    });
-                                    setComponentKey("");
-                                  }}
-                                >
-                                  Remove component
-                                </Button>
+                                )}
                               </Stack>
-                            )}
-                          </Stack>
+                              <Text aria-hidden="true" fontSize="xl" color="fg.muted">
+                                ›
+                              </Text>
+                            </Button>
+                          </Flex>
                         ))}
                         <Button
                           variant="ghost"
@@ -1286,10 +1342,10 @@ export const PhasePatternEditor = ({
                           size="sm"
                           px="0"
                           disabled={locked || components.length >= 24}
+                          ref={addComponentRef}
                           onClick={() => {
                             const key = "component-" + crypto.randomUUID();
-                            patchSession({ components: [...components, { key, title: "" }] });
-                            setComponentKey(key);
+                            showComponent({ key, title: "" });
                           }}
                         >
                           + Add component
@@ -1342,117 +1398,147 @@ export const PhasePatternEditor = ({
                             {phase.repeatCount === 1 ? "repeat" : "repeats"}
                           </Text>
                         </FormField>
-                        <FormField htmlFor="phase-session-track">
-                          Training track
-                          <NativeSelect.Root disabled={locked}>
-                            <NativeSelect.Field
-                              id="phase-session-track"
-                              value={
-                                draft.tracks.find((t) => t.workoutKeys.includes(active.key))?.key ??
-                                ""
-                              }
-                              onChange={(e) => {
-                                const key = e.target.value;
-                                if (!key) {
-                                  setRepeatText("");
-                                  setCustomRepeats(false);
-                                }
-                                setDraft((old) => ({
-                                  ...old,
-                                  tracks: old.tracks.map((t) => ({
-                                    ...t,
-                                    workoutKeys: [
-                                      ...t.workoutKeys.filter((k) => k !== active.key),
-                                      ...(t.key === key ? [active.key] : []),
-                                    ],
-                                  })),
-                                }));
-                              }}
-                            >
-                              <option value="">Unassigned</option>
-                              {draft.tracks.map((t) => (
-                                <option key={t.key} value={t.key}>
-                                  {t.name}
-                                </option>
-                              ))}
-                            </NativeSelect.Field>
-                            <NativeSelect.Indicator />
-                          </NativeSelect.Root>
-                        </FormField>
-
-                        {phase.repeatCount > 1 &&
-                          draft.tracks.some((t) => t.workoutKeys.includes(active.key)) && (
-                            <FormField htmlFor="phase-session-repeats">
-                              Include in repeats
+                        <Text fontSize="xs" color="fg.muted">
+                          Existing published sessions are not changed.
+                        </Text>
+                        <Disclosure label="Session settings">
+                          <Stack gap="3">
+                            <FormField htmlFor="phase-session-type">
+                              Session type
                               <NativeSelect.Root disabled={locked}>
                                 <NativeSelect.Field
-                                  id="phase-session-repeats"
-                                  value={
-                                    customRepeats
-                                      ? "custom"
-                                      : repeatText.trim()
-                                        ? String(repeatValues[0])
-                                        : "all"
+                                  id="phase-session-type"
+                                  value={active.sessionType ?? "other"}
+                                  onChange={(e) =>
+                                    patchSession({
+                                      sessionType: e.target.value as PhaseWorkout["sessionType"],
+                                    })
                                   }
-                                  onChange={(e) => {
-                                    setCustomRepeats(e.target.value === "custom");
-                                    setRepeatText(
-                                      e.target.value === "all"
-                                        ? ""
-                                        : e.target.value === "custom"
-                                          ? "1, "
-                                          : e.target.value,
-                                    );
-                                  }}
                                 >
-                                  <option value="all">All repeats</option>
-                                  {Array.from({ length: phase.repeatCount }, (_, i) => (
-                                    <option key={i + 1} value={i + 1}>
-                                      Cycle {i + 1} only
+                                  {[
+                                    "climbing",
+                                    "strength",
+                                    "conditioning",
+                                    "mobility",
+                                    "other",
+                                  ].map((t) => (
+                                    <option key={t} value={t}>
+                                      {t[0].toUpperCase() + t.slice(1)}
                                     </option>
                                   ))}
-                                  <option value="custom">Custom repeats</option>
                                 </NativeSelect.Field>
                                 <NativeSelect.Indicator />
                               </NativeSelect.Root>
-                              {customRepeats && (
-                                <Input
-                                  aria-label="Custom repeat numbers"
-                                  value={repeatText}
-                                  placeholder="1, 2"
-                                  onChange={(e) => setRepeatText(e.target.value)}
-                                  disabled={locked}
-                                />
-                              )}
-                              <Text fontSize="xs" color="fg.muted">
-                                Session details are shared; this selection controls which repeats
-                                include it.
-                              </Text>
                             </FormField>
-                          )}
-                        <FormField htmlFor="phase-session-notes">
-                          Planning notes
-                          <Textarea
-                            id="phase-session-notes"
-                            value={active.notes}
-                            onChange={(e) => patchSession({ notes: e.target.value })}
-                            maxLength={1000}
-                            disabled={locked}
-                          />
-                        </FormField>
-                        <Text fontSize="xs" color="fg.muted">
-                          Components are draft planning details. Existing published sessions are not
-                          changed.
-                        </Text>
-                        <Button
-                          alignSelf="start"
-                          variant="ghost"
-                          colorPalette="red"
-                          disabled={locked}
-                          onClick={removeSession}
-                        >
-                          Remove session
-                        </Button>
+                            <FormField htmlFor="phase-session-track">
+                              Training track
+                              <NativeSelect.Root disabled={locked}>
+                                <NativeSelect.Field
+                                  id="phase-session-track"
+                                  value={
+                                    draft.tracks.find((t) => t.workoutKeys.includes(active.key))
+                                      ?.key ?? ""
+                                  }
+                                  onChange={(e) => {
+                                    const key = e.target.value;
+                                    if (!key) {
+                                      setRepeatText("");
+                                      setCustomRepeats(false);
+                                    }
+                                    setDraft((old) => ({
+                                      ...old,
+                                      tracks: old.tracks.map((t) => ({
+                                        ...t,
+                                        workoutKeys: [
+                                          ...t.workoutKeys.filter((k) => k !== active.key),
+                                          ...(t.key === key ? [active.key] : []),
+                                        ],
+                                      })),
+                                    }));
+                                  }}
+                                >
+                                  <option value="">Unassigned</option>
+                                  {draft.tracks.map((t) => (
+                                    <option key={t.key} value={t.key}>
+                                      {t.name}
+                                    </option>
+                                  ))}
+                                </NativeSelect.Field>
+                                <NativeSelect.Indicator />
+                              </NativeSelect.Root>
+                            </FormField>
+
+                            {phase.repeatCount > 1 &&
+                              draft.tracks.some((t) => t.workoutKeys.includes(active.key)) && (
+                                <FormField htmlFor="phase-session-repeats">
+                                  Include in repeats
+                                  <NativeSelect.Root disabled={locked}>
+                                    <NativeSelect.Field
+                                      id="phase-session-repeats"
+                                      value={
+                                        customRepeats
+                                          ? "custom"
+                                          : repeatText.trim()
+                                            ? String(repeatValues[0])
+                                            : "all"
+                                      }
+                                      onChange={(e) => {
+                                        setCustomRepeats(e.target.value === "custom");
+                                        setRepeatText(
+                                          e.target.value === "all"
+                                            ? ""
+                                            : e.target.value === "custom"
+                                              ? "1, "
+                                              : e.target.value,
+                                        );
+                                      }}
+                                    >
+                                      <option value="all">All repeats</option>
+                                      {Array.from({ length: phase.repeatCount }, (_, i) => (
+                                        <option key={i + 1} value={i + 1}>
+                                          Cycle {i + 1} only
+                                        </option>
+                                      ))}
+                                      <option value="custom">Custom repeats</option>
+                                    </NativeSelect.Field>
+                                    <NativeSelect.Indicator />
+                                  </NativeSelect.Root>
+                                  {customRepeats && (
+                                    <Input
+                                      aria-label="Custom repeat numbers"
+                                      value={repeatText}
+                                      placeholder="1, 2"
+                                      onChange={(e) => setRepeatText(e.target.value)}
+                                      disabled={locked}
+                                    />
+                                  )}
+                                  <Text fontSize="xs" color="fg.muted">
+                                    Session details are shared; this selection controls which
+                                    repeats include it.
+                                  </Text>
+                                </FormField>
+                              )}
+                            <FormField htmlFor="phase-session-notes">
+                              Planning notes
+                              <Textarea
+                                id="phase-session-notes"
+                                value={active.notes}
+                                onChange={(e) => patchSession({ notes: e.target.value })}
+                                maxLength={1000}
+                                disabled={locked}
+                              />
+                            </FormField>
+                            <Button
+                              alignSelf="start"
+                              variant="ghost"
+                              colorPalette="red"
+                              disabled={locked}
+                              onClick={removeSession}
+                            >
+                              Remove session
+                            </Button>
+                          </Stack>
+                        </Disclosure>
                       </Stack>
                     </>
                   ) : (
@@ -1467,19 +1553,41 @@ export const PhasePatternEditor = ({
                   )}
                 </Stack>
               </Drawer.Body>
-              <Drawer.Footer borderTopWidth="1px" px="5" py="4">
-                <Button variant="outline" onClick={close} disabled={locked}>
-                  Cancel
-                </Button>
-                <Button
-                  flex="1"
-                  colorPalette="teal"
-                  loading={save.isPending}
-                  disabled={saveDisabled}
-                  onClick={() => save.mutate(undefined)}
-                >
-                  {uncertain ? "Retry save" : "Save session"}
-                </Button>
+              <Drawer.Footer borderTopWidth="1px" px={{ base: "4", md: "6" }} py="4">
+                {componentDraft ? (
+                  <>
+                    <Button variant="outline" onClick={closeComponent} disabled={locked}>
+                      Cancel component
+                    </Button>
+                    <Button
+                      flex="1"
+                      colorPalette="teal"
+                      onClick={acceptComponent}
+                      disabled={
+                        locked ||
+                        !componentDraft.title.trim() ||
+                        !durationValid(componentDraft.durationMinutes)
+                      }
+                    >
+                      Done
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button variant="outline" onClick={close} disabled={locked}>
+                      Cancel
+                    </Button>
+                    <Button
+                      flex="1"
+                      colorPalette="teal"
+                      loading={save.isPending}
+                      disabled={saveDisabled}
+                      onClick={() => save.mutate(undefined)}
+                    >
+                      {uncertain ? "Retry save" : "Save session"}
+                    </Button>
+                  </>
+                )}
               </Drawer.Footer>
             </Drawer.Content>
           </Drawer.Positioner>

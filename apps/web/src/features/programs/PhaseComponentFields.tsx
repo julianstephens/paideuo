@@ -1,6 +1,6 @@
 import { Box, Flex, Input, NativeSelect, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
-import { FormField } from "../../components/ui";
+import { Disclosure, FormField } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { PhaseAdvancedTargets } from "./PhaseAdvancedTargets";
 import { SamplingProtocolFields } from "../prescriptions/SamplingProtocolFields";
@@ -60,6 +60,78 @@ export const PhaseComponentFields = ({
         onChange={(e) => patchTargets({ [key]: numberValue(e.target.value) })}
       />
     </FormField>
+  );
+  const strengthFields = (
+    <Stack gap="3">
+      <Flex gap="2">
+        <Box flex="1" minW="0">
+          {input("sets", "Sets", 1, 1000)}
+        </Box>
+        <Box flex="1" minW="0">
+          <FormField htmlFor={id("reps")}>
+            Reps
+            <Input
+              id={id("reps")}
+              maxLength={100}
+              placeholder="e.g. 8–10"
+              value={t.reps ?? ""}
+              disabled={locked}
+              onChange={(e) => patchTargets({ reps: e.target.value || undefined })}
+            />
+          </FormField>
+        </Box>
+      </Flex>
+      {(!unloaded || t.load !== undefined) && (
+        <Flex gap="2">
+          <Box flex="1" minW="0">
+            <FormField htmlFor={id("load")}>
+              Load
+              <Input
+                id={id("load")}
+                type="number"
+                min={0}
+                max={10000}
+                step="any"
+                value={t.load?.value ?? ""}
+                disabled={locked}
+                onChange={(e) =>
+                  patchTargets({
+                    load:
+                      e.target.value === ""
+                        ? undefined
+                        : { value: Number(e.target.value), unit: t.load?.unit ?? "kg" },
+                  })
+                }
+              />
+            </FormField>
+          </Box>
+          <Box w="24">
+            <FormField htmlFor={id("unit")}>
+              Unit
+              <NativeSelect.Root disabled={locked || !t.load}>
+                <NativeSelect.Field
+                  id={id("unit")}
+                  value={t.load?.unit ?? "kg"}
+                  onChange={(e) => {
+                    if (t.load)
+                      patchTargets({ load: { ...t.load, unit: e.target.value as "kg" | "lb" } });
+                  }}
+                >
+                  <option value="kg">kg</option>
+                  <option value="lb">lb</option>
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            </FormField>
+          </Box>
+        </Flex>
+      )}
+      {unloaded && (t.load || t.requiredMeasurements?.includes("load")) && (
+        <Text role="alert" color="fg.error" fontSize="xs">
+          Remove load targets and required load measurement for this unloaded exercise.
+        </Text>
+      )}
+    </Stack>
   );
   return (
     <Stack gap="3" borderTopWidth="1px" pt="3">
@@ -135,73 +207,14 @@ export const PhaseComponentFields = ({
       <Text fontWeight="medium" fontSize="sm">
         Prescription targets
       </Text>
-      <Flex gap="2">
-        <Box flex="1" minW="0">
-          {input("sets", "Sets", 1, 1000)}
-        </Box>
-        <Box flex="1" minW="0">
-          <FormField htmlFor={id("reps")}>
-            Reps
-            <Input
-              id={id("reps")}
-              maxLength={100}
-              placeholder="e.g. 8–10"
-              value={t.reps ?? ""}
-              disabled={locked}
-              onChange={(e) => patchTargets({ reps: e.target.value || undefined })}
-            />
-          </FormField>
-        </Box>
-      </Flex>
-      {(!unloaded || t.load !== undefined) && (
-        <Flex gap="2">
-          <Box flex="1" minW="0">
-            <FormField htmlFor={id("load")}>
-              Load
-              <Input
-                id={id("load")}
-                type="number"
-                min={0}
-                max={10000}
-                step="any"
-                value={t.load?.value ?? ""}
-                disabled={locked}
-                onChange={(e) =>
-                  patchTargets({
-                    load:
-                      e.target.value === ""
-                        ? undefined
-                        : { value: Number(e.target.value), unit: t.load?.unit ?? "kg" },
-                  })
-                }
-              />
-            </FormField>
-          </Box>
-          <Box w="24">
-            <FormField htmlFor={id("unit")}>
-              Unit
-              <NativeSelect.Root disabled={locked || !t.load}>
-                <NativeSelect.Field
-                  id={id("unit")}
-                  value={t.load?.unit ?? "kg"}
-                  onChange={(e) => {
-                    if (t.load)
-                      patchTargets({ load: { ...t.load, unit: e.target.value as "kg" | "lb" } });
-                  }}
-                >
-                  <option value="kg">kg</option>
-                  <option value="lb">lb</option>
-                </NativeSelect.Field>
-                <NativeSelect.Indicator />
-              </NativeSelect.Root>
-            </FormField>
-          </Box>
-        </Flex>
-      )}
-      {unloaded && (t.load || t.requiredMeasurements?.includes("load")) && (
-        <Text role="alert" color="fg.error" fontSize="xs">
-          Remove load targets and required load measurement for this unloaded exercise.
-        </Text>
+      {c.classification === "strength" ||
+      t.sets !== undefined ||
+      t.reps !== undefined ||
+      t.load !== undefined ||
+      t.requiredMeasurements?.some((m) => ["sets", "reps", "load"].includes(m)) ? (
+        strengthFields
+      ) : (
+        <Disclosure label="Strength targets">{strengthFields}</Disclosure>
       )}
       <Flex gap="2">
         <Box flex="1" minW="0">

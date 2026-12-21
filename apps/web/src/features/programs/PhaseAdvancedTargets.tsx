@@ -181,6 +181,7 @@ export const PhaseAdvancedTargets = ({
                 <NativeSelect.Root disabled={locked}>
                   <NativeSelect.Field
                     id={id("segment-type-" + i)}
+                    aria-label={`Segment ${i + 1} type`}
                     value={segment.type}
                     onChange={(e) => editSegment(i, { type: e.target.value as Segment["type"] })}
                   >
