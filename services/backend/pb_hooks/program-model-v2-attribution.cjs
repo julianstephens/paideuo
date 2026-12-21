@@ -118,7 +118,7 @@ const matches = (rule, track, occurrence) => {
   }
   return when.date === occurrence.originalLocalDate;
 };
-const mergeConstraints = (base, override) => ({ ...(base ?? {}), ...(override ?? {}) });
+const mergeConstraints = (base, override) => ({ ...base, ...override });
 const canonical = (value) => {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object") {

@@ -426,7 +426,7 @@ const RoutineLibrary = ({
   );
 };
 
-function RoutineEditor({
+const RoutineEditor = ({
   routine,
   ownerId,
   close,
@@ -434,7 +434,7 @@ function RoutineEditor({
   routine?: Routine;
   ownerId: string;
   close: () => void;
-}) {
+}) => {
   const [name, setName] = useState(routine?.name ?? "");
   const [components, setComponents] = useState<ComponentDraft[]>(
     () => routine?.components.map((entry, index) => componentDraft(index, entry)) ?? [],
@@ -483,4 +483,4 @@ function RoutineEditor({
       </Flex>
     </Panel>
   );
-}
+};

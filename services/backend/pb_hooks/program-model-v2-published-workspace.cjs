@@ -1,86 +1,162 @@
 /* oxlint-disable import/no-commonjs */
-const {validateModelGraph,serialize}=require("./program-model-v2-domain.cjs");
-const {projectSchedule,addCivilDays}=require("./program-model-v2-projection.cjs");
-const {hydrateV2Graph}=require("./program-model-v2-hydrate.cjs");
-const fail=()=>{throw new ApiError(409,"Published cycle boundaries require reconciliation.");};
-const rows=(db,table,programId)=>db.findRecordsByFilter(table,"program = {:programId}","id",0,0,{programId});
-const same=(a,b)=>serialize(a)===serialize(b);
+const { validateModelGraph, serialize } = require("./program-model-v2-domain.cjs");
+const { projectSchedule, addCivilDays } = require("./program-model-v2-projection.cjs");
+const { hydrateV2Graph } = require("./program-model-v2-hydrate.cjs");
+const fail = () => {
+  throw new ApiError(409, "Published cycle boundaries require reconciliation.");
+};
+const rows = (db, table, programId) =>
+  db.findRecordsByFilter(table, "program = {:programId}", "id", 0, 0, { programId });
+const same = (a, b) => serialize(a) === serialize(b);
 
 // Project only the anchored, persisted hierarchy, and account for every sealed
 // member by its contribution identity. Never synthesize weeks from dates or
 // infer protected rest from a missing workout.
-const build=(model,anchor,published)=>{
+const build = (model, anchor, published) => {
   validateModelGraph(model);
-  const definitions=new Map(model.cycles.map(c=>[c.key,c]));
-  const instances=new Map(model.instances.map(i=>[i.key,i]));
-  const tracks=new Map(model.tracks.map(t=>[t.key,t]));
-  const cycles=model.instances.filter(i=>definitions.get(i.cycleKey)?.kind==="micro")
-    .sort((a,b)=>a.startRelativeDay-b.startRelativeDay||a.key.localeCompare(b.key)).map(i=>{
-      const c=definitions.get(i.cycleKey);
-      const parent=instances.get(i.parentKey),parentDefinition=parent&&definitions.get(parent.cycleKey);
-      const start=addCivilDays(anchor.startLocalDate,i.startRelativeDay-1);
-      const end=addCivilDays(anchor.startLocalDate,i.endRelativeDayExclusive-2);
-      if(start<anchor.startLocalDate||end>anchor.endLocalDate||end<start||
-        i.endRelativeDayExclusive-i.startRelativeDay!==c.durationDays)fail();
-      const days=Array.from({length:c.durationDays},(_,offset)=>{
-        const saved=model.relativeDays.find(d=>d.cycleKey===c.key&&d.dayIndex===offset+1);
-        return {date:addCivilDays(start,offset),kind:saved?.kind??"unspecified",protectedRest:saved?.protectedRest===true};
+  const definitions = new Map(model.cycles.map((c) => [c.key, c]));
+  const instances = new Map(model.instances.map((i) => [i.key, i]));
+  const tracks = new Map(model.tracks.map((t) => [t.key, t]));
+  const cycles = model.instances
+    .filter((i) => definitions.get(i.cycleKey)?.kind === "micro")
+    .sort((a, b) => a.startRelativeDay - b.startRelativeDay || a.key.localeCompare(b.key))
+    .map((i) => {
+      const c = definitions.get(i.cycleKey);
+      const parent = instances.get(i.parentKey),
+        parentDefinition = parent && definitions.get(parent.cycleKey);
+      const start = addCivilDays(anchor.startLocalDate, i.startRelativeDay - 1);
+      const end = addCivilDays(anchor.startLocalDate, i.endRelativeDayExclusive - 2);
+      if (
+        start < anchor.startLocalDate ||
+        end > anchor.endLocalDate ||
+        end < start ||
+        i.endRelativeDayExclusive - i.startRelativeDay !== c.durationDays
+      )
+        fail();
+      const days = Array.from({ length: c.durationDays }, (_, offset) => {
+        const saved = model.relativeDays.find(
+          (d) => d.cycleKey === c.key && d.dayIndex === offset + 1,
+        );
+        return {
+          date: addCivilDays(start, offset),
+          kind: saved?.kind ?? "unspecified",
+          protectedRest: saved?.protectedRest === true,
+        };
       });
-      return {key:i.key,phaseKey:parentDefinition?.kind==="meso"?parent.key:null,
-        phaseName:parentDefinition?.kind==="meso"?parentDefinition.key:null,
-        startLocalDate:start,endLocalDate:end,days,assignments:[]};
+      return {
+        key: i.key,
+        phaseKey: parentDefinition?.kind === "meso" ? parent.key : null,
+        phaseName: parentDefinition?.kind === "meso" ? parentDefinition.key : null,
+        startLocalDate: start,
+        endLocalDate: end,
+        days,
+        assignments: [],
+      };
     });
-  if(!cycles.length||cycles.some((c,i)=>i>0&&c.startLocalDate<=cycles[i-1].endLocalDate))fail();
-  const projection=projectSchedule({program:{key:model.programKey,...anchor},model});
-  const evidence=new Map(projection.prescriptionContributions.map(c=>[c.identity,c]));
-  if(evidence.size!==projection.prescriptionContributions.length)fail();
-  for(const workout of published.items){
-    if(workout.timezone!==anchor.timezone)fail();
-    const cycle=cycles.find(c=>c.startLocalDate<=workout.plannedLocalDate&&c.endLocalDate>=workout.plannedLocalDate);
-    if(!cycle)fail();
-    for(const member of workout.members){
-      const source=evidence.get(member.contributionIdentity),track=tracks.get(member.trackKey);
-      if(!source||!track||source.trackKey!==member.trackKey||source.sourceRuleKey!==member.sourceRuleKey||
-        source.recurrenceOrdinal!==member.recurrenceOrdinal||source.prescriptionVersion!==member.prescriptionVersion||
-        (source.persistedPlannedLocalDate??source.plannedLocalDate)!==workout.plannedLocalDate)fail();
+  if (
+    !cycles.length ||
+    cycles.some((c, i) => i > 0 && c.startLocalDate <= cycles[i - 1].endLocalDate)
+  )
+    fail();
+  const projection = projectSchedule({ program: { key: model.programKey, ...anchor }, model });
+  const evidence = new Map(projection.prescriptionContributions.map((c) => [c.identity, c]));
+  if (evidence.size !== projection.prescriptionContributions.length) fail();
+  for (const workout of published.items) {
+    if (workout.timezone !== anchor.timezone) fail();
+    const cycle = cycles.find(
+      (c) =>
+        c.startLocalDate <= workout.plannedLocalDate && c.endLocalDate >= workout.plannedLocalDate,
+    );
+    if (!cycle) fail();
+    for (const member of workout.members) {
+      const source = evidence.get(member.contributionIdentity),
+        track = tracks.get(member.trackKey);
+      if (
+        !source ||
+        !track ||
+        source.trackKey !== member.trackKey ||
+        source.sourceRuleKey !== member.sourceRuleKey ||
+        source.recurrenceOrdinal !== member.recurrenceOrdinal ||
+        source.prescriptionVersion !== member.prescriptionVersion ||
+        (source.persistedPlannedLocalDate ?? source.plannedLocalDate) !== workout.plannedLocalDate
+      )
+        fail();
       // A scheduled date may move inside the source cycle under a reviewed
       // revision; never silently map an identity to a different microcycle.
-      if(source.cycleInstanceKey&&definitions.get(instances.get(source.cycleInstanceKey)?.cycleKey)?.kind==="micro"&&
-        source.cycleInstanceKey!==cycle.key)fail();
-      cycle.assignments.push({executionId:workout.executionId,contributionIdentity:member.contributionIdentity,
-        trackKey:member.trackKey,trackName:track.name||track.key,date:workout.plannedLocalDate});
+      if (
+        source.cycleInstanceKey &&
+        definitions.get(instances.get(source.cycleInstanceKey)?.cycleKey)?.kind === "micro" &&
+        source.cycleInstanceKey !== cycle.key
+      )
+        fail();
+      cycle.assignments.push({
+        executionId: workout.executionId,
+        contributionIdentity: member.contributionIdentity,
+        trackKey: member.trackKey,
+        trackName: track.name || track.key,
+        date: workout.plannedLocalDate,
+      });
     }
   }
-  return {kind:"published_program_workspace",programId:model.programKey,anchor,cycles};
+  return { kind: "published_program_workspace", programId: model.programKey, anchor, cycles };
 };
-const read=event=>{
-  const programId=event.request.pathValue("programId"),owner=event.auth.id;
+const read = (event) => {
+  const programId = event.request.pathValue("programId"),
+    owner = event.auth.id;
   let result;
-  event.app.runInTransaction(db=>{
-    const published=require("./program-model-v2-published-consumer.cjs").inventory(db,programId,owner);
-    if(!published.items.length)throw new NotFoundError("No published program.");
-    const anchorRows=rows(db,"paideuo_v2_schedule_anchors",programId);
-    if(anchorRows.length!==1||anchorRows[0].getString("owner")!==owner)fail();
-    const anchor=require("./program-model-v2-anchor.cjs").publicAnchor(anchorRows[0]);
-    for(const kind of ["cycles","cycle_instances","relative_days","tracks","contributions","revisions"])
-      if(rows(db,"paideuo_v2_"+kind,programId).some(row=>row.getString("owner")!==owner))fail();
-    try{
-      const snapshot=require("./program-model-v2.cjs").snapshot(db,programId,owner);
-      const proof=snapshot.revisions.find(r=>r.kind==="stage"&&r.after_state?.phasePublication)?.after_state.phasePublication;
+  event.app.runInTransaction((db) => {
+    const published = require("./program-model-v2-published-consumer.cjs").inventory(
+      db,
+      programId,
+      owner,
+    );
+    if (!published.items.length) throw new NotFoundError("No published program.");
+    const anchorRows = rows(db, "paideuo_v2_schedule_anchors", programId);
+    if (anchorRows.length !== 1 || anchorRows[0].getString("owner") !== owner) fail();
+    const anchor = require("./program-model-v2-anchor.cjs").publicAnchor(anchorRows[0]);
+    for (const kind of [
+      "cycles",
+      "cycle_instances",
+      "relative_days",
+      "tracks",
+      "contributions",
+      "revisions",
+    ])
+      if (rows(db, "paideuo_v2_" + kind, programId).some((row) => row.getString("owner") !== owner))
+        fail();
+    try {
+      const snapshot = require("./program-model-v2.cjs").snapshot(db, programId, owner);
+      const proof = snapshot.revisions.find(
+        (r) => r.kind === "stage" && r.after_state?.phasePublication,
+      )?.after_state.phasePublication;
       let phaseNames;
-      if(proof){
+      if (proof) {
         // Reconcile the original phase receipts and physical graph against
         // the state hash captured in the publication transaction.
-        const source={...snapshot,revisions:snapshot.revisions.filter(r=>r.kind==="structure_edit")};
-        const audited=require("./program-model-v2-phase-plan.cjs").audit(source,programId);
-        if(audited.state.stateHash!==proof.stateHash||!same(proof.anchor,{
-          startLocalDate:anchor.startLocalDate,endLocalDate:anchor.endLocalDate,timezone:anchor.timezone}))fail();
-        phaseNames=new Map(audited.state.phases.map(p=>[p.key,p.name]));
+        const source = {
+          ...snapshot,
+          revisions: snapshot.revisions.filter((r) => r.kind === "structure_edit"),
+        };
+        const audited = require("./program-model-v2-phase-plan.cjs").audit(source, programId);
+        if (
+          audited.state.stateHash !== proof.stateHash ||
+          !same(proof.anchor, {
+            startLocalDate: anchor.startLocalDate,
+            endLocalDate: anchor.endLocalDate,
+            timezone: anchor.timezone,
+          })
+        )
+          fail();
+        phaseNames = new Map(audited.state.phases.map((p) => [p.key, p.name]));
       }
-      result=build(hydrateV2Graph(snapshot,programId),anchor,published);
-      if(phaseNames)for(const c of result.cycles)if(c.phaseName&&phaseNames.has(c.phaseName))c.phaseName=phaseNames.get(c.phaseName);
-    }catch{fail();}
+      result = build(hydrateV2Graph(snapshot, programId), anchor, published);
+      if (phaseNames)
+        for (const c of result.cycles)
+          if (c.phaseName && phaseNames.has(c.phaseName)) c.phaseName = phaseNames.get(c.phaseName);
+    } catch {
+      fail();
+    }
   });
-  return event.json(200,result);
+  return event.json(200, result);
 };
-module.exports={build,read};
+module.exports = { build, read };

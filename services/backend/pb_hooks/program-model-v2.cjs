@@ -449,14 +449,26 @@ const assessPreview = (db, programId, owner, body = {}) => {
     const executionReservations = db.findRecordsByFilter(
       "paideuo_v2_execution_reservations",
       "program = {:programId} && owner = {:owner}",
-      "id",0,0,{programId,owner},
+      "id",
+      0,
+      0,
+      { programId, owner },
     );
     const publishedExecutions = db.findRecordsByFilter(
       "paideuo_v2_published_executions",
-      "program = {:programId} && owner = {:owner}","id",0,0,{programId,owner},
+      "program = {:programId} && owner = {:owner}",
+      "id",
+      0,
+      0,
+      { programId, owner },
     );
     const legacyIdentityClaims = db.findRecordsByFilter(
-      "paideuo_v2_legacy_execution_identities","program = {:programId}","id",1,0,{programId},
+      "paideuo_v2_legacy_execution_identities",
+      "program = {:programId}",
+      "id",
+      1,
+      0,
+      { programId },
     );
     const publication = publicationPreflight({
       composition,
@@ -503,10 +515,14 @@ const assessPreview = (db, programId, owner, body = {}) => {
           existingCompositionIds: source.compositions.map((c) => c.id).sort(),
           existingExecutionStagingIds: executionStaging.map((row) => row.id).sort(),
           existingExecutionReservationIds: executionReservations.map((row) => row.id).sort(),
-          existingPublishedExecutions: publishedExecutions.map((row) => [
-            row.id,row.getString("reservation"),row.getString("snapshot_hash"),
-            row.getInt("revision"),
-          ]).sort((a,b)=>a[0].localeCompare(b[0])),
+          existingPublishedExecutions: publishedExecutions
+            .map((row) => [
+              row.id,
+              row.getString("reservation"),
+              row.getString("snapshot_hash"),
+              row.getInt("revision"),
+            ])
+            .sort((a, b) => a[0].localeCompare(b[0])),
           revisionReceipts: source.revisions.map((r) => [r.id, r.operation_id, r.request_hash]),
         }),
       ),
@@ -528,4 +544,3 @@ const preview = (event) => {
 
 // oxlint-disable-next-line import/no-commonjs
 module.exports = { read, draft, preview, snapshot, assessPreview, createDraft };
-

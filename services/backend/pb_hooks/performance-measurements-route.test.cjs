@@ -151,11 +151,13 @@ test("release deploys new hooks and guards schema synchronization", async () => 
   const checksum = deploy.indexOf("sha256sum -c -");
   const restart = deploy.indexOf("docker restart");
   const routes = deploy.indexOf("node scripts/verify-production-deployment.mjs routes");
-  assert.ok(checksum < restart && restart < routes, "Verify hooks before restart and routes afterward");
-
-  const { requiredHooks, protectedRoutes } = await import(
-    "../../../scripts/verify-production-deployment.mjs"
+  assert.ok(
+    checksum < restart && restart < routes,
+    "Verify hooks before restart and routes afterward",
   );
+
+  const { requiredHooks, protectedRoutes } =
+    await import("../../../scripts/verify-production-deployment.mjs");
   for (const hook of ["performance-measurements-v1.pb.js", "performance-measurements-v1.js"]) {
     assert.ok(requiredHooks.includes(hook), `Missing required Measurements hook: ${hook}`);
   }

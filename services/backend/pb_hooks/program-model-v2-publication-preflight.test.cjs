@@ -138,16 +138,18 @@ test("existing V2 execution staging refuses duplicate materialization", () => {
   assert.equal(staged.commitEnabled, false);
 });
 
-test("published immutable V2 execution evidence blocks a second publication",()=>{
-  const result=run({existingPublishedExecutions:[{id:"published-snapshot"}]});
-  assert.equal(result.ready,false);
-  assert.equal(result.commitEnabled,false);
-  assert.ok(result.conflicts.some(x=>x.code==="already_published"));
+test("published immutable V2 execution evidence blocks a second publication", () => {
+  const result = run({ existingPublishedExecutions: [{ id: "published-snapshot" }] });
+  assert.equal(result.ready, false);
+  assert.equal(result.commitEnabled, false);
+  assert.ok(result.conflicts.some((x) => x.code === "already_published"));
 });
 
-test("legacy execution claims independently block ordinary publication",()=>{
-  const result=run({existingLegacyIdentityClaims:[{id:"legacy"}]});
-  assert.equal(result.ready,false);
-  assert.equal(result.commitEnabled,false);
-  assert.ok(result.conflicts.some(x=>x.code==="legacy_identity_claims_require_reconciliation"));
+test("legacy execution claims independently block ordinary publication", () => {
+  const result = run({ existingLegacyIdentityClaims: [{ id: "legacy" }] });
+  assert.equal(result.ready, false);
+  assert.equal(result.commitEnabled, false);
+  assert.ok(
+    result.conflicts.some((x) => x.code === "legacy_identity_claims_require_reconciliation"),
+  );
 });

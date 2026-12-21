@@ -7,13 +7,13 @@ const { join } = require("node:path");
 const test = require("node:test");
 const loaded = import("../../../scripts/verify-production-deployment.mjs");
 
-function temp(t) {
+const temp = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "deploy-verify-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
-}
+};
 
-test("reviewed baseline permits hook-only release but blocks schema drift even on bypass", async t => {
+test("reviewed baseline permits hook-only release but blocks schema drift even on bypass", async (t) => {
   const { verifySchemaBaseline } = await loaded;
   const dir = temp(t);
   const git = (...args) => {
@@ -42,7 +42,7 @@ test("reviewed baseline permits hook-only release but blocks schema drift even o
   assert.throws(() => verifySchemaBaseline("f".repeat(40), dir), /unavailable/);
 });
 
-test("hook manifest rejects empty, missing and symlinked files; checks all dependencies", async t => {
+test("hook manifest rejects empty, missing and symlinked files; checks all dependencies", async (t) => {
   const { hookManifest, requiredHooks } = await loaded;
   const dir = temp(t);
   assert.throws(() => hookManifest(dir), /missing required hook/);
@@ -71,12 +71,19 @@ test("route probe verifies health plus every protected endpoint and retries read
   const { verifyRoutes, protectedRoutes } = await loaded;
   const seen = [];
   let first = true;
-  await verifyRoutes("https://example.invalid", { attempts: 2, sleep: async () => {}, fetchImpl: async (url, options) => {
-    assert.equal(options.redirect, "manual");
-    seen.push(url.pathname);
-    if (first) { first = false; return response(503); }
-    return response(url.pathname === "/api/health" ? 200 : 401);
-  } });
+  await verifyRoutes("https://example.invalid", {
+    attempts: 2,
+    sleep: async () => {},
+    fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, "manual");
+      seen.push(url.pathname);
+      if (first) {
+        first = false;
+        return response(503);
+      }
+      return response(url.pathname === "/api/health" ? 200 : 401);
+    },
+  });
   assert.deepEqual(seen, ["/api/health", "/api/health", ...protectedRoutes]);
 });
 
@@ -86,18 +93,30 @@ test("missing, unexpectedly public, redirected, HTML and fake auth responses fai
     () => response(404),
     () => response(200),
     () => response(302),
-    () => new Response("<html>Access denied</html>", { status: 403, headers: { "content-type": "text/html" } }),
+    () =>
+      new Response("<html>Access denied</html>", {
+        status: 403,
+        headers: { "content-type": "text/html" },
+      }),
     () => response(403, { message: "proxy denied" }),
   ]) {
-    await assert.rejects(verifyRoutes("https://example.invalid", { sleep: async () => {}, fetchImpl: async url =>
-      url.pathname === "/api/health" ? response(200) : bad(),
-    }));
+    await assert.rejects(
+      verifyRoutes("https://example.invalid", {
+        sleep: async () => {},
+        fetchImpl: async (url) => (url.pathname === "/api/health" ? response(200) : bad()),
+      }),
+    );
   }
 });
 
 test("persistent readiness failure does not pass", async () => {
   const { verifyRoutes } = await loaded;
-  await assert.rejects(verifyRoutes("https://example.invalid", {
-    attempts: 2, sleep: async () => {}, fetchImpl: async () => response(504),
-  }), /did not become ready/);
+  await assert.rejects(
+    verifyRoutes("https://example.invalid", {
+      attempts: 2,
+      sleep: async () => {},
+      fetchImpl: async () => response(504),
+    }),
+    /did not become ready/,
+  );
 });

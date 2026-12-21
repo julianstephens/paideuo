@@ -23,7 +23,7 @@ type AttentionInput = {
   now: Date;
 };
 
-function localDate(timezone: string, now: Date): string | null {
+const localDate = (timezone: string, now: Date): string | null => {
   if (!timezone) return null;
   try {
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -37,15 +37,15 @@ function localDate(timezone: string, now: Date): string | null {
   } catch {
     return null;
   }
-}
+};
 
 /** Owner scope comes from authenticated queries; program scope is explicit here. */
-export function planningDecisions({
+export const planningDecisions = ({
   sessions,
   programId,
   pendingRevisions,
   now,
-}: AttentionInput): PlanningDecision[] {
+}: AttentionInput): PlanningDecision[] => {
   const decisions = new Map<string, PlanningDecision>();
   const dates = new Map<string, string | null>();
   for (const session of sessions) {
@@ -129,7 +129,7 @@ export function planningDecisions({
       (a.date ?? "").localeCompare(b.date ?? "") ||
       a.key.localeCompare(b.key),
   );
-}
+};
 
 type Source<T> = ({ status: "ready" } & T) | { status: "loading" | "error" };
 export type AttentionFeed = {
@@ -145,12 +145,12 @@ export type AttentionFeed = {
   errors: string[];
   state: "ready" | "loading" | "error" | "partial";
 };
-export function attentionFeed(input: {
+export const attentionFeed = (input: {
   scope: Source<{ programId: string | null }>;
   calendar: Source<{ sessions: CalendarSession[] }>;
   revisions: Source<{ pending: boolean }>;
   now: Date;
-}): AttentionFeed {
+}): AttentionFeed => {
   const { scope, calendar, revisions, now } = input;
   if (scope.status !== "ready")
     return {
@@ -201,4 +201,4 @@ export function attentionFeed(input: {
             : "loading"
         : "ready",
   };
-}
+};

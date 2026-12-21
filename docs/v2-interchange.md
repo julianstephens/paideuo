@@ -35,7 +35,13 @@ This prevents presenting a stale original draft as a current revised program.
 ```json
 {
   "operationId": "stable-unique-operation-id",
-  "document": { "schemaVersion": 2, "kind": "v2_program_interchange", "sourceProgramKey": "<source-program-id>", "model": {}, "modelHash": "<sha256>" }
+  "document": {
+    "schemaVersion": 2,
+    "kind": "v2_program_interchange",
+    "sourceProgramKey": "<source-program-id>",
+    "model": {},
+    "modelHash": "<sha256>"
+  }
 }
 ```
 
@@ -147,19 +153,19 @@ existing clients and migration evidence.
 
 The web and MCP surfaces invoke the same owner-scoped program handlers:
 
-| Operation | MCP tool | Required scope |
-| --- | --- | --- |
-| Create a draft with repeated microcycle and schedule anchor | `create_native_program` | `programs:write` |
-| Read the schedule anchor | `get_program_schedule_anchor` | `programs:read` |
-| Review containing cycles | `preview_program_cycle_structure` | `programs:read` |
-| Confirm containing cycles | `confirm_program_cycle_structure` | `programs:write` |
-| Review complete relative-day pattern | `preview_program_relative_days` | `programs:read` |
-| Confirm complete relative-day pattern | `confirm_program_relative_days` | `programs:write` |
-| Review ordered draft workouts for one training/mixed day | `preview_program_workouts` | `programs:read` |
-| Confirm ordered draft workouts | `confirm_program_workouts` | `programs:write` |
-| Review independent cycle-relative tracks and workout assignments | `preview_program_tracks` | `programs:read` |
-| Confirm independent cycle-relative tracks and assignments | `confirm_program_tracks` | `programs:write` |
-| Read audited current draft state | `export_v2_program_revision_state` | `programs:read` |
+| Operation                                                        | MCP tool                           | Required scope   |
+| ---------------------------------------------------------------- | ---------------------------------- | ---------------- |
+| Create a draft with repeated microcycle and schedule anchor      | `create_native_program`            | `programs:write` |
+| Read the schedule anchor                                         | `get_program_schedule_anchor`      | `programs:read`  |
+| Review containing cycles                                         | `preview_program_cycle_structure`  | `programs:read`  |
+| Confirm containing cycles                                        | `confirm_program_cycle_structure`  | `programs:write` |
+| Review complete relative-day pattern                             | `preview_program_relative_days`    | `programs:read`  |
+| Confirm complete relative-day pattern                            | `confirm_program_relative_days`    | `programs:write` |
+| Review ordered draft workouts for one training/mixed day         | `preview_program_workouts`         | `programs:read`  |
+| Confirm ordered draft workouts                                   | `confirm_program_workouts`         | `programs:write` |
+| Review independent cycle-relative tracks and workout assignments | `preview_program_tracks`           | `programs:read`  |
+| Confirm independent cycle-relative tracks and assignments        | `confirm_program_tracks`           | `programs:write` |
+| Read audited current draft state                                 | `export_v2_program_revision_state` | `programs:read`  |
 
 Cycle hierarchy authoring optionally accepts `microcyclesPerMesocycle` in the
 preview and confirm command. It must be a positive integer divisor of the
@@ -198,4 +204,3 @@ semantics, and operation identity. Add tests for tool discovery, scope denial,
 foreign ownership, invalid and stale requests, REST/MCP cross-channel
 confirmation and replay, and absence of unauthorized runtime/publication
 changes. A UI-only authoring operation is not complete.
-

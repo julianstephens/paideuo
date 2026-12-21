@@ -15,7 +15,9 @@ const canonical = (value) => {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object") {
     return Object.fromEntries(
-      Object.keys(value).sort().map((key) => [key, canonical(value[key])]),
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical(value[key])]),
     );
   }
   if (typeof value === "bigint") return { bigintDecimal: String(value) };
@@ -30,11 +32,17 @@ const assertIdentifier = (id) => {
   return id;
 };
 const tablesOf = (db) =>
-  db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'paideuo_%' ORDER BY name",
-  ).all().map((row) => row.name);
+  db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'paideuo_%' ORDER BY name",
+    )
+    .all()
+    .map((row) => row.name);
 const fieldsOf = (db, table) =>
-  db.prepare(`PRAGMA table_info(${identifier(table)})`).all().map((row) => row.name);
+  db
+    .prepare(`PRAGMA table_info(${identifier(table)})`)
+    .all()
+    .map((row) => row.name);
 const evidence = (rows) => {
   const contentDigest = createHash("sha256");
   const identityDigest = createHash("sha256");
@@ -74,13 +82,14 @@ export const inspectV2MigrationSnapshot = (dbFile, programId, attachmentDirector
     db.exec("BEGIN");
     const tables = tablesOf(db);
     const exists = (table) => tables.includes(table);
-    if (!exists("paideuo_programs") || !exists("paideuo_scheduled_sessions") ||
-        !exists("paideuo_program_schedules")) {
+    if (
+      !exists("paideuo_programs") ||
+      !exists("paideuo_scheduled_sessions") ||
+      !exists("paideuo_program_schedules")
+    ) {
       throw Error("Snapshot is missing essential V1 program/session tables.");
     }
-    const found = db.prepare(
-      "SELECT id FROM paideuo_programs WHERE id = ?",
-    ).get(programId);
+    const found = db.prepare("SELECT id FROM paideuo_programs WHERE id = ?").get(programId);
     if (!found) throw Error("Requested GPP program was not found in the snapshot.");
 
     const inventory = {};
@@ -93,40 +102,56 @@ export const inspectV2MigrationSnapshot = (dbFile, programId, attachmentDirector
       const select = `SELECT * FROM ${identifier(table)} ORDER BY id`;
       inventory[table] = evidence(db.prepare(select).iterate());
       if (fields.includes("program")) {
-        programLinked[table] = evidence(db.prepare(
-          `SELECT * FROM ${identifier(table)} WHERE program = ? ORDER BY id`,
-        ).iterate(programId));
+        programLinked[table] = evidence(
+          db
+            .prepare(`SELECT * FROM ${identifier(table)} WHERE program = ? ORDER BY id`)
+            .iterate(programId),
+        );
       }
     }
-    const gppSessions = evidence(db.prepare(
-      `SELECT session.*
+    const gppSessions = evidence(
+      db
+        .prepare(
+          `SELECT session.*
        FROM paideuo_scheduled_sessions AS session
        INNER JOIN paideuo_program_schedules AS schedule
          ON schedule.id = session.schedule
        WHERE schedule.program = ?
        ORDER BY session.id`,
-    ).iterate(programId));
-    const orphanedScheduleSessions = db.prepare(
-      `SELECT COUNT(*) AS count FROM paideuo_scheduled_sessions AS session
+        )
+        .iterate(programId),
+    );
+    const orphanedScheduleSessions = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM paideuo_scheduled_sessions AS session
        LEFT JOIN paideuo_program_schedules AS schedule
          ON schedule.id = session.schedule
        WHERE schedule.id IS NULL`,
-    ).get().count;
-    const duplicateScheduleSources = db.prepare(
-      `SELECT COUNT(*) AS count FROM (
+      )
+      .get().count;
+    const duplicateScheduleSources = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM (
          SELECT schedule, source_prescription_id
          FROM paideuo_scheduled_sessions
          GROUP BY schedule, source_prescription_id
          HAVING COUNT(*) > 1
        )`,
-    ).get().count;
+      )
+      .get().count;
     const relations = inspectGppRelations({
-      db, tables, fieldsOf, programId, evidence,
+      db,
+      tables,
+      fieldsOf,
+      programId,
+      evidence,
     });
-    const expectedAttachments = attachmentDirectory ?
-      expectedAttachmentReferences(db, tables, fieldsOf) : null;
-    const attachmentCopy = attachmentDirectory ?
-      inspectAttachmentCopy(attachmentDirectory, expectedAttachments) : null;
+    const expectedAttachments = attachmentDirectory
+      ? expectedAttachmentReferences(db, tables, fieldsOf)
+      : null;
+    const attachmentCopy = attachmentDirectory
+      ? inspectAttachmentCopy(attachmentDirectory, expectedAttachments)
+      : null;
     const manifest = {
       schemaVersion: 1,
       kind: "pmv2_migration_snapshot_inventory",
@@ -141,11 +166,13 @@ export const inspectV2MigrationSnapshot = (dbFile, programId, attachmentDirector
         duplicateScheduleSources: Number(duplicateScheduleSources),
       },
       excludedEvidence: [
-        ...(attachmentCopy ? [
-          ...(attachmentCopy.attachmentFileFieldsReconciled ? [] : [
-            "attachment_db_file_field_reconciliation_not_verified",
-          ]),
-        ] : ["attachment_file_bytes_not_scanned"]),
+        ...(attachmentCopy
+          ? [
+              ...(attachmentCopy.attachmentFileFieldsReconciled
+                ? []
+                : ["attachment_db_file_field_reconciliation_not_verified"]),
+            ]
+          : ["attachment_file_bytes_not_scanned"]),
         "android_offline_queues_not_inspected",
         "non_session_indirect_relations_not_fully_mapped",
         "backup_restore_not_rehearsed",
@@ -165,8 +192,11 @@ export const parseArgs = (args) => {
   const options = {};
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
-    if (!["--snapshot", "--program", "--attachments"].includes(flag) || !args[i + 1] ||
-        options[flag] !== undefined) {
+    if (
+      !["--snapshot", "--program", "--attachments"].includes(flag) ||
+      !args[i + 1] ||
+      options[flag] !== undefined
+    ) {
       throw Error(
         "Usage: node scripts/pmv2-inventory.mjs --snapshot <copy-of-data.db> --program <15-char-id> [--attachments <copied-storage-dir>]",
       );
@@ -174,10 +204,15 @@ export const parseArgs = (args) => {
     options[flag] = args[i + 1];
   }
   if (!options["--snapshot"] || !options["--program"]) {
-    throw Error("Both --snapshot and --program are required. Use a copied DB, never the live file.");
+    throw Error(
+      "Both --snapshot and --program are required. Use a copied DB, never the live file.",
+    );
   }
-  return { snapshot: options["--snapshot"], programId: options["--program"],
-    ...(options["--attachments"] ? { attachments: options["--attachments"] } : {}) };
+  return {
+    snapshot: options["--snapshot"],
+    programId: options["--program"],
+    ...(options["--attachments"] ? { attachments: options["--attachments"] } : {}),
+  };
 };
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {

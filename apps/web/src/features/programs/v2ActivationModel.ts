@@ -23,7 +23,7 @@ const key = (value: unknown) =>
 const hash = (value: unknown) =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value) ? value : fail();
 
-export function inspectActivationPreview(value: unknown, programId: string): Preview {
+export const inspectActivationPreview = (value: unknown, programId: string): Preview => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return fail();
   const p = value as Record<string, unknown>;
   if (
@@ -49,19 +49,24 @@ export function inspectActivationPreview(value: unknown, programId: string): Pre
     p.authorityVersion === 0 &&
     typeof p.runtimeCompatible === "boolean"
   )
-    return { ...common, status: "ready", authorityVersion: 0, runtimeCompatible: p.runtimeCompatible };
+    return {
+      ...common,
+      status: "ready",
+      authorityVersion: 0,
+      runtimeCompatible: p.runtimeCompatible,
+    };
   if (p.status === "selected" && p.kind === "v2_native_authority" && p.authorityVersion === 1)
     return { ...common, status: "selected", authorityVersion: 1 };
   return fail();
-}
+};
 
 // Reuse the same operation on an ambiguous transport failure; a changed basis
 // always requires a fresh, explicit confirmation.
-export function activationRequest(
+export const activationRequest = (
   preview: Preview,
   previous: ActivationRequest | undefined,
   newOperationId: () => string,
-): ActivationRequest {
+): ActivationRequest => {
   if (preview.status !== "ready" || !preview.runtimeCompatible) return fail();
   return previous?.expectedBasisHash === preview.basisHash
     ? previous
@@ -70,16 +75,16 @@ export function activationRequest(
         expectedBasisHash: preview.basisHash,
         expectedAuthorityVersion: 0,
       };
-}
+};
 
 // An uncertain publication or runtime read must not reveal legacy write controls.
-export function programEditorMode(
+export const programEditorMode = (
   runtime: { status: "pending" | "error" | "success"; enabled?: boolean },
   publication: { status: "pending" | "error" | "success"; count: number },
-) {
+) => {
   if (runtime.status === "error" || publication.status === "error") return "unavailable";
   if (runtime.status !== "success" || publication.status !== "success") return "loading";
   if (runtime.enabled === true) return publication.count > 0 ? "active" : "unavailable";
   if (publication.count > 0) return "sealed";
   return runtime.enabled === false ? "legacy" : "unavailable";
-}
+};

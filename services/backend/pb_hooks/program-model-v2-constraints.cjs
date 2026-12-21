@@ -295,7 +295,7 @@ const evaluateScheduleConstraints = ({
   const incoming = new Map();
   for (const o of occurrences) {
     const rules = validatePlacementConstraints(byOccurrence[o.identity] ?? byTrack[o.trackKey]);
-    const refs = [...(rules.dependencies ?? []).map((d) => d.beforeContributionIdentity)];
+    const refs = (rules.dependencies ?? []).map((d) => d.beforeContributionIdentity);
     if (rules.orderedAfterOccurrenceId) refs.push(rules.orderedAfterOccurrenceId);
     incoming.set(
       o.identity,

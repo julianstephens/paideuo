@@ -51,4 +51,5 @@ const latestLoggedLoad = (results, exerciseName, excludeSessionId = null, exerci
   return null;
 };
 
+// oxlint-disable-next-line import/no-commonjs
 module.exports = { canonicalExercise, latestLoggedLoad };

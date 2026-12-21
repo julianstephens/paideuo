@@ -1,7 +1,7 @@
 import { Button, Input, Stack, Textarea } from "@chakra-ui/react";
-import { FormField, Notice } from "../../components/ui";
-import { useState } from "react";
 import type { SubmitEvent } from "react";
+import { useState } from "react";
+import { FormField, Notice } from "../../components/ui";
 import type { ProgramFields } from "./programs";
 
 type Props = {
@@ -56,7 +56,7 @@ export const ProgramForm = ({ initial, buttonLabel, pending, error, onSave }: Pr
           />
         </FormField>
         {error && <Notice role="alert">{error}</Notice>}
-        <Button alignSelf="start" type="submit" loading={pending}>
+        <Button alignSelf="end" type="submit" loading={pending}>
           {buttonLabel}
         </Button>
       </Stack>

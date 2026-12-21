@@ -913,7 +913,7 @@ test("Google Health links and observations change revision token without exposin
   assert.notEqual(call({}).data.baseRevision, prior);
 });
 test("a failed execution-evidence query is never interpreted as an empty result", () => {
-  const { app, call, session, command } = hostedEvidenceFixture();
+  const { app, call, command } = hostedEvidenceFixture();
   const originalQuery = app.findRecordsByFilter.bind(app);
   app.findRecordsByFilter = (table, ...args) => {
     if (table === "paideuo_health_connect_recordings")
@@ -1023,7 +1023,7 @@ test("confirmation rejects stale state, forged previews, cross-user edits and un
   );
 });
 test("confirmation does not mutate historical sessions, hosted contributions or protected rest", () => {
-  const { app, call, confirm, base, command, preview } = draftConfirmationFixture();
+  const { app, confirm, base, command, preview } = draftConfirmationFixture();
   const original = app.tables.get("paideuo_scheduled_sessions")[0];
   const row = app.tables.get("paideuo_v2_contributions")[0];
   row.set("state", "published");
@@ -1042,266 +1042,400 @@ test("confirmation does not mutate historical sessions, hosted contributions or 
   assert.equal(app.tables.get("paideuo_v2_revisions").length, 1);
 });
 
-const {exportDraft,importDraft,normalize}=require(
-  "./program-model-v2-interchange.cjs");
-test("nine-day multi-track V2 model round-trips without weekly flattening",()=>{
-  const {app}=setup();
-  const model=graph();
-  assert.equal(draft(makeEvent(app,undefined,model,"draft-interchange")).status,201);
-  const exported=exportDraft(makeEvent(app));
-  assert.equal(exported.status,200);
-  assert.equal(exported.data.schemaVersion,2);
-  assert.deepEqual(exported.data.model,model);
-  assert.equal(exported.data.model.cycles[0].durationDays,9);
-  assert.equal(exported.data.model.tracks.length,2);
-  const destination="importtarget1234";
-  const program=new Record({name:"paideuo_programs"},{
-    owner:"owner123456789",status:"active",
-  });
-  program.id=destination;app.save(program);
-  const targetEvent={
-    ...makeEvent(app),
-    request:{pathValue:()=>destination},
-    requestInfo:()=>({body:{
-      operationId:"import-v2-first",document:exported.data,
-    }}),
-  };
-  assert.equal(importDraft(targetEvent).status,201);
-  assert.equal(importDraft(targetEvent).status,200);
-  const imported=read(targetEvent).data;
-  assert.equal(imported.cycles[0].duration_days,9);
-  assert.equal(imported.tracks.length,2);
-  assert.equal(imported.contributions.length,1);
-  assert.equal(imported.relative_days.find(d=>d.day_index===3).protected_rest,true);
-});
-test("interchange rejects content tampering, unknown fields and invalid source graph",()=>{
-  const {app}=setup();
-  draft(makeEvent(app,undefined,graph(),"draft-interchange-hash"));
-  const document=exportDraft(makeEvent(app)).data;
-  const changed=JSON.parse(JSON.stringify(document));
-  changed.model.cycles[0].durationDays=7;
-  assert.throws(()=>normalize(changed,"destination"),/hash/i);
-  const unknown={...document,unknown:true};
-  assert.throws(()=>normalize(unknown,"destination"),/envelope/i);
-  const wrong={...document,sourceProgramKey:"other"};
-  assert.throws(()=>normalize(wrong,"destination"),/envelope/i);
-});
-test("interchange export fails closed after draft revisions or foreign owner",()=>{
-  const {app}=setup();
-  draft(makeEvent(app,undefined,graph(),"draft-interchange-revision"));
-  const revision=new Record({name:"paideuo_v2_revisions"},{
-    owner:"owner123456789",program:programId,kind:"structure_edit",
-  });
-  app.save(revision);
-  assert.throws(()=>exportDraft(makeEvent(app)),error=>error.status===409);
-  assert.throws(()=>exportDraft(makeEvent(app,"other-owner")),
-    error=>error instanceof NotFoundError);
-});
-
-const v2Mcp=require("./mcp-v2-program.cjs");
-test("V2 MCP exports and imports an independent nine-day source graph",()=>{
-  const {app}=setup();
-  const input=graph();
-  assert.equal(draft(makeEvent(app,undefined,input,"v2-mcp-source")).status,201);
-  const principal={ownerId:"owner123456789"};
-  const args={programId};
-  const exported=v2Mcp.run(makeEvent(app),principal,
-    "export_v2_program_draft",args);
-  assert.equal(exported.status,200);
-  assert.deepEqual(exported.value.model,input);
-  assert.equal(exported.value.model.tracks[1].temporalBasis,"calendar_relative");
-  const target="target123456789";
-  const p=new Record({name:"paideuo_programs"},{
-    owner:principal.ownerId,status:"active",
-  });
-  p.id=target;app.save(p);
-  const request={
-    programId:target,operationId:"v2-mcp-import-one",document:exported.value,
-  };
-  const imported=v2Mcp.run(makeEvent(app),principal,
-    "import_v2_program_draft",request);
-  assert.equal(imported.status,201);
-  assert.equal(v2Mcp.run(makeEvent(app),principal,
-    "import_v2_program_draft",request).status,200);
-  const actual=v2Mcp.run({
-    ...makeEvent(app),
-  },principal,"get_v2_program_graph",{programId:target});
-  assert.equal(actual.status,200);
-  assert.equal(actual.value.cycles[0].duration_days,9);
-  assert.equal(actual.value.tracks.length,2);
-  assert.equal(actual.value.contributions.length,1);
-  assert.equal(actual.value.relative_days.find(d=>d.day_index===3).protected_rest,true);
-});
-test("V2 MCP rejects invalid program IDs, extra fields and cross-owner reads",()=>{
-  const {app}=setup();
-  const principal={ownerId:"owner123456789"};
-  assert.throws(()=>v2Mcp.run(makeEvent(app),principal,
-    "get_v2_program_graph",{programId:"../../program"}),/Invalid V2 MCP/);
-  assert.throws(()=>v2Mcp.run(makeEvent(app),principal,
-    "get_v2_program_graph",{programId,unexpected:1}),/Invalid V2 MCP/);
-  assert.throws(()=>v2Mcp.run(makeEvent(app),{ownerId:"other-owner"},
-    "get_v2_program_graph",{programId}),error=>error instanceof NotFoundError);
-});
-
-const {audit: auditV2RevisionState}=require("./program-model-v2-revision-export.cjs");
-test("revision-state audit preserves nine-day graph and is never importable",()=>{
-  const {app}=setup();
-  draft(makeEvent(app,undefined,graph(),"audit-source"));
-  const state=auditV2RevisionState(snapshot(app,programId,"owner123456789"),programId);
-  assert.equal(state.schemaVersion,2);
-  assert.equal(state.importable,false);
-  assert.equal(state.revisionCount,1);
-  assert.equal(state.model.cycles[0].durationDays,9);
-  assert.equal(state.model.tracks.length,2);
-  assert.equal(state.executionEnabled,false);
-  assert.match(state.stateHash,/^[a-f0-9]{64}$/);
-});
-test("revision-state audit tracks confirmed moves and rejects divergent rows",()=>{
-  const {app}=setup();
-  draft(makeEvent(app,undefined,graph(),"audit-move"));
-  const [row]=app.tables.get("paideuo_v2_contributions");
-  const key="primary:climb:1";
-  const before="2027-01-06",after="2027-01-08";
-  row.set("original_local_date",before);
-  row.set("planned_local_date",after);
-  const revision=new Record({name:"paideuo_v2_revisions"},{
-    owner:"owner123456789",program:programId,
-    operation_id:"confirmed-move",request_hash:"b".repeat(64),
-    kind:"reschedule",before_state:{
-      recordId:row.id,identity:key,plannedLocalDate:before,state:"draft",
-    },after_state:{
-      changes:[{identity:key,before:{plannedLocalDate:before},
-        after:{plannedLocalDate:after}}],
-      after:{recordId:row.id,identity:key,plannedLocalDate:after,state:"draft"},
+const { exportDraft, importDraft, normalize } = require("./program-model-v2-interchange.cjs");
+test("nine-day multi-track V2 model round-trips without weekly flattening", () => {
+  const { app } = setup();
+  const model = graph();
+  assert.equal(draft(makeEvent(app, undefined, model, "draft-interchange")).status, 201);
+  const exported = exportDraft(makeEvent(app));
+  assert.equal(exported.status, 200);
+  assert.equal(exported.data.schemaVersion, 2);
+  assert.deepEqual(exported.data.model, model);
+  assert.equal(exported.data.model.cycles[0].durationDays, 9);
+  assert.equal(exported.data.model.tracks.length, 2);
+  const destination = "importtarget1234";
+  const program = new Record(
+    { name: "paideuo_programs" },
+    {
+      owner: "owner123456789",
+      status: "active",
     },
-  });
-  app.save(revision);
-  const source=snapshot(app,programId,"owner123456789");
-  const state=auditV2RevisionState(source,programId);
-  assert.equal(state.revisionCount,2);
-  assert.equal(state.receipts[0].afterLocalDate,after);
-  assert.equal(state.model.contributions[0].plannedLocalDate,after);
-  row.set("planned_local_date","2027-01-09");
-  assert.throws(()=>auditV2RevisionState(
-    snapshot(app,programId,"owner123456789"),programId),error=>error.status===409);
+  );
+  program.id = destination;
+  app.save(program);
+  const targetEvent = {
+    ...makeEvent(app),
+    request: { pathValue: () => destination },
+    requestInfo: () => ({
+      body: {
+        operationId: "import-v2-first",
+        document: exported.data,
+      },
+    }),
+  };
+  assert.equal(importDraft(targetEvent).status, 201);
+  assert.equal(importDraft(targetEvent).status, 200);
+  const imported = read(targetEvent).data;
+  assert.equal(imported.cycles[0].duration_days, 9);
+  assert.equal(imported.tracks.length, 2);
+  assert.equal(imported.contributions.length, 1);
+  assert.equal(imported.relative_days.find((d) => d.day_index === 3).protected_rest, true);
 });
-test("revision-state audit refuses unsupported history and non-draft evidence",()=>{
-  const {app}=setup();
-  draft(makeEvent(app,undefined,graph(),"audit-block"));
-  const source=snapshot(app,programId,"owner123456789");
-  source.revisions.push({...source.revisions[0],kind:"publication"});
-  assert.throws(()=>auditV2RevisionState(source,programId),error=>error.status===409);
+test("interchange rejects content tampering, unknown fields and invalid source graph", () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph(), "draft-interchange-hash"));
+  const document = exportDraft(makeEvent(app)).data;
+  const changed = JSON.parse(JSON.stringify(document));
+  changed.model.cycles[0].durationDays = 7;
+  assert.throws(() => normalize(changed, "destination"), /hash/i);
+  const unknown = { ...document, unknown: true };
+  assert.throws(() => normalize(unknown, "destination"), /envelope/i);
+  const wrong = { ...document, sourceProgramKey: "other" };
+  assert.throws(() => normalize(wrong, "destination"), /envelope/i);
+});
+test("interchange export fails closed after draft revisions or foreign owner", () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph(), "draft-interchange-revision"));
+  const revision = new Record(
+    { name: "paideuo_v2_revisions" },
+    {
+      owner: "owner123456789",
+      program: programId,
+      kind: "structure_edit",
+    },
+  );
+  app.save(revision);
+  assert.throws(
+    () => exportDraft(makeEvent(app)),
+    (error) => error.status === 409,
+  );
+  assert.throws(
+    () => exportDraft(makeEvent(app, "other-owner")),
+    (error) => error instanceof NotFoundError,
+  );
+});
+
+const v2Mcp = require("./mcp-v2-program.cjs");
+test("V2 MCP exports and imports an independent nine-day source graph", () => {
+  const { app } = setup();
+  const input = graph();
+  assert.equal(draft(makeEvent(app, undefined, input, "v2-mcp-source")).status, 201);
+  const principal = { ownerId: "owner123456789" };
+  const args = { programId };
+  const exported = v2Mcp.run(makeEvent(app), principal, "export_v2_program_draft", args);
+  assert.equal(exported.status, 200);
+  assert.deepEqual(exported.value.model, input);
+  assert.equal(exported.value.model.tracks[1].temporalBasis, "calendar_relative");
+  const target = "target123456789";
+  const p = new Record(
+    { name: "paideuo_programs" },
+    {
+      owner: principal.ownerId,
+      status: "active",
+    },
+  );
+  p.id = target;
+  app.save(p);
+  const request = {
+    programId: target,
+    operationId: "v2-mcp-import-one",
+    document: exported.value,
+  };
+  const imported = v2Mcp.run(makeEvent(app), principal, "import_v2_program_draft", request);
+  assert.equal(imported.status, 201);
+  assert.equal(
+    v2Mcp.run(makeEvent(app), principal, "import_v2_program_draft", request).status,
+    200,
+  );
+  const actual = v2Mcp.run(
+    {
+      ...makeEvent(app),
+    },
+    principal,
+    "get_v2_program_graph",
+    { programId: target },
+  );
+  assert.equal(actual.status, 200);
+  assert.equal(actual.value.cycles[0].duration_days, 9);
+  assert.equal(actual.value.tracks.length, 2);
+  assert.equal(actual.value.contributions.length, 1);
+  assert.equal(actual.value.relative_days.find((d) => d.day_index === 3).protected_rest, true);
+});
+test("V2 MCP rejects invalid program IDs, extra fields and cross-owner reads", () => {
+  const { app } = setup();
+  const principal = { ownerId: "owner123456789" };
+  assert.throws(
+    () =>
+      v2Mcp.run(makeEvent(app), principal, "get_v2_program_graph", { programId: "../../program" }),
+    /Invalid V2 MCP/,
+  );
+  assert.throws(
+    () =>
+      v2Mcp.run(makeEvent(app), principal, "get_v2_program_graph", { programId, unexpected: 1 }),
+    /Invalid V2 MCP/,
+  );
+  assert.throws(
+    () =>
+      v2Mcp.run(makeEvent(app), { ownerId: "other-owner" }, "get_v2_program_graph", { programId }),
+    (error) => error instanceof NotFoundError,
+  );
+});
+
+const { audit: auditV2RevisionState } = require("./program-model-v2-revision-export.cjs");
+test("revision-state audit preserves nine-day graph and is never importable", () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph(), "audit-source"));
+  const state = auditV2RevisionState(snapshot(app, programId, "owner123456789"), programId);
+  assert.equal(state.schemaVersion, 2);
+  assert.equal(state.importable, false);
+  assert.equal(state.revisionCount, 1);
+  assert.equal(state.model.cycles[0].durationDays, 9);
+  assert.equal(state.model.tracks.length, 2);
+  assert.equal(state.executionEnabled, false);
+  assert.match(state.stateHash, /^[a-f0-9]{64}$/);
+});
+test("revision-state audit tracks confirmed moves and rejects divergent rows", () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph(), "audit-move"));
+  const [row] = app.tables.get("paideuo_v2_contributions");
+  const key = "primary:climb:1";
+  const before = "2027-01-06",
+    after = "2027-01-08";
+  row.set("original_local_date", before);
+  row.set("planned_local_date", after);
+  const revision = new Record(
+    { name: "paideuo_v2_revisions" },
+    {
+      owner: "owner123456789",
+      program: programId,
+      operation_id: "confirmed-move",
+      request_hash: "b".repeat(64),
+      kind: "reschedule",
+      before_state: {
+        recordId: row.id,
+        identity: key,
+        plannedLocalDate: before,
+        state: "draft",
+      },
+      after_state: {
+        changes: [
+          {
+            identity: key,
+            before: { plannedLocalDate: before },
+            after: { plannedLocalDate: after },
+          },
+        ],
+        after: { recordId: row.id, identity: key, plannedLocalDate: after, state: "draft" },
+      },
+    },
+  );
+  app.save(revision);
+  const source = snapshot(app, programId, "owner123456789");
+  const state = auditV2RevisionState(source, programId);
+  assert.equal(state.revisionCount, 2);
+  assert.equal(state.receipts[0].afterLocalDate, after);
+  assert.equal(state.model.contributions[0].plannedLocalDate, after);
+  row.set("planned_local_date", "2027-01-09");
+  assert.throws(
+    () => auditV2RevisionState(snapshot(app, programId, "owner123456789"), programId),
+    (error) => error.status === 409,
+  );
+});
+test("revision-state audit refuses unsupported history and non-draft evidence", () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph(), "audit-block"));
+  const source = snapshot(app, programId, "owner123456789");
+  source.revisions.push({ ...source.revisions[0], kind: "publication" });
+  assert.throws(
+    () => auditV2RevisionState(source, programId),
+    (error) => error.status === 409,
+  );
   source.revisions.pop();
-  source.contributions[0].state="published";
-  assert.throws(()=>auditV2RevisionState(source,programId),error=>error.status===409);
+  source.contributions[0].state = "published";
+  assert.throws(
+    () => auditV2RevisionState(source, programId),
+    (error) => error.status === 409,
+  );
 });
 
-const {exportTransfer,importTransfer,validate:validateTransfer}=require(
-  "./program-model-v2-revision-transfer.cjs");
-const {serialize: serializeV2Transfer}=require("./program-model-v2-domain.cjs");
-const sourceWithConfirmedMove=()=>{
-  const {app}=setup();
-  draft(makeEvent(app,undefined,graph(),"transfer-source"));
-  app.save(new Record({name:"paideuo_v2_schedule_anchors"},{
-    owner:"owner123456789",program:programId,
-    start_local_date:"2027-01-01",end_local_date:"2027-01-09",
-    timezone:"America/New_York",revision:1,
-  }));
-  const [row]=app.tables.get("paideuo_v2_contributions");
-  const before="2027-01-06",after="2027-01-08",key="primary:climb:1";
-  row.set("original_local_date",before);
-  row.set("planned_local_date",after);
-  app.save(new Record({name:"paideuo_v2_revisions"},{
-    owner:"owner123456789",program:programId,
-    operation_id:"move-source",request_hash:"b".repeat(64),
-    kind:"reschedule",
-    before_state:{recordId:row.id,identity:key,plannedLocalDate:before,state:"draft"},
-    after_state:{
-      changes:[{identity:key,before:{plannedLocalDate:before},
-        after:{plannedLocalDate:after}}],
-      after:{recordId:row.id,identity:key,plannedLocalDate:after,state:"draft"},
-    },
-  }));
-  return {app};
+const {
+  exportTransfer,
+  importTransfer,
+  validate: validateTransfer,
+} = require("./program-model-v2-revision-transfer.cjs");
+const { serialize: serializeV2Transfer } = require("./program-model-v2-domain.cjs");
+const sourceWithConfirmedMove = () => {
+  const { app } = setup();
+  draft(makeEvent(app, undefined, graph(), "transfer-source"));
+  app.save(
+    new Record(
+      { name: "paideuo_v2_schedule_anchors" },
+      {
+        owner: "owner123456789",
+        program: programId,
+        start_local_date: "2027-01-01",
+        end_local_date: "2027-01-09",
+        timezone: "America/New_York",
+        revision: 1,
+      },
+    ),
+  );
+  const [row] = app.tables.get("paideuo_v2_contributions");
+  const before = "2027-01-06",
+    after = "2027-01-08",
+    key = "primary:climb:1";
+  row.set("original_local_date", before);
+  row.set("planned_local_date", after);
+  app.save(
+    new Record(
+      { name: "paideuo_v2_revisions" },
+      {
+        owner: "owner123456789",
+        program: programId,
+        operation_id: "move-source",
+        request_hash: "b".repeat(64),
+        kind: "reschedule",
+        before_state: { recordId: row.id, identity: key, plannedLocalDate: before, state: "draft" },
+        after_state: {
+          changes: [
+            {
+              identity: key,
+              before: { plannedLocalDate: before },
+              after: { plannedLocalDate: after },
+            },
+          ],
+          after: { recordId: row.id, identity: key, plannedLocalDate: after, state: "draft" },
+        },
+      },
+    ),
+  );
+  return { app };
 };
-test("audited nine-day revision transfer recreates anchor and reschedule evidence atomically",()=>{
-  const {app}=sourceWithConfirmedMove();
-  const source=exportTransfer(makeEvent(app)).data;
-  assert.equal(source.kind,"v2_program_revision_transfer");
-  assert.equal(source.receipts.length,1);
-  assert.equal(source.anchor.timezone,"America/New_York");
-  const target="target123456789";
-  const destination=new Record({name:"paideuo_programs"},{
-    owner:"owner123456789",status:"draft",
-  });
-  destination.id=target;app.save(destination);
-  const request={
+test("audited nine-day revision transfer recreates anchor and reschedule evidence atomically", () => {
+  const { app } = sourceWithConfirmedMove();
+  const source = exportTransfer(makeEvent(app)).data;
+  assert.equal(source.kind, "v2_program_revision_transfer");
+  assert.equal(source.receipts.length, 1);
+  assert.equal(source.anchor.timezone, "America/New_York");
+  const target = "target123456789";
+  const destination = new Record(
+    { name: "paideuo_programs" },
+    {
+      owner: "owner123456789",
+      status: "draft",
+    },
+  );
+  destination.id = target;
+  app.save(destination);
+  const request = {
     ...makeEvent(app),
-    request:{pathValue:()=>target},
-    requestInfo:()=>({body:{operationId:"transfer-target",document:source}}),
+    request: { pathValue: () => target },
+    requestInfo: () => ({ body: { operationId: "transfer-target", document: source } }),
   };
-  const result=importTransfer(request);
-  assert.equal(result.status,201);
-  assert.equal(result.data.revisionCount,2);
-  assert.equal(result.data.executionEnabled,false);
-  const replay=importTransfer(request);
-  assert.equal(replay.status,200);
-  assert.equal(replay.data.replayed,true);
-  const persisted=snapshot(app,target,"owner123456789");
-  assert.equal(persisted.cycles[0].duration_days,9);
-  assert.equal(persisted.tracks.length,2);
-  assert.equal(persisted.contributions[0].planned_local_date,"2027-01-08");
-  assert.equal(persisted.relative_days.find(d=>d.day_index===3).protected_rest,true);
-  const targetRevisions=app.tables.get("paideuo_v2_revisions").filter(
-    r=>r.get("program")===target);
-  assert.equal(targetRevisions.length,2);
-  assert.equal(targetRevisions[1].get("after_state").sourceProvenance.operationId,
-    "move-source");
-  assert.notEqual(targetRevisions[1].getString("operation_id"),"move-source");
-  assert.notEqual(targetRevisions[1].get("before_state").recordId,
-    source.initialModel.contributions[0].persistedId);
-  const targetAnchor=app.tables.get("paideuo_v2_schedule_anchors")
-    .find(r=>r.get("program")===target);
-  assert.equal(targetAnchor.getString("start_local_date"),"2027-01-01");
-  assert.equal(targetAnchor.getString("end_local_date"),"2027-01-09");
+  const result = importTransfer(request);
+  assert.equal(result.status, 201);
+  assert.equal(result.data.revisionCount, 2);
+  assert.equal(result.data.executionEnabled, false);
+  const replay = importTransfer(request);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.data.replayed, true);
+  const persisted = snapshot(app, target, "owner123456789");
+  assert.equal(persisted.cycles[0].duration_days, 9);
+  assert.equal(persisted.tracks.length, 2);
+  assert.equal(persisted.contributions[0].planned_local_date, "2027-01-08");
+  assert.equal(persisted.relative_days.find((d) => d.day_index === 3).protected_rest, true);
+  const targetRevisions = app.tables
+    .get("paideuo_v2_revisions")
+    .filter((r) => r.get("program") === target);
+  assert.equal(targetRevisions.length, 2);
+  assert.equal(targetRevisions[1].get("after_state").sourceProvenance.operationId, "move-source");
+  assert.notEqual(targetRevisions[1].getString("operation_id"), "move-source");
+  assert.notEqual(
+    targetRevisions[1].get("before_state").recordId,
+    source.initialModel.contributions[0].persistedId,
+  );
+  const targetAnchor = app.tables
+    .get("paideuo_v2_schedule_anchors")
+    .find((r) => r.get("program") === target);
+  assert.equal(targetAnchor.getString("start_local_date"), "2027-01-01");
+  assert.equal(targetAnchor.getString("end_local_date"), "2027-01-09");
 });
-test("revision transfer rejects tampering, broken move chains and conflicting targets",()=>{
-  const {app}=sourceWithConfirmedMove();
-  const source=exportTransfer(makeEvent(app)).data;
-  const target="target123456789";
-  const bad={...source,finalPlacements:[{
-    contributionIdentity:"primary:climb:1",plannedLocalDate:"2027-01-07",
-  }]};
-  assert.throws(()=>validateTransfer(bad,target),/hash/i);
-  bad.transferHash=$security.sha256(serializeV2Transfer({
-    sourceProgramKey:bad.sourceProgramKey,initialModel:bad.initialModel,
-    anchor:bad.anchor,receipts:bad.receipts,finalPlacements:bad.finalPlacements,
-  }));
-  assert.throws(()=>validateTransfer(bad,target),/placement/i);
-  const destination=new Record({name:"paideuo_programs"},{
-    owner:"owner123456789",status:"active",
-  });
-  destination.id=target;app.save(destination);
-  app.save(new Record({name:"paideuo_v2_revisions"},{
-    owner:"owner123456789",program:target,kind:"structure_edit",
-    operation_id:"another-operation",
-  }));
-  assert.throws(()=>importTransfer({
-    ...makeEvent(app),request:{pathValue:()=>target},
-    requestInfo:()=>({body:{operationId:"transfer-target",document:source}}),
-  }),error=>error.status===409);
+test("revision transfer rejects tampering, broken move chains and conflicting targets", () => {
+  const { app } = sourceWithConfirmedMove();
+  const source = exportTransfer(makeEvent(app)).data;
+  const target = "target123456789";
+  const bad = {
+    ...source,
+    finalPlacements: [
+      {
+        contributionIdentity: "primary:climb:1",
+        plannedLocalDate: "2027-01-07",
+      },
+    ],
+  };
+  assert.throws(() => validateTransfer(bad, target), /hash/i);
+  bad.transferHash = $security.sha256(
+    serializeV2Transfer({
+      sourceProgramKey: bad.sourceProgramKey,
+      initialModel: bad.initialModel,
+      anchor: bad.anchor,
+      receipts: bad.receipts,
+      finalPlacements: bad.finalPlacements,
+    }),
+  );
+  assert.throws(() => validateTransfer(bad, target), /placement/i);
+  const destination = new Record(
+    { name: "paideuo_programs" },
+    {
+      owner: "owner123456789",
+      status: "active",
+    },
+  );
+  destination.id = target;
+  app.save(destination);
+  app.save(
+    new Record(
+      { name: "paideuo_v2_revisions" },
+      {
+        owner: "owner123456789",
+        program: target,
+        kind: "structure_edit",
+        operation_id: "another-operation",
+      },
+    ),
+  );
+  assert.throws(
+    () =>
+      importTransfer({
+        ...makeEvent(app),
+        request: { pathValue: () => target },
+        requestInfo: () => ({ body: { operationId: "transfer-target", document: source } }),
+      }),
+    (error) => error.status === 409,
+  );
 });
-test("revision transfer refuses to export unmodeled availability and composition state",()=>{
-  const {app}=sourceWithConfirmedMove();
-  app.save(new Record({name:"paideuo_v2_availability"},{
-    owner:"owner123456789",program:programId,
-  }));
-  assert.throws(()=>exportTransfer(makeEvent(app)),error=>error.status===409);
+test("revision transfer refuses to export unmodeled availability and composition state", () => {
+  const { app } = sourceWithConfirmedMove();
+  app.save(
+    new Record(
+      { name: "paideuo_v2_availability" },
+      {
+        owner: "owner123456789",
+        program: programId,
+      },
+    ),
+  );
+  assert.throws(
+    () => exportTransfer(makeEvent(app)),
+    (error) => error.status === 409,
+  );
 });
 
-test("V2 revision state returns not found for legacy programs with no V2 draft",()=>{
-  const {app}=setup();
-  const {read:readRevisionState}=require("./program-model-v2-revision-export.cjs");
-  assert.throws(()=>readRevisionState(makeEvent(app)),
-    error=>error instanceof NotFoundError);
+test("V2 revision state returns not found for legacy programs with no V2 draft", () => {
+  const { app } = setup();
+  const { read: readRevisionState } = require("./program-model-v2-revision-export.cjs");
+  assert.throws(
+    () => readRevisionState(makeEvent(app)),
+    (error) => error instanceof NotFoundError,
+  );
 });

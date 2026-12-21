@@ -90,31 +90,35 @@ routerAdd(
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/execution-reservations/preview",
-  (event) => require(__hooks+"/program-model-v2-execution-reservation.cjs").preview(event),
+  (event) => require(__hooks + "/program-model-v2-execution-reservation.cjs").preview(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/execution-reservations/reserve",
-  (event) => require(__hooks+"/program-model-v2-execution-reservation.cjs").reserve(event),
+  (event) => require(__hooks + "/program-model-v2-execution-reservation.cjs").reserve(event),
   $apis.requireAuth("paideuo_users"),
 );
 
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/publication/preview-commit",
-  (event) => require(__hooks+"/program-model-v2-publication-commit.cjs").preview(event),
+  (event) => require(__hooks + "/program-model-v2-publication-commit.cjs").preview(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/publication/commit",
-  (event) => require(__hooks+"/program-model-v2-publication-commit.cjs").publish(event),
+  (event) => require(__hooks + "/program-model-v2-publication-commit.cjs").publish(event),
   $apis.requireAuth("paideuo_users"),
 );
 
-routerAdd("GET","/api/paideuo/programs/{programId}/v2/published-workspace",
-  event=>require(__hooks+"/program-model-v2-published-workspace.cjs").read(event),$apis.requireAuth("paideuo_users"));
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/published-workspace",
+  (event) => require(__hooks + "/program-model-v2-published-workspace.cjs").read(event),
+  $apis.requireAuth("paideuo_users"),
+);
 
 routerAdd(
   "GET",
@@ -126,7 +130,7 @@ routerAdd(
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/executions/{executionId}/completion",
-  (event) => require(__hooks+"/program-model-v2-execution-results.cjs").submit(event),
+  (event) => require(__hooks + "/program-model-v2-execution-results.cjs").submit(event),
   $apis.requireAuth("paideuo_users"),
 );
 
@@ -134,8 +138,8 @@ routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/device-sync/preflight",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-sync-api.cjs").preview(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-sync-api.cjs").preview(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -143,8 +147,8 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/device-sync/observations",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-sync-api.cjs").report(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-sync-api.cjs").report(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -153,8 +157,8 @@ routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/devices/declared",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-registry.cjs").list(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-registry.cjs").list(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -162,8 +166,8 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/devices/declare",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-registry.cjs").declare(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-registry.cjs").declare(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -172,8 +176,8 @@ routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/devices/reconciliation",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-reconciliation-api.cjs").diagnostics(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-reconciliation-api.cjs").diagnostics(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -182,8 +186,8 @@ routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/devices/lifecycle",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-lifecycle.cjs").list(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-lifecycle.cjs").list(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -191,8 +195,8 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/devices/lifecycle",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-lifecycle.cjs").declare(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-lifecycle.cjs").declare(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -201,8 +205,8 @@ routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/devices/reconciliation/snapshot",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-reconciliation-api.cjs").snapshot(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-reconciliation-api.cjs").snapshot(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -210,33 +214,33 @@ routerAdd(
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/interchange",
-  (event) => require(__hooks+"/program-model-v2-interchange.cjs").exportDraft(event),
+  (event) => require(__hooks + "/program-model-v2-interchange.cjs").exportDraft(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/interchange/import",
-  (event) => require(__hooks+"/program-model-v2-interchange.cjs").importDraft(event),
+  (event) => require(__hooks + "/program-model-v2-interchange.cjs").importDraft(event),
   $apis.requireAuth("paideuo_users"),
 );
 
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/interchange/revision-state",
-  (event) => require(__hooks+"/program-model-v2-revision-export.cjs").read(event),
+  (event) => require(__hooks + "/program-model-v2-revision-export.cjs").read(event),
   $apis.requireAuth("paideuo_users"),
 );
 
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer",
-  (event) => require(__hooks+"/program-model-v2-revision-transfer.cjs").exportTransfer(event),
+  (event) => require(__hooks + "/program-model-v2-revision-transfer.cjs").exportTransfer(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer",
-  (event) => require(__hooks+"/program-model-v2-revision-transfer.cjs").importTransfer(event),
+  (event) => require(__hooks + "/program-model-v2-revision-transfer.cjs").importTransfer(event),
   $apis.requireAuth("paideuo_users"),
 );
 
@@ -244,8 +248,8 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/devices/credentials/enroll",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-credentials.cjs").enroll(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-credentials.cjs").enroll(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -253,19 +257,18 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/devices/credentials/prove",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-credentials.cjs").prove(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-credentials.cjs").prove(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
-
 
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/devices/roster/preview",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-roster.cjs").preview(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-roster.cjs").preview(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -273,8 +276,8 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/devices/roster/assert",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-roster.cjs").assertRoster(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-roster.cjs").assertRoster(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -283,19 +286,18 @@ routerAdd(
   "GET",
   "/api/paideuo/v2/devices/account-inventory",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-device-account.cjs").read(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-device-account.cjs").read(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
-
 
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/receipt-parity/preview",
   (event) => {
-    require(__hooks+"/program-model-v2-observation-storage.cjs").requireStorage(event.app);
-    return require(__hooks+"/program-model-v2-receipt-parity.cjs").compare(event);
+    require(__hooks + "/program-model-v2-observation-storage.cjs").requireStorage(event.app);
+    return require(__hooks + "/program-model-v2-receipt-parity.cjs").compare(event);
   },
   $apis.requireAuth("paideuo_users"),
 );
@@ -303,7 +305,7 @@ routerAdd(
 routerAdd(
   "GET",
   "/api/paideuo/v2/published-programs",
-  (event) => require(__hooks+"/program-model-v2-published-consumer.cjs").index(event),
+  (event) => require(__hooks + "/program-model-v2-published-consumer.cjs").index(event),
   $apis.requireAuth("paideuo_users"),
 );
 
@@ -311,28 +313,27 @@ routerAdd(
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/completion-rehearsal/plan",
-  (event) => require(__hooks+"/program-model-v2-completion-rehearsal.cjs").plan(event),
+  (event) => require(__hooks + "/program-model-v2-completion-rehearsal.cjs").plan(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/completion-rehearsal/executions/{executionId}",
-  (event) => require(__hooks+"/program-model-v2-execution-results.cjs").submitRehearsal(event),
+  (event) => require(__hooks + "/program-model-v2-execution-results.cjs").submitRehearsal(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/completion-rehearsal/receipt-parity",
-  (event) => require(__hooks+"/program-model-v2-receipt-parity.cjs").compareRehearsal(event),
+  (event) => require(__hooks + "/program-model-v2-receipt-parity.cjs").compareRehearsal(event),
   $apis.requireAuth("paideuo_users"),
 );
-
 
 // Explicitly activated V2-only programs; does not change sealed snapshots.
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/runtime",
-  (event) => require(__hooks+"/program-model-v2-runtime.cjs").get(event),
+  (event) => require(__hooks + "/program-model-v2-runtime.cjs").get(event),
   $apis.requireAuth("paideuo_users"),
 );
 
@@ -340,13 +341,13 @@ routerAdd(
 routerAdd(
   "GET",
   "/api/paideuo/programs/{programId}/v2/activation/preview",
-  (event) => require(__hooks+"/program-model-v2-native-activation.cjs").preview(event),
+  (event) => require(__hooks + "/program-model-v2-native-activation.cjs").preview(event),
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/activation/confirm",
-  (event) => require(__hooks+"/program-model-v2-native-activation.cjs").confirm(event),
+  (event) => require(__hooks + "/program-model-v2-native-activation.cjs").confirm(event),
   $apis.requireAuth("paideuo_users"),
 );
 
@@ -411,23 +412,53 @@ routerAdd(
   $apis.requireAuth("paideuo_users"),
 );
 
-routerAdd("POST","/api/paideuo/v2/programs/details",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").create(event),$apis.requireAuth("paideuo_users"));
-routerAdd("GET","/api/paideuo/programs/{programId}/v2/phase-plan",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").read(event),$apis.requireAuth("paideuo_users"));
-routerAdd("POST","/api/paideuo/programs/{programId}/v2/mesocycles/preview",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").preview(event),$apis.requireAuth("paideuo_users"));
-routerAdd("POST","/api/paideuo/programs/{programId}/v2/mesocycles/confirm",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").confirm(event),$apis.requireAuth("paideuo_users"));
-routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-pattern/preview",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").previewPattern(event),$apis.requireAuth("paideuo_users"));
-routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-pattern/confirm",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").confirmPattern(event),$apis.requireAuth("paideuo_users"));
+routerAdd(
+  "POST",
+  "/api/paideuo/v2/programs/details",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").create(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/phase-plan",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").read(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/mesocycles/preview",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/mesocycles/confirm",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").confirm(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/phase-pattern/preview",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").previewPattern(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/phase-pattern/confirm",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").confirmPattern(event),
+  $apis.requireAuth("paideuo_users"),
+);
 
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/phase-schedule/preview",
+  (event) => require(__hooks + "/program-model-v2-phase-plan.cjs").previewSchedule(event),
+  $apis.requireAuth("paideuo_users"),
+);
 
-routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-schedule/preview",
-  event=>require(__hooks+"/program-model-v2-phase-plan.cjs").previewSchedule(event),$apis.requireAuth("paideuo_users"));
-
-
-routerAdd("POST","/api/paideuo/programs/{programId}/v2/phase-publication/confirm",
-  event=>require(__hooks+"/program-model-v2-phase-publication.cjs").confirm(event),$apis.requireAuth("paideuo_users"));
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/phase-publication/confirm",
+  (event) => require(__hooks + "/program-model-v2-phase-publication.cjs").confirm(event),
+  $apis.requireAuth("paideuo_users"),
+);

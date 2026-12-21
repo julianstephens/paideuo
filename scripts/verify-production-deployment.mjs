@@ -10,13 +10,23 @@ import { pathToFileURL } from "node:url";
 export const INITIAL_SCHEMA_REF = "5549149c705d089123af68ae78ba50c3478c1d3b";
 const schemaPaths = ["services/backend/paideuo-collections.json", "services/backend/pb_migrations"];
 export function verifySchemaBaseline(reviewedRef = INITIAL_SCHEMA_REF, cwd = process.cwd()) {
-  assert(/^[a-f0-9]{40}$/.test(reviewedRef), "PB_REVIEWED_SCHEMA_REF must be a full reviewed commit SHA.");
+  assert(
+    /^[a-f0-9]{40}$/.test(reviewedRef),
+    "PB_REVIEWED_SCHEMA_REF must be a full reviewed commit SHA.",
+  );
   const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
-  assert(git("cat-file", "-t", reviewedRef).stdout?.trim() === "commit", "Reviewed schema commit is unavailable.");
-  assert(git("merge-base", "--is-ancestor", reviewedRef, "HEAD").status === 0,
-    "Reviewed schema commit must be an ancestor of this release.");
-  assert(git("diff", "--quiet", reviewedRef, "HEAD", "--", ...schemaPaths).status === 0,
-    "Release schema differs from reviewed baseline. Rehearse and apply the explicit native upgrade first; set PB_REVIEWED_SCHEMA_REF only after verification.");
+  assert(
+    git("cat-file", "-t", reviewedRef).stdout?.trim() === "commit",
+    "Reviewed schema commit is unavailable.",
+  );
+  assert(
+    git("merge-base", "--is-ancestor", reviewedRef, "HEAD").status === 0,
+    "Reviewed schema commit must be an ancestor of this release.",
+  );
+  assert(
+    git("diff", "--quiet", reviewedRef, "HEAD", "--", ...schemaPaths).status === 0,
+    "Release schema differs from reviewed baseline. Rehearse and apply the explicit native upgrade first; set PB_REVIEWED_SCHEMA_REF only after verification.",
+  );
 }
 
 export const requiredHooks = [
@@ -59,9 +69,21 @@ export function hookManifest(root) {
     }
   }
   walk();
-  for (const path of requiredHooks) assert(paths.includes(path), "Release missing required hook: " + path);
-  return paths.sort().map(path => createHash("sha256").update(readFileSync(join(root, path))).digest("hex") +
-    "  ./" + path).join("\n") + "\n";
+  for (const path of requiredHooks)
+    assert(paths.includes(path), "Release missing required hook: " + path);
+  return (
+    paths
+      .sort()
+      .map(
+        (path) =>
+          createHash("sha256")
+            .update(readFileSync(join(root, path)))
+            .digest("hex") +
+          "  ./" +
+          path,
+      )
+      .join("\n") + "\n"
+  );
 }
 
 export const protectedRoutes = [
@@ -75,12 +97,22 @@ export const protectedRoutes = [
   "/api/paideuo/v1/performance-measurements/definitions",
 ];
 const transient = new Set([502, 503, 504]);
-const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function verifyRoutes(baseUrl, { fetchImpl = fetch, sleep = defaultSleep, attempts = 20 } = {}) {
+export async function verifyRoutes(
+  baseUrl,
+  { fetchImpl = fetch, sleep = defaultSleep, attempts = 20 } = {},
+) {
   const base = new URL(baseUrl);
-  assert(base.protocol === "https:" && !base.username && !base.password && base.pathname === "/" &&
-    !base.search && !base.hash, "Expected production HTTPS origin without credentials.");
+  assert(
+    base.protocol === "https:" &&
+      !base.username &&
+      !base.password &&
+      base.pathname === "/" &&
+      !base.search &&
+      !base.hash,
+    "Expected production HTTPS origin without credentials.",
+  );
   for (const route of ["/api/health", ...protectedRoutes]) {
     const health = route === "/api/health";
     const expected = health ? [200] : [401, 403];
@@ -88,17 +120,32 @@ export async function verifyRoutes(baseUrl, { fetchImpl = fetch, sleep = default
     for (let i = 0; i < attempts; i++) {
       let response;
       try {
-        response = await fetchImpl(new URL(route, base), { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+        response = await fetchImpl(new URL(route, base), {
+          redirect: "manual",
+          signal: AbortSignal.timeout(10_000),
+        });
       } catch {
         // A refused connection during restart may be transient.
       }
       if (response && !transient.has(response.status)) {
-        assert(expected.includes(response.status), route + " returned unexpected HTTP " + response.status);
-        assert(response.headers.get("content-type")?.includes("application/json"), route + " did not return a PocketBase JSON response.");
+        assert(
+          expected.includes(response.status),
+          route + " returned unexpected HTTP " + response.status,
+        );
+        assert(
+          response.headers.get("content-type")?.includes("application/json"),
+          route + " did not return a PocketBase JSON response.",
+        );
         const body = await response.json().catch(() => null);
-        assert(body && (body.status ?? body.code) === response.status && typeof body.message === "string" &&
-          body.data && typeof body.data === "object" && !Array.isArray(body.data),
-          route + " returned an invalid PocketBase response.");
+        assert(
+          body &&
+            (body.status ?? body.code) === response.status &&
+            typeof body.message === "string" &&
+            body.data &&
+            typeof body.data === "object" &&
+            !Array.isArray(body.data),
+          route + " returned an invalid PocketBase response.",
+        );
         verified = true;
         break;
       }
@@ -122,4 +169,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     throw Error("Usage: verify-production-deployment.mjs schema|manifest|routes");
   }
 }
-

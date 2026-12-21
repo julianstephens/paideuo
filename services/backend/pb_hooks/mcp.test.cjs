@@ -372,48 +372,79 @@ test("get_workout resolves program-scheduled sessions by schedule ownership", ()
   assert.equal(fetched.completion.actualDurationMin, 74);
 });
 
-test("V2 MCP declares separate graph and interchange operations, not V1 week edits",()=>{
-  const get=tools.find(t=>t.name==="get_v2_program_graph");
-  const exportTool=tools.find(t=>t.name==="export_v2_program_draft");
-  const importTool=tools.find(t=>t.name==="import_v2_program_draft");
-  assert.equal(get.annotations.readOnlyHint,true);
-  assert.equal(exportTool.annotations.readOnlyHint,true);
-  assert.equal(importTool.annotations.readOnlyHint,false);
-  assert.equal(importTool.inputSchema.additionalProperties,false);
-  assert.deepEqual(importTool.inputSchema.required,
-    ["programId","operationId","document"]);
-  const principal=credentials.servicePrincipalFromEvent();
-  assert.throws(()=>callTool(event({}),principal,"import_v2_program_draft",{
-    programId:"aaaaaaaaaaaaaaa",operationId:"one",document:{},
-  }),/Missing required scope: programs:write/);
-  const scoped={...principal,oauthScopes:new Set(["programs:read"])};
-  assert.throws(()=>callTool(event({}),scoped,"import_v2_program_draft",{
-    programId:"aaaaaaaaaaaaaaa",operationId:"one",document:{},
-  }),/Missing required scope: programs:write/);
-  const writeOnly={...principal,scopes:new Set(["programs:write"])};
-  assert.throws(()=>callTool(event({}),writeOnly,"get_v2_program_graph",{
-    programId:"aaaaaaaaaaaaaaa",
-  }),/Missing required scope: programs:read/);
+test("V2 MCP declares separate graph and interchange operations, not V1 week edits", () => {
+  const get = tools.find((t) => t.name === "get_v2_program_graph");
+  const exportTool = tools.find((t) => t.name === "export_v2_program_draft");
+  const importTool = tools.find((t) => t.name === "import_v2_program_draft");
+  assert.equal(get.annotations.readOnlyHint, true);
+  assert.equal(exportTool.annotations.readOnlyHint, true);
+  assert.equal(importTool.annotations.readOnlyHint, false);
+  assert.equal(importTool.inputSchema.additionalProperties, false);
+  assert.deepEqual(importTool.inputSchema.required, ["programId", "operationId", "document"]);
+  const principal = credentials.servicePrincipalFromEvent();
+  assert.throws(
+    () =>
+      callTool(event({}), principal, "import_v2_program_draft", {
+        programId: "aaaaaaaaaaaaaaa",
+        operationId: "one",
+        document: {},
+      }),
+    /Missing required scope: programs:write/,
+  );
+  const scoped = { ...principal, oauthScopes: new Set(["programs:read"]) };
+  assert.throws(
+    () =>
+      callTool(event({}), scoped, "import_v2_program_draft", {
+        programId: "aaaaaaaaaaaaaaa",
+        operationId: "one",
+        document: {},
+      }),
+    /Missing required scope: programs:write/,
+  );
+  const writeOnly = { ...principal, scopes: new Set(["programs:write"]) };
+  assert.throws(
+    () =>
+      callTool(event({}), writeOnly, "get_v2_program_graph", {
+        programId: "aaaaaaaaaaaaaaa",
+      }),
+    /Missing required scope: programs:read/,
+  );
 });
 
-test("native authoring MCP advertises exact scope and reviewed confirmation contracts",()=>{
-  const reader=credentials.servicePrincipalFromEvent();
-  const oauthReader={...reader,type:"user",oauthScopes:new Set(["programs:read"])};
-  const list=handle(event({jsonrpc:"2.0",id:1,method:"tools/list"}),{oauthScope:"paideuo:mcp",oauthGrantScopes:["programs:read"]});
-  const advertised=list.value.result.tools;
-  for(const suffix of ["cycle_structure","relative_days","workouts","tracks"]){
-    const preview=advertised.find(t=>t.name==="preview_program_"+suffix);
-    const confirm=advertised.find(t=>t.name==="confirm_program_"+suffix);
-    assert.equal(preview.annotations.readOnlyHint,true);
-    assert.equal(confirm.annotations.readOnlyHint,false);
-    assert.deepEqual(preview.securitySchemes[0].scopes,["paideuo:mcp","programs:read"]);
-    assert.deepEqual(confirm.securitySchemes[0].scopes,["paideuo:mcp","programs:write"]);
+test("native authoring MCP advertises exact scope and reviewed confirmation contracts", () => {
+  const reader = credentials.servicePrincipalFromEvent();
+  const oauthReader = { ...reader, type: "user", oauthScopes: new Set(["programs:read"]) };
+  const list = handle(event({ jsonrpc: "2.0", id: 1, method: "tools/list" }), {
+    oauthScope: "paideuo:mcp",
+    oauthGrantScopes: ["programs:read"],
+  });
+  const advertised = list.value.result.tools;
+  for (const suffix of ["cycle_structure", "relative_days", "workouts", "tracks"]) {
+    const preview = advertised.find((t) => t.name === "preview_program_" + suffix);
+    const confirm = advertised.find((t) => t.name === "confirm_program_" + suffix);
+    assert.equal(preview.annotations.readOnlyHint, true);
+    assert.equal(confirm.annotations.readOnlyHint, false);
+    assert.deepEqual(preview.securitySchemes[0].scopes, ["paideuo:mcp", "programs:read"]);
+    assert.deepEqual(confirm.securitySchemes[0].scopes, ["paideuo:mcp", "programs:write"]);
     assert.ok(confirm.inputSchema.required.includes("previewHash"));
     assert.ok(confirm.inputSchema.required.includes("operationId"));
-    assert.equal(confirm.inputSchema.additionalProperties,false);
-    assert.throws(()=>callTool(event({}),reader,confirm.name,{}),/Missing required scope: programs:write/);
-    assert.throws(()=>callTool(event({}),oauthReader,confirm.name,{}),/Missing required scope: programs:write/);
-    assert.throws(()=>callTool(event({}),{...reader,scopes:new Set(["programs:write"])},preview.name,{}),/Missing required scope: programs:read/);
+    assert.equal(confirm.inputSchema.additionalProperties, false);
+    assert.throws(
+      () => callTool(event({}), reader, confirm.name, {}),
+      /Missing required scope: programs:write/,
+    );
+    assert.throws(
+      () => callTool(event({}), oauthReader, confirm.name, {}),
+      /Missing required scope: programs:write/,
+    );
+    assert.throws(
+      () =>
+        callTool(event({}), { ...reader, scopes: new Set(["programs:write"]) }, preview.name, {}),
+      /Missing required scope: programs:read/,
+    );
   }
-  assert.throws(()=>callTool(event({}),reader,"create_native_program",{}),/Missing required scope: programs:write/);
+  assert.throws(
+    () => callTool(event({}), reader, "create_native_program", {}),
+    /Missing required scope: programs:write/,
+  );
 });

@@ -2,93 +2,178 @@
 // Display metadata is deliberately separate from the fenced publication
 // record. Neither changing a title nor deleting an unpublished draft may
 // mutate execution identities, selections, cutover authority or results.
-const metadataTable="paideuo_program_display_metadata";
-const query=(db,table,filter,params)=>db.findRecordsByFilter(table,filter,"id",0,0,params);
-const rows=(db,table,programId)=>{
-  if(typeof db.hasTable!=="function"||!db.hasTable(table))return [];
-  const collection=db.findCollectionByNameOrId(table);
-  if(collection.fields&&typeof collection.fields.getByName==="function"&&!collection.fields.getByName("program"))return [];
-  return query(db,table,"program = {:programId}",{programId});
+const metadataTable = "paideuo_program_display_metadata";
+const query = (db, table, filter, params) =>
+  db.findRecordsByFilter(table, filter, "id", 0, 0, params);
+const rows = (db, table, programId) => {
+  if (typeof db.hasTable !== "function" || !db.hasTable(table)) return [];
+  const collection = db.findCollectionByNameOrId(table);
+  if (
+    collection.fields &&
+    typeof collection.fields.getByName === "function" &&
+    !collection.fields.getByName("program")
+  )
+    return [];
+  return query(db, table, "program = {:programId}", { programId });
 };
-const owned=(db,programId,owner)=>{
-  const programs=query(db,"paideuo_programs","id = {:programId} && owner = {:owner}",{programId,owner});
-  if(programs.length!==1)throw new NotFoundError("Program not found.");
+const owned = (db, programId, owner) => {
+  const programs = query(db, "paideuo_programs", "id = {:programId} && owner = {:owner}", {
+    programId,
+    owner,
+  });
+  if (programs.length !== 1) throw new NotFoundError("Program not found.");
   return programs[0];
 };
-const blockers=["execution_staging","execution_reservations","published_executions","execution_results",
-  "native_authority","activation_receipts","publication_selections","cutover_authority","legacy_execution_identities",
-  "legacy_history","legacy_occurrence_evidence","contributions","compositions","composition_members","composition_bindings","device_sync_reports","device_registry",
-  "device_lifecycle","device_credentials","device_roster_assertions","rehearsal_results"].map(t=>"paideuo_v2_"+t);
-const draftTables=["relative_days","tracks","cycle_instances","cycles","schedule_anchors","availability","revisions"].map(t=>"paideuo_v2_"+t);
-const managed=(db,programId)=>[...draftTables,...blockers].some(t=>rows(db,t,programId).length);
-const evidence=(db,programId)=>blockers.some(t=>rows(db,t,programId).length)||
-  rows(db,"paideuo_v2_revisions",programId).some(r=>!["structure_edit","prescription_edit"].includes(r.getString("kind")));
-const metadata=(db,program)=>{
-  const stored=typeof db.hasTable==="function"?rows(db,metadataTable,program.id):[];
-  if(stored.length>1||stored.some(r=>r.getString("owner")!==program.getString("owner")))
-    throw new ApiError(409,"Program metadata requires reconciliation.");
-  const row=stored[0]??program;
-  return Object.fromEntries(["name","objective","description"].map(k=>[k,row.getString(k)]));
+const blockers = [
+  "execution_staging",
+  "execution_reservations",
+  "published_executions",
+  "execution_results",
+  "native_authority",
+  "activation_receipts",
+  "publication_selections",
+  "cutover_authority",
+  "legacy_execution_identities",
+  "legacy_history",
+  "legacy_occurrence_evidence",
+  "contributions",
+  "compositions",
+  "composition_members",
+  "composition_bindings",
+  "device_sync_reports",
+  "device_registry",
+  "device_lifecycle",
+  "device_credentials",
+  "device_roster_assertions",
+  "rehearsal_results",
+].map((t) => "paideuo_v2_" + t);
+const draftTables = [
+  "relative_days",
+  "tracks",
+  "cycle_instances",
+  "cycles",
+  "schedule_anchors",
+  "availability",
+  "revisions",
+].map((t) => "paideuo_v2_" + t);
+const managed = (db, programId) =>
+  [...draftTables, ...blockers].some((t) => rows(db, t, programId).length);
+const evidence = (db, programId) =>
+  blockers.some((t) => rows(db, t, programId).length) ||
+  rows(db, "paideuo_v2_revisions", programId).some(
+    (r) => !["structure_edit", "prescription_edit"].includes(r.getString("kind")),
+  );
+const metadata = (db, program) => {
+  const stored = typeof db.hasTable === "function" ? rows(db, metadataTable, program.id) : [];
+  if (stored.length > 1 || stored.some((r) => r.getString("owner") !== program.getString("owner")))
+    throw new ApiError(409, "Program metadata requires reconciliation.");
+  const row = stored[0] ?? program;
+  return Object.fromEntries(["name", "objective", "description"].map((k) => [k, row.getString(k)]));
 };
-const edit=(db,programId,owner,input)=>{
-  const program=owned(db,programId,owner);
-  if(!input||typeof input!=="object"||Array.isArray(input)||!Object.keys(input).length||
-    Object.keys(input).some(k=>!["name","objective","description"].includes(k)))throw new BadRequestError("Only program details can be edited.");
-  const fields=metadata(db,program);
-  for(const [k,v] of Object.entries(input)){
-    if(typeof v!=="string"||v.trim().length>(k==="name"?200:10000)||(k==="name"&&!v.trim()))
-      throw new BadRequestError("Enter a valid "+k+".");
-    fields[k]=v.trim();
+const edit = (db, programId, owner, input) => {
+  const program = owned(db, programId, owner);
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    !Object.keys(input).length ||
+    Object.keys(input).some((k) => !["name", "objective", "description"].includes(k))
+  )
+    throw new BadRequestError("Only program details can be edited.");
+  const fields = metadata(db, program);
+  for (const [k, v] of Object.entries(input)) {
+    if (
+      typeof v !== "string" ||
+      v.trim().length > (k === "name" ? 200 : 10000) ||
+      (k === "name" && !v.trim())
+    )
+      throw new BadRequestError("Enter a valid " + k + ".");
+    fields[k] = v.trim();
   }
-  if(query(db,"paideuo_programs","owner = {:owner}",{owner}).some(p=>p.id!==programId&&
-    metadata(db,p).name.toLowerCase()===fields.name.toLowerCase()))throw new BadRequestError("A program with that name already exists.");
-  if(evidence(db,programId)||program.getString("status")!=="draft"){
-    if(!db.hasTable(metadataTable))throw new ApiError(409,"Apply the program metadata migration before editing published details.");
-    const previous=rows(db,metadataTable,programId)[0];
-    const row=previous??new Record(db.findCollectionByNameOrId(metadataTable),{owner,program:programId});
-    for(const [k,v] of Object.entries(fields))row.set(k,v);
+  if (
+    query(db, "paideuo_programs", "owner = {:owner}", { owner }).some(
+      (p) => p.id !== programId && metadata(db, p).name.toLowerCase() === fields.name.toLowerCase(),
+    )
+  )
+    throw new BadRequestError("A program with that name already exists.");
+  if (evidence(db, programId) || program.getString("status") !== "draft") {
+    if (!db.hasTable(metadataTable))
+      throw new ApiError(
+        409,
+        "Apply the program metadata migration before editing published details.",
+      );
+    const previous = rows(db, metadataTable, programId)[0];
+    const row =
+      previous ??
+      new Record(db.findCollectionByNameOrId(metadataTable), { owner, program: programId });
+    for (const [k, v] of Object.entries(fields)) row.set(k, v);
     db.save(row);
-  }else{
-    for(const [k,v] of Object.entries(fields))program.set(k,v);
+  } else {
+    for (const [k, v] of Object.entries(fields)) program.set(k, v);
     db.save(program);
   }
-  return {id:programId};
+  return { id: programId };
 };
-const remove=(db,programId,owner)=>{
-  const program=owned(db,programId,owner);
-  if(program.getString("status")!=="draft"||evidence(db,programId)||
-    ["paideuo_program_schedules","paideuo_blocks"].some(t=>rows(db,t,programId).length))
-    throw new ApiError(409,"Only unpublished drafts without execution or migration evidence can be deleted.");
-  const all=new Map([...draftTables,metadataTable].map(t=>[t,rows(db,t,programId)]));
-  if([...all.values()].flat().some(r=>r.getString("owner")!==owner))
-    throw new ApiError(409,"Draft ownership requires reconciliation.");
-  for(const table of ["paideuo_v2_relative_days","paideuo_v2_tracks","paideuo_v2_cycle_instances","paideuo_v2_cycles",
-    "paideuo_v2_schedule_anchors","paideuo_v2_availability","paideuo_v2_revisions",metadataTable]){
-    let pending=all.get(table);
-    const parent=table==="paideuo_v2_cycles"?"parent":table==="paideuo_v2_cycle_instances"?"parent_instance":null;
+const remove = (db, programId, owner) => {
+  const program = owned(db, programId, owner);
+  if (
+    program.getString("status") !== "draft" ||
+    evidence(db, programId) ||
+    ["paideuo_program_schedules", "paideuo_blocks"].some((t) => rows(db, t, programId).length)
+  )
+    throw new ApiError(
+      409,
+      "Only unpublished drafts without execution or migration evidence can be deleted.",
+    );
+  const all = new Map([...draftTables, metadataTable].map((t) => [t, rows(db, t, programId)]));
+  if ([...all.values()].flat().some((r) => r.getString("owner") !== owner))
+    throw new ApiError(409, "Draft ownership requires reconciliation.");
+  for (const table of [
+    "paideuo_v2_relative_days",
+    "paideuo_v2_tracks",
+    "paideuo_v2_cycle_instances",
+    "paideuo_v2_cycles",
+    "paideuo_v2_schedule_anchors",
+    "paideuo_v2_availability",
+    "paideuo_v2_revisions",
+    metadataTable,
+  ]) {
+    let pending = all.get(table);
+    const parent =
+      table === "paideuo_v2_cycles"
+        ? "parent"
+        : table === "paideuo_v2_cycle_instances"
+          ? "parent_instance"
+          : null;
     // Remove child rows before referenced parent rows, without relying on
     // PocketBase relation cascade behavior or touching another program.
-    while(pending.length){
-      const leaves=parent?pending.filter(r=>!pending.some(other=>other.getString(parent)===r.id)):pending;
-      if(!leaves.length)throw new ApiError(409,"Draft hierarchy requires reconciliation.");
-      for(const row of leaves)db.delete(row);
-      const removed=new Set(leaves.map(r=>r.id));pending=pending.filter(r=>!removed.has(r.id));
+    while (pending.length) {
+      const leaves = parent
+        ? pending.filter((r) => !pending.some((other) => other.getString(parent) === r.id))
+        : pending;
+      if (!leaves.length) throw new ApiError(409, "Draft hierarchy requires reconciliation.");
+      for (const row of leaves) db.delete(row);
+      const removed = new Set(leaves.map((r) => r.id));
+      pending = pending.filter((r) => !removed.has(r.id));
     }
   }
   db.delete(program);
-  return {id:programId};
+  return { id: programId };
 };
-const handle=(event,programId,action)=>{
+const handle = (event, programId, action) => {
   let result;
-  event.app.runInTransaction(db=>{
-    result=action==="edit"?edit(db,programId,event.auth.id,event.requestInfo().body):remove(db,programId,event.auth.id);
+  event.app.runInTransaction((db) => {
+    result =
+      action === "edit"
+        ? edit(db, programId, event.auth.id, event.requestInfo().body)
+        : remove(db, programId, event.auth.id);
   });
-  return event.json(200,result);
+  return event.json(200, result);
 };
-const deleteDraft=event=>{
-  const input=event.requestInfo().body;
-  if(!input||Object.keys(input).length!==1||input.confirm!==true)
+const deleteDraft = (event) => {
+  const input = event.requestInfo().body;
+  if (!input || Object.keys(input).length !== 1 || input.confirm !== true)
     throw new BadRequestError("Explicit confirmation is required to delete a draft.");
-  return handle(event,event.request.pathValue("programId"),"delete");
+  return handle(event, event.request.pathValue("programId"), "delete");
 };
-module.exports={managed,metadata,edit,remove,handle,deleteDraft};
+module.exports = { managed, metadata, edit, remove, handle, deleteDraft };
