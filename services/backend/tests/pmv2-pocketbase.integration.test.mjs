@@ -3076,10 +3076,30 @@ test(
       );
       const newLegacy = await http("GET", newNativeEndpoint, undefined, ownerToken);
       assert.equal(newLegacy.status, 200, JSON.stringify(newLegacy.data));
+      // Native program details are editable without granting legacy structure or lifecycle writes.
+      const newNativeName = "Renamed native creation HTTP regression";
+      const nativeRename = await http(
+        "PATCH",
+        newNativeEndpoint,
+        { name: newNativeName },
+        ownerToken,
+      );
+      assert.equal(nativeRename.status, 200, JSON.stringify(nativeRename.data));
       assert.equal(
-        (await http("PATCH", newNativeEndpoint, { name: "Invalid legacy edit" }, ownerToken))
-          .status,
-        409,
+        (await http("PATCH", newNativeEndpoint, { name: "Foreign edit" }, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (await http("PATCH", newNativeEndpoint, { status: "active" }, ownerToken)).status,
+        400,
+      );
+      const nativeRenamed = await http("GET", newNativeEndpoint, undefined, ownerToken);
+      assert.equal(nativeRenamed.status, 200, JSON.stringify(nativeRenamed.data));
+      assert.equal(nativeRenamed.data.name, newNativeName);
+      assert.equal(nativeRenamed.data.status, "draft");
+      assert.deepEqual(
+        (await http("GET", newNativeEndpoint + "/v2/anchor", undefined, ownerToken)).data,
+        newAnchor.data,
       );
       const newRuntime = await http(
         "GET",
