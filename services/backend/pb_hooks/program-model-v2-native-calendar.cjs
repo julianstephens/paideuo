@@ -22,7 +22,7 @@ const read=(db,{owner,programId,start,end})=>{
     if(programs.length!==1)fail();
     const selection=reader.read(db,id,owner);
     if(!selection)fail();
-    const projected=reader.ready(selection,programs[0].getString("name")||id);
+    const projected=reader.ready(selection,require("./program-model-v2-lifecycle.cjs").metadata(db,programs[0]).name||id);
     if(!projected)continue;
     for(const session of projected){
       if(seen.has(session.id))fail();

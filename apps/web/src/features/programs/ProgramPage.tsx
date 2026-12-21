@@ -1,3 +1,4 @@
+import { ProgramWorkspaceSettings } from "./ProgramWorkspaceSettings";
 import { ProgramWorkspaceHeader } from "./ProgramWorkspaceChrome";
 import {
   Badge,
@@ -173,6 +174,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   );
 
   const lifecycle = programWorkspaceStatus(program.status, mode);
+  const settings=<ProgramWorkspaceSettings program={program} ownerId={ownerId} canDelete={mode==="legacy"&&program.status==="draft"&&!program.scheduled}/>;
   const closed = program.status === "completed" || program.status === "archived";
   if (mode === "sealed" || mode === "active") {
     const workouts = published.data ?? [];
@@ -180,7 +182,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     const dates = first && last ? `${first.plannedLocalDate} – ${last.plannedLocalDate} · ${first.timezone === last.timezone && workouts.every(w => w.timezone === first.timezone) ? first.timezone : "Multiple timezones"} · Published sessions` : undefined;
     return (
       <Stack gap="4" minW="0">
-        <ProgramWorkspaceHeader name={program.name} status={lifecycle} objective={program.objective} dates={dates}/>
+        <ProgramWorkspaceHeader name={program.name} status={lifecycle} objective={program.objective} dates={dates} settings={settings}/>
         {mode === "sealed" && !closed && <V2Activation programId={program.id} ownerId={ownerId} publishedCount={workouts.length} />}
         <V2PublishedPlan programId={program.id} ownerId={ownerId} />
         {mode === "active" && <Disclosure label="Program analysis and nutrition">
@@ -198,7 +200,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       {phasePlan.isError&&<Button onClick={()=>void phasePlan.refetch()}>Retry</Button>}
     </Panel>
   );
-  if(phasePlan.data)return <PhaseProgramWorkspace plan={phasePlan.data} name={program.name} objective={program.objective} onConfirmed={sync}/>;
+  if(phasePlan.data)return <PhaseProgramWorkspace plan={phasePlan.data} name={program.name} objective={program.objective} onConfirmed={sync} settings={settings}/>;
   if (!program.scheduled && (anchor.isPending || anchor.isError)) return (
     <Panel gap="3">
       <Heading as="h2" size="xl">{program.name}</Heading>
@@ -211,7 +213,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   );
   if (!program.scheduled && anchor.data) return (
     <Stack gap="4" minW="0">
-      <ProgramWorkspaceHeader name={program.name} status={lifecycle} objective={program.objective}
+      <ProgramWorkspaceHeader name={program.name} status={lifecycle} objective={program.objective} settings={settings}
         dates={`${anchor.data.startLocalDate} – ${anchor.data.endLocalDate} · ${anchor.data.timezone}`}/>
       {program.status!=="draft"&&<Notice>This training plan is read-only.</Notice>}
       <V2ProgramPlan programId={program.id} ownerId={ownerId} nativeDraft anchor={anchor.data} readOnly={program.status !== "draft"} />

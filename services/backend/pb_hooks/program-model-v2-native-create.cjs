@@ -119,7 +119,7 @@ const create = (event) => {
       return;
     }
     if (find(tx, "paideuo_programs", "owner = {:owner}", { owner })
-      .some((program) => program.getString("name").toLowerCase() === input.name.toLowerCase()))
+      .some((program) => require("./program-model-v2-lifecycle.cjs").metadata(tx,program).name.toLowerCase() === input.name.toLowerCase()))
       fail("A program with that name already exists.");
     const program = new Record(tx.findCollectionByNameOrId("paideuo_programs"), {
       owner, name: input.name, objective: input.objective, description: "", status: "draft",

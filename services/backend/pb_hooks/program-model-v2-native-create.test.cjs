@@ -805,6 +805,41 @@ test("phase publication atomically seals authored fixed-day workouts, supports M
   assert.deepEqual(f.table("paideuo_v2_published_executions").map(r=>r.id),ids);
   assert.equal(f.table("paideuo_v2_native_authority").length,0);
   assert.equal(f.table("paideuo_v2_execution_results").length,0);
+  const matrix=require("./program-model-v2-published-workspace.cjs");
+  const projected=matrix.read(hierarchyEvent(f,id,{})).data;
+  assert.equal(projected.kind,"published_program_workspace");
+  assert.deepEqual(projected.cycles.map(c=>c.assignments.length),[1,2]);
+  assert.equal(projected.cycles[0].days[1].protectedRest,true);
+  assert.equal(projected.cycles[0].days.length,3);
+  assert.deepEqual(mcp.run({app:f.app},principal,"get_published_program_workspace",{programId:id}).value,projected);
+  assert.throws(()=>matrix.read(hierarchyEvent(f,id,{},"owner2")),NotFoundError);
+  const lifecycle=require("./program-model-v2-lifecycle.cjs");
+  const saved=f.table("paideuo_v2_published_executions").map(row=>structuredClone(row.values));
+  lifecycle.edit(f.app,id,"owner1",{name:"Renamed published program"});
+  assert.equal(lifecycle.metadata(f.app,f.table("paideuo_programs")[0]).name,"Renamed published program");
+  assert.deepEqual(f.table("paideuo_v2_published_executions").map(row=>row.values),saved);
+  assert.throws(()=>lifecycle.remove(f.app,id,"owner1"),{status:409});
+  const instance=f.table("paideuo_v2_cycle_instances").find(r=>r.getString("instance_key")==="phase-1-micro-1");
+  instance.set("end_relative_day_exclusive",99);
+  assert.throws(()=>matrix.read(hierarchyEvent(f,id,{})),{status:409});
+  instance.set("end_relative_day_exclusive",4);
   assert.throws(()=>pub.confirm(hierarchyEvent(f,id,{...req,operationId:"phase-publish:12345678-0000-4000-8000-000000000002"})),{status:409});
   assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,cmd)),{status:409});
+});
+
+test("metadata edits and confirmed draft deletion never touch another owner or published evidence",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,{...phaseCommand,microcycleDays:3,repeatCount:2},1);
+  const lifecycle=require("./program-model-v2-lifecycle.cjs");
+  assert.throws(()=>lifecycle.edit(f.app,id,"owner2",{name:"Bad"}),NotFoundError);
+  assert.throws(()=>lifecycle.edit(f.app,id,"owner1",{status:"active"}),{status:400});
+  lifecycle.edit(f.app,id,"owner1",{name:"New name",objective:"New objective"});
+  assert.equal(lifecycle.metadata(f.app,f.table("paideuo_programs")[0]).name,"New name");
+  assert.equal(phased.read(hierarchyEvent(f,id,{})).data.phases.length,1);
+  assert.throws(()=>lifecycle.deleteDraft(hierarchyEvent(f,id,{confirm:false})),{status:400});
+  assert.throws(()=>lifecycle.deleteDraft(hierarchyEvent(f,id,{confirm:true},"owner2")),NotFoundError);
+  const mcp=require("./mcp-v2-program.cjs");
+  assert.equal(mcp.run({app:f.app},{ownerId:"owner1"},"delete_unpublished_program",{programId:id,confirm:true}).value.id,id);
+  for(const name of ["paideuo_programs","paideuo_v2_cycles","paideuo_v2_cycle_instances","paideuo_v2_revisions"])
+    assert.equal(f.table(name).length,0,name);
 });

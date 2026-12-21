@@ -1,3 +1,4 @@
+import { PublishedProgramMatrix, inspectPublishedWorkspace, type PublishedWorkspace } from "./PublishedProgramMatrix";
 import { ProgramWorkspaceTabs, type ProgramWorkspaceView } from "./ProgramWorkspaceChrome";
 import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
@@ -45,6 +46,13 @@ const WorkoutDetails = ({ workout }: { workout: PublishedWorkout }) => (
 export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; ownerId: string }) => {
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
+  const matrix = useQuery({
+    queryKey:["programs",ownerId,"published-workspace",programId,plan.dataUpdatedAt],
+    queryFn:async({signal})=>inspectPublishedWorkspace(await apiRequest<PublishedWorkspace>(
+      `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/published-workspace`,"GET",undefined,signal),programId,plan.data??[]),
+    enabled:plan.isSuccess&&!!plan.data.length,retry:false,
+  });
+  const [cycleKey,setCycleKey]=useState<string>();
   const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>("Program");
   const [summaryPage, setSummaryPage] = useState(0);
   const [filter, setFilter] = useState<PublishedPlanFilter>();
@@ -65,12 +73,15 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
   return (
     <Stack gap="4" minW="0">
       <ProgramWorkspaceTabs view={workspaceView} onChange={setWorkspaceView}/>
-      {workspaceView === "Program" && <Panel gap="3" minW="0">
+      {workspaceView !== "Calendar" && matrix.data ? <PublishedProgramMatrix workspace={matrix.data} workouts={plan.data??[]}
+        cycleKey={cycleKey} mode={workspaceView} completed={completed}
+        onCycle={key=>{setCycleKey(key);setWorkspaceView("Microcycle");}}/> : null}
+      {workspaceView === "Program" && !matrix.data && <Panel gap="3" minW="0">
         <Flex align="center" justify="space-between" wrap="wrap" gap="2">
           <Heading as="h3" size="md">Program timeline</Heading>
           <Badge colorPalette="gray">Read only</Badge>
         </Flex>
-        <Text fontSize="sm" color="fg.muted">Published assignments · {enabled ? "Record workouts in Android Today." : "Not active."}</Text>
+        <Text fontSize="sm" color="fg.muted">{matrix.isPending?"Loading verified cycle boundaries…":"Cycle boundaries could not be verified; showing sealed assignments."} · {enabled ? "Record workouts in Android Today." : "Not active."}</Text>
         {plan.isPending ? <Notice role="status">Loading published plan…</Notice> : plan.isError ?
           <Notice role="alert">Published plan unavailable or inconsistent.</Notice> : <>
           <Grid templateColumns="repeat(3, minmax(0, 1fr))" gap="2">
@@ -92,9 +103,9 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
           <Button alignSelf="start" variant="outline" onClick={() => setWorkspaceView("Calendar")}>View published schedule</Button>
         </>}
       </Panel>}
-      {workspaceView === "Microcycle" && <Panel gap="3">
+      {workspaceView === "Microcycle" && !matrix.data && <Panel gap="3">
         <Heading as="h3" size="md">Microcycle</Heading>
-        <Notice>The published execution record does not include a verified microcycle pattern. The saved schedule and workout history are available in Calendar.</Notice>
+        <Notice>{matrix.isPending?"Loading verified microcycle boundaries…":"The published microcycle boundaries could not be verified. The saved schedule and workout history are available in Calendar."}</Notice>
         <Button alignSelf="start" variant="outline" onClick={() => setWorkspaceView("Calendar")}>View published schedule</Button>
       </Panel>}
       <Box hidden={workspaceView !== "Calendar"} display={workspaceView !== "Calendar" ? "none" : undefined}>

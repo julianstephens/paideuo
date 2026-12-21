@@ -31,6 +31,10 @@ add("create_native_program","Create a training program with a repeated arbitrary
     startLocalDate:{type:"string",format:"date"},timezone:{type:"string",minLength:1,maxLength:100},
     microcycleDays:{type:"integer",minimum:1,maximum:365},repeatCount:{type:"integer",minimum:1,maximum:520},operationId:uuidSchema},
   ["name","startLocalDate","timezone","microcycleDays","repeatCount","operationId"],false,"program-model-v2-native-create.cjs","create");
+add("delete_unpublished_program","Permanently delete an owned unpublished native draft and its authored plan. Published or staged evidence is protected.",
+  {programId:id,confirm:{type:"boolean",const:true}},["programId","confirm"],false,"program-model-v2-lifecycle.cjs","deleteDraft");
+add("get_published_program_workspace","Read verified published microcycle boundaries and sealed session assignments.",
+  {programId:id},["programId"],true,"program-model-v2-published-workspace.cjs","read");
 add("get_program_schedule_anchor","Read the owned program's authoritative dates, timezone and anchor revision.",
   {programId:id},["programId"],true,"program-model-v2-anchor.cjs","read");
 const pair=(suffix,description,properties,required,prefix,hook)=>{

@@ -195,12 +195,25 @@ for (const width of [1440, 390]) {
       ...disabled, schemaVersion: 2, kind: "v2_published_execution_collection",
       programId: id, items, seals: items.map(({ executionId }) => ({ executionId, snapshotHash: "a".repeat(64) })),
     };
+    const matrix={kind:"published_program_workspace",programId:id,
+      anchor:{startLocalDate:items[0].plannedLocalDate,endLocalDate:items.at(-1).plannedLocalDate,timezone:"UTC"},
+      cycles:Array.from({length:10},(_,i)=>{
+        const chunk=items.slice(i*8,(i+1)*8);
+        return {key:"cycle-"+i,phaseKey:"phase-1",phaseName:"Foundation",
+          startLocalDate:chunk[0].plannedLocalDate,endLocalDate:chunk.at(-1).plannedLocalDate,
+          days:chunk.map(w=>({date:w.plannedLocalDate,kind:"training",protectedRest:false})),
+          assignments:chunk.map(w=>({executionId:w.executionId,contributionIdentity:w.members[0].contributionIdentity,trackKey:"strength",trackName:"Strength",date:w.plannedLocalDate}))};
+      })};
     const requests = [];
     await page.route(url => url.pathname.startsWith("/api/"), async route => {
       const { pathname } = new URL(route.request().url());
       requests.push(pathname);
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
       if (pathname === root) return route.fulfill({ json: [program, {...program, id: "other-draft", name: "Another draft", nativeRuntime: false}] });
+      if (pathname === root + "/" + id && route.request().method()==="PATCH") {
+        Object.assign(program,route.request().postDataJSON());return route.fulfill({json:{id}});
+      }
+      if (pathname === root + "/" + id + "/v2/published-workspace") return route.fulfill({json:matrix});
       if (pathname === root + "/" + id) return route.fulfill({ json: {
         ...program, blocks: [], schedule: null, pendingScheduleChanges: false,
       } });
@@ -224,8 +237,17 @@ for (const width of [1440, 390]) {
     const workspace = page.getByRole("group", { name: "Authoring views" });
     await workspace.getByRole("button", { name: "Program", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Program timeline" }).waitFor();
-    await workspace.getByRole("button", { name: "Microcycle", exact: true }).click();
-    await page.getByText("The published execution record does not include a verified microcycle pattern.", { exact: false }).waitFor();
+    const programMatrix=page.getByRole("table",{name:"Program matrix"});
+    await programMatrix.waitFor();
+    await programMatrix.getByRole("button",{name:"Cycle 1",exact:true}).click();
+    await page.getByRole("table",{name:"Published microcycle day grid"}).waitFor();
+    await page.getByRole("button",{name:"Program settings",exact:true}).click();
+    const settings=page.getByRole("dialog");
+    assert.equal(await settings.getByRole("button",{name:"Delete program",exact:true}).count(),0);
+    await settings.getByLabel("Name",{exact:true}).fill("Renamed season");
+    await settings.getByRole("button",{name:"Save changes"}).click();
+    await settings.waitFor({state:"hidden"});
+    await page.getByRole("heading",{name:"Renamed season",exact:true}).waitFor();
     await workspace.getByRole("button", { name: "Calendar", exact: true }).click();
     const list = page.getByRole("list", { name: "Published sessions" });
     await list.getByText("Strength 13", { exact: true }).waitFor();
@@ -323,11 +345,14 @@ test("details-first workspace appends independent phases and authors a session i
   const id="phase-draft",root="/api/paideuo/programs",program={id,name:"Climbing Performance",description:"",objective:"",status:"draft",weekCount:0,blockCount:0,scheduled:false};
   const plan={programId:id,startLocalDate:"2027-01-04",endLocalDate:null,timezone:"UTC",phases:[],patterns:{},revision:1,stateHash:"a".repeat(64)};
   const commands=[];
+  let deleted=false;
   let publishReady=false,publicationRequest=null,publicationCount=0;
   await page.route(url=>url.pathname.startsWith("/api/"),async route=>{
     const {pathname}=new URL(route.request().url());
     if(pathname.endsWith("/auth-refresh")) return route.fulfill({json:auth});
-    if(pathname===root)return route.fulfill({json:[program]});
+    if(pathname===root)return route.fulfill({json:deleted?[]:[program]});
+    if(pathname===root+"/"+id&&route.request().method()==="PATCH"){Object.assign(program,route.request().postDataJSON());return route.fulfill({json:{id}});}
+    if(pathname===root+"/"+id+"/delete"&&route.request().method()==="POST"){deleted=true;return route.fulfill({json:{id}});}
     if(pathname===root+"/"+id)return route.fulfill({json:{...program,blocks:[],schedule:null,pendingScheduleChanges:false}});
     if(pathname.endsWith("/v2/runtime"))return route.fulfill({json:{programId:id,enabled:false,completedExecutionIds:[]}});
     if(pathname.endsWith("/v2/published-executions"))return route.fulfill({json:{executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",schemaVersion:2,kind:"v2_published_execution_collection",programId:id,items:[],seals:[]}});
@@ -384,6 +409,15 @@ test("details-first workspace appends independent phases and authors a session i
   const workspaceTabs=page.getByRole("group",{name:"Authoring views"});
   await workspaceTabs.getByRole("button",{name:"Program",exact:true}).waitFor();
   assert.equal(await workspaceTabs.getByRole("button",{name:"Microcycle",exact:true}).isDisabled(),true);
+  await page.getByRole("button",{name:"Program settings"}).click();
+  const settings=page.getByRole("dialog");
+  await settings.getByRole("button",{name:"Delete program",exact:true}).click();
+  await settings.getByRole("button",{name:"Cancel",exact:true}).click();
+  await settings.getByLabel("Name",{exact:true}).fill("Climbing Performance Renamed");
+  await settings.getByRole("button",{name:"Save changes"}).click();
+  await settings.waitFor({state:"hidden"});
+  await page.getByRole("heading",{name:"Climbing Performance Renamed",exact:true}).waitFor();
+  assert.equal(deleted,false);
   await page.getByRole("button",{name:"Add first mesocycle"}).click();
   const dialog=page.getByRole("dialog");
   await dialog.getByLabel("Phase name").fill("Base");

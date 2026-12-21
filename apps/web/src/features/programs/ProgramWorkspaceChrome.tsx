@@ -1,14 +1,18 @@
+import type { ReactNode } from "react";
 import { Badge, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
 
 export type ProgramWorkspaceView = "Program" | "Microcycle" | "Calendar";
 
-export const ProgramWorkspaceHeader = ({ name, status, objective, dates }: {
-  name: string; status: string; objective?: string; dates?: string;
+export const ProgramWorkspaceHeader = ({ name, status, objective, dates, settings }: {
+  name: string; status: string; objective?: string; dates?: string; settings?: ReactNode;
 }) => (
   <Stack gap="2" minW="0">
-    <Flex align="center" gap="3" wrap="wrap">
+    <Flex align="center" justify="space-between" gap="3" wrap="wrap">
+      <Flex align="center" gap="3" wrap="wrap" minW="0">
       <Heading as="h2" size="xl" lineHeight="short" overflowWrap="anywhere">{name}</Heading>
       <Badge colorPalette={["Draft", "Active", "Published"].includes(status) ? "teal" : "gray"}>{status}</Badge>
+      </Flex>
+      {settings}
     </Flex>
     {dates && <Text fontSize="sm" color="fg.muted" overflowWrap="anywhere">{dates}</Text>}
     {objective && <Text color="fg.muted" fontSize="sm" whiteSpace="pre-wrap">{objective}</Text>}

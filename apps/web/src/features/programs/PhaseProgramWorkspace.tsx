@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ProgramWorkspaceHeader, ProgramWorkspaceTabs } from "./ProgramWorkspaceChrome";
 import { Badge, Box, Button, Dialog, Flex, Grid, Heading, Input, NativeSelect, Portal, Stack, Table, Text } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export const inspectPhasePlan=(value:PhasePlan,programId:string):PhasePlan=>{
   if(value.endLocalDate!==(elapsed?addDays(value.startLocalDate,elapsed-1):null))throw Error("Invalid program horizon.");
   return value;
 };
-export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:PhasePlan;name:string;objective:string;onConfirmed:()=>Promise<unknown>})=>{
+export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed,settings}:{plan:PhasePlan;name:string;objective:string;onConfirmed:()=>Promise<unknown>;settings?:ReactNode})=>{
   const [opened,setOpened]=useState(false),[phaseName,setName]=useState(""),[days,setDays]=useState("8"),[repeats,setRepeats]=useState("1");
   const [startingPattern,setStartingPattern]=useState<StartingPatternId>("empty");
   const options=startingPatterns(Number(days));
@@ -102,7 +103,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const titles=(group:string)=>[...new Set(plan.phases.flatMap(p=>sessions(p,group).map(w=>w.title)))];
   const totals=(p:Phase,ordinal:number)=>groups.reduce((n,g)=>n+sessions(p,g,ordinal).length,0);
   return <Stack gap="4" minW="0">
-    <ProgramWorkspaceHeader name={name} status="Draft" objective={objective}
+    <ProgramWorkspaceHeader name={name} status="Draft" objective={objective} settings={settings}
       dates={plan.startLocalDate+(plan.endLocalDate?" – "+plan.endLocalDate:" · End date not set")+" · "+plan.timezone}/>
     <ProgramWorkspaceTabs view={calendar?"Calendar":selected?"Microcycle":"Program"} microcycleDisabled={!plan.phases.length}
       onChange={view=>{setCalendar(view==="Calendar");if(view==="Program")setSelected(undefined);

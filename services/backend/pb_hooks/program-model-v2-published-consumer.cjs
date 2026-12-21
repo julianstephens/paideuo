@@ -144,7 +144,7 @@ const index=event=>{
     }
     result={schemaVersion:2,kind:"v2_published_program_index",ownerId:owner,
       programs:[...counts.entries()].map(([programId,publishedCount])=>({
-        programId,name:programs.get(programId).getString("name")||programId,publishedCount,
+        programId,name:require("./program-model-v2-lifecycle.cjs").metadata(tx,programs.get(programId)).name||programId,publishedCount,
       })).sort((a,b)=>a.name.localeCompare(b.name)||a.programId.localeCompare(b.programId)),
       unresolvedRecordCount,executionEnabled:false,completionEnabled:false,
       offlineSyncAuthority:"unverified"};

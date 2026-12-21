@@ -267,7 +267,7 @@ const create=event=>{
       if(prior[0].getString("request_hash")!==hash(details))conflict();
       owned(db,id,owner);replayed=true;return;
     }
-    if(find(db,"paideuo_programs","owner = {:owner}",{owner}).some(p=>p.getString("name").toLowerCase()===details.name.toLowerCase()))
+    if(find(db,"paideuo_programs","owner = {:owner}",{owner}).some(p=>require("./program-model-v2-lifecycle.cjs").metadata(db,p).name.toLowerCase()===details.name.toLowerCase()))
       bad("A program with that name already exists.");
     const p=new Record(db.findCollectionByNameOrId("paideuo_programs"),{owner,name:details.name,objective:details.objective,description:"",status:"draft"});
     db.save(p);id=p.id;
