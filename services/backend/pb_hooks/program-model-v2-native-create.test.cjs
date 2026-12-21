@@ -19,6 +19,7 @@ global.Record = class {
     const value = this.get(key);
     return value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
   }
+  getBool(key) { return this.get(key) === true; }
   getInt(key) { return Number(this.get(key) ?? 0); }
   set(key, value) { this.values[key] = value; }
 };
@@ -39,6 +40,7 @@ const setup = () => {
     findCollectionByNameOrId: (name) => ({ name }),
     findRecordsByFilter: (name, _filter, _sort, _limit, _offset, params) => table(name).filter((row) =>
       (!params.owner || row.getString("owner") === params.owner) &&
+      (!params.id || row.id === params.id) &&
       (!params.programId || (name === "paideuo_programs" ? row.id : row.getString("program")) === params.programId) &&
       (!params.operationId || row.getString("operation_id") === params.operationId)),
     findRecordById: (name,id) => table(name).find(row=>row.id===id),
@@ -807,4 +809,45 @@ test("phase publication atomically seals authored fixed-day workouts, supports M
   assert.equal(f.table("paideuo_v2_execution_results").length,0);
   assert.throws(()=>pub.confirm(hierarchyEvent(f,id,{...req,operationId:"phase-publish:12345678-0000-4000-8000-000000000002"})),{status:409});
   assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,cmd)),{status:409});
+});
+
+test("library-backed phase components validate ownership and loaded status, survive MCP save and publish exact targets",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,{...phaseCommand,microcycleDays:3,repeatCount:2},1);
+  const exercise=new Record(f.app.findCollectionByNameOrId("paideuo_exercises"),{owner:"owner1",name:"Deadlift",is_loaded:true});
+  f.app.save(exercise);
+  const foreign=new Record(f.app.findCollectionByNameOrId("paideuo_exercises"),{owner:"owner2",name:"Foreign",is_loaded:true});
+  f.app.save(foreign);
+  const component={key:"component-12345678-0000-4000-8000-000000000001",title:"Deadlift",exerciseId:exercise.id,classification:"strength",instructions:"Controlled eccentric",durationMinutes:20,optional:false,
+    targets:{sets:3,reps:"5",load:{value:80,unit:"kg"},work_seconds:30,rest_seconds:120,requiredMeasurements:["sets","reps","load","rpe"]}};
+  const key="session-12345678-0000-4000-8000-000000000001",track="track-12345678-0000-4000-8000-000000000001";
+  const command=c=>({phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Strength",notes:"",sessionType:"strength",components:[c]}]}],
+    tracks:[{key:track,name:"Strength",workoutKeys:[key]}]});
+  for(const bad of [{...component,exerciseId:foreign.id},{...component,targets:{sets:0}},{...component,targets:{load:{value:-1,unit:"kg"}}},{...component,targets:{requiredMeasurements:["unknown"]}},{...component,targets:{secret:true}}])
+    assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,command(bad))),{status:400});
+  const cmd=command(component),mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const preview=mcp.run({app:f.app},principal,"preview_program_phase_pattern",{programId:id,...cmd}).value;
+  const req={...cmd,previewHash:preview.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"};
+  exercise.set("is_loaded",false);
+  assert.throws(()=>phased.confirmPattern(hierarchyEvent(f,id,req)),{status:400});
+  exercise.set("is_loaded",true);
+  const saved=mcp.run({app:f.app},principal,"confirm_program_phase_pattern",{programId:id,...req}).value;
+  assert.deepEqual(saved.patterns["phase-1"].days,cmd.days);
+  const review=()=>phased.previewSchedule(hierarchyEvent(f,id,{cycleIndex:1})).data;
+  const ready=review();
+  assert.equal(ready.publicationReady,true);
+  exercise.set("is_loaded",false);
+  assert.ok(review().blockers.some(b=>b.code==="invalid_exercise_reference"));
+  const pub=require("./program-model-v2-phase-publication.cjs"),publish={expectedPreviewHash:ready.publicationPreviewHash,operationId:"phase-publish:12345678-0000-4000-8000-000000000001"};
+  assert.throws(()=>pub.confirm(hierarchyEvent(f,id,publish)),{status:409});
+  exercise.set("is_loaded",true);
+  const result=pub.confirm(hierarchyEvent(f,id,publish)).data;
+  assert.equal(result.publishedCount,2);
+  const inventory=require("./program-model-v2-published-consumer.cjs").inventory(f.app,id,"owner1");
+  for(const item of inventory.items){
+    assert.equal(item.members[0].prescriptionSnapshot.sessionType,"strength");
+    assert.deepEqual(item.members[0].prescriptionSnapshot.components[0],{key:component.key,name:component.title,exerciseId:exercise.id,classification:"strength",instructions:component.instructions,durationMin:20,durationMax:20,optional:false,targets:component.targets});
+  }
+  exercise.set("name","Renamed");exercise.set("is_loaded",false);
+  assert.deepEqual(require("./program-model-v2-published-consumer.cjs").inventory(f.app,id,"owner1"),inventory);
 });

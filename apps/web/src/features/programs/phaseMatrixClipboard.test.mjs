@@ -56,7 +56,7 @@ test("rest, incompatible repeats and capacity reject all placements before alloc
 
 test("copying session details retains component order and allocates independent identities",()=>{
   const pattern=source();
-  const details={priority:"optional",durationMinutes:90,components:[{key:"component-original",title:"Warm-up",durationMinutes:15},{key:"component-second",title:"Practice"}]};
+  const details={priority:"optional",sessionType:"strength",durationMinutes:90,components:[{key:"component-original",title:"Warm-up",durationMinutes:15,exerciseId:"abc123456789012",classification:"strength",targets:{sets:3,load:{value:20,unit:"kg"}}},{key:"component-second",title:"Practice"}]};
   Object.assign(pattern.days[0].workouts[0],details);
   const clipboard=copyMatrixCells(pattern,[{row:0,day:1}]);
   const pasted=pasteMatrixCells(pattern,clipboard,[{row:0,day:4},{row:0,day:5}],8,2,keys()).pattern;
@@ -65,4 +65,8 @@ test("copying session details retains component order and allocates independent 
   assert.ok(copies.every(w=>w.priority==="optional"&&w.durationMinutes===90));
   assert.equal(new Set(copies.flatMap(w=>w.components.map(c=>c.key))).size,4);
   assert.equal(pattern.days[0].workouts[0].components[0].key,"component-original");
+  assert.ok(copies.every(w=>w.sessionType==="strength"&&w.components[0].exerciseId==="abc123456789012"&&w.components[0].targets.load.value===20));
+  copies[0].components[0].targets.load.value=99;
+  assert.equal(copies[1].components[0].targets.load.value,20);
+  assert.equal(pattern.days[0].workouts[0].components[0].targets.load.value,20);
 });

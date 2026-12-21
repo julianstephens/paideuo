@@ -2553,8 +2553,11 @@ test(
       const blockedReview=await author("preview_program_phase_schedule",{programId:phasedId,cycleIndex:1},mcpReader);
       assert.equal(blockedReview.publicationReady,false);
       assert.ok(blockedReview.blockers.some(b=>b.code==="missing_components"));
+      const exerciseCreated=await http("POST","/api/paideuo/exercises",{name:"Native phase regression exercise",isLoaded:true,instructions:"Controlled movement"},ownerToken);
+      assert.equal(exerciseCreated.status,201,JSON.stringify(exerciseCreated.data));
+      const authoredTargets={sets:3,reps:"5",load:{value:20,unit:"kg"},rest_seconds:60,requiredMeasurements:["sets","reps","load"]};
       const completePattern={...orderedPattern,days:[{...orderedPattern.days[0],workouts:[{...workoutInput.workouts[0],
-        durationMinutes:60,priority:"required",components:[{key:"component-00000000-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15}]}]}]};
+        durationMinutes:60,priority:"required",sessionType:"strength",components:[{key:"component-00000000-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15,classification:"strength",exerciseId:exerciseCreated.data.id,instructions:"Controlled movement",targets:authoredTargets}]}]}]};
       const compositionPreview=await author("preview_program_phase_pattern",{programId:phasedId,...completePattern},mcpReader);
       await author("confirm_program_phase_pattern",{programId:phasedId,...completePattern,previewHash:compositionPreview.previewHash,
         operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaeb"});
@@ -2575,6 +2578,12 @@ test(
       const phaseInventory=await http("GET",phaseRoot+"/published-executions",undefined,ownerToken);
       assert.equal(phaseInventory.status,200,JSON.stringify(phaseInventory.data));
       assert.equal(phaseInventory.data.items.length,4);
+      for(const item of phaseInventory.data.items){
+        const prescription=item.members[0].prescriptionSnapshot;
+        assert.equal(prescription.sessionType,"strength");
+        assert.equal(prescription.components[0].exerciseId,exerciseCreated.data.id);
+        assert.deepEqual(prescription.components[0].targets,authoredTargets);
+      }
       assert.equal((await http("GET",phaseRoot+"/runtime",undefined,ownerToken)).data.enabled,false);
       assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).status,409);
 

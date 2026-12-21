@@ -315,6 +315,7 @@ test("details-first workspace appends independent phases and authors a session i
     if(pathname.endsWith("/v2/runtime"))return route.fulfill({json:{programId:id,enabled:false,completedExecutionIds:[]}});
     if(pathname.endsWith("/v2/published-executions"))return route.fulfill({json:{executionEnabled:false,completionEnabled:false,offlineSyncAuthority:"unverified",schemaVersion:2,kind:"v2_published_execution_collection",programId:id,items:[],seals:[]}});
     if(pathname.endsWith("/v2/phase-plan"))return route.fulfill({json:plan});
+    if(pathname==="/api/paideuo/exercises")return route.fulfill({json:[{id:"abc123456789012",name:"Warm-up",isLoaded:true,instructions:"Controlled movement"}]});
     if(pathname.endsWith("/v2/phase-publication/confirm")){
       publicationRequest=route.request().postDataJSON();
       return route.fulfill({json:{kind:"v2_publication",status:"published",programId:id,publishedCount:publicationCount,executionEnabled:false,completionEnabled:false}});
@@ -399,7 +400,14 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)",{exact:true}).fill("60");
   await dialog.getByRole("button",{name:"+ Add component",exact:true}).click();
+  await dialog.getByLabel("Session type").selectOption("strength");
+  await dialog.getByLabel("Library exercise").selectOption("abc123456789012");
   await dialog.getByLabel("Component name").fill("Warm-up");
+  await dialog.getByLabel("Component type").selectOption("strength");
+  await dialog.getByLabel("Sets",{exact:true}).fill("3");
+  await dialog.getByLabel("Reps",{exact:true}).fill("5");
+  await dialog.getByLabel("Load",{exact:true}).fill("20");
+  await dialog.getByLabel("Rest (sec)",{exact:true}).fill("60");
   await dialog.getByLabel("Component duration (min)").fill("15");
   await dialog.getByRole("button",{name:"Save session",exact:true}).click();
   await page.getByRole("button",{name:"Technique",exact:true}).waitFor();
@@ -438,6 +446,8 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(new Set(pasted.map(w=>w.key)).size,3);
   assert.ok(pasted.every(w=>w.priority==="optional"&&w.durationMinutes===60&&w.components[0].title==="Warm-up"&&w.components[0].durationMinutes===15));
   assert.equal(new Set(pasted.map(w=>w.components[0].key)).size,3);
+  assert.ok(pasted.every(w=>w.sessionType==="strength"&&w.components[0].exerciseId==="abc123456789012"&&w.components[0].classification==="strength"&&w.components[0].instructions==="Controlled movement"));
+  assert.ok(pasted.every(w=>w.components[0].targets.sets===3&&w.components[0].targets.reps==="5"&&w.components[0].targets.load.value===20&&w.components[0].targets.rest_seconds===60));
   // Single session, empty and protected rest tiles have the same footprint.
   const sessionTile=cell(1).locator('[data-matrix-tile="session"]');
   const emptyTile=cell(5).locator('[data-matrix-tile="empty"]');

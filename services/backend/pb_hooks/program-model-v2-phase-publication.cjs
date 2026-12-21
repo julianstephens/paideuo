@@ -7,6 +7,7 @@ const {serialize}=require("./program-model-v2-domain.cjs");
 const {projectSchedule}=require("./program-model-v2-projection.cjs");
 const {publicationPreflight}=require("./program-model-v2-publication-preflight.cjs");
 const {validProjection}=require("./program-model-v2-consumer-contract.cjs");
+const {referenceProblem,toPrescription}=require("./program-model-v2-phase-components.cjs");
 const hash=x=>$security.sha256(serialize(x));
 const same=(a,b)=>serialize(a)===serialize(b);
 const rows=(db,table,programId)=>db.findRecordsByFilter(table,"program = {:programId}","id",0,0,{programId});
@@ -28,13 +29,11 @@ const checkFresh=(db,programId,owner)=>{
   }
 };
 const prescription=w=>({
-  title:w.title,sessionType:"other",description:"",notes:w.notes,requiredMeasurements:[],
+  title:w.title,sessionType:w.sessionType??"other",description:"",notes:w.notes,requiredMeasurements:[],
   plannedDurationMin:w.durationMinutes??null,plannedDurationMax:w.durationMinutes??null,plannedIntensity:null,
-  optional:w.priority==="optional",components:(w.components??[]).map(c=>({
-    key:c.key,name:c.title,instructions:"",durationMin:c.durationMinutes??null,durationMax:c.durationMinutes??null,classification:"other",
-  })),
+  optional:w.priority==="optional",components:(w.components??[]).map(toPrescription),
 });
-const evaluate=({state,model})=>{
+const evaluate=({state,model},db,owner)=>{
   const blockers=[],block=(code,message)=>blockers.push({code,message});
   if(!state.phases.length)block("no_phases","Add a training phase before publication.");
   const sessions=new Map();
@@ -52,6 +51,8 @@ const evaluate=({state,model})=>{
   if(!sessions.size)block("no_assignments","Assign at least one session to a training track.");
   if(unassigned)block("unassigned_sessions","Assign all planned sessions to training tracks.");
   if(missingComponents)block("missing_components",missingComponents+" session"+(missingComponents===1?" needs":"s need")+" at least one component before publication.");
+  const referenceError=referenceProblem(db,owner,Object.values(state.patterns));
+  if(referenceError)block("invalid_exercise_reference",referenceError);
   const anchor={startLocalDate:state.startLocalDate,endLocalDate:state.endLocalDate,timezone:state.timezone};
   const policy="fixed_day_independent_v1";
   let candidates=[];
@@ -113,7 +114,7 @@ const confirm=event=>{
     checkFresh(tx,programId,owner);
     if(revisions.some(r=>[stageOperation,reserveOperation,input.operationId+":anchor"].includes(r.getString("operation_id"))))fail();
     const draft=require("./program-model-v2-phase-plan.cjs").owned(tx,programId,owner);
-    const preview=evaluate(draft);
+    const preview=evaluate(draft,tx,owner);
     if(!preview.publicationReady||preview.publicationPreviewHash!==input.expectedPreviewHash)fail("Publication preview is stale or blocked.");
     const {anchor}=preview,anchorOperation=input.operationId+":anchor";
     const anchorRow=new Record(tx.findCollectionByNameOrId("paideuo_v2_schedule_anchors"),{

@@ -32,9 +32,9 @@ export const copyMatrixCells = (pattern: PhasePattern, selection: MatrixCell[]):
   const cells = selection.map(c => {
     const track = rows[c.row];
     const sessions = (pattern.days.find(d => d.dayIndex === c.day)?.workouts ?? []).filter(w => track?.workoutKeys.includes(w.key))
-      .map(({ key, title, notes, priority, durationMinutes, components }) => {
+      .map(({ key, title, notes, sessionType, priority, durationMinutes, components }) => {
         const ordinals = track.repeatAssignments?.find(r => r.workoutKey === key)?.ordinals;
-        return { title, notes, ...(priority!==undefined?{priority}:{}), ...(durationMinutes!==undefined?{durationMinutes}:{}), ...(components!==undefined?{components:components.map(c=>({...c}))}:{}), ...(ordinals ? { ordinals: [...ordinals] } : {}) };
+        return { title, notes, ...(sessionType!==undefined?{sessionType}:{}), ...(priority!==undefined?{priority}:{}), ...(durationMinutes!==undefined?{durationMinutes}:{}), ...(components!==undefined?{components:components.map(c=>structuredClone(c))}:{}), ...(ordinals ? { ordinals: [...ordinals] } : {}) };
       });
     return { row: c.row - firstRow, day: c.day - firstDay, sessions };
   });
@@ -71,7 +71,7 @@ export const pasteMatrixCells = (pattern: PhasePattern, clipboard: MatrixClipboa
     const track = tracks.find(t => t.key === rows[p.row].key);
     for (const s of p.sessions) {
       const {ordinals,components,...details}=s;
-      const workout: PhaseWorkout = { key: makeKey(), type: "workout", ...details, ...(components!==undefined?{components:components.map(c=>({...c,key:makeKey().replace(/^session-/,"component-")}))}:{}) };
+      const workout: PhaseWorkout = { key: makeKey(), type: "workout", ...details, ...(components!==undefined?{components:components.map(c=>({...structuredClone(c),key:makeKey().replace(/^session-/,"component-")}))}:{}) };
       day.workouts.push(workout);
       if (track) {
         track.workoutKeys.push(workout.key);

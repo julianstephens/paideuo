@@ -3,6 +3,7 @@
 // until a separate audited publication workflow can bind the complete horizon.
 const {serialize,validateModelGraph}=require("./program-model-v2-domain.cjs");
 const {snapshot,createDraft}=require("./program-model-v2.cjs");
+const {normalizeDetails,assertReferences}=require("./program-model-v2-phase-components.cjs");
 const {initialPattern}=require("./phase-starting-patterns.cjs");
 const hash=value=>$security.sha256(serialize(value));
 const same=(a,b)=>serialize(a)===serialize(b);
@@ -52,23 +53,24 @@ const durationValid=n=>Number.isSafeInteger(n)&&n>=1&&n<=1440;
 const normalizePhaseWorkouts=list=>{
   if(!Array.isArray(list))bad("Invalid phase sessions.");
   const base=require("./program-model-v2-workout-authoring.cjs").normalizeList(list.map(w=>{
-    if(!w||typeof w!=="object"||Array.isArray(w)||Object.keys(w).some(k=>!["key","type","title","notes","priority","durationMinutes","components"].includes(k)))bad("Invalid phase session.");
+    if(!w||typeof w!=="object"||Array.isArray(w)||Object.keys(w).some(k=>!["key","type","title","notes","priority","durationMinutes","components","sessionType"].includes(k)))bad("Invalid phase session.");
     return {key:w.key,type:w.type,title:w.title,notes:w.notes};
   }));
   return base.map((w,i)=>{
-    const {priority,durationMinutes,components}=list[i];
+    const {priority,durationMinutes,components,sessionType}=list[i];
+    if(sessionType!==undefined&&!["climbing","strength","conditioning","mobility","other"].includes(sessionType))bad("Invalid session type.");
     if(priority!==undefined&&!["required","optional"].includes(priority))bad("Invalid session priority.");
     if(durationMinutes!==undefined&&!durationValid(durationMinutes))bad("Invalid session duration.");
     if(components!==undefined&&(!Array.isArray(components)||components.length>24))bad("Invalid session components.");
     const normalized=components?.map(c=>{
-      if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).some(k=>!["key","title","durationMinutes"].includes(k))||
+      if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).some(k=>!["key","title","durationMinutes","exerciseId","classification","instructions","optional","targets"].includes(k))||
         typeof c.key!=="string"||!c.key.startsWith("component-")||!uuid.test(c.key.slice(10))||
         typeof c.title!=="string"||!c.title.trim()||c.title.trim().length>100||
         (c.durationMinutes!==undefined&&!durationValid(c.durationMinutes)))bad("Invalid session component.");
-      return {key:c.key,title:c.title.trim(),...(c.durationMinutes!==undefined?{durationMinutes:c.durationMinutes}:{})};
+      return {key:c.key,title:c.title.trim(),...(c.durationMinutes!==undefined?{durationMinutes:c.durationMinutes}:{}),...normalizeDetails(c)};
     });
     if(normalized&&new Set(normalized.map(c=>c.key)).size!==normalized.length)bad("Duplicate component identity.");
-    return {...w,...(priority!==undefined?{priority}:{}),...(durationMinutes!==undefined?{durationMinutes}:{}),...(normalized!==undefined?{components:normalized}:{})};
+    return {...w,...(sessionType!==undefined?{sessionType}:{}),...(priority!==undefined?{priority}:{}),...(durationMinutes!==undefined?{durationMinutes}:{}),...(normalized!==undefined?{components:normalized}:{})};
   });
 };
 const patternCommand=raw=>{
@@ -359,13 +361,13 @@ const previewSchedule=event=>{
   let review;event.app.runInTransaction(db=>{const programId=event.request.pathValue("programId"),owner=event.auth.id;
     const draft=owned(db,programId,owner),publication=require("./program-model-v2-phase-publication.cjs");
     publication.checkFresh(db,programId,owner);
-    const evaluated=publication.evaluate(draft);
+    const evaluated=publication.evaluate(draft,db,owner);
     review={...scheduleReview(draft.state,raw.cycleIndex),publicationReady:evaluated.publicationReady,blockers:evaluated.blockers,publicationPreviewHash:evaluated.publicationPreviewHash,placementPolicy:evaluated.policy};});
   return event.json(200,review);
 };
 const previewPattern=event=>{
   const cmd=patternCommand(event.requestInfo().body);let p;
-  event.app.runInTransaction(db=>{p=patternFor(owned(db,event.request.pathValue("programId"),event.auth.id).state,cmd);});
+  event.app.runInTransaction(db=>{p=patternFor(owned(db,event.request.pathValue("programId"),event.auth.id).state,cmd);assertReferences(db,event.auth.id,[cmd]);});
   return event.json(200,p);
 };
 const confirmPattern=event=>{
@@ -379,6 +381,7 @@ const confirmPattern=event=>{
     if(prior){if(prior.request_hash!==requestHash)conflict();result=a.state;replayed=true;return;}
     const p=patternFor(a.state,cmd);
     if(raw.previewHash!==p.previewHash)conflict();
+    assertReferences(db,owner,[cmd]);
     const phase=a.state.phases.find(x=>x.key===cmd.phaseKey),m=patternModel(phase,cmd),before=a.patternRows[phase.key]??{days:[],tracks:[]};
     const source=snapshot(db,programId,owner),cycle=source.cycles.find(c=>c.key===phase.key+"-micro").id;
     const upsert=(table,old,fields)=>{
