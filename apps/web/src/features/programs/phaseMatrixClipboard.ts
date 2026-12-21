@@ -3,7 +3,7 @@ import type { PhasePattern, PhaseWorkout, PhaseTrack } from "./PhasePatternEdito
 
 export type MatrixCell = { row: number; day: number };
 export type MatrixSelection = { anchor: MatrixCell; cells: MatrixCell[] };
-type CopiedSession = { title: string; notes: string; ordinals?: number[] };
+type CopiedSession = Omit<PhaseWorkout, "key" | "type"> & { ordinals?: number[] };
 export type MatrixClipboard = { cells: { row: number; day: number; sessions: CopiedSession[] }[]; count: number };
 export const cellEquals = (a: MatrixCell, b: MatrixCell) => a.row === b.row && a.day === b.day;
 
@@ -32,9 +32,9 @@ export const copyMatrixCells = (pattern: PhasePattern, selection: MatrixCell[]):
   const cells = selection.map(c => {
     const track = rows[c.row];
     const sessions = (pattern.days.find(d => d.dayIndex === c.day)?.workouts ?? []).filter(w => track?.workoutKeys.includes(w.key))
-      .map(({ key, title, notes }) => {
+      .map(({ key, title, notes, priority, durationMinutes, components }) => {
         const ordinals = track.repeatAssignments?.find(r => r.workoutKey === key)?.ordinals;
-        return { title, notes, ...(ordinals ? { ordinals: [...ordinals] } : {}) };
+        return { title, notes, ...(priority!==undefined?{priority}:{}), ...(durationMinutes!==undefined?{durationMinutes}:{}), ...(components!==undefined?{components:components.map(c=>({...c}))}:{}), ...(ordinals ? { ordinals: [...ordinals] } : {}) };
       });
     return { row: c.row - firstRow, day: c.day - firstDay, sessions };
   });
@@ -70,11 +70,12 @@ export const pasteMatrixCells = (pattern: PhasePattern, clipboard: MatrixClipboa
     if (!day) { day = { dayIndex: p.day, kind: "training", protectedRest: false, workouts: [] }; days.push(day); }
     const track = tracks.find(t => t.key === rows[p.row].key);
     for (const s of p.sessions) {
-      const workout: PhaseWorkout = { key: makeKey(), type: "workout", title: s.title, notes: s.notes };
+      const {ordinals,components,...details}=s;
+      const workout: PhaseWorkout = { key: makeKey(), type: "workout", ...details, ...(components!==undefined?{components:components.map(c=>({...c,key:makeKey().replace(/^session-/,"component-")}))}:{}) };
       day.workouts.push(workout);
       if (track) {
         track.workoutKeys.push(workout.key);
-        if (s.ordinals) track.repeatAssignments = [...(track.repeatAssignments ?? []), { workoutKey: workout.key, ordinals: [...s.ordinals] }];
+        if (ordinals) track.repeatAssignments = [...(track.repeatAssignments ?? []), { workoutKey: workout.key, ordinals: [...ordinals] }];
       }
       count++;
     }

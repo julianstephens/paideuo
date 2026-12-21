@@ -364,7 +364,13 @@ test("details-first workspace appends independent phases and authors a session i
   await page.getByRole("button",{name:"Climbing",exact:true}).waitFor();
   await page.getByRole("row").filter({has:page.getByRole("button",{name:"Climbing",exact:true})}).getByRole("button",{name:"+ Add session",exact:true}).first().click();
   await dialog.getByLabel("Session name").fill("Technique");
-  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  await page.waitForFunction(()=>{const el=document.querySelector('[role="dialog"]');return el&&Math.abs(el.getBoundingClientRect().right-window.innerWidth)<3;});
+  await dialog.getByLabel("Priority").selectOption("optional");
+  await dialog.getByLabel("Duration (min)",{exact:true}).fill("60");
+  await dialog.getByRole("button",{name:"+ Add component",exact:true}).click();
+  await dialog.getByLabel("Component name").fill("Warm-up");
+  await dialog.getByLabel("Component duration (min)").fill("15");
+  await dialog.getByRole("button",{name:"Save session",exact:true}).click();
   await page.getByRole("button",{name:"Technique",exact:true}).waitFor();
   const cell=day=>page.getByRole("gridcell",{name:"Climbing · Day "+day,exact:true});
   // Consistent widths and stacked day labels, independent of session title length.
@@ -399,6 +405,8 @@ test("details-first workspace appends independent phases and authors a session i
   const pasted=plan.patterns["phase-1"].days.flatMap(d=>d.workouts);
   assert.equal(pasted.length,3);
   assert.equal(new Set(pasted.map(w=>w.key)).size,3);
+  assert.ok(pasted.every(w=>w.priority==="optional"&&w.durationMinutes===60&&w.components[0].title==="Warm-up"&&w.components[0].durationMinutes===15));
+  assert.equal(new Set(pasted.map(w=>w.components[0].key)).size,3);
   // Single session, empty and protected rest tiles have the same footprint.
   const sessionTile=cell(1).locator('[data-matrix-tile="session"]');
   const emptyTile=cell(5).locator('[data-matrix-tile="empty"]');
@@ -416,7 +424,7 @@ test("details-first workspace appends independent phases and authors a session i
   const strengthCell=page.getByRole("gridcell",{name:"Strength & Conditioning · Day 1",exact:true});
   await strengthCell.getByRole("button",{name:"+ Add session",exact:true}).click();
   await dialog.getByLabel("Session name").fill("Compression and Extended Positions");
-  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  await dialog.getByRole("button",{name:"Save session",exact:true}).click();
   const strengthTile=strengthCell.locator('[data-matrix-tile="session"]');
   await strengthTile.waitFor();
   assert.equal(await strengthTile.getAttribute("data-track-color"),"indigo");

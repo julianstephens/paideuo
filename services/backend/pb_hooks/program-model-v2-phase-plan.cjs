@@ -47,6 +47,30 @@ const modelFor=(programId,timezone,p)=>{
     relativeDays:initialPattern(p.startingPattern,p.microcycleDays).days.map(d=>({cycleKey:micro,dayIndex:d.dayIndex,kind:d.kind,protectedRest:d.protectedRest,prescriptions:[]})),tracks:[],contributions:[]};
 };
 const emptyPattern=()=>({days:[],tracks:[]});
+// Optional draft-only composition metadata. Keep old receipts canonical when absent.
+const durationValid=n=>Number.isSafeInteger(n)&&n>=1&&n<=1440;
+const normalizePhaseWorkouts=list=>{
+  if(!Array.isArray(list))bad("Invalid phase sessions.");
+  const base=require("./program-model-v2-workout-authoring.cjs").normalizeList(list.map(w=>{
+    if(!w||typeof w!=="object"||Array.isArray(w)||Object.keys(w).some(k=>!["key","type","title","notes","priority","durationMinutes","components"].includes(k)))bad("Invalid phase session.");
+    return {key:w.key,type:w.type,title:w.title,notes:w.notes};
+  }));
+  return base.map((w,i)=>{
+    const {priority,durationMinutes,components}=list[i];
+    if(priority!==undefined&&!["required","optional"].includes(priority))bad("Invalid session priority.");
+    if(durationMinutes!==undefined&&!durationValid(durationMinutes))bad("Invalid session duration.");
+    if(components!==undefined&&(!Array.isArray(components)||components.length>24))bad("Invalid session components.");
+    const normalized=components?.map(c=>{
+      if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).some(k=>!["key","title","durationMinutes"].includes(k))||
+        typeof c.key!=="string"||!c.key.startsWith("component-")||!uuid.test(c.key.slice(10))||
+        typeof c.title!=="string"||!c.title.trim()||c.title.trim().length>100||
+        (c.durationMinutes!==undefined&&!durationValid(c.durationMinutes)))bad("Invalid session component.");
+      return {key:c.key,title:c.title.trim(),...(c.durationMinutes!==undefined?{durationMinutes:c.durationMinutes}:{})};
+    });
+    if(normalized&&new Set(normalized.map(c=>c.key)).size!==normalized.length)bad("Duplicate component identity.");
+    return {...w,...(priority!==undefined?{priority}:{}),...(durationMinutes!==undefined?{durationMinutes}:{}),...(normalized!==undefined?{components:normalized}:{})};
+  });
+};
 const patternCommand=raw=>{
   if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["phaseKey","days","tracks","trackOrder","operationId","previewHash"].includes(k))||
     typeof raw.phaseKey!=="string"||!Array.isArray(raw.days)||raw.days.length>365||!Array.isArray(raw.tracks)||raw.tracks.length>24)
@@ -55,11 +79,13 @@ const patternCommand=raw=>{
     if(!d||Object.keys(d).sort().join(",")!=="dayIndex,kind,protectedRest,workouts"||!Number.isSafeInteger(d.dayIndex)||d.dayIndex<1||
       !["training","rest","mixed"].includes(d.kind)||typeof d.protectedRest!=="boolean"||(d.protectedRest&&d.kind!=="rest"))
       bad("Invalid phase day.");
-    const workouts=require("./program-model-v2-workout-authoring.cjs").normalizeList(d.workouts);
+    const workouts=normalizePhaseWorkouts(d.workouts);
     if(d.kind==="rest"&&workouts.length)bad("Rest days cannot contain training sessions.");
     return {dayIndex:d.dayIndex,kind:d.kind,protectedRest:d.protectedRest,workouts};
   }).sort((a,b)=>a.dayIndex-b.dayIndex);
   const known=days.flatMap(d=>d.workouts.map(w=>w.key));
+  const components=days.flatMap(d=>d.workouts.flatMap(w=>(w.components??[]).map(c=>c.key)));
+  if(new Set(components).size!==components.length)bad("Component identities must be unique.");
   if(new Set(known).size!==known.length||new Set(days.map(d=>d.dayIndex)).size!==days.length)bad("Day and session identities must be unique.");
   const tracks=raw.tracks.map(t=>{
     if(!t||Object.keys(t).some(k=>!["key","name","workoutKeys","repeatAssignments"].includes(k))||typeof t.key!=="string"||!t.key.startsWith("track-")||!uuid.test(t.key.slice(6))||
@@ -98,6 +124,8 @@ const patternFor=(state,cmd)=>{
   if(cmd.tracks.some(t=>others.some(p=>p.tracks.some(x=>x.key===t.key)))||
     cmd.days.some(d=>d.workouts.some(w=>others.some(p=>p.days.some(x=>x.workouts.some(y=>y.key===w.key))))))
     bad("Track and session identities must be distinct across phases.");
+  const otherComponents=new Set(others.flatMap(p=>p.days.flatMap(d=>d.workouts.flatMap(w=>(w.components??[]).map(c=>c.key)))));
+  if(cmd.days.some(d=>d.workouts.some(w=>w.components?.some(c=>otherComponents.has(c.key)))))bad("Component identities must be distinct across phases.");
   const before=state.patterns[phase.key]??emptyPattern();
   if(same(before,patternState(before,cmd)))bad("Make a pattern change before saving.");
   return {command:cmd,previewHash:hash({stateHash:state.stateHash,command:cmd}),repeatCount:phase.repeatCount};

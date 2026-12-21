@@ -53,3 +53,16 @@ test("rest, incompatible repeats and capacity reject all placements before alloc
   assert.throws(() => pasteMatrixCells(original, clipboard, [{ row: 0, day: 2 }], 8, 2, key), /12 sessions/);
   assert.equal(alloc, 0);
 });
+
+test("copying session details retains component order and allocates independent identities",()=>{
+  const pattern=source();
+  const details={priority:"optional",durationMinutes:90,components:[{key:"component-original",title:"Warm-up",durationMinutes:15},{key:"component-second",title:"Practice"}]};
+  Object.assign(pattern.days[0].workouts[0],details);
+  const clipboard=copyMatrixCells(pattern,[{row:0,day:1}]);
+  const pasted=pasteMatrixCells(pattern,clipboard,[{row:0,day:4},{row:0,day:5}],8,2,keys()).pattern;
+  const copies=pasted.days.slice(-2).map(d=>d.workouts[0]);
+  assert.deepEqual(copies.map(w=>w.components.map(c=>c.title)),[["Warm-up","Practice"],["Warm-up","Practice"]]);
+  assert.ok(copies.every(w=>w.priority==="optional"&&w.durationMinutes===90));
+  assert.equal(new Set(copies.flatMap(w=>w.components.map(c=>c.key))).size,4);
+  assert.equal(pattern.days[0].workouts[0].components[0].key,"component-original");
+});

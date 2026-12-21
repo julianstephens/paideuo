@@ -700,3 +700,28 @@ test("phase track order persists independently of identity, remains compatible w
   assert.deepEqual(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].trackOrder,[a,c]);
   assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.tracks.length,2);
 });
+
+test("phase session details are draft-only, audited, editable and shared with MCP",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,phaseCommand,1);
+  const key="session-12345678-0000-4000-8000-000000000001",track="track-12345678-0000-4000-8000-000000000001";
+  const component={key:"component-12345678-0000-4000-8000-000000000001",title:"Warm-up",durationMinutes:15};
+  const w={key,type:"workout",title:"Technique",notes:"",priority:"optional",durationMinutes:60,components:[component]};
+  const cmd={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[w]}],tracks:[{key:track,name:"Climbing",workoutKeys:[key]}]};
+  const mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const withWorkout=workout=>({...cmd,days:[{...cmd.days[0],workouts:[workout]}]});
+  for(const invalid of [{...w,priority:"high"},{...w,durationMinutes:0},{...w,components:[component,component]},{...w,components:[{...component,title:" "}]},{...w,components:[{...component,durationMinutes:0}]}])
+    assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,withWorkout(invalid))),{status:400});
+  const preview=mcp.run({app:f.app},principal,"preview_program_phase_pattern",{programId:id,...cmd}).value;
+  const req={...cmd,previewHash:preview.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000001"};
+  const saved=mcp.run({app:f.app},principal,"confirm_program_phase_pattern",{programId:id,...req}).value;
+  assert.deepEqual(saved.patterns["phase-1"].days,cmd.days);
+  assert.deepEqual(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].days,cmd.days);
+  assert.equal(phased.confirmPattern(hierarchyEvent(f,id,req)).data.replayed,true);
+  const row=f.table("paideuo_v2_relative_days")[0];
+  assert.deepEqual(row.get("prescriptions")[0].components,[component]);
+  for(const table of ["execution_staging","published_executions","native_authority","contributions"])
+    assert.equal(f.table("paideuo_v2_"+table).length,0);
+  row.set("prescriptions",[{...row.get("prescriptions")[0],durationMinutes:90}]);
+  assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
+});

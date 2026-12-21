@@ -50,8 +50,13 @@ pair("mesocycle","Append an independent named phase after the current draft hori
   {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
     repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",enum:require("./phase-starting-patterns.cjs").startingPatternIds,description:"Length-aware editable day-type preset; empty is always available."}},
   ["name","microcycleDays","repeatCount","startingPattern"],"phase-append","program-model-v2-phase-plan.cjs");
+const phaseDuration={type:"integer",minimum:1,maximum:1440};
+const phaseWorkout={...workout,properties:{...workout.properties,priority:{type:"string",enum:["required","optional"]},
+  durationMinutes:phaseDuration,components:{type:"array",maxItems:24,description:"Ordered draft component intentions; not executable prescriptions.",
+    items:{type:"object",properties:{key:{type:"string",pattern:"^component-"+uuid+"$"},title:{type:"string",minLength:1,maxLength:100},durationMinutes:phaseDuration},
+      required:["key","title"],additionalProperties:false}}}};
 const phasePattern={phaseKey:cycleKey,trackOrder:{type:"array",maxItems:24,uniqueItems:true,items:cycleKey,description:"Optional presentation order: every track key exactly once. Omit to retain saved ordering."},days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
-  workouts:{type:"array",maxItems:12,items:workout}},required:["dayIndex","kind","protectedRest","workouts"],additionalProperties:false}},
+  workouts:{type:"array",maxItems:12,items:phaseWorkout}},required:["dayIndex","kind","protectedRest","workouts"],additionalProperties:false}},
   tracks:{type:"array",maxItems:24,items:{type:"object",properties:{key:cycleKey,name:{type:"string",minLength:1,maxLength:100},
     workoutKeys:{type:"array",items:workout.properties.key},repeatAssignments:{type:"array",items:{type:"object",properties:{
       workoutKey:workout.properties.key,ordinals:{type:"array",minItems:1,items:{type:"integer",minimum:1,maximum:520}}},required:["workoutKey","ordinals"],additionalProperties:false}}},
