@@ -392,6 +392,30 @@ test("details-first workspace appends independent phases and authors a session i
   const pasted=plan.patterns["phase-1"].days.flatMap(d=>d.workouts);
   assert.equal(pasted.length,3);
   assert.equal(new Set(pasted.map(w=>w.key)).size,3);
+  // Single session, empty and protected rest tiles have the same footprint.
+  const sessionTile=cell(1).locator('[data-matrix-tile="session"]');
+  const emptyTile=cell(5).locator('[data-matrix-tile="empty"]');
+  const restTile=cell(3).locator('[data-matrix-tile="rest"]');
+  const tileSize=await sessionTile.boundingBox();
+  for(const tile of [emptyTile,restTile]){
+    const bounds=await tile.boundingBox();
+    assert.ok(Math.abs(bounds.height-tileSize.height)<2);
+    assert.ok(Math.abs(bounds.width-tileSize.width)<2);
+  }
+  assert.equal(await sessionTile.getAttribute("data-track-color"),"teal");
+  await page.getByRole("button",{name:"+ Add training track",exact:true}).click();
+  await dialog.getByLabel("Track name").fill("Strength & Conditioning");
+  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  const strengthCell=page.getByRole("gridcell",{name:"Strength & Conditioning · Day 1",exact:true});
+  await strengthCell.getByRole("button",{name:"+ Add session",exact:true}).click();
+  await dialog.getByLabel("Session name").fill("Compression and Extended Positions");
+  await dialog.getByRole("button",{name:"Save changes",exact:true}).click();
+  const strengthTile=strengthCell.locator('[data-matrix-tile="session"]');
+  await strengthTile.waitFor();
+  assert.equal(await strengthTile.getAttribute("data-track-color"),"indigo");
+  assert.notEqual(await strengthTile.evaluate(el=>getComputedStyle(el).backgroundColor),await sessionTile.evaluate(el=>getComputedStyle(el).backgroundColor));
+  assert.ok(Math.abs((await strengthTile.boundingBox()).height-(await sessionTile.boundingBox()).height)<2);
+
 
   await page.getByRole("button",{name:"Program timeline",exact:true}).click();
   await page.getByRole("button",{name:"+ Add mesocycle",exact:true}).click();

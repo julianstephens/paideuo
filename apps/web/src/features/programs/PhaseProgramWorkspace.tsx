@@ -4,6 +4,7 @@ import { ClientResponseError } from "pocketbase";
 import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
+import { colorForTrack, trackColorMap } from "./phaseTrackColors";
 import { PhasePatternEditor } from "./PhasePatternEditor";
 import type { MatrixClipboard } from "./phaseMatrixClipboard";
 import type { PhasePattern } from "./PhasePatternEditor";
@@ -79,6 +80,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const close=()=>{if(!locked){setOpened(false);setPending(undefined);save.reset();}};
   const selectedPhase=plan.phases.find(p=>p.key===selected?.key);
   const groups=[...new Set(plan.phases.flatMap(p=>(plan.patterns[p.key]?.tracks??[]).map(t=>t.name)))];
+  const palette=trackColorMap(groups);
   const sessions=(p:Phase,trackName:string,ordinal?:number)=>{const pattern=plan.patterns[p.key];
     const assigned=pattern?.tracks.filter(t=>t.name===trackName).flatMap(t=>t.workoutKeys.filter(k=>ordinal==null||(t.repeatAssignments?.find(r=>r.workoutKey===k)?.ordinals.includes(ordinal)??true)))??[];
     return pattern?.days.flatMap(d=>d.workouts.filter(w=>assigned.includes(w.key)))??[];};
@@ -112,7 +114,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
           </Table.Row></Table.Header>
           <Table.Body>
             {!groups.length&&<Table.Row><Table.Cell colSpan={visible.length+1}>Select a cycle to add training tracks and sessions.</Table.Cell></Table.Row>}
-            {groups.map(group=><PhaseGroup key={group} name={group} titles={titles(group)} visible={visible} sessions={sessions} onOpen={(key,ordinal)=>setSelected({key,ordinal})}/>)}
+            {groups.map(group=><PhaseGroup key={group} name={group} color={colorForTrack(palette,group)} titles={titles(group)} visible={visible} sessions={sessions} onOpen={(key,ordinal)=>setSelected({key,ordinal})}/>)}
             <Table.Row><Table.Cell fontWeight="semibold">Total assignments</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center">{totals(c.phase,c.ordinal)}</Table.Cell>)}</Table.Row>
           </Table.Body>
         </Table.Root>
@@ -145,10 +147,10 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   </Stack>;
 };
 
-const PhaseGroup=({name,titles,visible,sessions,onOpen}:{name:string;titles:string[];visible:{phase:Phase;ordinal:number}[];
+const PhaseGroup=({name,color,titles,visible,sessions,onOpen}:{name:string;color:ReturnType<typeof colorForTrack>;titles:string[];visible:{phase:Phase;ordinal:number}[];
   sessions:(p:Phase,name:string,ordinal?:number)=>{title:string}[];onOpen:(key:string,ordinal:number)=>void})=><>
-  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" colSpan={visible.length+1}>{name}</Table.Cell></Table.Row>
+  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" colSpan={visible.length+1}><Flex align="center" gap="2"><Box aria-hidden="true" boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/>{name}</Flex></Table.Cell></Table.Row>
   {titles.map(title=><Table.Row key={title}><Table.Cell>{title}</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center">
-    <Button size="sm" variant="subtle" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
+    <Button size="sm" variant="outline" w="full" data-track-color={color.id} bg={sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.light:undefined} _dark={{bg:sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.dark:undefined}} color="fg" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
   </Table.Cell>)}</Table.Row>)}
 </>;

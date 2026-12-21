@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { cellEquals, selectMatrixCell, matrixRows, copyMatrixCells, pasteMatrixCells } from "./phaseMatrixClipboard";
 import type { MatrixCell, MatrixSelection, MatrixClipboard } from "./phaseMatrixClipboard";
+import { colorForTrack, trackColorMap, unassignedColor } from "./phaseTrackColors";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
@@ -76,6 +77,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
   const addTrack=()=>{const t:PhaseTrack={key:"track-"+crypto.randomUUID(),name:"",workoutKeys:[]};setDraft({...current,tracks:[...current.tracks,t]});
     setActiveKey(t.key);setDialog("track");save.reset();};
   const rows=matrixRows(current);
+  const palette=trackColorMap(plan.phases.flatMap(p=>(plan.patterns[p.key]?.tracks??[]).map(t=>t.name)));
   const repeatValues=repeatText.trim()?repeatText.split(",").map(x=>Number(x.trim())):[];
   const valid=repeatValues.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=phase.repeatCount)&&new Set(repeatValues).size===repeatValues.length&&draft.days.every(d=>d.workouts.every(w=>w.title.trim()))&&draft.tracks.every(t=>t.name.trim())&&
     new Set(draft.tracks.map(t=>t.name.trim().toLowerCase())).size===draft.tracks.length;
@@ -121,15 +123,15 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
     <Box ref={gridRef} onKeyDown={keyboard} overflowX="auto" borderWidth="1px" borderRadius="md" maxW="100%">
       <Table.Root size="sm" role="grid" tableLayout="fixed" style={{minWidth:180+dayIndices.length*126}} aria-label="Microcycle matrix">
         <Table.Header><Table.Row><Table.ColumnHeader w="180px" px="3" py="3" fontSize="xs">Training track</Table.ColumnHeader>
-          {dayIndices.map(i=><Table.ColumnHeader key={i} px="2" py="2" textAlign="center"><Stack align="center" gap="1">
-            <Button size="xs" variant="ghost" h="auto" minH="6" px="2" fontWeight="semibold" onClick={()=>open("day",i)}>Day {i}</Button>
+          {dayIndices.map(i=><Table.ColumnHeader key={i} px="1" py="1" textAlign="center"><Stack align="center" justify="center" gap="1" h="16" borderRadius="md" bg="bg.muted">
+            <Button size="xs" variant="ghost" h="auto" minH="6" px="2" fontWeight="semibold" color="fg" onClick={()=>open("day",i)}>Day {i}</Button>
             <Badge colorPalette={current.days.find(d=>d.dayIndex===i)?.kind==="rest"?"gray":"teal"} fontSize="xs">{dayLabel(current.days.find(d=>d.dayIndex===i))}</Badge>
           </Stack></Table.ColumnHeader>)}</Table.Row></Table.Header>
-        <Table.Body>{rows.map((t,row)=><Table.Row key={t.key}><Table.Cell px="3" py="2" verticalAlign="top">{t.key?<Button variant="ghost" size="sm" h="auto" minH="8" px="0" py="1" w="full" justifyContent="flex-start" textAlign="left" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short" onClick={()=>open("track",1,t.key)}>{t.name}</Button>:<Text fontSize="sm" py="2" color="fg.muted">{t.name}</Text>}</Table.Cell>
+        <Table.Body>{rows.map((t,row)=>{const color=t.key?colorForTrack(palette,t.name):unassignedColor;return <Table.Row key={t.key}><Table.Cell px="3" py="2" verticalAlign="top">{t.key?<Button variant="ghost" size="sm" h="auto" minH="8" px="0" py="1" w="full" gap="2" justifyContent="flex-start" textAlign="left" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short" color="fg" onClick={()=>open("track",1,t.key)}><Box aria-hidden="true" flexShrink={0} boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/><Text as="span">{t.name}</Text></Button>:<Text fontSize="sm" py="2" color="fg.muted">{t.name}</Text>}</Table.Cell>
           {dayIndices.map(i=>{const d=current.days.find(x=>x.dayIndex===i),items=d?.workouts.filter(w=>t.workoutKeys.includes(w.key))??[],cell={row,day:i};
             const selected=selection?.cells.some(c=>cellEquals(c,cell))??false;
             return <Table.Cell key={i} role="gridcell" aria-label={t.name+" · Day "+i} aria-selected={selected} data-matrix-cell={row+":"+i} tabIndex={0}
-              px="2" py="2" verticalAlign="top" borderLeftWidth="1px" bg={selected?"teal.subtle":undefined} outline={selected?"2px solid":"none"} outlineColor={selected?"teal.focusRing":undefined} outlineOffset="-2px"
+              px="1" py="1" verticalAlign="top" borderLeftWidth="1px" bg={selected?"teal.subtle":undefined} outline={selected?"2px solid":"none"} outlineColor={selected?"teal.focusRing":undefined} outlineOffset="-2px"
               _focusVisible={{outline:"2px solid",outlineColor:"teal.focusRing",outlineOffset:"-2px"}} cursor="cell"
               onClickCapture={e=>{if(e.shiftKey||e.ctrlKey||e.metaKey){e.preventDefault();e.stopPropagation();e.currentTarget.focus();select(cell,e.shiftKey,e.ctrlKey||e.metaKey);}}}
               onClick={e=>{e.currentTarget.focus();select(cell);}}
@@ -142,9 +144,15 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
                 if(next.row<0||next.row>=rows.length||!dayIndices.includes(next.day))return;
                 e.preventDefault();select(next,e.shiftKey,e.ctrlKey||e.metaKey);
                 gridRef.current?.querySelector<HTMLElement>('[data-matrix-cell="'+next.row+":"+next.day+'"]')?.focus();
-              }}><Stack gap="1.5" minW="0">{items.map(w=><Button key={w.key} variant="subtle" colorPalette="teal" size="sm" w="full" h="auto" minH="8" py="1.5" px="2" lineHeight="short" whiteSpace="normal" overflowWrap="anywhere" textAlign="left" justifyContent="flex-start" onClick={e=>{e.stopPropagation();open("session",i,w.key);}}>{w.title}</Button>)}
-              {d?.kind==="rest"?<Text fontSize="xs" color="fg.muted" textAlign="center" py="2">Rest</Text>:<Button size="xs" variant="outline" w="full" h="auto" minH="8" px="1" py="1" whiteSpace="normal" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+ Add session</Button>}</Stack></Table.Cell>;})}
-        </Table.Row>)}</Table.Body>
+              }}><Stack gap="1" minW="0" position="relative">
+                {items.map((w,index)=><Button key={w.key} variant="plain" data-track-color={color.id} data-matrix-tile="session" w="full" h="20" minH="20" px="2" pt="2" pb={index===items.length-1?"6":"2"} borderRadius="md" bg={color.light} _dark={{bg:color.dark}} color="fg" borderWidth="1px" borderColor="transparent" _hover={{borderColor:color.accent,_dark:{borderColor:color.darkAccent}}} alignItems="flex-start" justifyContent="flex-start" textAlign="left" whiteSpace="normal" onClick={e=>{e.stopPropagation();open("session",i,w.key);}} title={w.title}>
+                  <Text as="span" fontSize="xs" fontWeight="semibold" lineHeight="1.2" lineClamp={3} overflowWrap="anywhere">{w.title}</Text>
+                </Button>)}
+                {d?.kind==="rest"?<Flex data-matrix-tile="rest" h="20" borderWidth="1px" borderRadius="md" bg="bg.muted" align="center" justify="center" color="fg.muted" fontSize="xs">Rest</Flex>:
+                  items.length?<Button aria-label="+ Add session" title="Add session" size="xs" variant="ghost" position="absolute" bottom="1" right="1" minW="6" boxSize="6" p="0" color="fg" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+</Button>:
+                  <Button data-matrix-tile="empty" aria-label="+ Add session" size="xs" variant="outline" h="20" w="full" borderRadius="md" fontWeight="normal" color="fg.muted" bg="bg" disabled={(d?.workouts.length??0)>=12} onClick={e=>{e.stopPropagation();addSession(i,t.key);}}>+ Add</Button>}
+              </Stack></Table.Cell>;})}
+        </Table.Row>;})}</Table.Body>
       </Table.Root>
     </Box>
     <Dialog.Root open={dialog!==null} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
