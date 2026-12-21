@@ -2535,6 +2535,14 @@ test(
       assert.equal(buildPhase.phases[1].startLocalDate,"2027-02-05");
       assert.equal(buildPhase.endLocalDate,"2027-02-22");
       assert.deepEqual(buildPhase.patterns["phase-1"],phaseSaved.patterns["phase-1"]);
+      const firstTrack=phasePattern.tracks[0],secondTrack={key:"track-00000000-0000-4000-8000-000000000010",name:"Strength",workoutKeys:[]};
+      const orderedPattern={...phasePattern,tracks:[firstTrack,secondTrack],trackOrder:[secondTrack.key,firstTrack.key]};
+      const orderPreview=await author("preview_program_phase_pattern",{programId:phasedId,...orderedPattern},mcpReader);
+      const orderResult=await http("POST",phaseRoot+"/phase-pattern/confirm",{...orderedPattern,previewHash:orderPreview.previewHash,
+        operationId:"phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaea"},ownerToken);
+      assert.equal(orderResult.status,200,JSON.stringify(orderResult.data));
+      assert.deepEqual(orderResult.data.patterns["phase-1"].trackOrder,orderedPattern.trackOrder);
+
       assert.deepEqual(await author("get_program_phase_plan",{programId:phasedId},mcpReader),
         (await http("GET",phaseRoot+"/phase-plan",undefined,ownerToken)).data);
       assert.equal((await http("GET",phaseRoot+"/phase-plan",undefined,otherToken)).status,404);

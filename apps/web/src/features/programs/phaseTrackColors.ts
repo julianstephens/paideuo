@@ -14,7 +14,7 @@ const colors = [
 ] as const satisfies readonly TrackColor[];
 export const unassignedColor:TrackColor={id:"neutral",light:"#E7E9EC",dark:"#303B40",accent:"#56636C",darkAccent:"#A9B6BC"};
 const normalize=(name:string)=>name.trim().toLowerCase();
-const preferred=(name:string)=>/climb|boulder/.test(name)?0:/strength|fingerboard|hangboard/.test(name)?1:/condition|aerobic|cardio|endurance/.test(name)?2:-1;
+const preferred=(name:string)=>/climb|boulder/.test(name)?0:/strength|fingerboard|hangboard/.test(name)?1:/condition|aerobic|cardio|endurance/.test(name)?2:undefined;
 export const trackColorMap=(names:string[]):Map<string,TrackColor>=>{
   const unique=[...new Set(names.map(normalize).filter(Boolean))].sort();
   const result=new Map<string,TrackColor>(),used=new Set<number>();
@@ -22,7 +22,7 @@ export const trackColorMap=(names:string[]):Map<string,TrackColor>=>{
   const categoryNames=["climbing","strength","conditioning"];
   for(const name of [...unique].sort((a,b)=>Number(categoryNames.includes(b))-Number(categoryNames.includes(a)))){
     const index=preferred(name);
-    if(index>=0&&!used.has(index)){result.set(name,colors[index]);used.add(index);}
+    if(index!==undefined&&!used.has(index)){result.set(name,colors[index]);used.add(index);}
   }
   for(const name of unique){
     if(result.has(name))continue;

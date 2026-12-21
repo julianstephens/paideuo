@@ -326,10 +326,10 @@ test("details-first workspace appends independent phases and authors a session i
       return route.fulfill({json:{...plan,replayed:false}});
     }
     if(pathname.includes("/v2/phase-pattern/")){
-      const body=route.request().postDataJSON(),command={phaseKey:body.phaseKey,days:body.days,tracks:body.tracks};
+      const body=route.request().postDataJSON(),command={phaseKey:body.phaseKey,days:body.days,tracks:body.tracks,...(body.trackOrder?{trackOrder:body.trackOrder}:{})};
       if(pathname.endsWith("/preview"))return route.fulfill({json:{command,previewHash:"c".repeat(64),repeatCount:2}});
       assert.match(body.operationId,/^phase-pattern:/);
-      plan.patterns[body.phaseKey]={days:body.days,tracks:body.tracks};plan.revision++;
+      plan.patterns[body.phaseKey]={days:body.days,tracks:body.tracks,...(body.trackOrder?{trackOrder:body.trackOrder}:{})};plan.revision++;
       return route.fulfill({json:plan});
     }
     return route.fulfill({status:404,json:{}});
@@ -415,6 +415,21 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(await strengthTile.getAttribute("data-track-color"),"indigo");
   assert.notEqual(await strengthTile.evaluate(el=>getComputedStyle(el).backgroundColor),await sessionTile.evaluate(el=>getComputedStyle(el).backgroundColor));
   assert.ok(Math.abs((await strengthTile.boundingBox()).height-(await sessionTile.boundingBox()).height)<2);
+  const beforeReorder=JSON.stringify(plan.patterns["phase-1"].days);
+  const rowFor=name=>page.getByRole("row").filter({has:page.getByRole("button",{name,exact:true})});
+  await page.getByRole("button",{name:"Reorder Strength & Conditioning",exact:true}).dragTo(rowFor("Climbing"),{targetPosition:{x:30,y:4}});
+  const strengthKey=plan.patterns["phase-1"].tracks.find(t=>t.name==="Strength & Conditioning").key;
+  const climbingKey=plan.patterns["phase-1"].tracks.find(t=>t.name==="Climbing").key;
+  await page.waitForFunction(()=>document.querySelector('[data-track-key]')?.querySelector('button[aria-label="Reorder Strength & Conditioning"]')!==null && document.querySelector('[data-track-key]')?.querySelector('button[aria-label="Reorder Strength & Conditioning"]')!==undefined);
+  assert.deepEqual(plan.patterns["phase-1"].trackOrder,[strengthKey,climbingKey]);
+  assert.equal(JSON.stringify(plan.patterns["phase-1"].days),beforeReorder);
+  await page.reload();
+  await page.getByRole("button",{name:"Cycle 1",exact:true}).click();
+  assert.equal(await page.locator("[data-track-key]").first().getAttribute("data-track-key"),strengthKey);
+  await page.getByRole("button",{name:"Reorder Strength & Conditioning",exact:true}).press("ArrowDown");
+  await page.waitForFunction(key=>document.querySelector('[data-track-key]')?.getAttribute('data-track-key')===key,climbingKey);
+  assert.deepEqual(plan.patterns["phase-1"].trackOrder,[climbingKey,strengthKey]);
+
 
 
   await page.getByRole("button",{name:"Program timeline",exact:true}).click();

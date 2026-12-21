@@ -1,3 +1,4 @@
+import { orderedTracks } from "./phaseTrackOrder.ts";
 import type { PhasePattern, PhaseWorkout, PhaseTrack } from "./PhasePatternEditor";
 
 export type MatrixCell = { row: number; day: number };
@@ -19,7 +20,7 @@ export const selectMatrixCell = (previous: MatrixSelection | undefined, cell: Ma
   return { anchor: cell, cells: [cell] };
 };
 
-export const matrixRows = (pattern: PhasePattern): PhaseTrack[] => [...pattern.tracks, {
+export const matrixRows = (pattern: PhasePattern): PhaseTrack[] => [...orderedTracks(pattern), {
   key: "", name: "Unassigned", workoutKeys: pattern.days.flatMap(d => d.workouts
     .filter(w => !pattern.tracks.some(t => t.workoutKeys.includes(w.key))).map(w => w.key)),
 }];
@@ -78,5 +79,5 @@ export const pasteMatrixCells = (pattern: PhasePattern, clipboard: MatrixClipboa
       count++;
     }
   }
-  return { pattern: { days: days.sort((a, b) => a.dayIndex - b.dayIndex), tracks }, count };
+  return { pattern: { ...pattern, days: days.sort((a, b) => a.dayIndex - b.dayIndex), tracks }, count };
 };

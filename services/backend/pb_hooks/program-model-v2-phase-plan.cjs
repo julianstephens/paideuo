@@ -48,7 +48,7 @@ const modelFor=(programId,timezone,p)=>{
 };
 const emptyPattern=()=>({days:[],tracks:[]});
 const patternCommand=raw=>{
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["phaseKey","days","tracks","operationId","previewHash"].includes(k))||
+  if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["phaseKey","days","tracks","trackOrder","operationId","previewHash"].includes(k))||
     typeof raw.phaseKey!=="string"||!Array.isArray(raw.days)||raw.days.length>365||!Array.isArray(raw.tracks)||raw.tracks.length>24)
     bad("Invalid phase training pattern.");
   const days=raw.days.map(d=>{
@@ -79,7 +79,17 @@ const patternCommand=raw=>{
   const assigned=tracks.flatMap(t=>t.workoutKeys);
   if(new Set(assigned).size!==assigned.length||new Set(tracks.map(t=>t.key)).size!==tracks.length||
     new Set(tracks.map(t=>t.name.toLowerCase())).size!==tracks.length)bad("Use distinct tracks and one track per session.");
-  return {phaseKey:raw.phaseKey,days,tracks};
+  if(raw.trackOrder!==undefined&&(!Array.isArray(raw.trackOrder)||raw.trackOrder.length!==tracks.length||
+    new Set(raw.trackOrder).size!==tracks.length||raw.trackOrder.some(key=>!tracks.some(t=>t.key===key))))bad("Track order must contain every track key exactly once.");
+  return {phaseKey:raw.phaseKey,days,tracks,...(raw.trackOrder!==undefined?{trackOrder:[...raw.trackOrder]}:{})};
+};
+// Keep canonical track records sorted by identity. Display order is an optional
+// ledger field: old receipts (including their hashes) remain byte-compatible.
+const patternState=(before,cmd)=>{
+  const keys=cmd.tracks.map(t=>t.key);
+  const kept=before.trackOrder?.filter(key=>keys.includes(key));
+  const order=cmd.trackOrder??(kept?[...kept,...keys.filter(key=>!kept.includes(key))]:undefined);
+  return {days:cmd.days,tracks:cmd.tracks,...(order!==undefined?{trackOrder:order}:{})};
 };
 const patternFor=(state,cmd)=>{
   const phase=state.phases.find(p=>p.key===cmd.phaseKey);
@@ -89,7 +99,7 @@ const patternFor=(state,cmd)=>{
     cmd.days.some(d=>d.workouts.some(w=>others.some(p=>p.days.some(x=>x.workouts.some(y=>y.key===w.key))))))
     bad("Track and session identities must be distinct across phases.");
   const before=state.patterns[phase.key]??emptyPattern();
-  if(same(before,{days:cmd.days,tracks:cmd.tracks}))bad("Make a pattern change before saving.");
+  if(same(before,patternState(before,cmd)))bad("Make a pattern change before saving.");
   return {command:cmd,previewHash:hash({stateHash:state.stateHash,command:cmd}),repeatCount:phase.repeatCount};
 };
 const patternModel=(phase,pattern)=>{
@@ -145,7 +155,7 @@ const audit=(source,programId)=>{
         next.days.some(d=>prev.days.some(x=>x.dayIndex===d.dayIndex&&x.id!==d.id))||
         next.tracks.some(t=>{const old=prev.tracks.find(x=>x.key===t.key);return old?t.id!==old.id||t.revision!==old.revision+1:t.revision!==1;}))conflict();
       if(!same([...new Set([...prev.days,...prev.tracks,...next.days,...next.tracks].map(x=>x.id))].sort(),[...edit.affected_ids].sort()))conflict();
-      patternRows[cmd.phaseKey]=next;patterns[cmd.phaseKey]={days:cmd.days,tracks:cmd.tracks};
+      patternRows[cmd.phaseKey]=next;patterns[cmd.phaseKey]=patternState(patterns[cmd.phaseKey]??emptyPattern(),cmd);
       receiptHashes.push(edit.request_hash);receipts.push(edit);continue;
     }
     let p,cmd;

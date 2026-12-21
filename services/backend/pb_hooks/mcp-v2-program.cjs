@@ -50,7 +50,7 @@ pair("mesocycle","Append an independent named phase after the current draft hori
   {name:{type:"string",minLength:1,maxLength:100},microcycleDays:{type:"integer",minimum:1,maximum:365},
     repeatCount:{type:"integer",minimum:1,maximum:520},startingPattern:{type:"string",enum:require("./phase-starting-patterns.cjs").startingPatternIds,description:"Length-aware editable day-type preset; empty is always available."}},
   ["name","microcycleDays","repeatCount","startingPattern"],"phase-append","program-model-v2-phase-plan.cjs");
-const phasePattern={phaseKey:cycleKey,days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
+const phasePattern={phaseKey:cycleKey,trackOrder:{type:"array",maxItems:24,uniqueItems:true,items:cycleKey,description:"Optional presentation order: every track key exactly once. Omit to retain saved ordering."},days:{type:"array",maxItems:365,items:{type:"object",properties:{...day.properties,
   workouts:{type:"array",maxItems:12,items:workout}},required:["dayIndex","kind","protectedRest","workouts"],additionalProperties:false}},
   tracks:{type:"array",maxItems:24,items:{type:"object",properties:{key:cycleKey,name:{type:"string",minLength:1,maxLength:100},
     workoutKeys:{type:"array",items:workout.properties.key},repeatAssignments:{type:"array",items:{type:"object",properties:{

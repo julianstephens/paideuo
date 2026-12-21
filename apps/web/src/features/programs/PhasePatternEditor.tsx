@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { cellEquals, selectMatrixCell, matrixRows, copyMatrixCells, pasteMatrixCells } from "./phaseMatrixClipboard";
 import type { MatrixCell, MatrixSelection, MatrixClipboard } from "./phaseMatrixClipboard";
+import { moveTrack, orderedTracks } from "./phaseTrackOrder";
 import { colorForTrack, trackColorMap, unassignedColor } from "./phaseTrackColors";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
@@ -14,32 +15,36 @@ import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
 export type PhaseWorkout={key:string;type:"workout";title:string;notes:string};
 export type PhaseDay={dayIndex:number;kind:"training"|"mixed"|"rest";protectedRest:boolean;workouts:PhaseWorkout[]};
 export type PhaseTrack={key:string;name:string;workoutKeys:string[];repeatAssignments?:{workoutKey:string;ordinals:number[]}[]};
-export type PhasePattern={days:PhaseDay[];tracks:PhaseTrack[]};
+export type PhasePattern={days:PhaseDay[];tracks:PhaseTrack[];trackOrder?:string[]};
 type Command=PhasePattern&{phaseKey:string};
 const emptyPattern:PhasePattern={days:[],tracks:[]};
 const dayLabel=(d:PhaseDay|undefined)=>!d?"Unplanned":d.protectedRest?"Protected rest":d.kind==="rest"?"Rest":d.kind==="mixed"?"Mixed":"Training";
 export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirmed,onBack}:{plan:PhasePlan;phase:Phase;ordinal:number;clipboard?:MatrixClipboard;onCopy:(value:MatrixClipboard)=>void;onConfirmed:()=>Promise<unknown>;onBack:()=>void})=>{
   const current=plan.patterns[phase.key]??emptyPattern;
   const [draft,setDraft]=useState<PhasePattern>(current);
-  const [dialog,setDialog]=useState<"day"|"track"|"session"|"paste"|null>(null);
+  const [dialog,setDialog]=useState<"day"|"track"|"session"|"paste"|"reorder"|null>(null);
   const [selection,setSelection]=useState<MatrixSelection>();
   const [matrixMessage,setMatrixMessage]=useState("");
   const [pasteCount,setPasteCount]=useState(0);
   const gridRef=useRef<HTMLDivElement>(null);
+  const dragKey=useRef<string|undefined>(undefined);
+  const [dropTarget,setDropTarget]=useState<{key:string;after:boolean}>();
   const [selectedDay,setSelectedDay]=useState(1);
   const [activeKey,setActiveKey]=useState("");
   const [repeatText,setRepeatText]=useState("");
   const [pending,setPending]=useState<(Command&{operationId:string;previewHash:string})>();
   const [uncertain,setUncertain]=useState(false);
   const root="/api/paideuo/programs/"+encodeURIComponent(plan.programId)+"/v2/phase-pattern";
-  const save=useMutation({retry:false,mutationFn:async()=>{
+  const save=useMutation({retry:false,mutationFn:async(orderedDraft?:PhasePattern)=>{
     let request=pending;
     if(!request){
-      const command:Command={phaseKey:phase.key,days:draft.days,tracks:draft.tracks.map(t=>{
+      const submitted=orderedDraft??draft;
+      const order=orderedDraft||dialog==="reorder"?submitted.trackOrder:undefined;
+      const command:Command={phaseKey:phase.key,days:submitted.days,...(order?{trackOrder:order}:{}),tracks:submitted.tracks.map(t=>{
         const {repeatAssignments,...rest}=t;
         const selection=(repeatAssignments??[]).filter(r=>t.workoutKeys.includes(r.workoutKey)&&r.workoutKey!==activeKey);
-        if(dialog==="session"&&t.workoutKeys.includes(activeKey)&&repeatText.trim())selection.push({workoutKey:activeKey,ordinals:repeatText.split(",").map(x=>Number(x.trim()))});
-        else if(dialog!=="session")return t;
+        if(!orderedDraft&&dialog==="session"&&t.workoutKeys.includes(activeKey)&&repeatText.trim())selection.push({workoutKey:activeKey,ordinals:repeatText.split(",").map(x=>Number(x.trim()))});
+        else if(orderedDraft||dialog!=="session")return t;
         return {...rest,...(selection.length?{repeatAssignments:selection}:{})};
       })};
       const preview=await apiRequest<{command:Command;previewHash:string;repeatCount:number}>(root+"/preview","POST",command);
@@ -48,16 +53,16 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
       request={...preview.command,operationId:"phase-pattern:"+crypto.randomUUID(),previewHash:preview.previewHash};setPending(request);
     }
     const result=await apiRequest<PhasePlan>(root+"/confirm","POST",request);
-    if(result.programId!==plan.programId||!result.patterns?.[phase.key])throw Error("Saved phase could not be verified.");
+    if(result.programId!==plan.programId||!result.patterns?.[phase.key]||(request.trackOrder&&JSON.stringify(result.patterns[phase.key].trackOrder)!==JSON.stringify(request.trackOrder)))throw Error("Saved phase could not be verified.");
     return result;
-  },onSuccess:async()=>{await onConfirmed();setDialog(null);setPending(undefined);setUncertain(false);},
-  onError:e=>{const rejected=e instanceof ClientResponseError&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
+  },onSuccess:async()=>{await onConfirmed();setDialog(null);setPending(undefined);setUncertain(false);setMatrixMessage("");},
+  onError:(e,orderedDraft)=>{if(orderedDraft)setDialog("reorder");const rejected=e instanceof ClientResponseError&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
     setUncertain(!rejected);if(rejected)setPending(undefined);}});
   const locked=save.isPending||uncertain;
   const day=draft.days.find(d=>d.dayIndex===selectedDay);
   const active=day?.workouts.find(w=>w.key===activeKey);
   const track=draft.tracks.find(t=>t.key===activeKey);
-  const open=(kind:typeof dialog,index=1,key="")=>{setDraft(current);setSelectedDay(index);setActiveKey(key);setRepeatText(current.tracks.flatMap(t=>t.repeatAssignments??[]).find(r=>r.workoutKey===key)?.ordinals.join(", ")??"");setDialog(kind);save.reset();};
+  const open=(kind:typeof dialog,index=1,key="")=>{if(locked)return;setDraft(current);setSelectedDay(index);setActiveKey(key);setRepeatText(current.tracks.flatMap(t=>t.repeatAssignments??[]).find(r=>r.workoutKey===key)?.ordinals.join(", ")??"");setDialog(kind);save.reset();};
   const close=()=>{if(!locked){setDialog(null);setDraft(current);setPending(undefined);save.reset();}};
   const changeDay=(choice:string)=>{
     if(day?.workouts.length&&["rest","protected","unplanned"].includes(choice))return;
@@ -65,6 +70,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
       kind:(choice==="protected"?"rest":choice) as PhaseDay["kind"],protectedRest:choice==="protected",workouts:day?.workouts??[]}])].sort((a,b)=>a.dayIndex-b.dayIndex)}));
   };
   const addSession=(index:number,trackKey="")=>{
+    if(locked)return;
     const w:PhaseWorkout={key:"session-"+crypto.randomUUID(),type:"workout",title:"",notes:""};
     const d=current.days.find(x=>x.dayIndex===index)??{dayIndex:index,kind:"training" as const,protectedRest:false,workouts:[]};
     setDraft({...current,days:[...current.days.filter(x=>x.dayIndex!==index),{...d,workouts:[...d.workouts,w]}].sort((a,b)=>a.dayIndex-b.dayIndex),
@@ -74,9 +80,16 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
   const patchSession=(patch:Partial<PhaseWorkout>)=>setDraft(old=>({...old,days:old.days.map(d=>d.dayIndex===selectedDay?{...d,workouts:d.workouts.map(w=>w.key===activeKey?{...w,...patch}:w)}:d)}));
   const removeSession=()=>{setDraft(old=>({...old,days:old.days.map(d=>({...d,workouts:d.workouts.filter(w=>w.key!==activeKey)})),
     tracks:old.tracks.map(t=>({...t,workoutKeys:t.workoutKeys.filter(k=>k!==activeKey),repeatAssignments:t.repeatAssignments?.filter(r=>r.workoutKey!==activeKey)}))}));setActiveKey("");};
-  const addTrack=()=>{const t:PhaseTrack={key:"track-"+crypto.randomUUID(),name:"",workoutKeys:[]};setDraft({...current,tracks:[...current.tracks,t]});
+  const addTrack=()=>{if(locked)return;const t:PhaseTrack={key:"track-"+crypto.randomUUID(),name:"",workoutKeys:[]};setDraft({...current,tracks:[...current.tracks,t]});
     setActiveKey(t.key);setDialog("track");save.reset();};
   const rows=matrixRows(current);
+  const reorder=(source:string,target:string,after:boolean)=>{
+    if(locked||dialog)return;
+    const keys=orderedTracks(current).map(t=>t.key),next=moveTrack(keys,source,target,after);
+    if(next===keys)return;
+    const updated={...current,trackOrder:next};
+    setDraft(updated);setSelection(undefined);setActiveKey("");setRepeatText("");setMatrixMessage("Saving track order…");save.reset();save.mutate(updated);
+  };
   const palette=trackColorMap(plan.phases.flatMap(p=>(plan.patterns[p.key]?.tracks??[]).map(t=>t.name)));
   const repeatValues=repeatText.trim()?repeatText.split(",").map(x=>Number(x.trim())):[];
   const valid=repeatValues.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=phase.repeatCount)&&new Set(repeatValues).size===repeatValues.length&&draft.days.every(d=>d.workouts.every(w=>w.title.trim()))&&draft.tracks.every(t=>t.name.trim())&&
@@ -85,6 +98,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
   const pageSize=useBreakpointValue({base:1,md:8})??1;
   const dayIndices=Array.from({length:Math.min(pageSize,phase.microcycleDays-dayOffset)},(_,i)=>dayOffset+i+1);
   const select=(cell:MatrixCell,shift=false,toggle=false)=>{
+    if(locked)return;
     setSelection(old=>selectMatrixCell(old,cell,shift,toggle));setMatrixMessage("");
   };
   const copy=()=>{
@@ -110,8 +124,8 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
   return <Stack gap="3" minW="0">
     <Flex justify="space-between" align="center" wrap="wrap" gap="2"><Stack gap="1"><Heading size="md">{phase.name} · Microcycle {ordinal}</Heading>
       <Text fontSize="sm" color="fg.muted">{phase.microcycleDays} days · {phase.repeatCount===1?"1 repeat":phase.repeatCount+" repeats"} · Shared phase pattern</Text></Stack>
-      <Flex gap="2" wrap="wrap"><Button variant="outline" onClick={onBack}>Program timeline</Button><Button colorPalette="teal" onClick={addTrack}>+ Add training track</Button></Flex></Flex>
-    <Text fontSize="sm" color="fg.muted">Click a cell to select it, Shift-click for a range, or Ctrl/⌘-click to select individual cells. Click a session to edit it.</Text>
+      <Flex gap="2" wrap="wrap"><Button variant="outline" disabled={locked} onClick={onBack}>Program timeline</Button><Button colorPalette="teal" disabled={locked} onClick={addTrack}>+ Add training track</Button></Flex></Flex>
+    <Text fontSize="sm" color="fg.muted">Click a cell to select it, Shift-click for a range, or Ctrl/⌘-click to select individual cells. Click a session to edit it. Drag track handles to reorder.</Text>
     {phase.microcycleDays>pageSize&&<Flex gap="2"><Button size="xs" disabled={!dayOffset} onClick={()=>setDayOffset(Math.max(0,dayOffset-pageSize))}>Previous days</Button>
       <Button size="xs" disabled={dayOffset+pageSize>=phase.microcycleDays} onClick={()=>setDayOffset(dayOffset+pageSize)}>Next days</Button></Flex>}
     <Flex align="center" gap="2" wrap="wrap">
@@ -127,7 +141,18 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
             <Button size="xs" variant="ghost" h="auto" minH="6" px="2" fontWeight="semibold" color="fg" onClick={()=>open("day",i)}>Day {i}</Button>
             <Badge colorPalette={current.days.find(d=>d.dayIndex===i)?.kind==="rest"?"gray":"teal"} fontSize="xs">{dayLabel(current.days.find(d=>d.dayIndex===i))}</Badge>
           </Stack></Table.ColumnHeader>)}</Table.Row></Table.Header>
-        <Table.Body>{rows.map((t,row)=>{const color=t.key?colorForTrack(palette,t.name):unassignedColor;return <Table.Row key={t.key}><Table.Cell px="3" py="2" verticalAlign="top">{t.key?<Button variant="ghost" size="sm" h="auto" minH="8" px="0" py="1" w="full" gap="2" justifyContent="flex-start" textAlign="left" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short" color="fg" onClick={()=>open("track",1,t.key)}><Box aria-hidden="true" flexShrink={0} boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/><Text as="span">{t.name}</Text></Button>:<Text fontSize="sm" py="2" color="fg.muted">{t.name}</Text>}</Table.Cell>
+        <Table.Body>{rows.map((t,row)=>{const color=t.key?colorForTrack(palette,t.name):unassignedColor;return <Table.Row key={t.key} data-track-key={t.key}
+          onDragOver={e=>{if(!t.key||!dragKey.current||dragKey.current===t.key||locked)return;e.preventDefault();e.dataTransfer.dropEffect="move";
+            const bounds=e.currentTarget.getBoundingClientRect();setDropTarget({key:t.key,after:e.clientY>bounds.top+bounds.height/2});}}
+          onDrop={e=>{if(!t.key||!dragKey.current||locked)return;e.preventDefault();const source=dragKey.current;dragKey.current=undefined;setDropTarget(undefined);
+            const bounds=e.currentTarget.getBoundingClientRect();reorder(source,t.key,e.clientY>bounds.top+bounds.height/2);}}
+          style={dropTarget?.key===t.key?{boxShadow:dropTarget.after?"inset 0 -2px #77D9CA":"inset 0 2px #77D9CA"}:undefined}>
+          <Table.Cell px="3" py="2" verticalAlign="top">{t.key?<Flex align="start" gap="1"><Button size="xs" variant="ghost" minW="6" boxSize="6" p="0" mt="1" color="fg.muted" cursor="grab" disabled={locked||current.tracks.length<2}
+              draggable={!locked&&current.tracks.length>1} aria-label={"Reorder "+t.name} title="Drag to reorder, or press Up/Down while focused"
+              onDragStart={e=>{dragKey.current=t.key;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",t.key);}}
+              onDragEnd={()=>{dragKey.current=undefined;setDropTarget(undefined);}}
+              onKeyDown={e=>{if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;e.preventDefault();e.stopPropagation();
+                const next=rows[row+(e.key==="ArrowUp"?-1:1)];if(next?.key)reorder(t.key,next.key,e.key==="ArrowDown");}}>⠿</Button><Button variant="ghost" size="sm" h="auto" minH="8" px="0" py="1" w="full" gap="2" justifyContent="flex-start" textAlign="left" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short" color="fg" onClick={()=>open("track",1,t.key)}><Box aria-hidden="true" flexShrink={0} boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/><Text as="span">{t.name}</Text></Button></Flex>:<Text fontSize="sm" py="2" color="fg.muted">{t.name}</Text>}</Table.Cell>
           {dayIndices.map(i=>{const d=current.days.find(x=>x.dayIndex===i),items=d?.workouts.filter(w=>t.workoutKeys.includes(w.key))??[],cell={row,day:i};
             const selected=selection?.cells.some(c=>cellEquals(c,cell))??false;
             return <Table.Cell key={i} role="gridcell" aria-label={t.name+" · Day "+i} aria-selected={selected} data-matrix-cell={row+":"+i} tabIndex={0}
@@ -157,8 +182,9 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
     </Box>
     <Dialog.Root open={dialog!==null} onOpenChange={e=>{if(!e.open)close();}} closeOnEscape={!locked} closeOnInteractOutside={false} size="lg" scrollBehavior="inside">
       <Portal><Dialog.Backdrop/><Dialog.Positioner><Dialog.Content>
-        <Dialog.Header><Dialog.Title>{dialog==="day"?"Day "+selectedDay+" · Day type":dialog==="track"?"Training track":dialog==="paste"?"Paste sessions":"Session editor"}</Dialog.Title></Dialog.Header>
+        <Dialog.Header><Dialog.Title>{dialog==="day"?"Day "+selectedDay+" · Day type":dialog==="track"?"Training track":dialog==="paste"?"Paste sessions":dialog==="reorder"?"Reorder tracks":"Session editor"}</Dialog.Title></Dialog.Header>
         <Dialog.Body><Stack gap="3">
+          {dialog==="reorder"&&<Text>The track order could not be saved. Retry or cancel the change.</Text>}
           {dialog==="paste"&&<Text>Add {pasteCount} copied {pasteCount===1?"session":"sessions"} to the selected destinations. Existing sessions remain unchanged.</Text>}
           {dialog==="day"&&<FormField htmlFor="phase-day-type">Day type<NativeSelect.Root disabled={locked}><NativeSelect.Field id="phase-day-type"
             value={!day?"unplanned":day.protectedRest?"protected":day.kind} onChange={e=>changeDay(e.target.value)}>
@@ -190,7 +216,7 @@ export const PhasePatternEditor=({plan,phase,ordinal,clipboard,onCopy,onConfirme
           {save.isError&&<Notice role="alert">{uncertain?"The save outcome is unknown. Retry without changing the pattern.":errorMessage(save.error,"Unable to save the pattern.")}</Notice>}
         </Stack></Dialog.Body>
         <Dialog.Footer><Button variant="outline" onClick={close} disabled={locked}>Cancel</Button><Button colorPalette="teal"
-          loading={save.isPending} disabled={!valid||save.isPending||(!uncertain&&JSON.stringify(draft)===JSON.stringify(current)&&repeatText===(current.tracks.flatMap(t=>t.repeatAssignments??[]).find(r=>r.workoutKey===activeKey)?.ordinals.join(", ")??""))} onClick={()=>save.mutate()}>{uncertain?"Retry save":"Save changes"}</Button></Dialog.Footer>
+          loading={save.isPending} disabled={!valid||save.isPending||(!uncertain&&JSON.stringify(draft)===JSON.stringify(current)&&repeatText===(current.tracks.flatMap(t=>t.repeatAssignments??[]).find(r=>r.workoutKey===activeKey)?.ordinals.join(", ")??""))} onClick={()=>save.mutate(undefined)}>{uncertain?"Retry save":"Save changes"}</Button></Dialog.Footer>
       </Dialog.Content></Dialog.Positioner></Portal>
     </Dialog.Root>
   </Stack>;

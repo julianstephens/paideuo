@@ -667,3 +667,36 @@ test("seeded phase days are previewed, persisted, editable, replayable and isola
   f.table("paideuo_v2_relative_days")[1].set("day_kind","rest");
   assert.throws(()=>phased.read(hierarchyEvent(f,id,{})),{status:409});
 });
+
+test("phase track order persists independently of identity, remains compatible with older commands and is shared by MCP",()=>{
+  const f=setup(),id=phaseCreate(f).data.id;
+  append(f,id,phaseCommand,1);
+  const a="track-12345678-0000-4000-8000-000000000001",b="track-12345678-0000-4000-8000-000000000002",c="track-12345678-0000-4000-8000-000000000003";
+  const key="session-12345678-0000-4000-8000-000000000001";
+  const command={phaseKey:"phase-1",days:[{dayIndex:1,kind:"training",protectedRest:false,workouts:[{key,type:"workout",title:"Technique",notes:""}]}],
+    tracks:[{key:a,name:"Climbing",workoutKeys:[key]},{key:b,name:"Strength",workoutKeys:[]}]};
+  const save=(cmd,n)=>{
+    const p=phased.previewPattern(hierarchyEvent(f,id,cmd)).data;
+    return phased.confirmPattern(hierarchyEvent(f,id,{...cmd,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-00000000000"+n})).data;
+  };
+  assert.equal(save(command,1).patterns["phase-1"].trackOrder,undefined);
+  const ids=f.table("paideuo_v2_tracks").map(t=>t.id);
+  for(const trackOrder of [[a],[a,a],[a,c],[a,b,c],null])
+    assert.throws(()=>phased.previewPattern(hierarchyEvent(f,id,{...command,trackOrder})),{status:400});
+  const ordered={...command,trackOrder:[b,a]},mcp=require("./mcp-v2-program.cjs"),principal={ownerId:"owner1"};
+  const p=mcp.run({app:f.app},principal,"preview_program_phase_pattern",{programId:id,...ordered}).value;
+  const req={...ordered,previewHash:p.previewHash,operationId:"phase-pattern:12345678-0000-4000-8000-000000000002"};
+  f.app.failTable="paideuo_v2_revisions";
+  assert.throws(()=>phased.confirmPattern(hierarchyEvent(f,id,req)),/injected save failure/);
+  f.app.failTable="";
+  assert.equal(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].trackOrder,undefined);
+  const result=mcp.run({app:f.app},principal,"confirm_program_phase_pattern",{programId:id,...req}).value;
+  assert.deepEqual(result.patterns["phase-1"].trackOrder,[b,a]);
+  assert.deepEqual(f.table("paideuo_v2_tracks").map(t=>t.id),ids);
+  assert.equal(f.table("paideuo_v2_relative_days")[0].get("prescriptions")[0].binding.trackKey,a);
+  assert.equal(phased.confirmPattern(hierarchyEvent(f,id,req)).data.replayed,true);
+  assert.deepEqual(save({...command,tracks:[...command.tracks,{key:c,name:"Mobility",workoutKeys:[]}]},3).patterns["phase-1"].trackOrder,[b,a,c]);
+  assert.deepEqual(save({...command,tracks:[command.tracks[0],{key:c,name:"Mobility",workoutKeys:[]}]},4).patterns["phase-1"].trackOrder,[a,c]);
+  assert.deepEqual(phased.read(hierarchyEvent(f,id,{})).data.patterns["phase-1"].trackOrder,[a,c]);
+  assert.equal(audit(snapshot(f.app,id,"owner1"),id).model.tracks.length,2);
+});

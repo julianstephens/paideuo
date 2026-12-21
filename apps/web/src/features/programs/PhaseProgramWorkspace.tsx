@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { orderedTracks } from "./phaseTrackOrder";
 import { PhasePatternEditor } from "./PhasePatternEditor";
 import type { MatrixClipboard } from "./phaseMatrixClipboard";
 import type { PhasePattern } from "./PhasePatternEditor";
@@ -79,7 +80,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
   const bands=visible.reduce<{phase:Phase;count:number}[]>((a,c)=>{const last=a.at(-1);if(last?.phase.key===c.phase.key)last.count++;else a.push({phase:c.phase,count:1});return a;},[]);
   const close=()=>{if(!locked){setOpened(false);setPending(undefined);save.reset();}};
   const selectedPhase=plan.phases.find(p=>p.key===selected?.key);
-  const groups=[...new Set(plan.phases.flatMap(p=>(plan.patterns[p.key]?.tracks??[]).map(t=>t.name)))];
+  const groups=[...new Set(plan.phases.flatMap(p=>(plan.patterns[p.key]?orderedTracks(plan.patterns[p.key]):[]).map(t=>t.name)))];
   const palette=trackColorMap(groups);
   const sessions=(p:Phase,trackName:string,ordinal?:number)=>{const pattern=plan.patterns[p.key];
     const assigned=pattern?.tracks.filter(t=>t.name===trackName).flatMap(t=>t.workoutKeys.filter(k=>ordinal==null||(t.repeatAssignments?.find(r=>r.workoutKey===k)?.ordinals.includes(ordinal)??true)))??[];
