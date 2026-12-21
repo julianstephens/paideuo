@@ -1101,16 +1101,35 @@ export const PhasePatternEditor = ({
               w={{ base: "100%", md: "440px" }}
               maxW="100vw"
               m="0"
-              bg="bg.panel"
+              bg="authoring.panel"
+              color="authoring.text"
+              borderColor="authoring.border"
+              css={{
+                "& input:not([type=checkbox]), & textarea, & select": {
+                  bg: "authoring.input",
+                  borderColor: "authoring.border",
+                  borderRadius: "xl",
+                  fontSize: "sm",
+                },
+                "& input:focus-visible, & textarea:focus-visible, & select:focus-visible": {
+                  borderColor: "authoring.accent",
+                },
+                "& label": { fontSize: "sm", color: "authoring.muted" },
+              }}
             >
-              <Drawer.Header borderBottomWidth="1px" px={{ base: "4", md: "6" }} py="4">
+              <Drawer.Header
+                borderBottomWidth="1px"
+                borderColor="authoring.border"
+                px={{ base: "4", md: "6" }}
+                py="4"
+              >
                 <Stack gap="1" pr="8">
                   <Drawer.Title fontSize="2xl" lineHeight="short" overflowWrap="anywhere">
                     {componentDraft
                       ? componentDraft.title.trim() || "New component"
                       : active?.title.trim() || "Session editor"}
                   </Drawer.Title>
-                  <Text fontSize="sm" color="fg.muted">
+                  <Text fontSize="sm" color="authoring.muted">
                     {componentDraft ? (
                       (active?.title.trim() || "Session") + " · Component details"
                     ) : (
@@ -1126,6 +1145,8 @@ export const PhasePatternEditor = ({
                   <Button
                     aria-label={componentDraft ? "Close component editor" : "Close session editor"}
                     variant="outline"
+                    bg="authoring.raised"
+                    borderColor="authoring.border"
                     size="sm"
                     disabled={locked}
                   >
@@ -1245,7 +1266,7 @@ export const PhasePatternEditor = ({
                       <Stack gap="2">
                         <Heading size="md">Session components</Heading>
                         {!components.length && (
-                          <Text fontSize="sm" color="fg.muted">
+                          <Text fontSize="sm" color="authoring.muted">
                             No components yet.
                           </Text>
                         )}
@@ -1253,8 +1274,9 @@ export const PhasePatternEditor = ({
                           <Flex
                             key={c.key}
                             borderWidth="1px"
-                            borderRadius="md"
-                            bg="bg.muted"
+                            bg="authoring.raised"
+                            borderColor="authoring.border"
+                            borderRadius="xl"
                             minH="52px"
                             align="center"
                             gap="1"
@@ -1279,7 +1301,7 @@ export const PhasePatternEditor = ({
                               variant="ghost"
                               size="xs"
                               px="1"
-                              color="fg.muted"
+                              color="authoring.muted"
                               cursor={locked ? "default" : "grab"}
                               draggable={!locked}
                               aria-label={"Reorder component " + (i + 1) + " (use arrow keys)"}
@@ -1324,12 +1346,12 @@ export const PhasePatternEditor = ({
                                   {c.title || "New component"}
                                 </Text>
                                 {c.durationMinutes !== undefined && (
-                                  <Text fontSize="xs" color="fg.muted">
+                                  <Text fontSize="xs" color="authoring.muted">
                                     {c.durationMinutes} min
                                   </Text>
                                 )}
                               </Stack>
-                              <Text aria-hidden="true" fontSize="xl" color="fg.muted">
+                              <Text aria-hidden="true" fontSize="xl" color="authoring.muted">
                                 ›
                               </Text>
                             </Button>
@@ -1338,6 +1360,7 @@ export const PhasePatternEditor = ({
                         <Button
                           variant="ghost"
                           colorPalette="teal"
+                          color="authoring.accent"
                           alignSelf="start"
                           size="sm"
                           px="0"
@@ -1351,7 +1374,7 @@ export const PhasePatternEditor = ({
                           + Add component
                         </Button>
                       </Stack>
-                      <Stack borderTopWidth="1px" pt="4" gap="3">
+                      <Stack borderTopWidth="1px" borderColor="authoring.border" pt="4" gap="3">
                         <FormField htmlFor="phase-session-placement">
                           Placement
                           <NativeSelect.Root disabled={locked}>
@@ -1398,7 +1421,7 @@ export const PhasePatternEditor = ({
                             {phase.repeatCount === 1 ? "repeat" : "repeats"}
                           </Text>
                         </FormField>
-                        <Text fontSize="xs" color="fg.muted">
+                        <Text fontSize="xs" color="authoring.muted">
                           Existing published sessions are not changed.
                         </Text>
                         <Disclosure label="Session settings">
@@ -1512,7 +1535,7 @@ export const PhasePatternEditor = ({
                                       disabled={locked}
                                     />
                                   )}
-                                  <Text fontSize="xs" color="fg.muted">
+                                  <Text fontSize="xs" color="authoring.muted">
                                     Session details are shared; this selection controls which
                                     repeats include it.
                                   </Text>
@@ -1553,15 +1576,28 @@ export const PhasePatternEditor = ({
                   )}
                 </Stack>
               </Drawer.Body>
-              <Drawer.Footer borderTopWidth="1px" px={{ base: "4", md: "6" }} py="4">
+              <Drawer.Footer
+                borderTopWidth="1px"
+                borderColor="authoring.border"
+                px={{ base: "4", md: "6" }}
+                py="4"
+              >
                 {componentDraft ? (
                   <>
-                    <Button variant="outline" onClick={closeComponent} disabled={locked}>
+                    <Button
+                      variant="outline"
+                      bg="authoring.raised"
+                      borderColor="authoring.border"
+                      onClick={closeComponent}
+                      disabled={locked}
+                    >
                       Cancel component
                     </Button>
                     <Button
                       flex="1"
                       colorPalette="teal"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
                       onClick={acceptComponent}
                       disabled={
                         locked ||
@@ -1574,12 +1610,20 @@ export const PhasePatternEditor = ({
                   </>
                 ) : (
                   <>
-                    <Button variant="outline" onClick={close} disabled={locked}>
+                    <Button
+                      variant="outline"
+                      bg="authoring.raised"
+                      borderColor="authoring.border"
+                      onClick={close}
+                      disabled={locked}
+                    >
                       Cancel
                     </Button>
                     <Button
                       flex="1"
                       colorPalette="teal"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
                       loading={save.isPending}
                       disabled={saveDisabled}
                       onClick={() => save.mutate(undefined)}

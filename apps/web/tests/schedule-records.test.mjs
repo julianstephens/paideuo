@@ -794,6 +794,16 @@ test("details-first workspace appends independent phases and authors a session i
     drawerBounds && drawerBounds.width <= 470 && drawerBounds.x > page.viewportSize().width / 2,
     "session drawer must use the right edge rather than a centered modal",
   );
+  const sessionDrawer = page.locator("[data-session-drawer]");
+  assert.equal(
+    await sessionDrawer.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(22, 37, 45)",
+    "dark authoring drawer uses the Figma panel color",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileDrawerBounds = await sessionDrawer.boundingBox();
+  assert.ok(mobileDrawerBounds && mobileDrawerBounds.width <= 390 && mobileDrawerBounds.x >= 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
   await dialog.getByText("Session settings", { exact: true }).click();
