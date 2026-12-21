@@ -118,7 +118,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
       <Flex justify="space-between" align="center" wrap="wrap" gap="2"><Text fontSize="xs" color="fg.muted">{columns.length} {columns.length===1?"microcycle":"microcycles"} · {plan.phases.length} {plan.phases.length===1?"mesocycle":"mesocycles"}</Text>
       {columns.length>window.pageSize&&<Flex gap="2" align="center" wrap="wrap"><Button size="xs" variant="outline" disabled={!window.start} onClick={()=>setOffset(Math.max(0,window.start-window.pageSize))}>Previous cycles</Button><Text fontSize="xs" color="fg.muted" aria-live="polite">Cycles {window.start+1}–{window.end} of {columns.length}</Text><Button size="xs" variant="outline" disabled={window.end>=columns.length} onClick={()=>setOffset(window.end)}>Next cycles</Button></Flex>}</Flex>
       <Box ref={timelineRef} w="full" minW="0" data-program-timeline>
-        <Box borderWidth="1px" borderRadius="md" w="full" maxW={window.maxWidth+"px"} minW="0">
+        <Box borderWidth="1px" borderRadius="md" w="full" minW="0">
           <Table.Root size="sm" aria-label="Program matrix" tableLayout="fixed" w="full">
             <colgroup><col style={{width:window.labelWidth}}/>{visible.map(c=><col key={c.phase.key+"-"+c.ordinal}/>)}</colgroup>
             <Table.Header><Table.Row><Table.ColumnHeader rowSpan={2} px="3" py="2" fontSize="xs" verticalAlign="top" whiteSpace="normal">Training sessions</Table.ColumnHeader>
@@ -165,7 +165,7 @@ export const PhaseProgramWorkspace=({plan,name,objective,onConfirmed}:{plan:Phas
 
 const PhaseGroup=({name,color,titles,visible,sessions,onOpen}:{name:string;color:ReturnType<typeof colorForTrack>;titles:string[];visible:{phase:Phase;ordinal:number}[];
   sessions:(p:Phase,name:string,ordinal?:number)=>{title:string}[];onOpen:(key:string,ordinal:number)=>void})=><>
-  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" fontSize="xs" py="1.5" px="3" colSpan={visible.length+1}><Flex align="center" gap="2"><Box aria-hidden="true" boxSize="2" borderRadius="full" bg={color.accent} _dark={{bg:color.darkAccent}}/>{name}</Flex></Table.Cell></Table.Row>
+  <Table.Row><Table.Cell bg="bg.subtle" fontWeight="semibold" fontSize="xs" py="1.5" px="3" colSpan={visible.length+1}><Text overflowWrap="anywhere" whiteSpace="normal">{name}</Text></Table.Cell></Table.Row>
   {titles.map(title=><Table.Row key={title}><Table.Cell px="3" py="1" fontSize="sm" whiteSpace="normal" overflowWrap="anywhere" lineHeight="short">{title}</Table.Cell>{visible.map(c=><Table.Cell key={c.phase.key+"-"+c.ordinal} textAlign="center" px="1" py="1">
     <Button size="xs" variant="outline" h="7" w="full" minW="0" px="1" data-track-color={color.id} bg={sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.light:undefined} _dark={{bg:sessions(c.phase,name,c.ordinal).some(w=>w.title===title)?color.dark:undefined}} color="fg" onClick={()=>onOpen(c.phase.key,c.ordinal)}>{sessions(c.phase,name,c.ordinal).filter(w=>w.title===title).length||"–"}</Button>
   </Table.Cell>)}</Table.Row>)}

@@ -350,6 +350,11 @@ test("details-first workspace appends independent phases and authors a session i
   await preset.selectOption("two-on-v1");
   await dialog.getByRole("button",{name:"Add mesocycle",exact:true}).click();
   await page.getByRole("columnheader",{name:"Base",exact:true}).waitFor();
+  // Short timelines must occupy the workspace, not shrink to their content.
+  const firstTimeline=page.locator("[data-program-timeline]");
+  const firstMatrix=page.getByRole("table",{name:"Program matrix"});
+  assert.ok((await firstMatrix.boundingBox()).width>=(await firstTimeline.boundingBox()).width-3);
+
   assert.equal(commands[0].startingPattern,"two-on-v1");
   assert.equal(plan.patterns["phase-1"].days.length,8);
   await page.getByRole("button",{name:"Cycle 1",exact:true}).click();
@@ -417,6 +422,12 @@ test("details-first workspace appends independent phases and authors a session i
   assert.equal(await strengthTile.getAttribute("data-track-color"),"indigo");
   assert.notEqual(await strengthTile.evaluate(el=>getComputedStyle(el).backgroundColor),await sessionTile.evaluate(el=>getComputedStyle(el).backgroundColor));
   assert.ok(Math.abs((await strengthTile.boundingBox()).height-(await sessionTile.boundingBox()).height)<2);
+  const strengthLabel=page.getByRole("button",{name:"Strength & Conditioning",exact:true});
+  assert.equal(await strengthLabel.locator('[aria-hidden="true"]').count(),0);
+  const labelBounds=await strengthLabel.boundingBox();
+  const labelCell=await page.getByRole("row").filter({has:strengthLabel}).locator("td").first().boundingBox();
+  assert.ok(labelBounds.x+labelBounds.width<=labelCell.x+labelCell.width);
+
   const beforeReorder=JSON.stringify(plan.patterns["phase-1"].days);
   const rowFor=name=>page.getByRole("row").filter({has:page.getByRole("button",{name,exact:true})});
   await page.getByRole("button",{name:"Reorder Strength & Conditioning",exact:true}).dragTo(rowFor("Climbing"),{targetPosition:{x:30,y:4}});
@@ -475,6 +486,21 @@ test("details-first workspace appends independent phases and authors a session i
   await page.getByRole("button",{name:"Next cycles",exact:true}).click();
   await matrix.getByRole("button",{name:"Cycle "+(narrowCount+1),exact:true}).waitFor();
   assert.equal(await noOverflow(),true);
+  // Reopen a disposable single-cycle fixture at desktop width: the exact
+  // reported regression was a 370px-wide table in a full-width workspace.
+  plan.phases=[{...plan.phases[0],repeatCount:1,durationDays:8,endLocalDate:"2027-01-11"}];
+  plan.endLocalDate="2027-01-11";
+  await page.setViewportSize({width:1440,height:900});
+  await page.reload();
+  await matrix.getByRole("button",{name:"Cycle 1",exact:true}).waitFor();
+  assert.equal(await matrix.getByRole("button",{name:/^Cycle \d+$/}).count(),1);
+  const desktopWidth=(await timeline.boundingBox()).width;
+  const matrixBounds=await matrix.boundingBox();
+  assert.ok(matrixBounds.width>=desktopWidth-3);
+  assert.equal(await noOverflow(),true);
+  await page.waitForFunction(()=>document.querySelector('[data-program-timeline] th')?.getBoundingClientRect().width>150);
+  assert.ok((await matrix.getByRole("columnheader",{name:"Training sessions",exact:true}).boundingBox()).width<desktopWidth*0.35);
+
 
 });
 for (const width of [1440, 390]) {

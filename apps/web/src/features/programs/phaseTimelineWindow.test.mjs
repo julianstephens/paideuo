@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { timelineWindow, timelineDate } from "./phaseTimelineWindow.ts";
 
-test("eight-cycle desktop timeline has equal columns and bounded single-cycle width",()=>{
+test("eight-cycle desktop timeline reserves a proportional label column without a width cap",()=>{
   const full=timelineWindow(1200,12,0);
   assert.equal(full.pageSize,8);
   assert.equal(full.end,8);
-  assert.equal(full.labelWidth,210);
-  assert.equal(timelineWindow(1200,1,0).maxWidth,370);
+  assert.equal(full.labelWidth,240);
+  assert.equal(timelineWindow(1200,1,0).labelWidth,full.labelWidth);
+  assert.equal("maxWidth" in timelineWindow(1200,1,0),false);
   assert.equal(timelineWindow(1200,10,8).end,10);
 });
 test("narrow workspace page size follows available space and can reach every cycle",()=>{
