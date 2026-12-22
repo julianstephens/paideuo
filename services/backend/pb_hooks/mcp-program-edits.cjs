@@ -319,6 +319,15 @@ add(
   { templates: true },
 );
 add(
+  "preview_native_session_template",
+  "Read an owned Library template as a native phase session snapshot. No writes or linked template identity. Assign fresh component keys and a fresh session key for a new placement, then use preview/confirm_program_phase_pattern. Unsupported fields are rejected.",
+  "GET",
+  template + "/native-session",
+  {},
+  [],
+  { templates: true },
+);
+add(
   "edit_session_template",
   "Edit a library template using its current updated timestamp. Linked baselines and their generated workouts in editable programs inherit changes.",
   "PATCH",

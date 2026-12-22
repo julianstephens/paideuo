@@ -547,6 +547,30 @@ test("details-first workspace appends independent phases and authors a session i
           },
         });
       if (pathname.endsWith("/v2/phase-plan")) return route.fulfill({ json: plan });
+      if (pathname === "/api/paideuo/templates")
+        return route.fulfill({
+          json: [
+            {
+              id: "template1234567",
+              name: "Technique template",
+              sessionType: "strength",
+              components: [{ name: "Warm-up", key: "source-component" }],
+            },
+          ],
+        });
+      if (pathname === "/api/paideuo/templates/template1234567/native-session")
+        return route.fulfill({
+          json: {
+            session: {
+              title: "Technique",
+              notes: "",
+              sessionType: "strength",
+              priority: "optional",
+              durationMinutes: 60,
+              components: [{ title: "Warm-up", classification: "strength", durationMinutes: 15 }],
+            },
+          },
+        });
       if (pathname === "/api/paideuo/exercises")
         return route.fulfill({
           json: [
@@ -826,12 +850,27 @@ test("details-first workspace appends independent phases and authors a session i
     const rect = drawer.getBoundingClientRect();
     return Math.abs(rect.width - 440) <= 1 && rect.right >= 1420 && rect.right <= 1441;
   });
+  const revisionBeforeReuse = plan.revision;
+  await dialog.getByRole("button", { name: "Use workout template" }).click();
+  await page.locator('[data-session-drawer][data-editor-view="template"]').waitFor();
+  await dialog.getByLabel("Search templates").fill("Technique");
+  await dialog.getByRole("button", { name: /Technique template/ }).click();
+  await dialog.getByRole("heading", { name: "Session preview" }).waitFor();
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  assert.equal(await dialog.getByLabel("Session name").inputValue(), "Technique");
+  assert.equal(plan.revision, revisionBeforeReuse);
+  await dialog.getByRole("button", { name: "Use workout template" }).click();
+  await dialog.getByRole("button", { name: /Technique template/ }).click();
+  await dialog.getByRole("button", { name: "Replace prescription" }).click();
+  await page.locator('[data-session-drawer][data-editor-view="session"]').waitFor();
+  assert.equal(await dialog.getByLabel("Duration (min)", { exact: true }).inputValue(), "60");
+  assert.equal(plan.revision, revisionBeforeReuse);
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
   await dialog.getByText("Session settings", { exact: true }).click();
   await dialog.getByLabel("Session type").selectOption("strength");
   await dialog.getByText("Session settings", { exact: true }).click();
-  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
   await page.locator('[data-session-drawer][data-editor-view="component"]').waitFor();
   assert.equal(await dialog.getByLabel("Session name").count(), 0);
   assert.equal(await dialog.getByRole("button", { name: "Save session", exact: true }).count(), 0);
@@ -898,6 +937,10 @@ test("details-first workspace appends independent phases and authors a session i
   );
   await dialog.getByRole("button", { name: "Save session", exact: true }).click();
   await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
+  assert.match(
+    plan.patterns["phase-1"].days.find((d) => d.dayIndex === 1).workouts[0].components[0].key,
+    /^component-[0-9a-f-]{36}$/,
+  );
   const cell = (day) => page.getByRole("gridcell", { name: "Climbing · Day " + day, exact: true });
   // Consistent widths and stacked day labels, independent of session title length.
   const grid = page.getByRole("grid", { name: "Microcycle matrix" });

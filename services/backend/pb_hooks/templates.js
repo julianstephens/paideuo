@@ -150,6 +150,14 @@ const handleTemplates = (event) => {
   if (method === "GET" && id && action === undefined)
     return event.json(200, present(ownTemplate(app)));
 
+  if (method === "GET" && id && action === "native-session") {
+    const template = present(ownTemplate(app));
+    return event.json(
+      200,
+      require(__hooks + "/program-model-v2-session-reuse.cjs").preview(app, owner, template),
+    );
+  }
+
   if (method === "POST" && !id) {
     const record = new Record(app.findCollectionByNameOrId(collection), {
       ...checkedParse(app, event.requestInfo().body),
