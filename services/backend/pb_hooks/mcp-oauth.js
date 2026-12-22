@@ -14,6 +14,8 @@ const supportedScopes = [
   "nutrition:estimate",
   "programs:read",
   "programs:write",
+  "workouts:read",
+  "workouts:write",
 ];
 const parseScopes = (value) => {
   if (value === undefined) return [scope];

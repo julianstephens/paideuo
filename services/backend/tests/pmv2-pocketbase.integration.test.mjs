@@ -3923,6 +3923,44 @@ test(
         409,
       );
 
+      // Keep the unactivated migration fixture intact. The selection ledger's
+      // down migration correctly refuses to destroy activated execution history.
+      await new Promise((done) => {
+        server.once("exit", done);
+        server.kill("SIGTERM");
+      });
+      const rollbackDir = mkdtempSync(join(tmpdir(), "pmv2-unactivated-rollback-"));
+      t.after(() => rmSync(rollbackDir, { recursive: true, force: true }));
+      cpSync(dir, rollbackDir, { recursive: true });
+      serverOutput = "";
+      server = spawn(
+        "pocketbase",
+        [
+          "serve",
+          "--http=127.0.0.1:" + port,
+          "--dir=" + dir,
+          "--migrationsDir=" + migrations,
+          "--hooksDir=" + hooks,
+        ],
+        { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: activationEnv },
+      );
+      for (const stream of [server.stdout, server.stderr])
+        stream.on("data", (data) => {
+          serverOutput = (serverOutput + String(data)).slice(-15000);
+        });
+      ready = false;
+      for (let i = 0; i < 100; i++) {
+        if (server.exitCode !== null) break;
+        try {
+          if ((await fetch(base + "/api/health")).ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
+        await sleep(150);
+      }
+      assert.ok(ready, "Authored runtime fixture did not start: " + serverOutput);
+
       // An authored routine publication can be activated, downloaded, completed
       // with actual member evidence, replayed and reviewed via both MCP and calendar.
       {
@@ -3951,7 +3989,10 @@ test(
         const execution = downloaded.items[0],
           member = execution.members[0];
         const start = Date.parse(execution.plannedLocalDate + "T12:00:00Z"),
-          stop = start + 60000;
+          stop = start + 300000;
+        const aerobic = member.prescriptionSnapshot.components.find(
+          (c) => c.classification === "aerobic",
+        );
         const result = {
           kind: "v2_workout_member_result",
           components: member.prescriptionSnapshot.components.map((component) => ({
@@ -3966,22 +4007,44 @@ test(
                     strengthSets: [{ setNumber: 1, reps: "5", load: { value: 20, unit: "kg" } }],
                   },
                 }
-              : {}),
+              : { actual: { componentKey: component.key, durationMin: 4 } }),
           })),
           completion: {
             completedDate: execution.plannedLocalDate,
             notes: "Authored routine execution",
-            aerobicMeasurements: [],
+            sessionRpe: 7,
+            aerobicMeasurements: [
+              {
+                componentKey: aerobic.key,
+                protocol: { kind: "cycling_4x4" },
+                samples: [
+                  {
+                    elapsedSeconds: 60,
+                    sectionStartedAt: start + 60000,
+                    bout: 1,
+                    phase: "work",
+                    minute: 1,
+                    watts: 160,
+                  },
+                ],
+              },
+            ],
             timing: {
               startedAt: start,
               stoppedAt: stop,
-              activeDurationMs: 60000,
+              activeDurationMs: 300000,
               sections: [
                 {
                   target: { kind: "routine", id: "circuit-1", round: 1 },
                   startedAt: start,
-                  stoppedAt: stop,
+                  stoppedAt: start + 60000,
                   activeDurationMs: 60000,
+                },
+                {
+                  target: { kind: "component", key: aerobic.key },
+                  startedAt: start + 60000,
+                  stoppedAt: stop,
+                  activeDurationMs: 240000,
                 },
               ],
             },
@@ -4000,7 +4063,7 @@ test(
           snapshotHash: downloaded.seals.find((seal) => seal.executionId === execution.executionId)
             .snapshotHash,
           finishedAt: new Date(stop).toISOString(),
-          elapsedMs: 60000,
+          elapsedMs: 300000,
           componentResults: [
             {
               componentKey: member.componentKey,
@@ -4025,6 +4088,13 @@ test(
         assert.equal(reviewed.completion.timing.sections[0].target.kind, "routine");
         assert.equal(reviewed.completion.timing.sections[0].label, "Circuit · Round 1");
         assert.equal(reviewed.componentResults[0].strengthSets[0].load.value, 20);
+        assert.equal(reviewed.completion.actualDurationMin, 5);
+        assert.equal(
+          reviewed.completion.aerobicMeasurements[0].componentKey,
+          reviewed.prescription.components[1].key,
+        );
+        assert.equal(reviewed.completion.aerobicMeasurements[0].samples[0].watts, 160);
+        assert.equal(reviewed.componentResults[1].durationMin, 4);
         const reviewDate = execution.plannedLocalDate;
         const webReview = await http(
           "GET",
@@ -4037,6 +4107,33 @@ test(
           webReview.data.filter((s) => s.id === reviewed.id && s.status === "completed").length,
           1,
         );
+        const historyPath = "/api/paideuo/exercises/" + exerciseCreated.data.id + "/history";
+        const history = await http(
+          "GET",
+          historyPath + "?program=" + phasedId + "&before=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(history.status, 200, JSON.stringify(history.data));
+        assert.equal(history.data.occurrences.length, 1);
+        assert.equal(history.data.occurrences[0].sessionId, reviewed.id);
+        assert.equal(history.data.sets[0].load.value, 20);
+        assert.equal(history.data.statistics.reps, 5);
+        const filtered = await http(
+          "GET",
+          historyPath + "?program=" + phasedId + "&start=" + reviewDate + "&before=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.deepEqual(filtered.data, history.data);
+        const otherHistory = await http("GET", historyPath, undefined, otherToken);
+        assert.equal(otherHistory.status, 404);
+        const mcpHistory = await author(
+          "get_exercise_history",
+          { id: exerciseCreated.data.id, program: phasedId, before: reviewDate },
+          mcpReader,
+        );
+        assert.deepEqual(mcpHistory, history.data);
         assert.deepEqual(
           (await author("get_v2_runtime_access", { programId: phasedId }, executor))
             .completedExecutionIds,
@@ -4052,7 +4149,7 @@ test(
         server.kill("SIGTERM");
       });
       const inspectHistory = () => {
-        const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+        const database = new DatabaseSync(join(rollbackDir, "data.db"), { readOnly: true });
         try {
           return database
             .prepare("SELECT file FROM _migrations WHERE file LIKE '%.js' ORDER BY file DESC")
@@ -4077,9 +4174,44 @@ test(
       const firstV2 = appliedBefore.indexOf("1760000056_program_model_v2.js");
       assert.ok(firstV2 >= 0, "V2 migration was not registered: " + JSON.stringify(appliedBefore));
       const rollbackSteps = firstV2 + 1;
-      const rollback = spawnSync(
+      const protectedRollback = spawnSync(
         "pocketbase",
         ["migrate", "down", String(rollbackSteps), "--dir=" + dir, "--migrationsDir=" + migrations],
+        { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 },
+      );
+      assert.notEqual(protectedRollback.status, 0);
+      assert.match(
+        protectedRollback.stdout + protectedRollback.stderr,
+        /Native V2 publication selection history exists/,
+      );
+      const protectedDb = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      try {
+        assert.equal(
+          protectedDb
+            .prepare(
+              "SELECT count(*) AS n FROM paideuo_v2_publication_selections WHERE program = ?",
+            )
+            .get(phasedId).n,
+          1,
+        );
+        assert.equal(
+          protectedDb
+            .prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results WHERE program = ?")
+            .get(phasedId).n,
+          1,
+        );
+      } finally {
+        protectedDb.close();
+      }
+      const rollback = spawnSync(
+        "pocketbase",
+        [
+          "migrate",
+          "down",
+          String(rollbackSteps),
+          "--dir=" + rollbackDir,
+          "--migrationsDir=" + migrations,
+        ],
         { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 },
       );
       assert.equal(
@@ -4094,7 +4226,7 @@ test(
         appliedBefore.slice(rollbackSteps),
         "Rollback did not stop at the first V2 migration:\n" + rollback.stdout + rollback.stderr,
       );
-      const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      const db = new DatabaseSync(join(rollbackDir, "data.db"), { readOnly: true });
       try {
         const exists = (name) =>
           db.prepare("SELECT 1 FROM _collections WHERE name = ?").get(name) !== undefined;

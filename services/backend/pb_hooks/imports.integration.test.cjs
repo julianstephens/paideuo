@@ -3543,6 +3543,8 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         "nutrition:estimate",
         "programs:read",
         "programs:write",
+        "workouts:read",
+        "workouts:write",
       ]);
       assert.deepEqual(metadata.scopes_supported, issuer.scopes_supported);
       for (const tool of catalog.result.tools) {
@@ -3605,8 +3607,46 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
           .structuredContent.status,
         403,
       );
+      // Existing grants retain their original scopes. New execution operations
+      // require the specifically requested workout read/write grant.
+      const runtimeName = "get_v2_runtime_access";
+      const submitName = "submit_v2_workout_completion";
+      const missingProgram = { programId: "000000000000000" };
+      assert.deepEqual(
+        catalog.result.tools.find(({ name }) => name === runtimeName).securitySchemes[0].scopes,
+        ["paideuo:mcp", "workouts:read"],
+      );
+      assert.deepEqual(
+        catalog.result.tools.find(({ name }) => name === submitName).securitySchemes[0].scopes,
+        ["paideuo:mcp", "workouts:write"],
+      );
+      assert.equal(
+        (await exerciseCall(runtimeName, missingProgram, tokens.access_token)).structuredContent
+          .status,
+        403,
+      );
+      const workoutReader = await connectWithScopes("paideuo:mcp workouts:read");
+      assert.equal(
+        (await exerciseCall(runtimeName, missingProgram, workoutReader.access_token))
+          .structuredContent.status,
+        404,
+      );
+      assert.equal(
+        (await exerciseCall(submitName, {}, workoutReader.access_token)).structuredContent.status,
+        403,
+      );
+      const workoutWriter = await connectWithScopes("paideuo:mcp workouts:write");
+      assert.equal(
+        (await exerciseCall(runtimeName, missingProgram, workoutWriter.access_token))
+          .structuredContent.status,
+        403,
+      );
+      assert.equal(
+        (await exerciseCall(submitName, {}, workoutWriter.access_token)).structuredContent.status,
+        400,
+      );
       const requested =
-        "heart-rate:read nutrition:read nutrition:estimate programs:write nutrition:write programs:read paideuo:mcp";
+        "heart-rate:read nutrition:read nutrition:estimate programs:write nutrition:write programs:read workouts:read workouts:write paideuo:mcp";
       const fullGrant = await connectWithScopes(requested);
       assert.deepEqual(fullGrant.scope.split(" ").sort(), requested.split(" ").sort());
       const refreshedFull = await tokenRequest("/token", {

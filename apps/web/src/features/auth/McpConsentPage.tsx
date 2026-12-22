@@ -55,6 +55,16 @@ export const McpConsentPage = () => {
             to exercises.
           </Text>
         )}
+        {scopes.includes("workouts:read") && (
+          <Text>
+            ChatGPT can read published workout prescriptions and check execution availability.
+          </Text>
+        )}
+        {scopes.includes("workouts:write") && (
+          <Text>
+            ChatGPT can submit completed published workout results and their execution evidence.
+          </Text>
+        )}
         {scopes.includes("heart-rate:read") && (
           <Text>
             ChatGPT can read your saved workout heart-rate recordings, including raw samples.
