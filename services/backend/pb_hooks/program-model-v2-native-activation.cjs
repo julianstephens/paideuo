@@ -171,13 +171,24 @@ const validateStored = (basis, authority, receipt, selection) => {
 // Runtime activation is stricter than the historical selection primitive.
 const compatible = (plan) =>
   !!require("./program-model-v2-native-read.cjs").ready({ plan, completed: new Map() }, null);
-const activeResult = (db, basis, receipt, authority, owner) => {
+const blocker = (plan) =>
+  plan.items.some((item) =>
+    item.members.some(
+      (member) =>
+        Array.isArray(member.prescriptionSnapshot.components) &&
+        member.prescriptionSnapshot.components.some((component) => component.routine != null),
+    ),
+  )
+    ? "routine_targets"
+    : "execution_contract";
+const activeResult = (db, basis, plan, receipt, authority, owner) => {
   const access = require("./program-model-v2-runtime.cjs").access(db, basis.programId, owner);
   const enabled = access.enabled === true && access.native === true;
   return {
     ...publicResult(basis, receipt, authority),
     status: enabled ? "active" : "selected",
     runtimeCompatible: enabled,
+    blocker: enabled ? null : blocker(plan),
     executionEnabled: enabled,
     completionEnabled: enabled,
   };
@@ -197,9 +208,10 @@ const preview = (event, runtime = false) => {
     if (authority) {
       validateStored(basis, authority, receipt, selection);
       result = runtime
-        ? activeResult(tx, basis, receipt, authority, owner)
+        ? activeResult(tx, basis, plan, receipt, authority, owner)
         : publicResult(basis, receipt, authority);
-    } else
+    } else {
+      const runtimeCompatible = compatible(plan);
       result = {
         kind: "v2_native_activation_preview",
         programId,
@@ -208,14 +220,16 @@ const preview = (event, runtime = false) => {
         publishedCount: basis.publishedCount,
         basisHash: basis.basisHash,
         authorityVersion: 0,
-        status: runtime && !compatible(plan) ? "blocked" : "ready",
+        status: runtime && !runtimeCompatible ? "blocked" : "ready",
         executionEnabled: false,
         completionEnabled: false,
         offlineSyncAuthority: "unverified",
         // Compatibility is an advisory read of the exact verified candidate, not
         // a grant of execution or completion authority.
-        runtimeCompatible: compatible(plan),
+        runtimeCompatible,
+        ...(runtime ? { blocker: runtimeCompatible ? null : blocker(plan) } : {}),
       };
+    }
   });
   return event.json(200, result);
 };
@@ -257,7 +271,7 @@ const confirm = (event, runtime = false) => {
       )
         fail("Native V2 authority already selected with different content.");
       result = runtime
-        ? activeResult(tx, basis, receipt, authority, owner)
+        ? activeResult(tx, basis, plan, receipt, authority, owner)
         : publicResult(basis, receipt, authority);
       replayed = true;
       return;
@@ -300,7 +314,7 @@ const confirm = (event, runtime = false) => {
       fail();
     validateStored(basis, persisted.authority, persisted.receipt, persisted.selection);
     result = runtime
-      ? activeResult(tx, basis, persisted.receipt, persisted.authority, owner)
+      ? activeResult(tx, basis, plan, persisted.receipt, persisted.authority, owner)
       : publicResult(basis, persisted.receipt, persisted.authority);
     if (runtime && !result.executionEnabled) fail("Runtime activation could not be verified.");
   });

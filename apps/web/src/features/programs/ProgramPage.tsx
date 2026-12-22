@@ -140,6 +140,8 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     retry: false,
   });
   const editable = isProgramEditable(program.status);
+  const [activationReview, setActivationReview] = useState(false);
+  const [publishedView, setPublishedView] = useState<"Program" | "Calendar">("Program");
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [structureOpen, setStructureOpen] = useState(false);
@@ -211,6 +213,22 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   const closed = program.status === "completed" || program.status === "archived";
   if (mode === "sealed" || mode === "active") {
     const workouts = published.data ?? [];
+    if (activationReview && !closed)
+      return (
+        <V2Activation
+          key={program.id}
+          programId={program.id}
+          programName={program.name}
+          ownerId={ownerId}
+          workouts={workouts}
+          completedIds={runtime.data?.completedExecutionIds ?? []}
+          onBack={() => setActivationReview(false)}
+          onCalendar={() => {
+            setPublishedView("Calendar");
+            setActivationReview(false);
+          }}
+        />
+      );
     const first = workouts[0],
       last = workouts.at(-1);
     const dates =
@@ -227,15 +245,11 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           settings={settings}
         />
         {mode === "sealed" && !closed && (
-          <V2Activation
-            key={program.id}
-            programId={program.id}
-            programName={program.name}
-            ownerId={ownerId}
-            publishedCount={workouts.length}
-          />
+          <Button alignSelf="start" colorPalette="teal" onClick={() => setActivationReview(true)}>
+            Activate program
+          </Button>
         )}
-        <V2PublishedPlan programId={program.id} ownerId={ownerId} />
+        <V2PublishedPlan programId={program.id} ownerId={ownerId} initialView={publishedView} />
         {mode === "active" && (
           <Disclosure label="Program analysis and nutrition">
             {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}

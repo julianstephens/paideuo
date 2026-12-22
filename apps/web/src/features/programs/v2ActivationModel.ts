@@ -4,6 +4,8 @@ type Preview = {
   publicationFingerprint: string;
   publishedCount: number;
   basisHash: string;
+  runtimeCompatible: boolean;
+  blocker: "routine_targets" | "execution_contract" | null;
 } & (
   | { status: "ready" | "blocked"; authorityVersion: 0; runtimeCompatible: boolean }
   | { status: "selected" | "active"; authorityVersion: 1 }
@@ -42,12 +44,18 @@ export const inspectActivationPreview = (value: unknown, programId: string): Pre
     publicationFingerprint: hash(p.publicationFingerprint),
     publishedCount: p.publishedCount,
     basisHash: hash(p.basisHash),
+    blocker:
+      p.blocker === "routine_targets"
+        ? ("routine_targets" as const)
+        : p.blocker === "execution_contract"
+          ? ("execution_contract" as const)
+          : null,
   };
   if (
     (p.status === "ready" || p.status === "blocked") &&
     p.kind === "v2_native_activation_preview" &&
     p.authorityVersion === 0 &&
-    typeof p.runtimeCompatible === "boolean"
+    p.runtimeCompatible === (p.status === "ready")
   )
     return {
       ...common,
@@ -61,7 +69,12 @@ export const inspectActivationPreview = (value: unknown, programId: string): Pre
     p.authorityVersion === 1 &&
     p.runtimeCompatible === (p.status === "active")
   )
-    return { ...common, status: p.status, authorityVersion: 1 };
+    return {
+      ...common,
+      status: p.status,
+      authorityVersion: 1,
+      runtimeCompatible: p.runtimeCompatible,
+    };
   return fail();
 };
 

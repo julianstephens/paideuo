@@ -40,7 +40,10 @@ test("only compatible owner-scoped initial preview can produce an activation req
     { publishedCount: 0 },
   ])
     assert.throws(() => inspectActivationPreview({ ...preview, ...changed }, "program1"));
-  const blocked = inspectActivationPreview({ ...preview, runtimeCompatible: false }, "program1");
+  const blocked = inspectActivationPreview(
+    { ...preview, status: "blocked", runtimeCompatible: false },
+    "program1",
+  );
   assert.throws(() => activationRequest(blocked, undefined, () => "op2"));
   const selected = inspectActivationPreview(
     {
@@ -99,4 +102,12 @@ test("activation readback only presents active when runtime and completion agree
     "program1",
   );
   assert.throws(() => activationRequest(blocked, undefined, () => "op"));
+  assert.equal(
+    inspectActivationPreview(
+      { ...preview, status: "blocked", runtimeCompatible: false, blocker: "routine_targets" },
+      "program1",
+    ).blocker,
+    "routine_targets",
+  );
+  assert.throws(() => inspectActivationPreview({ ...preview, status: "blocked" }, "program1"));
 });
