@@ -186,10 +186,12 @@ export const AnalysisOverview = ({
   report,
   unit,
   programId,
+  nativeProgram = false,
 }: {
   report: MetricsReport;
   unit: DurationUnit;
   programId?: string;
+  nativeProgram?: boolean;
 }) => {
   const { total, analysis } = report;
   const cards = [
@@ -299,7 +301,7 @@ export const AnalysisOverview = ({
           readiness to progress.
         </Text>
         <Flex gap="2" wrap="wrap">
-          {programId && report.blockId && (
+          {programId && !nativeProgram && report.blockId && (
             <Button asChild size="sm" colorPalette="teal">
               <RouterLink to={blockEditorPath(programId, report.blockId)}>Adjust block</RouterLink>
             </Button>
@@ -316,7 +318,7 @@ export const AnalysisOverview = ({
               Review schedule
             </RouterLink>
           </Button>
-          {programId && (
+          {programId && !nativeProgram && (
             <Button asChild size="sm" variant="outline">
               <RouterLink
                 to={"/analysis?" + new URLSearchParams({ view: "reviews", program: programId })}

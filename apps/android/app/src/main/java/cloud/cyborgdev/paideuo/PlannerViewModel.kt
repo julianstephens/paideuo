@@ -28,6 +28,7 @@ data class ScheduleState(
     val loading: Boolean = false,
     val error: Boolean = false,
     val offline: Boolean = false,
+    val nativeContext: V2TrainingContext? = null,
 ) {
     internal val unavailable: Boolean get() = error || offline
     internal val notice: String? get() = when {
@@ -481,7 +482,22 @@ internal class PlannerViewModel(
                 if (isOffline()) {
                     mutableSchedule.value = ScheduleState(date, repository.cached(day), offline = true)
                 } else {
-                    mutableSchedule.value = ScheduleState(date, repository.refresh(day, auth.token))
+                    val workouts = repository.refresh(day, auth.token)
+                    mutableSchedule.value = ScheduleState(date, workouts)
+                    // Context is presentation-only. Failure must not discard an authorized
+                    // schedule or transform an unknown state into "not activated".
+                    val context = try {
+                        api.v2TrainingContext(auth.token, day.date).takeIf { it.date == day.date }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: HttpException) {
+                        if (error.isExpiredSession()) throw error
+                        null
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (active == auth && mutableSchedule.value.date == date && !isOffline())
+                        mutableSchedule.value = mutableSchedule.value.copy(nativeContext = context)
                 }
             } catch (error: CancellationException) {
                 throw error

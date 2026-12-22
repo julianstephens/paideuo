@@ -45,6 +45,7 @@ const build = (model, anchor, published) => {
       });
       return {
         key: i.key,
+        cycleName: c.key,
         phaseKey: parentDefinition?.kind === "meso" ? parent.key : null,
         phaseName: parentDefinition?.kind === "meso" ? parentDefinition.key : null,
         startLocalDate: start,
@@ -100,6 +101,59 @@ const build = (model, anchor, published) => {
   }
   return { kind: "published_program_workspace", programId: model.programKey, anchor, cycles };
 };
+// Shared transaction-bound read for publication, runtime context and analysis.
+const workspace = (db, programId, owner, published) => {
+  if (!published.items.length) throw new NotFoundError("No published program.");
+  const anchorRows = rows(db, "paideuo_v2_schedule_anchors", programId);
+  if (anchorRows.length !== 1 || anchorRows[0].getString("owner") !== owner) fail();
+  const anchor = require("./program-model-v2-anchor.cjs").publicAnchor(anchorRows[0]);
+  for (const kind of [
+    "cycles",
+    "cycle_instances",
+    "relative_days",
+    "tracks",
+    "contributions",
+    "revisions",
+  ])
+    if (rows(db, "paideuo_v2_" + kind, programId).some((row) => row.getString("owner") !== owner))
+      fail();
+  try {
+    const snapshot = require("./program-model-v2.cjs").snapshot(db, programId, owner);
+    const proof = snapshot.revisions.find(
+      (r) => r.kind === "stage" && r.after_state?.phasePublication,
+    )?.after_state.phasePublication;
+    let phaseNames;
+    if (proof) {
+      // Reconcile the original phase receipts and physical graph against
+      // the state hash captured in the publication transaction.
+      const source = {
+        ...snapshot,
+        revisions: snapshot.revisions.filter((r) => r.kind === "structure_edit"),
+      };
+      const audited = require("./program-model-v2-phase-plan.cjs").audit(source, programId);
+      if (
+        audited.state.stateHash !== proof.stateHash ||
+        !same(proof.anchor, {
+          startLocalDate: anchor.startLocalDate,
+          endLocalDate: anchor.endLocalDate,
+          timezone: anchor.timezone,
+        })
+      )
+        fail();
+      phaseNames = new Map(audited.state.phases.map((p) => [p.key, p.name]));
+    }
+    const result = build(hydrateV2Graph(snapshot, programId), anchor, published);
+    if (phaseNames)
+      for (const c of result.cycles)
+        if (c.phaseName && phaseNames.has(c.phaseName)) {
+          c.phaseName = phaseNames.get(c.phaseName);
+          c.cycleName = c.phaseName;
+        }
+    return result;
+  } catch {
+    fail();
+  }
+};
 const read = (event) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
@@ -110,53 +164,8 @@ const read = (event) => {
       programId,
       owner,
     );
-    if (!published.items.length) throw new NotFoundError("No published program.");
-    const anchorRows = rows(db, "paideuo_v2_schedule_anchors", programId);
-    if (anchorRows.length !== 1 || anchorRows[0].getString("owner") !== owner) fail();
-    const anchor = require("./program-model-v2-anchor.cjs").publicAnchor(anchorRows[0]);
-    for (const kind of [
-      "cycles",
-      "cycle_instances",
-      "relative_days",
-      "tracks",
-      "contributions",
-      "revisions",
-    ])
-      if (rows(db, "paideuo_v2_" + kind, programId).some((row) => row.getString("owner") !== owner))
-        fail();
-    try {
-      const snapshot = require("./program-model-v2.cjs").snapshot(db, programId, owner);
-      const proof = snapshot.revisions.find(
-        (r) => r.kind === "stage" && r.after_state?.phasePublication,
-      )?.after_state.phasePublication;
-      let phaseNames;
-      if (proof) {
-        // Reconcile the original phase receipts and physical graph against
-        // the state hash captured in the publication transaction.
-        const source = {
-          ...snapshot,
-          revisions: snapshot.revisions.filter((r) => r.kind === "structure_edit"),
-        };
-        const audited = require("./program-model-v2-phase-plan.cjs").audit(source, programId);
-        if (
-          audited.state.stateHash !== proof.stateHash ||
-          !same(proof.anchor, {
-            startLocalDate: anchor.startLocalDate,
-            endLocalDate: anchor.endLocalDate,
-            timezone: anchor.timezone,
-          })
-        )
-          fail();
-        phaseNames = new Map(audited.state.phases.map((p) => [p.key, p.name]));
-      }
-      result = build(hydrateV2Graph(snapshot, programId), anchor, published);
-      if (phaseNames)
-        for (const c of result.cycles)
-          if (c.phaseName && phaseNames.has(c.phaseName)) c.phaseName = phaseNames.get(c.phaseName);
-    } catch {
-      fail();
-    }
+    result = workspace(db, programId, owner, published);
   });
   return event.json(200, result);
 };
-module.exports = { build, read };
+module.exports = { build, read, workspace };

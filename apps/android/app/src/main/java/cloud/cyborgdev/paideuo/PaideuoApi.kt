@@ -128,6 +128,12 @@ interface PaideuoApi {
         @Body observation: V2DeviceQueueObservation,
     ): V2DeviceQueueReceipt
 
+    @GET("api/paideuo/v2/training-context")
+    suspend fun v2TrainingContext(
+        @Header("Authorization") token: String,
+        @Query("date") date: String,
+    ): V2TrainingContext
+
     @GET("api/paideuo/v2/published-programs")
     suspend fun v2PublishedPrograms(
         @Header("Authorization") token: String,

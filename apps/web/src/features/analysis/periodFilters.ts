@@ -10,6 +10,7 @@ export const analysisPeriodParams = (
   const common = { block: null, week: null, date: null, tab: null };
   if (shortcut === "current") {
     const program =
+      programs.find((p) => p.id === selectedProgram && p.status === "active") ??
       programs.find((p) => p.status === "active") ??
       programs.find((p) => p.id === selectedProgram) ??
       programs[0];

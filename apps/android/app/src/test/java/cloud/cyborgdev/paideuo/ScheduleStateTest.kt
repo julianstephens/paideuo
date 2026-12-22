@@ -171,6 +171,31 @@ class ScheduleStateTest {
         assertEquals(listOf(legacyId), summary.history.map { it.id })
     }
 
+    @Test
+    fun nativeStateRequiresVerifiedActivationContextAndRetainsLegacyRest() {
+        val date = LocalDate.parse(rest.date)
+        val empty = ScheduleState(date = date)
+        fun state(s: ScheduleState) = nativeTodayState(s, s.todaySummary(null, emptyList()), emptyList(), true)
+        assertNull(state(empty))
+        val unactivated = empty.copy(nativeContext = V2TrainingContext(rest.date, true, emptyList()))
+        assertEquals(NativeTodayState.Unactivated, state(unactivated))
+        assertNull(state(unactivated.copy(offline = true)))
+        assertNull(state(unactivated.copy(workouts = listOf(rest))))
+        val native = rest.copy(sessionId = "v2-runtime:native", status = "planned")
+        assertEquals(NativeTodayState.Planned(native), state(empty.copy(workouts = listOf(native))))
+    }
+
+    @Test
+    fun offlineNativeResumePrecedesOtherWorkouts() {
+        val date = LocalDate.parse(rest.date)
+        val running = openWorkout("v2-runtime:execution", date)
+        val schedule = ScheduleState(date = date, offline = true)
+        assertEquals(NativeTodayState.InProgress(running),
+            nativeTodayState(schedule, schedule.todaySummary(running, emptyList()), emptyList(), true))
+        assertNull(nativeTodayState(schedule.copy(offline = false),
+            schedule.todaySummary(running, emptyList()), emptyList(), true))
+    }
+
     private fun openWorkout(sessionId: String, date: LocalDate) = WorkoutExecution(
         "local-$sessionId", rest.origin, rest.ownerId, sessionId, date.toString(), "{}", "rev",
         state = ExecutionState.active,

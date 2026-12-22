@@ -93,6 +93,10 @@ class V2RuntimeTest {
             val staged = db.v2Offline().attempts(account.origin, account.ownerId, published.programId).single()
             val attempt = apiJson.decodeFromString<V2CompletionAttempt>(staged.payloadJson)
             assertEquals("pending", staged.state)
+            val localFinished = checkNotNull(repository.read(account, draft.id))
+            val pendingSchedule = ScheduleState(date = java.time.LocalDate.parse(day.date), workouts = listOf(cached), offline = true)
+            assertEquals(NativeTodayState.Completion(localFinished),
+                nativeTodayState(pendingSchedule, pendingSchedule.todaySummary(null, listOf(localFinished)), listOf(localFinished), true))
             assertEquals(listOf("member-first","member-second"), attempt.componentResults.map { it.componentKey })
             attempt.componentResults.forEachIndexed { i, evidence ->
                 val member = checkNotNull(evidence.result)

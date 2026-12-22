@@ -170,6 +170,9 @@ internal fun TodayScreen(
     onSignOut: () -> Unit,
     onSettings: () -> Unit,
     onWorkout: (String, String, Boolean) -> Unit,
+    action: ExecutionActionState,
+    onNativeStart: (CachedWorkout) -> Unit,
+    onNativeSync: (WorkoutExecution) -> Unit,
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
     onLogMeal: () -> Unit,
@@ -186,6 +189,24 @@ internal fun TodayScreen(
     val selectDate: (LocalDate) -> Unit = { selectedDate ->
         if (selectedDate != state.date) listState.requestScrollToItem(0)
         onDate(selectedDate)
+    }
+
+    val native = nativeTodayState(state, summary, executions, isToday)
+    if (native != null) {
+        NativeTodayScreen(native, state, action,
+            header = { ScheduleHeader(state.date, state.loading, selectDate, onSignOut, onSettings) },
+            onStart = onNativeStart, onSync = onNativeSync,
+            onOpen = onWorkout, onRefresh = { onDate(state.date) }) {
+            val excluded = native.sessionId
+            val remaining = listOfNotNull(summary.featured) + summary.upcoming + summary.history
+            remaining.filter { it.id != excluded }.forEach { entry ->
+                ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
+            }
+            summary.recovery.forEach { entry ->
+                ScheduledWorkout(entry) { onRecovery(entry.date, entry.id) }
+            }
+        }
+        return
     }
 
     PullToRefreshBox(

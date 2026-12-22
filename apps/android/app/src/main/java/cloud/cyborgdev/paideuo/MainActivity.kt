@@ -275,6 +275,12 @@ private fun Train(
                     },
                     onSettings = { nav.navigate(SETTINGS_ROUTE) },
                     onWorkout = nav::openTrainWorkout,
+                    action = action,
+                    onNativeStart = { workout ->
+                        planner.changeExecution(workout.sessionId, null, ExecutionState.active, workout.date)
+                        nav.openTrainWorkout(workout.date, workout.sessionId, true)
+                    },
+                    onNativeSync = planner::syncWorkout,
                     onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
                     onTab = nav::selectTrainTab,
                     onLogMeal = { nav.openMealForm(schedule.date, MealFormAction.Add, MealKind.Logged) },
@@ -399,6 +405,21 @@ private fun Train(
                     .collectAsStateWithLifecycle(initialValue = null)
                 val current = execution
                 val currentAction = action.takeIf { it.sessionId == id }
+                // A native workout saved in this visit returns to the Today sync
+                // review (pinned action + navigation). Opening an existing result
+                // remains a detailed read-only review.
+                var performedNative by rememberSaveable(id) { mutableStateOf(false) }
+                LaunchedEffect(current?.state, currentAction?.busy) {
+                    if (current?.isV2Runtime != true) return@LaunchedEffect
+                    if (current.state == ExecutionState.active || current.state == ExecutionState.paused) {
+                        performedNative = true
+                    } else if (performedNative && current.state in listOf(ExecutionState.finished, ExecutionState.synced)
+                        && currentAction?.busy != true) {
+                        performedNative = false
+                        if (schedule.date.toString() != date) planner.load(LocalDate.parse(date))
+                        nav.popBackStack(TrainTab.Today.route, false)
+                    }
+                }
                 val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
                 val enteredInExecution = entry.arguments?.getBoolean("resume") == true
                 val showExecution by entry.savedStateHandle.getStateFlow(SHOW_WORKOUT_EXECUTION, enteredInExecution)

@@ -4107,6 +4107,28 @@ test(
           webReview.data.filter((s) => s.id === reviewed.id && s.status === "completed").length,
           1,
         );
+        const trainingContext = await http(
+          "GET",
+          "/api/paideuo/v2/training-context?date=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(trainingContext.status, 200, JSON.stringify(trainingContext.data));
+        assert.equal(trainingContext.data.unactivated, false);
+        const dayContext = trainingContext.data.workouts.find((w) => w.sessionId === reviewed.id);
+        assert.ok(dayContext.day > 0 && dayContext.day <= dayContext.dayCount);
+        assert.ok(dayContext.tracks.length > 0);
+        for (const view of ["block", "program"]) {
+          const nativeReport = await http(
+            "GET",
+            "/api/paideuo/v1/metrics?analysis=true&view=" + view + "&program=" + phasedId,
+            undefined,
+            ownerToken,
+          );
+          assert.equal(nativeReport.status, 200, JSON.stringify(nativeReport.data));
+          assert.equal(nativeReport.data.total.measuredRpe, 1);
+          assert.equal(nativeReport.data.analysis.measuredSets, 1);
+        }
         const historyPath = "/api/paideuo/exercises/" + exerciseCreated.data.id + "/history";
         const history = await http(
           "GET",
