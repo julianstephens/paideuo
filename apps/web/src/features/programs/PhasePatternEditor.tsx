@@ -15,7 +15,7 @@ import {
   Textarea,
   useBreakpointValue,
 } from "@chakra-ui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -33,6 +33,7 @@ import { Disclosure, FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { templateKey, templatesApi } from "../templates/templates";
+import { routineKey, routinesApi } from "../prescriptions/routines";
 import { PhaseComponentFields } from "./PhaseComponentFields";
 import { errorMessage } from "./programs";
 import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
@@ -132,6 +133,13 @@ export const PhasePatternEditor = ({
   // The picker replaces the contents of the existing drawer; no stacked dialogs.
   const [templatePicker, setTemplatePicker] = useState<string>();
   const [templateSearch, setTemplateSearch] = useState("");
+  const [pickerKind, setPickerKind] = useState<"template" | "routine">("template");
+  const [templateName, setTemplateName] = useState<string>();
+  const [templateMessage, setTemplateMessage] = useState("");
+  const templateNameRef = useRef<HTMLInputElement>(null);
+  const saveTemplateTrigger = useRef<HTMLButtonElement>(null);
+  const routineTrigger = useRef<HTMLButtonElement>(null);
+  const queryClient = useQueryClient();
   const templateSearchRef = useRef<HTMLInputElement>(null);
   const templateTriggerRef = useRef<HTMLButtonElement>(null);
   const session = useSession();
@@ -139,7 +147,11 @@ export const PhasePatternEditor = ({
   const templates = useQuery({
     queryKey: templateKey(ownerId),
     queryFn: ({ signal }) => templatesApi.list(signal),
-    enabled: !!ownerId && templatePicker !== undefined && dialog === "session",
+    enabled:
+      !!ownerId &&
+      pickerKind === "template" &&
+      templatePicker !== undefined &&
+      dialog === "session",
   });
   const templatePreview = useQuery({
     queryKey: ["native-session-template-preview", ownerId, templatePicker],
@@ -154,14 +166,62 @@ export const PhasePatternEditor = ({
         undefined,
         signal,
       ),
-    enabled: !!ownerId && !!templatePicker && dialog === "session",
+    enabled: !!ownerId && pickerKind === "template" && !!templatePicker && dialog === "session",
     staleTime: 0,
     retry: false,
   });
+  const routines = useQuery({
+    queryKey: routineKey(ownerId),
+    queryFn: ({ signal }) => routinesApi.list(signal),
+    enabled:
+      !!ownerId && pickerKind === "routine" && templatePicker !== undefined && dialog === "session",
+  });
+  const routinePreview = useQuery({
+    queryKey: ["native-routine-preview", ownerId, templatePicker],
+    queryFn: ({ signal }) =>
+      apiRequest<{ name: string; components: Omit<PhaseComponent, "key">[] }>(
+        "/api/paideuo/routines/" + encodeURIComponent(templatePicker ?? "") + "/native-components",
+        "GET",
+        undefined,
+        signal,
+      ),
+    enabled: !!ownerId && pickerKind === "routine" && !!templatePicker && dialog === "session",
+    staleTime: 0,
+    retry: false,
+  });
+  const saveTemplate = useMutation({
+    retry: false,
+    mutationFn: (name: string) =>
+      apiRequest<{ id: string; name: string }>(
+        "/api/paideuo/templates/from-native-session",
+        "POST",
+        {
+          programId: plan.programId,
+          phaseKey: phase.key,
+          sessionKey: activeKey,
+          stateHash: plan.stateHash,
+          name,
+        },
+      ),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: templateKey(ownerId) });
+      setTemplateMessage(result.name + " saved to Library.");
+      setTemplateName(undefined);
+      requestAnimationFrame(() => saveTemplateTrigger.current?.focus());
+    },
+  });
+  const closeSaveTemplate = () => {
+    if (saveTemplate.isPending) return;
+    setTemplateName(undefined);
+    saveTemplate.reset();
+    requestAnimationFrame(() => saveTemplateTrigger.current?.focus());
+  };
   const closeTemplatePicker = () => {
     setTemplatePicker(undefined);
     drawerBody.current?.scrollTo({ top: 0 });
-    requestAnimationFrame(() => templateTriggerRef.current?.focus());
+    requestAnimationFrame(() =>
+      (pickerKind === "routine" ? routineTrigger : templateTriggerRef).current?.focus(),
+    );
   };
   const componentDragKey = useRef<string | undefined>(undefined);
   const drawerBody = useRef<HTMLDivElement>(null);
@@ -172,6 +232,10 @@ export const PhasePatternEditor = ({
   useEffect(() => {
     if (templatePicker === "") templateSearchRef.current?.focus();
   }, [templatePicker]);
+  const savingTemplate = templateName !== undefined;
+  useEffect(() => {
+    if (savingTemplate) templateNameRef.current?.focus();
+  }, [savingTemplate]);
   const editingComponentKey = componentDraft?.key;
   useEffect(() => {
     if (dialog !== "session") return;
@@ -264,7 +328,7 @@ export const PhasePatternEditor = ({
       if (rejected) setPending(undefined);
     },
   });
-  const locked = save.isPending || uncertain;
+  const locked = save.isPending || uncertain || saveTemplate.isPending;
   const day = draft.days.find((d) => d.dayIndex === selectedDay);
   const active = day?.workouts.find((w) => w.key === activeKey);
   const track = draft.tracks.find((t) => t.key === activeKey);
@@ -285,6 +349,9 @@ export const PhasePatternEditor = ({
     );
     setComponentDraft(undefined);
     setTemplatePicker(undefined);
+    setTemplateName(undefined);
+    setTemplateMessage("");
+    saveTemplate.reset();
     setDialog(kind);
     save.reset();
   };
@@ -293,6 +360,9 @@ export const PhasePatternEditor = ({
       setDialog(null);
       setComponentDraft(undefined);
       setTemplatePicker(undefined);
+      setTemplateName(undefined);
+      setTemplateMessage("");
+      saveTemplate.reset();
       setDraft(current);
       setPending(undefined);
       save.reset();
@@ -319,6 +389,9 @@ export const PhasePatternEditor = ({
   };
   const addSession = (index: number, trackKey = "") => {
     if (locked) return;
+    setTemplateName(undefined);
+    setTemplateMessage("");
+    saveTemplate.reset();
     const w: PhaseWorkout = {
       key: "session-" + crypto.randomUUID(),
       type: "workout",
@@ -391,6 +464,9 @@ export const PhasePatternEditor = ({
   const durationValid = (n: number | undefined) =>
     n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 1440);
   const components = active?.components ?? [];
+  const savedSession = current.days.flatMap((d) => d.workouts).find((w) => w.key === activeKey);
+  const canSaveTemplate =
+    !!active && !!savedSession && JSON.stringify(active) === JSON.stringify(savedSession);
   const replacesPrescription = !!(
     active?.title.trim() ||
     active?.notes.trim() ||
@@ -412,6 +488,34 @@ export const PhasePatternEditor = ({
       })),
     });
     closeTemplatePicker();
+  };
+  const acceptRoutine = () => {
+    const source = routinePreview.data?.components;
+    if (
+      !source ||
+      routinePreview.isFetching ||
+      routinePreview.isError ||
+      locked ||
+      !active ||
+      components.length + source.length > 24
+    )
+      return;
+    patchSession({
+      components: [
+        ...components,
+        ...source.map((c) => ({
+          ...c,
+          key: "component-" + crypto.randomUUID(),
+        })),
+      ],
+    });
+    closeTemplatePicker();
+  };
+  const openPicker = (kind: "template" | "routine") => {
+    setPickerKind(kind);
+    setTemplateSearch("");
+    setTemplatePicker("");
+    drawerBody.current?.scrollTo({ top: 0 });
   };
   const showComponent = (component: PhaseComponent) => {
     componentReturnKey.current = component.key;
@@ -1147,7 +1251,8 @@ export const PhasePatternEditor = ({
         open={dialog === "session"}
         onOpenChange={(e) => {
           if (!e.open) {
-            if (templatePicker !== undefined) closeTemplatePicker();
+            if (savingTemplate) closeSaveTemplate();
+            else if (templatePicker !== undefined) closeTemplatePicker();
             else if (componentDraft) closeComponent();
             else close();
           }
@@ -1163,7 +1268,13 @@ export const PhasePatternEditor = ({
             <Drawer.Content
               data-session-drawer
               data-editor-view={
-                templatePicker !== undefined ? "template" : componentDraft ? "component" : "session"
+                savingTemplate
+                  ? "save-template"
+                  : templatePicker !== undefined
+                    ? pickerKind
+                    : componentDraft
+                      ? "component"
+                      : "session"
               }
               w={{ base: "100%", md: "440px" }}
               minW="0"
@@ -1194,15 +1305,25 @@ export const PhasePatternEditor = ({
               >
                 <Stack gap="1" pr="8">
                   <Drawer.Title fontSize="2xl" lineHeight="short" overflowWrap="anywhere">
-                    {templatePicker !== undefined
-                      ? "Workout templates"
-                      : componentDraft
-                        ? componentDraft.title.trim() || "New component"
-                        : active?.title.trim() || "Session editor"}
+                    {savingTemplate
+                      ? "Save as template"
+                      : templatePicker !== undefined
+                        ? pickerKind === "routine"
+                          ? "Library routines"
+                          : "Workout templates"
+                        : componentDraft
+                          ? componentDraft.title.trim() || "New component"
+                          : active?.title.trim() || "Session editor"}
                   </Drawer.Title>
                   <Text fontSize="sm" color="authoring.muted">
-                    {templatePicker !== undefined ? (
-                      "Copy a Library template into this session"
+                    {savingTemplate ? (
+                      "Create an independent Library copy"
+                    ) : templatePicker !== undefined ? (
+                      pickerKind === "routine" ? (
+                        "Append one round of a Library routine"
+                      ) : (
+                        "Copy a Library template into this session"
+                      )
                     ) : componentDraft ? (
                       (active?.title.trim() || "Session") + " · Component details"
                     ) : (
@@ -1217,11 +1338,15 @@ export const PhasePatternEditor = ({
                 <Drawer.CloseTrigger asChild>
                   <Button
                     aria-label={
-                      templatePicker !== undefined
-                        ? "Close template picker"
-                        : componentDraft
-                          ? "Close component editor"
-                          : "Close session editor"
+                      savingTemplate
+                        ? "Close save template"
+                        : templatePicker !== undefined
+                          ? pickerKind === "routine"
+                            ? "Close routine picker"
+                            : "Close template picker"
+                          : componentDraft
+                            ? "Close component editor"
+                            : "Close session editor"
                     }
                     variant="outline"
                     bg="authoring.raised"
@@ -1235,7 +1360,120 @@ export const PhasePatternEditor = ({
               </Drawer.Header>
               <Drawer.Body ref={drawerBody} px={{ base: "4", md: "6" }} py="4" overflowY="auto">
                 <Stack gap="4">
-                  {templatePicker !== undefined ? (
+                  {savingTemplate ? (
+                    <Stack gap="3">
+                      <FormField htmlFor="phase-template-name">
+                        Template name
+                        <Input
+                          id="phase-template-name"
+                          ref={templateNameRef}
+                          value={templateName}
+                          maxLength={100}
+                          disabled={locked}
+                          onChange={(e) => setTemplateName(e.target.value)}
+                        />
+                      </FormField>
+                      <Text fontSize="sm" color="authoring.muted">
+                        Copies the saved session prescription and its {components.length}{" "}
+                        components. Future edits to either copy are independent.
+                      </Text>
+                      {saveTemplate.isError && (
+                        <Notice role="alert">
+                          {errorMessage(
+                            saveTemplate.error,
+                            "Unable to confirm template creation. Check Library before trying again.",
+                          )}
+                        </Notice>
+                      )}
+                    </Stack>
+                  ) : templatePicker !== undefined && pickerKind === "routine" ? (
+                    <Stack gap="3">
+                      <FormField htmlFor="phase-template-search">
+                        Search routines
+                        <Input
+                          id="phase-template-search"
+                          ref={templateSearchRef}
+                          value={templateSearch}
+                          onChange={(e) => setTemplateSearch(e.target.value)}
+                          placeholder="Search by name"
+                        />
+                      </FormField>
+                      {routines.isPending && <Notice role="status">Loading routines…</Notice>}
+                      {routines.isError && (
+                        <Notice role="alert">
+                          Unable to load routines.{" "}
+                          <Button size="xs" onClick={() => void routines.refetch()}>
+                            Retry
+                          </Button>
+                        </Notice>
+                      )}
+                      {routines.data
+                        ?.filter((r) => r.name.toLowerCase().includes(templateSearch.toLowerCase()))
+                        .map((r) => (
+                          <Button
+                            key={r.id}
+                            variant="outline"
+                            bg={templatePicker === r.id ? "authoring.raised" : "authoring.input"}
+                            borderColor={
+                              templatePicker === r.id ? "authoring.accent" : "authoring.border"
+                            }
+                            borderRadius="xl"
+                            aria-pressed={templatePicker === r.id}
+                            justifyContent="space-between"
+                            textAlign="left"
+                            whiteSpace="normal"
+                            h="auto"
+                            py="3"
+                            onClick={() => setTemplatePicker(r.id)}
+                          >
+                            <Stack gap="1" align="start" minW="0">
+                              <Text fontWeight="semibold" overflowWrap="anywhere">
+                                {r.name}
+                              </Text>
+                              <Text fontSize="xs" color="authoring.muted">
+                                {r.components.length} components
+                              </Text>
+                            </Stack>
+                            <Text aria-hidden="true">›</Text>
+                          </Button>
+                        ))}
+                      {routines.isSuccess &&
+                        !routines.data.some((r) =>
+                          r.name.toLowerCase().includes(templateSearch.toLowerCase()),
+                        ) && (
+                          <Text fontSize="sm" color="authoring.muted">
+                            No matching routines. Create one in the Library.
+                          </Text>
+                        )}
+                      {templatePicker && routinePreview.isFetching && (
+                        <Notice role="status">Checking routine…</Notice>
+                      )}
+                      {templatePicker && routinePreview.isError && (
+                        <Notice role="alert">
+                          {errorMessage(routinePreview.error, "Unable to copy this routine.")}
+                        </Notice>
+                      )}
+                      {templatePicker && routinePreview.data && !routinePreview.isError && (
+                        <Stack gap="2" borderTopWidth="1px" borderColor="authoring.border" pt="3">
+                          <Heading size="sm">Components to append</Heading>
+                          {routinePreview.data.components.map((c, i) => (
+                            <Text key={i} fontSize="sm">
+                              {c.title}
+                            </Text>
+                          ))}
+                          <Text fontSize="sm" color="authoring.muted">
+                            One round, copied as independent components in order. No routine
+                            grouping or link is retained.
+                          </Text>
+                          {components.length + routinePreview.data.components.length > 24 && (
+                            <Notice role="alert">
+                              This would exceed the 24 component session limit.
+                            </Notice>
+                          )}
+                        </Stack>
+                      )}
+                    </Stack>
+                  ) : templatePicker !== undefined ? (
                     <Stack gap="3">
                       <FormField htmlFor="phase-template-search">
                         Search templates
@@ -1387,21 +1625,35 @@ export const PhasePatternEditor = ({
                     </Stack>
                   ) : active ? (
                     <>
-                      <Button
-                        ref={templateTriggerRef}
-                        variant="outline"
-                        borderColor="authoring.border"
-                        alignSelf="start"
-                        size="sm"
-                        disabled={locked}
-                        onClick={() => {
-                          setTemplateSearch("");
-                          setTemplatePicker("");
-                          drawerBody.current?.scrollTo({ top: 0 });
-                        }}
-                      >
-                        Use workout template
-                      </Button>
+                      <Flex gap="2" wrap="wrap">
+                        <Button
+                          ref={templateTriggerRef}
+                          variant="outline"
+                          borderColor="authoring.border"
+                          size="sm"
+                          disabled={locked}
+                          onClick={() => openPicker("template")}
+                        >
+                          Use workout template
+                        </Button>
+                        <Button
+                          ref={saveTemplateTrigger}
+                          variant="outline"
+                          borderColor="authoring.border"
+                          size="sm"
+                          disabled={locked || !canSaveTemplate}
+                          title={!canSaveTemplate ? "Save the session first" : undefined}
+                          onClick={() => {
+                            saveTemplate.reset();
+                            setTemplateMessage("");
+                            setTemplateName(active.title);
+                            drawerBody.current?.scrollTo({ top: 0 });
+                          }}
+                        >
+                          Save as template
+                        </Button>
+                      </Flex>
+                      {templateMessage && <Notice role="status">{templateMessage}</Notice>}
                       <FormField htmlFor="phase-session-title">
                         Session name
                         <Input
@@ -1563,6 +1815,18 @@ export const PhasePatternEditor = ({
                           }}
                         >
                           + Add component
+                        </Button>
+                        <Button
+                          ref={routineTrigger}
+                          variant="ghost"
+                          color="authoring.accent"
+                          size="sm"
+                          alignSelf="start"
+                          px="0"
+                          disabled={locked || components.length >= 24}
+                          onClick={() => openPicker("routine")}
+                        >
+                          + Add routine
                         </Button>
                       </Stack>
                       <Stack borderTopWidth="1px" borderColor="authoring.border" pt="4" gap="3">
@@ -1773,7 +2037,54 @@ export const PhasePatternEditor = ({
                 px={{ base: "4", md: "6" }}
                 py="4"
               >
-                {templatePicker !== undefined ? (
+                {savingTemplate ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      borderColor="authoring.border"
+                      disabled={locked}
+                      onClick={closeSaveTemplate}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      flex="1"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
+                      loading={saveTemplate.isPending}
+                      disabled={locked || !canSaveTemplate || !templateName?.trim()}
+                      onClick={() => saveTemplate.mutate(templateName ?? "")}
+                    >
+                      Create template
+                    </Button>
+                  </>
+                ) : templatePicker !== undefined && pickerKind === "routine" ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      borderColor="authoring.border"
+                      onClick={closeTemplatePicker}
+                    >
+                      Back
+                    </Button>
+                    <Button
+                      flex="1"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
+                      disabled={
+                        locked ||
+                        !templatePicker ||
+                        !routinePreview.data ||
+                        routinePreview.isFetching ||
+                        routinePreview.isError ||
+                        components.length + (routinePreview.data?.components.length ?? 0) > 24
+                      }
+                      onClick={acceptRoutine}
+                    >
+                      Add routine
+                    </Button>
+                  </>
+                ) : templatePicker !== undefined ? (
                   <>
                     <Button
                       variant="outline"

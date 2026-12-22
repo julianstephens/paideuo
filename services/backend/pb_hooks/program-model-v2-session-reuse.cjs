@@ -1,9 +1,13 @@
 /* oxlint-disable import/no-commonjs */
 // A library template is a source of authored values, not an execution identity.
 // Reject fields that cannot round-trip through the native phase ledger.
-const { normalizeDetails, assertReferences } = require("./program-model-v2-phase-components.cjs");
+const {
+  normalizeDetails,
+  assertReferences,
+  toPrescription,
+} = require("./program-model-v2-phase-components.cjs");
 const fail = (field) => {
-  throw new BadRequestError("This template cannot be copied without losing " + field + ".");
+  throw new BadRequestError("This prescription cannot be copied without losing " + field + ".");
 };
 const text = (value, max, label, required = false) => {
   if (typeof value !== "string" || value.trim().length > max || (required && !value.trim()))
@@ -16,15 +20,9 @@ const duration = (min, max) => {
   if (!Number.isSafeInteger(min) || min < 1 || min > 1440) fail("the prescribed duration");
   return { durationMinutes: min };
 };
-const preview = (db, owner, template) => {
-  if (!["climbing", "strength", "conditioning", "mobility", "other"].includes(template.sessionType))
-    fail("the session type");
-  if (template.plannedIntensity || template.plannedRpeMin != null || template.plannedRpeMax != null)
-    fail("session intensity or RPE");
-  if (template.requiredMeasurements?.length) fail("session measurement requirements");
-  if (!Array.isArray(template.components) || template.components.length > 24)
-    fail("the component list");
-  const components = template.components.map((c) => {
+const copyComponents = (source) => {
+  if (!Array.isArray(source) || source.length > 24) fail("the component list");
+  return source.map((c) => {
     if (!c || typeof c !== "object" || Array.isArray(c)) fail("component details");
     if (c.routine) fail("routine grouping");
     if (
@@ -57,6 +55,14 @@ const preview = (db, owner, template) => {
       ...normalizeDetails(details),
     };
   });
+};
+const preview = (db, owner, template) => {
+  if (!["climbing", "strength", "conditioning", "mobility", "other"].includes(template.sessionType))
+    fail("the session type");
+  if (template.plannedIntensity || template.plannedRpeMin != null || template.plannedRpeMax != null)
+    fail("session intensity or RPE");
+  if (template.requiredMeasurements?.length) fail("session measurement requirements");
+  const components = copyComponents(template.components);
   const session = {
     title: text(template.name, 100, "the session name", true),
     notes: text(template.description, 1000, "the session description"),
@@ -68,4 +74,34 @@ const preview = (db, owner, template) => {
   assertReferences(db, owner, [{ days: [{ workouts: [session] }] }]);
   return { session, templateId: template.id, updated: template.updated };
 };
-module.exports = { preview };
+const previewRoutine = (db, owner, routine) => {
+  const components = copyComponents(routine.components);
+  if (!components.length) fail("the component list");
+  assertReferences(db, owner, [{ days: [{ workouts: [{ components }] }] }]);
+  return { routineId: routine.id, name: routine.name, components };
+};
+// Convert a verified saved session. Do not carry any placement or execution identity.
+const templateFromSession = (db, owner, state, command) => {
+  if (command.stateHash !== state.stateHash)
+    throw new ApiError(409, "The program changed. Reopen the saved session before copying.");
+  const workout = state.patterns[command.phaseKey]?.days
+    .flatMap((d) => d.workouts)
+    .find((w) => w.key === command.sessionKey);
+  if (!workout) throw new NotFoundError("Saved session not found.");
+  const name = text(command.name, 100, "the template name", true);
+  assertReferences(db, owner, [{ days: [{ workouts: [workout] }] }]);
+  return {
+    name,
+    description: workout.notes,
+    sessionType: workout.sessionType ?? "other",
+    optional: workout.priority === "optional",
+    plannedDurationMin: workout.durationMinutes ?? null,
+    plannedDurationMax: workout.durationMinutes ?? null,
+    components: (workout.components ?? []).map((component) => {
+      const prescription = toPrescription(component);
+      delete prescription.key;
+      return prescription;
+    }),
+  };
+};
+module.exports = { preview, previewRoutine, templateFromSession };

@@ -328,6 +328,21 @@ add(
   { templates: true },
 );
 add(
+  "save_native_session_as_template",
+  "Create an independent Library template from a verified saved native draft session. Supply its current phase plan stateHash. Does not change the program or publication.",
+  "POST",
+  "from-native-session",
+  {
+    programId: id,
+    phaseKey: text,
+    sessionKey: text,
+    stateHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    name: text,
+  },
+  ["programId", "phaseKey", "sessionKey", "stateHash", "name"],
+  { templates: true },
+);
+add(
   "edit_session_template",
   "Edit a library template using its current updated timestamp. Linked baselines and their generated workouts in editable programs inherit changes.",
   "PATCH",
@@ -374,6 +389,15 @@ add(
   "Get an owned Library routine and its ordered components.",
   "GET",
   routine,
+  {},
+  [],
+  routineOptions,
+);
+add(
+  "preview_native_routine_components",
+  "Read an owned Library routine as an ordered, independent component snapshot (one round). Assign fresh component keys before previewing and confirming a native phase pattern.",
+  "GET",
+  routine + "/native-components",
   {},
   [],
   routineOptions,
@@ -437,14 +461,21 @@ const run = (event, principal, operation, args) => {
     );
   }
   const handler = require(__hooks + "/" + operation.handler + ".js");
-  return handler({
-    app: event.app,
-    auth: { id: principal.ownerId },
-    request: { method: operation.method, pathValue: () => path },
-    requestInfo: () => ({ body }),
-    json: (status, value) => ({ status, value }),
-    noContent: (status) => ({ status, value: { id: path, deleted: true } }),
-  });
+  const nativeRoutine = operation.tool.name === "preview_native_routine_components";
+  return handler(
+    {
+      app: event.app,
+      auth: { id: principal.ownerId },
+      request: {
+        method: operation.method,
+        pathValue: () => (nativeRoutine ? path.split("/")[0] : path),
+      },
+      requestInfo: () => ({ body }),
+      json: (status, value) => ({ status, value }),
+      noContent: (status) => ({ status, value: { id: path, deleted: true } }),
+    },
+    nativeRoutine,
+  );
 };
 
 // oxlint-disable-next-line import/no-commonjs

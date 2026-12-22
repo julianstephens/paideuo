@@ -12,3 +12,10 @@ for (const method of ["GET", "PATCH", "DELETE"]) {
     $apis.requireAuth("paideuo_users"),
   );
 }
+
+routerAdd(
+  "GET",
+  "/api/paideuo/routines/{id}/native-components",
+  (event) => require(__hooks + "/routines.js")(event, true),
+  $apis.requireAuth("paideuo_users"),
+);

@@ -3,8 +3,18 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 global.BadRequestError = class BadRequestError extends Error {};
 global.NotFoundError = class NotFoundError extends Error {};
+global.ApiError = class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+};
 global.__hooks = __dirname;
-const { preview } = require("./program-model-v2-session-reuse.cjs");
+const {
+  preview,
+  previewRoutine,
+  templateFromSession,
+} = require("./program-model-v2-session-reuse.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const Module = require("node:module");
@@ -16,7 +26,11 @@ const load = (name, customRequire = require) => {
   return source.exports;
 };
 const { operations, run } = load("mcp-program-edits.cjs", (id) =>
-  id === path.join(__dirname, "templates.js") ? load("templates.js") : require(id),
+  id === path.join(__dirname, "templates.js")
+    ? load("templates.js")
+    : id === path.join(__dirname, "routines.js")
+      ? load("routines.js")
+      : require(id),
 );
 const template = {
   id: "abc123456789012",
@@ -117,4 +131,146 @@ test("MCP native template preview delegates to the owner-scoped template handler
     () => run({ app }, { ownerId: "other" }, op, { templateId: template.id }),
     NotFoundError,
   );
+});
+
+test("routine preview retains order, targets and no component identities; MCP enforces owner", () => {
+  const routine = {
+    id: "abc123456789012",
+    name: "Warm-up",
+    components: [
+      template.components[0],
+      { ...template.components[0], name: "Push ups", key: "two" },
+    ],
+  };
+  const original = structuredClone(routine);
+  const expected = previewRoutine({}, "owner", routine);
+  assert.deepEqual(
+    expected.components.map((c) => c.title),
+    ["Pull ups", "Push ups"],
+  );
+  assert.equal(
+    expected.components.some((c) => "key" in c),
+    false,
+  );
+  assert.deepEqual(routine, original);
+  const op = operations.get("preview_native_routine_components");
+  assert.equal(op.readOnly, true);
+  const app = {
+    findRecordsByFilter: (collection, filter, _sort, _limit, _offset, params) => {
+      assert.equal(collection, "paideuo_routines");
+      assert.equal(filter, "owner = {:owner} && id = {:id}");
+      return params.owner === "owner" && params.id === routine.id
+        ? [
+            {
+              id: routine.id,
+              getString: (field) =>
+                field === "name" ? routine.name : JSON.stringify(routine.components),
+            },
+          ]
+        : [];
+    },
+  };
+  assert.deepEqual(run({ app }, { ownerId: "owner" }, op, { routineId: routine.id }), {
+    status: 200,
+    value: expected,
+  });
+  assert.throws(
+    () => run({ app }, { ownerId: "other" }, op, { routineId: routine.id }),
+    NotFoundError,
+  );
+  assert.throws(() => previewRoutine({}, "owner", { ...routine, components: [] }), BadRequestError);
+  assert.throws(
+    () =>
+      previewRoutine({}, "owner", {
+        ...routine,
+        components: Array(25).fill(routine.components[0]),
+      }),
+    BadRequestError,
+  );
+});
+const sessionKey = "session-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const saved = { ...preview({}, "owner", template).session, key: sessionKey, type: "workout" };
+saved.components[0].key = "component-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const state = {
+  stateHash: "a".repeat(64),
+  patterns: { "phase-1": { days: [{ dayIndex: 1, workouts: [saved] }] } },
+};
+const command = {
+  programId: template.id,
+  phaseKey: "phase-1",
+  sessionKey,
+  stateHash: state.stateHash,
+  name: "Reusable strength",
+};
+test("saved session conversion round trips supported fields and checks state revision", () => {
+  const snapshot = structuredClone(state);
+  const fields = templateFromSession({}, "owner", state, command);
+  assert.equal(fields.name, command.name);
+  assert.equal("key" in fields.components[0], false);
+  const { title, ...copied } = preview({}, "owner", fields).session;
+  assert.equal(title, command.name);
+  const { title: _title, key: _key, type: _type, components, ...source } = saved;
+  assert.deepEqual(copied, {
+    ...source,
+    components: components.map(({ key: _componentKey, ...component }) => component),
+  });
+  assert.deepEqual(state, snapshot);
+  assert.throws(
+    () => templateFromSession({}, "owner", state, { ...command, stateHash: "b".repeat(64) }),
+    /program changed/,
+  );
+  assert.throws(
+    () => templateFromSession({}, "owner", state, { ...command, phaseKey: "phase-2" }),
+    NotFoundError,
+  );
+});
+test("save native template delegates to checked Library creation and never writes the source program", () => {
+  let sequence = 0;
+  global.$security = { randomString: () => "fresh" + ++sequence };
+  global.Record = class {
+    constructor(collection, fields) {
+      this.collection = collection;
+      this.fields = fields;
+      this.id = "newtemplate1234";
+    }
+  };
+  const dependencies = (id) => {
+    if (id === path.join(__dirname, "program-model-v2-phase-plan.cjs"))
+      return {
+        owned: (_db, programId, owner) => {
+          if (programId !== template.id || owner !== "owner")
+            throw new NotFoundError("Program not found.");
+          return { state };
+        },
+      };
+    if (id.endsWith(".js") && id.startsWith(__dirname))
+      return load(path.basename(id), dependencies);
+    return require(id);
+  };
+  const { operations, run } = load("mcp-program-edits.cjs", dependencies);
+  const op = operations.get("save_native_session_as_template");
+  assert.equal(op.readOnly, false);
+  const writes = [];
+  const app = {
+    findCollectionByNameOrId: (collection) => collection,
+    save: (record) => writes.push(record),
+    runInTransaction: (fn) => fn(app),
+  };
+  const before = structuredClone(state);
+  assert.deepEqual(run({ app }, { ownerId: "owner" }, op, command), {
+    status: 201,
+    value: { id: "newtemplate1234", name: command.name },
+  });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].collection, "paideuo_session_templates");
+  assert.equal(writes[0].fields.owner, "owner");
+  assert.notEqual(writes[0].fields.components[0].key, saved.components[0].key);
+  assert.deepEqual(writes[0].fields.components[0].targets, saved.components[0].targets);
+  assert.throws(() => run({ app }, { ownerId: "other" }, op, command), NotFoundError);
+  assert.throws(
+    () => run({ app }, { ownerId: "owner" }, op, { ...command, stateHash: "b".repeat(64) }),
+    /program changed/,
+  );
+  assert.equal(writes.length, 1);
+  assert.deepEqual(state, before);
 });

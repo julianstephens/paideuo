@@ -24,7 +24,7 @@ const fields = ({ name, components }, previous = []) => {
   };
 };
 
-module.exports = (event) => {
+const handle = (event, nativePreview = false) => {
   const { app } = event;
   const owner = event.auth.id;
   const id = event.request.pathValue("id");
@@ -41,6 +41,18 @@ module.exports = (event) => {
     if (!record) throw new NotFoundError("Routine not found.");
     return record;
   };
+
+  if (nativePreview) {
+    if (method !== "GET" || !id) throw new NotFoundError();
+    return event.json(
+      200,
+      require(__hooks + "/program-model-v2-session-reuse.cjs").previewRoutine(
+        app,
+        owner,
+        present(owned(app)),
+      ),
+    );
+  }
 
   if (method === "GET") {
     if (id) return event.json(200, present(owned(app)));
@@ -89,3 +101,5 @@ module.exports = (event) => {
   }
   throw new NotFoundError();
 };
+
+module.exports = handle;
