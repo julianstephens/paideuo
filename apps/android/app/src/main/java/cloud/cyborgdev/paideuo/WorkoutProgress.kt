@@ -119,6 +119,8 @@ data class WorkoutProgress(
     val completedDate: String? = null,
     val unavailableMeasurements: List<UnavailableOutcome>? = null,
     val v2Runtime: V2RuntimeBinding? = null,
+    val v2ReceiptId: String? = null,
+    val v2AcknowledgedAtMs: Long? = null,
 ) {
     fun component(position: Int) = components[position] ?: ComponentProgress()
 }

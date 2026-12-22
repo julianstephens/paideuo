@@ -374,7 +374,9 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
         val binding = checkNotNull(execution.progress.v2Runtime)
         V2OfflineRepository(database).acknowledge(account, binding.published, id, ack)
         dao.update(execution.copy(state = ExecutionState.synced).withProgress(
-            execution.progress.copy(strengthSetsSynced = true, reviewing = false)))
+            execution.progress.copy(strengthSetsSynced = true, reviewing = false,
+                v2ReceiptId = ack.receiptId,
+                v2AcknowledgedAtMs = execution.progress.v2AcknowledgedAtMs ?: clock.now().wallMs)))
     }
 
     suspend fun transition(

@@ -126,8 +126,16 @@ class MainActivity : ComponentActivity() {
 
     private val reconnect = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                runOnUiThread { if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) planner.retryPendingV2() }
+            notifyConnectivityChanged()
+        }
+
+        override fun onLost(network: Network) {
+            notifyConnectivityChanged()
+        }
+
+        private fun notifyConnectivityChanged() {
+            runOnUiThread {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) planner.onConnectivityChanged()
             }
         }
     }
@@ -135,7 +143,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(reconnect)
-        planner.retryPendingV2()
+        planner.onConnectivityChanged()
     }
 
     override fun onStop() {
@@ -432,6 +440,7 @@ private fun Train(
                             execution = current,
                             planner = planner,
                             loading = schedule.loading,
+                            offline = schedule.offline,
                             action = currentAction,
                             otherOpen = unfinished?.sessionId?.let { it != id } == true,
                             onStart = {
@@ -528,6 +537,7 @@ private fun Workout(
     execution: WorkoutExecution?,
     planner: PlannerViewModel,
     loading: Boolean,
+    offline: Boolean,
     action: ExecutionActionState?,
     otherOpen: Boolean,
     onStart: () -> Unit,
@@ -548,10 +558,12 @@ private fun Workout(
         else -> workout?.status?.titleLabel()
     }
     val showAction = execution != null || workout?.status == "planned"
-    val downloaded = execution != null || (prescription != null && workout?.revision != null)
+    val downloaded = execution != null || (prescription != null && workout?.revision != null &&
+        (!offline || workout.canStartFromCache()))
     val blocked = otherOpen && (execution == null || execution.state == ExecutionState.ready)
     val messages = if (showAction) listOfNotNull(
-        "Refresh the schedule to download this workout.".takeUnless { downloaded },
+        (if (offline) "Connect and refresh to download this workout." else "Refresh the schedule to download this workout.")
+            .takeUnless { downloaded },
         "Finish the open workout before starting another.".takeIf { blocked },
     ) else emptyList()
     val busy = action?.busy == true

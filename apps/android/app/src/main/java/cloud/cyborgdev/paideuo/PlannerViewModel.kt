@@ -338,8 +338,12 @@ internal class PlannerViewModel(
 
     internal fun saveReview(execution: WorkoutExecution, edits: WorkoutReviewEdits) =
         executeWorkoutAction(execution.sessionId) { account ->
-            if (execution.isV2Runtime) executions.saveV2Review(account, execution.id, edits)
-            else executions.saveReview(account, execution.id, edits)
+            if (execution.isV2Runtime) {
+                executions.saveV2Review(account, execution.id, edits)
+                // A successful local completion is not an offline error. The
+                // immutable pending attempt will be submitted on reconnection.
+                if (isOffline()) return@executeWorkoutAction
+            } else executions.saveReview(account, execution.id, edits)
             syncSavedWorkout(account, execution.id)
         }
 
@@ -377,7 +381,16 @@ internal class PlannerViewModel(
     }
 
     internal fun syncWorkout(execution: WorkoutExecution) =
-        executeWorkoutAction(execution.sessionId) { syncSavedWorkout(it, execution.id) }
+        executeWorkoutAction(execution.sessionId) {
+            if (execution.isV2Runtime && isOffline()) return@executeWorkoutAction
+            syncSavedWorkout(it, execution.id)
+        }
+
+    internal fun onConnectivityChanged() {
+        if (active == null) return
+        if (mutableSchedule.value.offline != isOffline()) load()
+        retryPendingV2()
+    }
 
     private suspend fun syncSavedWorkout(account: ExecutionAccount, id: String) {
         val auth = checkNotNull(active)

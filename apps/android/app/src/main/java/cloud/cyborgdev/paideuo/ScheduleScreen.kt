@@ -217,6 +217,7 @@ internal fun TodayScreen(
                 item(key = "today-open-workout") {
                     OpenWorkoutCard(
                         open,
+                        offline = state.offline,
                         showDate = open.scheduledDate != date,
                         onResume = { onWorkout(open.scheduledDate, open.sessionId, true) },
                     )
@@ -496,7 +497,7 @@ private fun FeaturedWorkoutCard(entry: ScheduleEntry, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onResume: () -> Unit) {
+private fun OpenWorkoutCard(execution: WorkoutExecution, offline: Boolean, showDate: Boolean, onResume: () -> Unit) {
     val snapshot = remember(execution.prescriptionJson) { execution.prescription }
     val progress = remember(execution.progressJson) { execution.progress }
     val targetSets = snapshot.components.sumOf { if (it.isStrength) it.setTarget ?: 0 else 0 }
@@ -516,6 +517,13 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
         if (showDate) {
             Text(LocalDate.parse(execution.scheduledDate).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
         }
+        if (execution.isV2Runtime && offline) {
+            Text("Offline mode · Your progress is saved on this device. Sync automatically when connected.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            progress.selected?.takeIf { it in snapshot.components.indices }?.let {
+                Text("Component ${it + 1} of ${snapshot.components.size}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (targetSets > 0) {
             val logged = snapshot.components.withIndex().sumOf { (index, component) ->
                 if (component.isStrength && component.setTarget != null) progress.component(index).sets.size else 0
@@ -530,7 +538,7 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
         } else if (completedSets > 0) {
             Text("$completedSets sets completed", color = PaideuoPale)
         }
-        WorkoutPrimaryButton(if (progress.reviewing) "Review workout" else "Resume workout",
+        WorkoutPrimaryButton(if (progress.reviewing) "Review workout" else if (execution.isV2Runtime && offline) "Continue workout" else "Resume workout",
             true, icon = PaideuoIcon.Play, onClick = onResume)
     }
 }

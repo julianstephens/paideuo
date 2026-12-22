@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +45,7 @@ internal fun WorkoutReviewScreen(
     val finished = execution.state == ExecutionState.finished || execution.state == ExecutionState.synced
     var confirmReplace by rememberSaveable(execution.id) { mutableStateOf(false) }
     val busy = action?.busy == true
+    val schedule by planner.schedule.collectAsStateWithLifecycle()
     val close: () -> Unit = if (editing) ({ planner.leaveReview(execution) }) else onBack
     BackHandler { if (!busy) close() }
     var data by remember(execution.id, editing) { mutableStateOf<WorkoutReviewData?>(null) }
@@ -64,8 +66,9 @@ internal fun WorkoutReviewScreen(
         PaideuoHeader(if (editing && !finished) "Workout" else "Overview", close, enabled = !busy)
     }
     val summary: @Composable () -> Unit = {
-        WorkoutScreenTitle(if (editing) "Finish workout" else "Workout results",
-            if (editing) "Completion review" else "Training log", execution.prescription.title)
+        val pendingNative = execution.isV2Runtime && execution.state == ExecutionState.finished && !editing
+        WorkoutScreenTitle(if (editing) "Finish workout" else if (pendingNative) "Workout finished" else "Workout results",
+            if (editing) "Completion review" else if (pendingNative) "Pending sync" else "Training log", execution.prescription.title)
         PaideuoPanel(highlighted = true) {
             val prescription = execution.prescription
             val targetSets = prescription.components.sumOf { if (it.isStrength) it.setTarget ?: 0 else 0 }
@@ -89,7 +92,21 @@ internal fun WorkoutReviewScreen(
                     busy -> "Syncing workout…"
                     else -> "Saved on this device · Not synced"
                 }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (execution.isV2Runtime && execution.state == ExecutionState.synced) {
+                    progress.v2ReceiptId?.let { Text("Accepted receipt · $it", style = MaterialTheme.typography.bodySmall) }
+                    progress.v2AcknowledgedAtMs?.let {
+                        Text("Last sync · " + java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
+        }
+        if (pendingNative) PaideuoPanel {
+            Text("Synchronization", style = MaterialTheme.typography.titleLarge)
+            Text("1 completion awaiting receipt.")
+            Text("Sync automatically when a connection returns. Retrying sends the original completion, not a replacement.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (finished && !editing) {
             if (progress.conflictRevision != null) {
@@ -99,9 +116,10 @@ internal fun WorkoutReviewScreen(
                 val syncLabel = when {
                     busy -> "Syncing…"
                     execution.needsStrengthSetSync -> "Sync set details"
+                    pendingNative -> "Retry synchronization"
                     else -> "Retry sync"
                 }
-                WorkoutPrimaryButton(syncLabel, !busy) {
+                WorkoutPrimaryButton(syncLabel, !busy && !(pendingNative && schedule.offline)) {
                     planner.syncWorkout(execution)
                 }
             }

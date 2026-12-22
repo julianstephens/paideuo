@@ -58,6 +58,11 @@ internal fun CachedWorkout.downloadedV2Binding(): V2RuntimeBinding {
     return binding
 }
 
+// A cached calendar row alone is not authorization to execute a sealed workout.
+internal fun CachedWorkout.canStartFromCache(): Boolean =
+    if (sessionId.startsWith("v2-runtime:")) runCatching { downloadedV2Binding() }.isSuccess
+    else prescriptionJson != null && revision != null
+
 internal fun v2RuntimeSessionId(executionId: String) = "v2-runtime:$executionId"
 internal val WorkoutExecution.isV2Runtime get() = sessionId.startsWith("v2-runtime:")
 
