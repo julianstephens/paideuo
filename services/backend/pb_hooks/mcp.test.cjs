@@ -448,3 +448,26 @@ test("native authoring MCP advertises exact scope and reviewed confirmation cont
     /Missing required scope: programs:write/,
   );
 });
+
+test("activation MCP uses the reviewed runtime operation and separates read/write scopes", () => {
+  const reader = credentials.servicePrincipalFromEvent();
+  const preview = tools.find((t) => t.name === "preview_program_activation");
+  const confirm = tools.find((t) => t.name === "confirm_program_activation");
+  assert.equal(preview.annotations.readOnlyHint, true);
+  assert.equal(confirm.annotations.readOnlyHint, false);
+  assert.deepEqual(confirm.inputSchema.required, [
+    "programId",
+    "operationId",
+    "expectedBasisHash",
+    "expectedAuthorityVersion",
+  ]);
+  assert.equal(confirm.inputSchema.additionalProperties, false);
+  assert.throws(
+    () => callTool(event({}), reader, confirm.name, {}),
+    /Missing required scope: programs:write/,
+  );
+  assert.throws(
+    () => callTool(event({}), { ...reader, scopes: new Set(["programs:write"]) }, preview.name, {}),
+    /Missing required scope: programs:read/,
+  );
+});

@@ -951,3 +951,45 @@ test("activation preview reports candidate compatibility without granting or wri
     assert.throws(() => preview(f.event({}, "owner2")), /Program not found/);
   }
 });
+
+test("runtime activation blocks incompatible publication without writing selection", () => {
+  const { previewRuntime, confirmRuntime } = require("./program-model-v2-native-activation.cjs");
+  const f = activationSetup();
+  const before = JSON.stringify(f.tables);
+  const candidate = previewRuntime(f.event()).value;
+  assert.equal(candidate.status, "blocked");
+  assert.equal(candidate.blocker, "routine_targets");
+  assert.equal(candidate.executionEnabled, false);
+  assert.throws(() => confirmRuntime(f.event(f.input())), /incompatible/);
+  assert.equal(JSON.stringify(f.tables), before);
+});
+
+test("runtime activation confirms exact compatible publication and replays safely", () => {
+  const { previewRuntime, confirmRuntime } = require("./program-model-v2-native-activation.cjs");
+  const f = activationSetup(true);
+  global.__hooks = __dirname;
+  try {
+    const input = f.input();
+    assert.equal(previewRuntime(f.event()).value.status, "ready");
+    assert.throws(() => confirmRuntime(f.event(input, "owner2")), /Program not found/);
+    assert.throws(
+      () => confirmRuntime(f.event({ ...input, expectedBasisHash: "a".repeat(64) })),
+      /stale/,
+    );
+    assert.equal(f.tables[f.table].length, 0);
+    const result = confirmRuntime(f.event(input));
+    assert.equal(result.status, 201);
+    assert.equal(result.value.status, "active");
+    assert.equal(result.value.executionEnabled, true);
+    assert.equal(result.value.completionEnabled, true);
+    assert.equal(result.value.offlineSyncAuthority, "unverified");
+    assert.equal(access(f.db, "program1", "owner1").enabled, true);
+    assert.equal(previewRuntime(f.event()).value.status, "active");
+    assert.equal(confirmRuntime(f.event(input)).value.replayed, true);
+    assert.equal(f.tables[f.table].length, 1);
+    assert.equal(f.tables[f.receipts].length, 1);
+    assert.equal(f.tables[f.selections].length, 1);
+  } finally {
+    delete global.__hooks;
+  }
+});

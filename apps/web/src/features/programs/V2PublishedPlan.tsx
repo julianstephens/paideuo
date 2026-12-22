@@ -75,7 +75,15 @@ const WorkoutDetails = ({ workout }: { workout: PublishedWorkout }) => (
   </Stack>
 );
 
-export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; ownerId: string }) => {
+export const V2PublishedPlan = ({
+  programId,
+  ownerId,
+  initialView = "Program",
+}: {
+  programId: string;
+  ownerId: string;
+  initialView?: ProgramWorkspaceView;
+}) => {
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
   const matrix = useQuery({
@@ -95,7 +103,7 @@ export const V2PublishedPlan = ({ programId, ownerId }: { programId: string; own
     retry: false,
   });
   const [cycleKey, setCycleKey] = useState<string>();
-  const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>("Program");
+  const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>(initialView);
   const [summaryPage, setSummaryPage] = useState(0);
   const [filter, setFilter] = useState<PublishedPlanFilter>();
   const [page, setPage] = useState(0);

@@ -337,6 +337,20 @@ routerAdd(
   $apis.requireAuth("paideuo_users"),
 );
 
+// User-facing activation verifies runtime compatibility in the selection transaction.
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/runtime-activation/preview",
+  (event) => require(__hooks + "/program-model-v2-native-activation.cjs").previewRuntime(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/runtime-activation/confirm",
+  (event) => require(__hooks + "/program-model-v2-native-activation.cjs").confirmRuntime(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
 // Initial native selection is explicit; selecting a publication does not enable execution.
 routerAdd(
   "GET",
