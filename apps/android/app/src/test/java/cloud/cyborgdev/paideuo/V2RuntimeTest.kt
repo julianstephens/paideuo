@@ -42,6 +42,32 @@ class V2RuntimeTest {
         assertEquals("""{"a":{"a":"x","b":2.5},"z":[5,1e-7,0.000001,0]}""", canonicalV2Result(raw))
     }
 
+    @Test fun upcomingCalendarIsAReadOnlyPreviewAndPrescriptionCanBeCopied() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            val day = ScheduleDay(account.origin, account.ownerId, "2027-01-05")
+            MockWebServer().use { server ->
+                val api = createPaideuoApi(server.url("/").toString())
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
+                    """[{"id":"v2-runtime:execution","scheduledDate":"${published.plannedLocalDate}","originalDate":"${published.plannedLocalDate}",
+                    "timezone":"UTC","manuallyMoved":false,"programId":"program","programName":"Native",
+                    "status":"planned","revision":"v2-runtime:program:${binding.seal.snapshotHash}",
+                    "completion":null,"componentResults":[],"sessionLoad":null,"prescription":${binding.prescriptionJson()}}]"""))
+                val repository = ScheduleRepository(api, db.workouts())
+                val upcoming = repository.upcoming(day, "token")
+                assertEquals(listOf("v2-runtime:execution"), upcoming.map { it.id })
+                assertEquals(1, server.requestCount)
+                assertTrue(repository.cached(day.copy(date = published.plannedLocalDate)).isEmpty())
+            }
+            val prescription = apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(binding.prescriptionJson())
+            assertTrue(prescription.trainingMenuCopy().contains("Pull up"))
+            assertTrue(prescription.trainingMenuCopy().contains("Round 1"))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun realSetRecordingSurvivesRestartAndRetriesOriginalV2HttpPayload() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "runtime-${UUID.randomUUID()}"

@@ -3830,6 +3830,7 @@ test(
               },
             ],
           },
+          { dayIndex: 3, kind: "rest", protectedRest: true, workouts: [] },
         ],
       };
       const compositionPreview = await author(
@@ -4121,7 +4122,8 @@ test(
         assert.ok(Array.isArray(trainingContext.data.restDays));
         assert.ok(trainingContext.data.restDays.every((day) => day.date !== reviewDate));
         const restDay = trainingContext.data.restDays[0];
-        assert.ok(restDay, "The published two-on pattern includes explicit rest");
+        assert.ok(restDay, "The authored publication includes protected rest");
+        assert.equal(restDay.protectedRest, true);
         const restContext = await http(
           "GET",
           "/api/paideuo/v2/training-context?date=" + restDay.date,

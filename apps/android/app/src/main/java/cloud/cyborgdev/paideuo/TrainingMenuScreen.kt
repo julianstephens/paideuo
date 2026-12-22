@@ -40,9 +40,16 @@ internal fun PrescriptionSnapshot.trainingMenuCopy(): String = buildString {
         appendLine()
         appendLine("${index + 1}. ${component.name}${if (component.optional == true) " (optional)" else ""}")
         component.summary().takeIf { it.isNotBlank() }?.let { appendLine(it) }
+        component.targets?.segments.orEmpty().forEach {
+            val name = it.modality?.value?.titleLabel() ?: it.type.value.titleLabel()
+            appendLine("$name · ${formatSeconds(it.durationSeconds)}")
+        }
         if (component.instructions.isNotBlank()) appendLine(component.instructions)
         component.routine?.let { appendLine("${it.name} · Round ${it.round}") }
-        component.samplingProtocol?.let { appendLine("Protocol: ${it.kind.value.titleLabel()}") }
+        component.samplingProtocol?.let {
+            appendLine("Protocol: ${it.kind.value.titleLabel()}")
+            it.requiredCueMeasurements.orEmpty().forEach { cue -> appendLine("Record ${cue.value} at reached cues") }
+        }
         component.targets?.requiredMeasurements.orEmpty().forEach {
             appendLine("Record: ${measurementRequirementLabel(it.value)}")
         }
@@ -121,8 +128,10 @@ internal fun TrainingMenuScreen(
                 PaideuoGlyph(PaideuoIcon.Back)
                 Text("SCHEDULE", Modifier.padding(start = 6.dp))
             }
-            Text(if (finished) "Workout finished" else "Training menu", style = MaterialTheme.typography.headlineLarge)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (finished) "Workout finished" else "Training menu", style = MaterialTheme.typography.headlineLarge)
+                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (offline && !finished) PaideuoPanel {
                 PaideuoStatus("Offline mode")
                 Text(if (running || canStart) "Your workout is on this device. Results sync when you reconnect."
@@ -132,7 +141,8 @@ internal fun TrainingMenuScreen(
                 Text("Workout unavailable. Refresh the schedule to try again.")
             } else {
                 val duration = if (running || finished) elapsed?.let { "${it / 60_000} min" + if (running) " elapsed" else "" }
-                    else workoutDuration(prescription.plannedDurationMin, prescription.plannedDurationMax)
+                    else listOfNotNull(workoutDuration(prescription.plannedDurationMin, prescription.plannedDurationMax),
+                        "$count components").joinToString(" · ")
                 HighlightedWorkoutCard(prescription.title, prescription.sessionType.value, duration,
                     when {
                         pending -> "Saved to device"
@@ -149,7 +159,7 @@ internal fun TrainingMenuScreen(
                         PaideuoProgress({ fraction })
                     } else if (finished) {
                         progress?.sessionRpe?.let { Text("Session RPE ${it.targetNumber()}") }
-                    } else Text("$count components", color = PaideuoPale)
+                    }
                 }
                 if (pending) PaideuoPanel {
                     PaideuoStatus("Waiting to sync", PaideuoIcon.Clock)
@@ -184,12 +194,16 @@ internal fun TrainingMenuScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(component.name, style = MaterialTheme.typography.titleMedium)
                                 val actual = result?.durationMin?.let { "$it min" }
-                                val details = listOfNotNull(status, actual ?: component.summary(compact = true).takeIf { it.isNotBlank() })
-                                Text(details.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                val details = listOfNotNull(status, actual ?: component.summary(compact = true)
+                                    .takeIf { it.isNotBlank() && !finished && status != "Completed" }
+                                    ?.let { if (running && status == "In progress") "$it target" else it })
+                                if (details.isNotEmpty()) Text(details.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall)
                                 if (result != null && result.sets.isNotEmpty()) Text("${result.sets.size} sets recorded", style = MaterialTheme.typography.bodySmall)
                             }
-                            if (component.optional == true) Text("Optional", style = MaterialTheme.typography.labelSmall, color = PaideuoPale)
+                            if (!finished) Text(if (component.optional == true) "Optional" else "Guided",
+                                style = MaterialTheme.typography.labelSmall, color = PaideuoPale)
+                            else if (result?.status == ComponentStatus.Complete) PaideuoGlyph(PaideuoIcon.Check, tint = PaideuoMint)
                         }
                     }
                 }
