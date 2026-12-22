@@ -371,8 +371,7 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       dated || (programId && !schedule) ? native.read(tx, { owner, programId }) : [];
     if (programId && !schedule) {
       if (!nativeSessions.length) throw new NotFoundError("Program schedule not found.");
-      if (!dated)
-        throw new BadRequestError("Native V2 cycle metrics require an explicit date range.");
+      // Native periods use audited publication boundaries, not V1 weeks.
     }
     const startDate = query.get("start");
     const endDate = query.get("end");
@@ -414,11 +413,12 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       (dated ? ` && ${prefix}scheduled_date >= {:start} && ${prefix}scheduled_date <= {:end}` : "");
     if (dated) Object.assign(params, windowFor(start, end));
     const allSessions = readSessions(tx, sessionFilter, params, bySchedule);
-    if (dated) {
+    if (dated || (programId && !schedule)) {
       const { calendarTodayIn } = require(__hooks + "/calendar-sessions.js");
       const todayByTimezone = new Map();
       for (const session of nativeSessions) {
-        if (session.scheduledDate < params.start || session.scheduledDate > params.end) continue;
+        if (dated && (session.scheduledDate < params.start || session.scheduledDate > params.end))
+          continue;
         if (!todayByTimezone.has(session.timezone))
           todayByTimezone.set(session.timezone, calendarTodayIn(session.timezone));
         allSessions.push({
@@ -456,6 +456,39 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
             ({ scheduledDate }) => scheduledDate >= period.start && scheduledDate <= period.end,
           ),
         });
+      }
+    } else if (!schedule) {
+      const selection = require(__hooks + "/program-model-v2-native-read.cjs").read(
+        tx,
+        programId,
+        owner,
+      );
+      const workspace = require(__hooks + "/program-model-v2-published-workspace.cjs").workspace(
+        tx,
+        programId,
+        owner,
+        selection.plan,
+      );
+      const source = require(__hooks + "/program-model-v2-analysis-periods.cjs").group(
+        workspace,
+        sessions,
+      );
+      blocks = source.blocks;
+      if (view === "program") {
+        window = source.window;
+        groups = blocks;
+      } else {
+        const today = require(__hooks + "/calendar-sessions.js").calendarTodayIn(
+          workspace.anchor.timezone,
+        );
+        const requested = query.get("block");
+        block =
+          blocks.find((b) => b.id === requested) ??
+          blocks.find((b) => b.window.start <= today && today <= b.window.end) ??
+          (today > source.window.end ? blocks[blocks.length - 1] : blocks[0]);
+        window = block.window;
+        totalSessions = block.sessions;
+        groups = block.cycles;
       }
     } else {
       const source = sourceGroups(
@@ -519,7 +552,8 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       window,
       blockId: block?.id ?? null,
       blocks: blocks.map(({ id, label }) => ({ id, label })),
-      unassigned: view === "program" ? sessions.filter(({ source }) => !source).length : 0,
+      unassigned:
+        view === "program" && schedule ? sessions.filter(({ source }) => !source).length : 0,
       total: { ...summarize(totalSessions, entries, window), ...foodNutrition(window) },
       ...(analysis
         ? { analysis: analysisEvidence(totalSessions), analysisFocus: focus || null }

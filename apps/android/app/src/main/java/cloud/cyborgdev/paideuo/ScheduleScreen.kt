@@ -44,8 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
@@ -71,7 +69,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-internal data class ScheduleEntry(
+data class ScheduleEntry(
     val id: String,
     val date: String,
     val title: String,
@@ -170,6 +168,7 @@ internal fun TodayScreen(
     onSignOut: () -> Unit,
     onSettings: () -> Unit,
     onWorkout: (String, String, Boolean) -> Unit,
+    onMenu: (String) -> Unit,
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
     onLogMeal: () -> Unit,
@@ -188,6 +187,20 @@ internal fun TodayScreen(
         onDate(selectedDate)
     }
 
+    val native = nativeTodayState(state, summary, executions, isToday)
+    val nativeDay = state.workouts.any { it.sessionId.startsWith("v2-runtime:") } ||
+        executions.any { it.isV2Runtime && it.scheduledDate == date }
+    val menuFeatured = nativeDay && (summary.featured != null || summary.openWorkout?.scheduledDate == date ||
+        native is NativeTodayState.Completion)
+    fun openEntry(entry: ScheduleEntry) {
+        if (entry.id.startsWith("v2-runtime:") || (nativeDay && entry.date == date && entry.status == "Planned")) onMenu(entry.date)
+        else onWorkout(entry.date, entry.id, false)
+    }
+    val futureRest = state.nativeContext?.restDays.orEmpty().filter { it.date > date &&
+        state.upcoming.none { entry -> entry.date == it.date } }.map {
+        ScheduleEntry(NATIVE_REST_MENU, it.date, "Rest day", "mobility", null, "Rest")
+    }
+    val planned = (if (menuFeatured) emptyList() else summary.upcoming) + (state.upcoming + futureRest).sortedBy { it.date }
     PullToRefreshBox(
         isRefreshing = state.loading,
         onRefresh = { onDate(state.date) },
@@ -205,7 +218,7 @@ internal fun TodayScreen(
             item(key = "today-header") {
                 ScheduleHeader(state.date, state.loading, selectDate, onSignOut, onSettings)
                 PaideuoTitle(
-                    title = if (isToday) "Today" else "Schedule",
+                    title = "Schedule",
                     context = summary.dayLabel ?: lastDayLabel,
                     subtitle = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
                     modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
@@ -217,8 +230,11 @@ internal fun TodayScreen(
                 item(key = "today-open-workout") {
                     OpenWorkoutCard(
                         open,
+                        offline = state.offline,
                         showDate = open.scheduledDate != date,
                         onResume = { onWorkout(open.scheduledDate, open.sessionId, true) },
+                        context = state.nativeContext?.workouts?.find { it.sessionId == open.sessionId },
+                        onMenu = if (open.isV2Runtime || (nativeDay && open.scheduledDate == date)) ({ onMenu(open.scheduledDate) }) else null,
                     )
                 }
             }
@@ -241,10 +257,40 @@ internal fun TodayScreen(
             }
             if (summary.restOnly) {
                 item(key = "today-rest") {
-                    RestDayContent(isToday, state.workouts, onTab = onTab, onLogMeal = onLogMeal)
+                    HighlightedWorkoutCard("Rest day", null, null, if (state.nativeRest?.protectedRest == false) "Scheduled rest" else "Protected rest", PaideuoIcon.Clock) {
+                        Text("No required training today.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        state.nativeRest?.let {
+                            Text("Day ${it.day} of ${it.dayCount} · ${it.cycleName}", color = PaideuoPale)
+                        }
+                        WorkoutPrimaryButton("Training menu", true, PaideuoIcon.Forward) {
+                            onRecovery(date, state.workouts.firstOrNull()?.sessionId ?: NATIVE_REST_MENU)
+                        }
+                    }
                 }
-            } else {
-                if (!state.unavailable && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
+            }
+            if (native == NativeTodayState.Unactivated) {
+                item(key = "today-unactivated") {
+                    PaideuoPanel {
+                        Text("No active program", style = MaterialTheme.typography.titleLarge)
+                        Text("Publish and activate your program on the web to schedule training.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TodaySectionHeading("Daily actions")
+                    WorkoutSecondaryButton("Daily check-in") { onTab(TrainTab.CheckIn) }
+                    WorkoutSecondaryButton("Measure") { onTab(TrainTab.Measure) }
+                    WorkoutSecondaryButton("Refresh schedule") { onDate(state.date) }
+                }
+            }
+            if (native != NativeTodayState.Unactivated) {
+                (native as? NativeTodayState.Completion)?.execution?.let { execution ->
+                    item(key = "native-completion") {
+                        HighlightedWorkoutCard(execution.prescription.title, execution.prescription.sessionType.value,
+                            "${execution.elapsedMs / 60_000} min",
+                            if (execution.state == ExecutionState.finished) "Saved to device" else "Completed", PaideuoIcon.Check) {
+                            WorkoutPrimaryButton("Training menu", true, PaideuoIcon.Forward) { onMenu(execution.scheduledDate) }
+                        }
+                    }
+                }
+                if (!summary.restOnly && !state.unavailable && !state.loading && summary.featured == null && summary.upcoming.isEmpty() &&
                     summary.history.isEmpty() && summary.recovery.isEmpty() && summary.openWorkout?.scheduledDate != date
                 ) {
                     item(key = "today-empty") {
@@ -258,12 +304,15 @@ internal fun TodayScreen(
                 }
                 summary.featured?.let { featured ->
                     item(key = "workout-${featured.id}") {
-                        FeaturedWorkoutCard(featured) { onWorkout(featured.date, featured.id, false) }
+                        FeaturedWorkoutCard(featured,
+                            native = state.workouts.find { it.sessionId == featured.id && it.sessionId.startsWith("v2-runtime:") },
+                            context = state.nativeContext?.workouts?.find { it.sessionId == featured.id },
+                            isToday = isToday, dayMenu = nativeDay) { openEntry(featured) }
                     }
                 }
-                if (summary.upcoming.isNotEmpty()) {
+                if (planned.isNotEmpty()) {
                     item(key = "today-upcoming") {
-                        val expandable = summary.upcoming.size > UPCOMING_PREVIEW_COUNT
+                        val expandable = planned.size > UPCOMING_PREVIEW_COUNT
                         Row(
                             Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -278,32 +327,38 @@ internal fun TodayScreen(
                                         stateDescription = if (upNextExpanded) "Expanded" else "Collapsed"
                                     },
                                 ) {
-                                    Text(if (upNextExpanded) "Show fewer" else "${summary.upcoming.size} planned")
+                                    Text(if (upNextExpanded) "Show fewer" else "${planned.size} planned")
                                     PaideuoGlyph(if (upNextExpanded) PaideuoIcon.Minus else PaideuoIcon.Forward)
                                 }
                             } else {
-                                Text("${summary.upcoming.size} planned", color = PaideuoMint,
+                                Text("${planned.size} planned", color = PaideuoMint,
                                     style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
-                    val upcoming = if (upNextExpanded) summary.upcoming else summary.upcoming.take(UPCOMING_PREVIEW_COUNT)
-                    items(upcoming, key = { "workout-${it.id}" }) { entry ->
-                        ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
+                    val upcoming = if (upNextExpanded) planned else planned.take(UPCOMING_PREVIEW_COUNT)
+                    items(upcoming, key = { "workout-${it.date}-${it.id}" }) { entry ->
+                        ScheduledWorkout(entry, showDate = entry.date != date) {
+                            if (entry.date != date) selectDate(LocalDate.parse(entry.date))
+                            else if (entry.status == "Rest") onRecovery(entry.date, entry.id)
+                            else openEntry(entry)
+                        }
                     }
                 }
                 item(key = "today-shortcuts") { TodayShortcuts(onTab, onLogMeal) }
-                if (summary.history.isNotEmpty()) {
-                    item(key = "today-history") { TodaySectionHeading("Workout history") }
-                    items(summary.history, key = { "workout-${it.id}" }) { entry ->
-                        ScheduledWorkout(entry) { onWorkout(entry.date, entry.id, false) }
-                    }
-                }
-                if (summary.recovery.isNotEmpty()) {
+
+                if (!summary.restOnly && summary.recovery.isNotEmpty()) {
                     item(key = "today-recovery") { TodaySectionHeading("Scheduled recovery") }
                     items(summary.recovery, key = { "workout-${it.id}" }) { entry ->
                         ScheduledWorkout(entry) { onRecovery(entry.date, entry.id) }
                     }
+                }
+            }
+            val history = summary.history.filter { it.id != (native as? NativeTodayState.Completion)?.sessionId }
+            if (history.isNotEmpty()) {
+                item(key = "today-history") { TodaySectionHeading("Workout history") }
+                items(history, key = { "workout-${it.id}" }) { entry ->
+                    ScheduledWorkout(entry) { openEntry(entry) }
                 }
             }
         }
@@ -323,11 +378,11 @@ private fun TodayShortcuts(onTab: (TrainTab) -> Unit, onLogMeal: () -> Unit) {
     )
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(
-            onClick = { onTab(TrainTab.CheckIn) }, modifier = Modifier.weight(1f),
+            onClick = { onTab(TrainTab.Measure) }, modifier = Modifier.weight(1f),
             shape = MaterialTheme.shapes.medium, colors = colors,
         ) {
-            ScheduleGlyph(TrainTab.CheckIn.glyph, surface.onSurface, Modifier.size(18.dp))
-            Text("Check-in", Modifier.padding(start = 6.dp))
+            ScheduleGlyph(TrainTab.Measure.glyph, surface.onSurface, Modifier.size(18.dp))
+            Text("Measure", Modifier.padding(start = 6.dp))
         }
         FilledTonalButton(
             onClick = onLogMeal, modifier = Modifier.weight(1f),
@@ -389,76 +444,56 @@ internal fun RestDayScreen(
     date: LocalDate,
     restSessions: List<CachedWorkout>,
     header: @Composable () -> Unit,
+    onBack: () -> Unit,
+    next: ScheduleEntry?,
+    nativeRest: V2RestDay? = null,
+    protectedRest: Boolean = true,
     onTab: (TrainTab) -> Unit,
     onLogMeal: () -> Unit,
 ) {
-    val isToday = date == LocalDate.now()
-    PaideuoScreen(header = header) {
-        PaideuoTitle(
-            title = if (isToday) "Today" else "Schedule",
-            context = "Rest day",
-            subtitle = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
-            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
-        )
-        RestDayContent(isToday, restSessions, restOnly = false, onTab = onTab, onLogMeal = onLogMeal)
-    }
-}
-
-@Composable
-private fun RestDayContent(
-    isToday: Boolean,
-    restSessions: List<CachedWorkout>,
-    restOnly: Boolean = true,
-    onTab: (TrainTab) -> Unit,
-    onLogMeal: () -> Unit,
-) {
-    val notes = restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }
-        .filter { it.isNotEmpty() }.distinct()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PaideuoPanel(highlighted = true, bordered = false) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) { PaideuoStatus("Rest day") }
-                Text("Prescribed", style = MaterialTheme.typography.labelMedium, color = PaideuoMint)
+    PaideuoScreen(header = header, footer = { WorkoutSecondaryButton("Back to schedule", onClick = onBack) }) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
+            PaideuoGlyph(PaideuoIcon.Back)
+            Text("SCHEDULE", Modifier.padding(start = 6.dp))
+        }
+        Text("Rest day", style = MaterialTheme.typography.headlineLarge)
+        Text(listOfNotNull(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+            nativeRest?.let { "Day ${it.day} of ${it.dayCount}" }).joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PaideuoPanel(highlighted = true) {
+            PaideuoStatus(if (protectedRest) {
+                if (nativeRest?.protectedRest == false) "Scheduled rest" else "Protected rest"
+            } else "Scheduled recovery", PaideuoIcon.Check)
+            Text(if (protectedRest) "No required training today. Keep the day free for recovery."
+                else "This scheduled entry is reserved for recovery.")
+        }
+        TodaySectionHeading("Recovery")
+        restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }.filter { it.isNotEmpty() }.distinct().forEach {
+            PaideuoPanel { Text(it) }
+        }
+        PaideuoPanel {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                WorkoutTile("mobility")
+                Column(Modifier.weight(1f)) {
+                    Text("Gentle activity", style = MaterialTheme.typography.titleMedium)
+                    Text("An easy walk or relaxed mobility", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Optional", color = PaideuoPale, style = MaterialTheme.typography.labelSmall)
             }
-            Text(
-                when {
-                    !restOnly -> "Scheduled recovery"
-                    isToday -> "No workout today"
-                    else -> "No workout scheduled"
-                },
-                modifier = Modifier.padding(top = 12.dp),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                if (restOnly) {
-                    "Your schedule reserves this day for recovery. There are no sets or aerobic targets to complete."
-                } else "This scheduled entry is reserved for recovery.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-        if (notes.isNotEmpty()) PaideuoPanel(bordered = false) {
-            Text("Schedule notes", style = MaterialTheme.typography.titleMedium)
-            notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        next?.let {
+            TodaySectionHeading("Next training")
+            PaideuoPanel {
+                Text(listOfNotNull(LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("EEEE")), it.title, it.duration).joinToString(" · "))
+            }
         }
-        TodaySectionHeading("Recovery options")
-        PaideuoPanel(bordered = false) {
-            Text("Gentle activity is optional", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "An easy walk or relaxed mobility is fine if it supports recovery.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        WorkoutSecondaryButton("Daily check-in") { onTab(TrainTab.CheckIn) }
         TodayShortcuts(onTab, onLogMeal)
     }
 }
 
 @Composable
-private fun HighlightedWorkoutCard(
+internal fun HighlightedWorkoutCard(
     title: String,
     type: String?,
     duration: String?,
@@ -486,17 +521,21 @@ private fun HighlightedWorkoutCard(
 }
 
 @Composable
-private fun FeaturedWorkoutCard(entry: ScheduleEntry, onOpen: () -> Unit) {
-    HighlightedWorkoutCard(entry.title, entry.type, entry.duration, "Next workout", PaideuoIcon.Clock) {
+private fun FeaturedWorkoutCard(entry: ScheduleEntry, native: CachedWorkout?, context: V2TrainingDay?, isToday: Boolean, dayMenu: Boolean, onOpen: () -> Unit) {
+    HighlightedWorkoutCard(entry.title, entry.type, entry.duration, if (isToday) "Today's workout" else "Scheduled workout", PaideuoIcon.Clock) {
+        if (context != null || native != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(context?.compactCycleLabel().orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = PaideuoPale)
+            native?.prescriptionOrNull()?.let { Text("${it.components.size} components", style = MaterialTheme.typography.bodySmall, color = PaideuoPale) }
+        }
         entry.sessionLabel?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        WorkoutPrimaryButton("View workout", enabled = true, icon = PaideuoIcon.Forward, onClick = onOpen)
+        WorkoutPrimaryButton(if (dayMenu) "Training menu" else "View workout", enabled = true, icon = PaideuoIcon.Forward, onClick = onOpen)
     }
 }
 
 @Composable
-private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onResume: () -> Unit) {
+private fun OpenWorkoutCard(execution: WorkoutExecution, offline: Boolean, showDate: Boolean, onResume: () -> Unit, context: V2TrainingDay?, onMenu: (() -> Unit)?) {
     val snapshot = remember(execution.prescriptionJson) { execution.prescription }
     val progress = remember(execution.progressJson) { execution.progress }
     val targetSets = snapshot.components.sumOf { if (it.isStrength) it.setTarget ?: 0 else 0 }
@@ -516,7 +555,23 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
         if (showDate) {
             Text(LocalDate.parse(execution.scheduledDate).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
         }
-        if (targetSets > 0) {
+        if (execution.isV2Runtime && offline) {
+            Text("Offline mode · Your progress is saved on this device. Sync automatically when connected.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            progress.selected?.takeIf { it in snapshot.components.indices }?.let {
+                Text("Component ${it + 1} of ${snapshot.components.size}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        context?.let { Text(it.compactCycleLabel(), color = PaideuoPale) }
+        if (execution.isV2Runtime && snapshot.components.isNotEmpty()) {
+            val completed = snapshot.components.indices.count { progress.component(it).status == ComponentStatus.Complete }
+            val fraction = completed.toFloat() / snapshot.components.size
+            Row {
+                Text("$completed of ${snapshot.components.size} components completed", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+            }
+            PaideuoProgress({ fraction })
+        } else if (targetSets > 0) {
             val logged = snapshot.components.withIndex().sumOf { (index, component) ->
                 if (component.isStrength && component.setTarget != null) progress.component(index).sets.size else 0
             }
@@ -530,8 +585,9 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, showDate: Boolean, onRe
         } else if (completedSets > 0) {
             Text("$completedSets sets completed", color = PaideuoPale)
         }
-        WorkoutPrimaryButton(if (progress.reviewing) "Review workout" else "Resume workout",
+        WorkoutPrimaryButton(if (progress.reviewing) "Review workout" else if (execution.isV2Runtime && offline) "Continue workout" else "Resume workout",
             true, icon = PaideuoIcon.Play, onClick = onResume)
+        onMenu?.let { WorkoutSecondaryButton("Training menu", onClick = it) }
     }
 }
 
@@ -589,7 +645,7 @@ private fun ScheduleWeek(
 }
 
 @Composable
-private fun ScheduledWorkout(entry: ScheduleEntry, onClick: () -> Unit) {
+private fun ScheduledWorkout(entry: ScheduleEntry, showDate: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics {
@@ -604,9 +660,11 @@ private fun ScheduledWorkout(entry: ScheduleEntry, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            WorkoutTile(entry.type)
+            WorkoutTile(if (entry.status == "Rest") "mobility" else entry.type)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                if (showDate) Text(LocalDate.parse(entry.date).format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 WorkoutMetadata(entry.type, entry.duration)
                 if (entry.status != "Planned") Text(entry.status, color = PaideuoPale)
             }
@@ -635,19 +693,18 @@ private fun WorkoutMetadata(
     }
 }
 
-private fun Modifier.scheduleWave() = drawBehind {
+internal fun Modifier.scheduleWave() = drawBehind {
     val width = size.width
     val height = size.height
-    val wave = Path().apply {
-        moveTo(width * 0.88f, 0f)
-        cubicTo(width * 0.81f, height * 0.15f, width * 0.84f, height * 0.31f, width * 0.62f, height * 0.52f)
-        cubicTo(width * 0.79f, height * 0.34f, width * 0.88f, height * 0.24f, width, height * 0.2f)
-        lineTo(width, 0f)
-        close()
+    repeat(12) { index ->
+        val shift = height * index * 0.035f
+        val wave = Path().apply {
+            moveTo(width * 0.48f, height * 0.68f + shift)
+            cubicTo(width * 0.73f, height * 0.70f + shift,
+                width * 0.73f, -height * 0.04f + shift,
+                width, -height * 0.06f + shift)
+        }
+        drawPath(wave, color = PaideuoMint.copy(alpha = 0.18f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.7.dp.toPx()))
     }
-    drawPath(wave, Brush.linearGradient(
-        listOf(Color.Transparent, Color(0xFF32E2D4).copy(alpha = 0.24f)),
-        start = Offset(width * 0.64f, height * 0.5f),
-        end = Offset(width, 0f),
-    ))
 }

@@ -214,7 +214,7 @@ const convert = (app, owner, { exerciseId, selections }) => {
   return { updated: count, exerciseId };
 };
 
-const exerciseHistory = (
+const readExerciseHistory = (
   app,
   owner,
   exerciseId,
@@ -240,6 +240,31 @@ const exerciseHistory = (
   app.expandRecords(records, ["session"], null);
   const history = [];
   const occurrences = [];
+  const append = (date, sessionId, component, result) => {
+    occurrences.push({
+      date,
+      sessionId,
+      componentKey: component.key,
+      durationMin: result.durationMin,
+      reps: result.reps,
+      rpe: result.rpe,
+      sets: result.sets,
+      strengthSets: result.strengthSets ?? [],
+      load: result.load,
+    });
+    for (const set of result.strengthSets ?? []) {
+      if (!Number.isFinite(set?.load?.value) || !set.load.unit) continue;
+      history.push({
+        date,
+        sessionId,
+        componentKey: component.key,
+        setNumber: set.setNumber,
+        load: set.load,
+        reps: set.reps ?? null,
+        recordedAt: set.recordedAt ?? null,
+      });
+    }
+  };
   for (const record of records) {
     const session = record.expandedOne("session");
     if (!session) continue;
@@ -261,31 +286,33 @@ const exerciseHistory = (
       )
         continue;
     }
-    const result = resultData(record);
-    occurrences.push({
-      date,
-      sessionId: session.id,
-      componentKey: component.key,
-      durationMin: result.durationMin,
-      reps: result.reps,
-      rpe: result.rpe,
-      sets: result.sets,
-      strengthSets: result.strengthSets ?? [],
-      load: result.load,
+    append(date, session.id, component, resultData(record));
+  }
+  // Native executions never write V1 component-result rows. Read the same
+  // verified calendar projection used by ordinary review, with its canonical
+  // execution/component identities. V1 block attribution has no native meaning.
+  if (!filters.block) {
+    const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+    const sessions = native.read(app, {
+      owner,
+      programId: filters.program,
+      start: filters.start,
+      end: before,
     });
-    for (const set of result.strengthSets ?? []) {
-      if (!Number.isFinite(set?.load?.value) || !set.load.unit) continue;
-      history.push({
-        date: session.getString("scheduled_date"),
-        sessionId: session.id,
-        componentKey: component.key,
-        setNumber: set.setNumber,
-        load: set.load,
-        reps: set.reps ?? null,
-        recordedAt: set.recordedAt ?? null,
-      });
+    for (const session of sessions) {
+      if (session.status !== "completed") continue;
+      for (const result of session.componentResults) {
+        const component = session.prescription.components.find(
+          (c) => c.key === result.componentKey,
+        );
+        if (component?.exerciseId !== exerciseId) continue;
+        append(session.scheduledDate, session.id, component, result);
+      }
     }
   }
+  occurrences.sort(
+    (a, b) => b.date.localeCompare(a.date) || b.sessionId.localeCompare(a.sessionId),
+  );
   history.sort(
     (a, b) =>
       b.date.localeCompare(a.date) ||
@@ -318,6 +345,14 @@ const exerciseHistory = (
         : null,
     },
   };
+};
+
+const exerciseHistory = (app, owner, exerciseId, before, limit, filters) => {
+  let result;
+  app.runInTransaction((tx) => {
+    result = readExerciseHistory(tx, owner, exerciseId, before, limit, filters);
+  });
+  return result;
 };
 
 module.exports = {

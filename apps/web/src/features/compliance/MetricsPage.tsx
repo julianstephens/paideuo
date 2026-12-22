@@ -83,10 +83,14 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   });
   const preferences = useCheckInPreferences(ownerId);
   const scheduled = programs.data?.filter(({ scheduled }) => scheduled) ?? [];
+  const executable = programs.data?.filter((p) => p.scheduled || p.nativeRuntime) ?? [];
+  const analysisPrograms = executable.map((p) =>
+    p.nativeRuntime ? { ...p, status: "active" as const } : p,
+  );
   const requestedProgram = params.get("program");
   const tab = params.get("tab") ?? "";
   const requested = params.get("view") ?? tab;
-  const defaultBlock = !requested && scheduled.some((p) => p.status === "active");
+  const defaultBlock = !requested && analysisPrograms.some((p) => p.status === "active");
   const requestedView =
     requested === "compliance"
       ? "program"
@@ -106,11 +110,15 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const dated = view === "weekly" || view === "custom";
   const availablePrograms = dated
     ? (programs.data?.filter((p) => p.scheduled || p.nativeRuntime) ?? [])
-    : scheduled;
+    : rangeView
+      ? analysisPrograms
+      : scheduled;
   const selectedProgram = availablePrograms.find(({ id }) => id === requestedProgram);
   const program =
     selectedProgram ??
-    (dated ? undefined : (scheduled.find((p) => p.status === "active") ?? scheduled[0]));
+    (dated
+      ? undefined
+      : (availablePrograms.find((p) => p.status === "active") ?? availablePrograms[0]));
   const programFilter = dated ? (selectedProgram?.id ?? null) : program?.id;
   const needsPrograms = view !== "settings";
   const currentWeek = monday(localToday());
@@ -291,10 +299,15 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                     colorPalette="teal"
                     variant={view === "block" && !block ? "subtle" : "outline"}
                     aria-pressed={view === "block" && !block}
-                    disabled={!scheduled.length}
+                    disabled={!analysisPrograms.length}
                     onClick={() =>
                       updateParams(
-                        analysisPeriodParams("current", scheduled, requestedProgram, localToday()),
+                        analysisPeriodParams(
+                          "current",
+                          analysisPrograms,
+                          requestedProgram,
+                          localToday(),
+                        ),
                       )
                     }
                   >
@@ -318,7 +331,12 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                     }
                     onClick={() =>
                       updateParams(
-                        analysisPeriodParams("recent", scheduled, requestedProgram, localToday()),
+                        analysisPeriodParams(
+                          "recent",
+                          analysisPrograms,
+                          requestedProgram,
+                          localToday(),
+                        ),
                       )
                     }
                   >
@@ -510,13 +528,14 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                       report={report.data}
                       unit={preferences.data.durationUnit}
                       programId={program?.id}
+                      nativeProgram={program?.nativeRuntime === true}
                     />
                     <Disclosure label="Detailed metrics and trends">
                       <MetricsCharts
                         report={report.data}
                         preferences={preferences.data}
                         reviewUrl={
-                          view === "block" && program
+                          view === "block" && program && !program.nativeRuntime
                             ? (weekId) => weeklyReviewUrl(program.id, weekId)
                             : undefined
                         }

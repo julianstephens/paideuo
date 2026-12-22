@@ -552,6 +552,14 @@ const presentWorkout = (row, completion = null) => {
   };
 };
 
+const presentNativeWorkout = (session) => ({
+  ...session,
+  completedDate: session.completion?.completedDate ?? null,
+  actualDurationMin: session.completion?.actualDurationMin ?? null,
+  sessionRpe: session.completion?.sessionRpe ?? null,
+  completionNotes: session.completion?.notes ?? null,
+});
+
 const listWorkouts = (event, principal, args) => {
   requireScope(principal, "workouts:read");
   const dates = require(__hooks + "/calendar-dates.js");
@@ -572,7 +580,14 @@ const listWorkouts = (event, principal, args) => {
       "scheduled_date,slot_position,schedule,id",
     );
     tx.expandRecords(records, ["schedule"], null);
-    workouts = records.map(presentWorkout);
+    workouts = records.map((record) => presentWorkout(record));
+    const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+    workouts.push(
+      ...native
+        .read(tx, { owner: principal.ownerId, start: args.start, end: args.end })
+        .map(presentNativeWorkout),
+    );
+    workouts.sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
   });
   return workouts;
 };
@@ -585,6 +600,13 @@ const getWorkout = (event, principal, args) => {
   );
   let workout = null;
   event.app.runInTransaction((tx) => {
+    if (args.id.startsWith("v2-runtime:")) {
+      const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
+      const session = native.read(tx, { owner: principal.ownerId }).find((s) => s.id === args.id);
+      if (!session) throw rpcError(404, "Workout not found.");
+      workout = presentNativeWorkout(session);
+      return;
+    }
     const record = find(
       tx,
       "paideuo_scheduled_sessions",
@@ -748,7 +770,13 @@ const callTool = (event, principal, name, args = {}) => {
   const nutrition = publishedMcpOperations.get(name);
   if (nutrition) return nutrition.invoke(event.app, principal, args);
   if (v2Mcp.names.has(name)) {
-    const scope = v2Mcp.readOnly.has(name) ? "programs:read" : "programs:write";
+    const scope = v2Mcp.executionOperations.has(name)
+      ? v2Mcp.readOnly.has(name)
+        ? "workouts:read"
+        : "workouts:write"
+      : v2Mcp.readOnly.has(name)
+        ? "programs:read"
+        : "programs:write";
     if (principal.oauthScopes && !principal.oauthScopes.has(scope))
       throw rpcError(403, `Missing required scope: ${scope}.`);
     requireScope(principal, scope);
@@ -859,13 +887,17 @@ const oauthScopesForTool = (oauthScope, name) => {
     : null;
   const toolScope =
     exerciseScope ??
-    (v2Mcp.names.has(name)
+    (v2Mcp.executionOperations.has(name)
       ? v2Mcp.readOnly.has(name)
-        ? "programs:read"
-        : "programs:write"
-      : name === heartRateTool
-        ? heartRateScope
-        : publishedToolScopes.get(name));
+        ? "workouts:read"
+        : "workouts:write"
+      : v2Mcp.names.has(name)
+        ? v2Mcp.readOnly.has(name)
+          ? "programs:read"
+          : "programs:write"
+        : name === heartRateTool
+          ? heartRateScope
+          : publishedToolScopes.get(name));
   return toolScope ? [oauthScope, toolScope] : [oauthScope];
 };
 

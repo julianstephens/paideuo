@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -121,6 +122,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val reconnect = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            notifyConnectivityChanged()
+        }
+
+        override fun onLost(network: Network) {
+            notifyConnectivityChanged()
+        }
+
+        private fun notifyConnectivityChanged() {
+            runOnUiThread {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) planner.onConnectivityChanged()
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(reconnect)
+        planner.onConnectivityChanged()
+    }
+
+    override fun onStop() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(reconnect)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -247,9 +275,105 @@ private fun Train(
                     },
                     onSettings = { nav.navigate(SETTINGS_ROUTE) },
                     onWorkout = nav::openTrainWorkout,
+                    onMenu = nav::openTrainingMenu,
                     onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
                     onTab = nav::selectTrainTab,
                     onLogMeal = { nav.openMealForm(schedule.date, MealFormAction.Add, MealKind.Logged) },
+                )
+            }
+            composable(TRAINING_MENU_ROUTE) { entry ->
+                val date = checkNotNull(entry.arguments?.getString("date"))
+                val selected = LocalDate.parse(date)
+                LaunchedEffect(date) { if (schedule.date != selected) planner.load(selected) }
+                val executions by remember(ownerId, selected) {
+                    planner.executionsForDay(ownerId, selected)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val state = schedule.takeIf { it.date == selected } ?: ScheduleState(date = selected, loading = true)
+                val plan = remember(state, unfinished, executions) { state.dayTrainingPlan(unfinished, executions) }
+                val running = unfinished?.takeIf { it.scheduledDate == date }
+                var elapsed by remember(running?.id, running?.state) { mutableStateOf(running?.elapsedMs) }
+                LaunchedEffect(running?.id, running?.state, running?.elapsedMs, running?.activeWallMs) {
+                    val active = running ?: return@LaunchedEffect
+                    do {
+                        elapsed = active.elapsedAt(planner.executionTime())
+                        if (active.state != ExecutionState.active) break
+                        delay(1000)
+                    } while (true)
+                }
+                DayTrainingMenuScreen(
+                    date = selected, plan = plan, offline = state.offline, loading = state.loading,
+                    action = action, otherOpenId = unfinished?.sessionId,
+                    onBack = { nav.popBackStack() },
+                    onDetail = { session ->
+                        if (!session.planned && !session.running && session.execution == null)
+                            nav.openTrainWorkout(date, session.entry.id, false)
+                        else nav.openSessionDetail(date, session.entry.id)
+                    },
+                    onStart = { session ->
+                        if (session.running || (session.canStart && unfinished == null)) {
+                            if (!session.running) planner.changeExecution(session.entry.id, session.execution?.id, ExecutionState.active, date)
+                            nav.openTrainWorkout(date, session.entry.id, true)
+                        }
+                    },
+                    onSync = planner::syncWorkout,
+                    onReviewDay = { nav.openDayPrescriptions(date) },
+                    onRefresh = { planner.load(selected) },
+                    activeElapsedMs = elapsed,
+                )
+            }
+            composable(DAY_PRESCRIPTIONS_ROUTE) { entry ->
+                val date = LocalDate.parse(checkNotNull(entry.arguments?.getString("date")))
+                LaunchedEffect(date) { if (schedule.date != date) planner.load(date) }
+                val executions by remember(ownerId, date) {
+                    planner.executionsForDay(ownerId, date)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val state = schedule.takeIf { it.date == date } ?: ScheduleState(date = date, loading = true)
+                val plan = remember(state, unfinished, executions) { state.dayTrainingPlan(unfinished, executions) }
+                DayPrescriptionsScreen(date, plan) { nav.popBackStack() }
+            }
+            composable(SESSION_DETAIL_ROUTE) { entry ->
+                val id = checkNotNull(entry.arguments?.getString("id"))
+                val date = checkNotNull(entry.arguments?.getString("date"))
+                val selected = LocalDate.parse(date)
+                LaunchedEffect(date) { if (schedule.date != selected) planner.load(selected) }
+                val execution by remember(ownerId, id) { planner.execution(ownerId, id) }
+                    .collectAsStateWithLifecycle(initialValue = null)
+                val cached by remember(ownerId, date, id) { planner.cachedWorkout(ownerId, date, id) }
+                    .collectAsStateWithLifecycle(initialValue = null)
+                val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
+                val current = execution?.takeIf { it.scheduledDate == date }
+                var elapsed by remember(current?.id, current?.state) { mutableStateOf(current?.elapsedMs) }
+                LaunchedEffect(current?.id, current?.state, current?.elapsedMs, current?.activeWallMs) {
+                    val running = current ?: return@LaunchedEffect
+                    do {
+                        elapsed = running.elapsedAt(planner.executionTime())
+                        if (running.state != ExecutionState.active) break
+                        delay(1000)
+                    } while (true)
+                }
+                SessionDetailScreen(
+                    date = selected,
+                    workout = workout,
+                    execution = current,
+                    context = schedule.nativeContext?.takeIf { it.date == date }?.workouts?.find { it.sessionId == id },
+                    offline = schedule.offline,
+                    busy = action.busy || schedule.loading,
+                    error = action.error.takeIf { action.sessionId == id },
+                    otherOpen = unfinished?.sessionId?.let { it != id } == true,
+                    onBack = { nav.popBackStack() },
+                    onStart = {
+                        if (current?.state in listOf(ExecutionState.active, ExecutionState.paused) ||
+                            (workout?.status == "planned" && workout.canStartFromCache() && unfinished == null)) {
+                            if (current == null || current.state == ExecutionState.ready) {
+                                planner.changeExecution(id, current?.id, ExecutionState.active, date)
+                            }
+                            nav.openTrainWorkout(date, id, true)
+                        }
+                    },
+                    onReview = { nav.openTrainWorkout(date, id, current?.state in listOf(ExecutionState.finished, ExecutionState.synced)) },
+                    onSync = { current?.let(planner::syncWorkout) },
+                    onRefresh = { planner.load(selected) },
+                    elapsedMs = elapsed,
                 )
             }
             composable(SETTINGS_ROUTE) {
@@ -308,7 +432,7 @@ private fun Train(
                     planner.meals, date, formAction, kind, args.getString("id"),
                     onBack = { nav.popBackStack() },
                     onSaved = { entry.savedStateHandle["meal-save-notice"] = it },
-                    backLabel = if (from == TrainTab.Today.route || from == RECOVERY_ROUTE) "Today" else "Meals",
+                    backLabel = if (from == TrainTab.Today.route || from == RECOVERY_ROUTE) "Schedule" else "Meals",
                     initialMeal = entry.savedStateHandle[MEAL_FORM_INITIAL_MEAL],
                 )
             }
@@ -335,21 +459,25 @@ private fun Train(
                     .collectAsStateWithLifecycle(initialValue = null)
                 val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    if (workout?.status == "rest") {
+                    if (workout?.status == "rest" || (id == NATIVE_REST_MENU && schedule.date.toString() == date && schedule.nativeRest != null)) {
                         RestDayScreen(
                             date = LocalDate.parse(date),
-                            restSessions = listOf(workout),
-                            header = { PaideuoHeader("Back to Today", { nav.popBackStack() }) },
+                            restSessions = if (schedule.date.toString() == date && schedule.isPrescribedRestDay) schedule.workouts else listOfNotNull(workout),
+                            header = { PaideuoHeader() },
+                            onBack = { nav.popBackStack() },
+                            next = schedule.upcoming.firstOrNull { it.status == "Planned" },
+                            nativeRest = schedule.nativeRest.takeIf { schedule.date.toString() == date },
+                            protectedRest = schedule.date.toString() == date && schedule.isPrescribedRestDay,
                             onTab = nav::selectTrainTab,
                             onLogMeal = { nav.openMealForm(LocalDate.parse(date), MealFormAction.Add, MealKind.Logged) },
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PaideuoHeader("Back to Today", { nav.popBackStack() })
+                            PaideuoHeader("Back to schedule", { nav.popBackStack() })
                             if (schedule.loading && schedule.date.toString() == date) {
                                 CircularProgressIndicator()
                             } else {
-                                Text("Recovery entry unavailable. Refresh the schedule or return to Today.")
+                                Text("Recovery entry unavailable. Refresh the schedule or return to Schedule.")
                                 WorkoutSecondaryButton("Refresh schedule") { planner.load(LocalDate.parse(date)) }
                             }
                         }
@@ -371,6 +499,25 @@ private fun Train(
                     .collectAsStateWithLifecycle(initialValue = null)
                 val current = execution
                 val currentAction = action.takeIf { it.sessionId == id }
+                // A native workout saved in this visit returns to the Today sync
+                // review (pinned action + navigation). Opening an existing result
+                // remains a detailed read-only review.
+                var performedNative by rememberSaveable(id) { mutableStateOf(false) }
+                LaunchedEffect(current?.state, currentAction?.busy) {
+                    if (current?.isV2Runtime != true) return@LaunchedEffect
+                    if (current.state == ExecutionState.active || current.state == ExecutionState.paused) {
+                        performedNative = true
+                    } else if (performedNative && current.state in listOf(ExecutionState.finished, ExecutionState.synced)
+                        && currentAction?.busy != true) {
+                        performedNative = false
+                        if (schedule.date.toString() != date) planner.load(LocalDate.parse(date))
+                        val returned = nav.popBackStack(TRAINING_MENU_ROUTE, false)
+                        if (!returned || nav.currentBackStackEntry?.arguments?.getString("date") != date) {
+                            nav.popBackStack(TrainTab.Today.route, false)
+                            nav.openTrainingMenu(date)
+                        }
+                    }
+                }
                 val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
                 val enteredInExecution = entry.arguments?.getBoolean("resume") == true
                 val showExecution by entry.savedStateHandle.getStateFlow(SHOW_WORKOUT_EXECUTION, enteredInExecution)
@@ -412,6 +559,7 @@ private fun Train(
                             execution = current,
                             planner = planner,
                             loading = schedule.loading,
+                            offline = schedule.offline,
                             action = currentAction,
                             otherOpen = unfinished?.sessionId?.let { it != id } == true,
                             onStart = {
@@ -508,6 +656,7 @@ private fun Workout(
     execution: WorkoutExecution?,
     planner: PlannerViewModel,
     loading: Boolean,
+    offline: Boolean,
     action: ExecutionActionState?,
     otherOpen: Boolean,
     onStart: () -> Unit,
@@ -528,10 +677,12 @@ private fun Workout(
         else -> workout?.status?.titleLabel()
     }
     val showAction = execution != null || workout?.status == "planned"
-    val downloaded = execution != null || (prescription != null && workout?.revision != null)
+    val downloaded = execution != null || (prescription != null && workout?.revision != null &&
+        (!offline || workout.canStartFromCache()))
     val blocked = otherOpen && (execution == null || execution.state == ExecutionState.ready)
     val messages = if (showAction) listOfNotNull(
-        "Refresh the schedule to download this workout.".takeUnless { downloaded },
+        (if (offline) "Connect and refresh to download this workout." else "Refresh the schedule to download this workout.")
+            .takeUnless { downloaded },
         "Finish the open workout before starting another.".takeIf { blocked },
     ) else emptyList()
     val busy = action?.busy == true

@@ -171,16 +171,7 @@ const validateStored = (basis, authority, receipt, selection) => {
 // Runtime activation is stricter than the historical selection primitive.
 const compatible = (plan) =>
   !!require("./program-model-v2-native-read.cjs").ready({ plan, completed: new Map() }, null);
-const blocker = (plan) =>
-  plan.items.some((item) =>
-    item.members.some(
-      (member) =>
-        Array.isArray(member.prescriptionSnapshot.components) &&
-        member.prescriptionSnapshot.components.some((component) => component.routine != null),
-    ),
-  )
-    ? "routine_targets"
-    : "execution_contract";
+const blocker = () => "execution_contract";
 const activeResult = (db, basis, plan, receipt, authority, owner) => {
   const access = require("./program-model-v2-runtime.cjs").access(db, basis.programId, owner);
   const enabled = access.enabled === true && access.native === true;
@@ -188,7 +179,7 @@ const activeResult = (db, basis, plan, receipt, authority, owner) => {
     ...publicResult(basis, receipt, authority),
     status: enabled ? "active" : "selected",
     runtimeCompatible: enabled,
-    blocker: enabled ? null : blocker(plan),
+    blocker: enabled ? null : blocker(),
     executionEnabled: enabled,
     completionEnabled: enabled,
   };
@@ -227,7 +218,7 @@ const preview = (event, runtime = false) => {
         // Compatibility is an advisory read of the exact verified candidate, not
         // a grant of execution or completion authority.
         runtimeCompatible,
-        ...(runtime ? { blocker: runtimeCompatible ? null : blocker(plan) } : {}),
+        ...(runtime ? { blocker: runtimeCompatible ? null : blocker() } : {}),
       };
     }
   });

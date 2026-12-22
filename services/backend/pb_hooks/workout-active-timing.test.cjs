@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const filename = path.join(__dirname, "workout-timing.js");
+const filename = path.join(__dirname, "workout-timing.cjs");
 const hook = { exports: {} };
 vm.runInNewContext(
   fs.readFileSync(filename, "utf8"),

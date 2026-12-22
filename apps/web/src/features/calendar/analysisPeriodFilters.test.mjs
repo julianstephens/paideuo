@@ -42,3 +42,9 @@ test("current block resolves active program even from all-program or historical 
   assert.equal(analysisPeriodParams("recent", programs, "all", today).program, null);
   assert.equal(analysisPeriodParams("current", [programs[0]], "all", today).program, "old");
 });
+
+test("switching period preserves the selected active native program among active programs", () => {
+  const active = [...programs, { id: "native", status: "active" }];
+  assert.equal(analysisPeriodParams("recent", active, "native", today).program, "native");
+  assert.equal(analysisPeriodParams("current", active, "native", today).program, "native");
+});

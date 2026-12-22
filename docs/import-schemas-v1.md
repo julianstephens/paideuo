@@ -386,6 +386,16 @@ and Library. Service credentials need `programs:read` for reads and previews and
 `programs:write` for direct writes. Import mutations still require `imports:commit`
 and the matching domain write scope.
 
+Native published workout execution uses `get_v2_runtime_access` and
+`download_v2_workouts` with `workouts:read`, and `submit_v2_workout_completion`
+with `workouts:write`. OAuth clients must request the respective scopes alongside
+`paideuo:mcp` and obtain fresh consent; existing grants are not widened.
+Download the sealed publication only after verifying runtime access. Submit the
+original member-attributed attempt, snapshot hash, and result hashes; retry the
+identical attempt and operation ID to recover the same receipt. Use the
+`v2-runtime:<execution ID>` returned by calendar or `list_workouts` for review.
+Native results also appear in exercise history by stable exercise ID.
+
 Library routines use `list_routines`, `get_routine`, `create_routine`, `edit_routine`, and
 `delete_routine` with the same program scopes. To use a routine in a workout, copy its ordered
 components into the prescription. Give each occurrence its own component key and add a

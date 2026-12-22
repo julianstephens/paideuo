@@ -2418,6 +2418,8 @@ export interface components {
             kind?: string;
             rest?: boolean;
             components: components["schemas"]["PrescriptionComponent"][];
+            /** @enum {string} */
+            trainingPeriod?: "am" | "pm";
         };
         PrescriptionComponent: {
             key?: string;

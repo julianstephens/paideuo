@@ -29,6 +29,40 @@ data class V2RuntimeBinding(
     val seal: V2PublicationSeal,
 )
 
+internal fun authorizedV2Binding(
+    access: V2RuntimeAccess, envelope: V2PublishedExecutionEnvelope,
+    programId: String, executionId: String, expectedDate: String? = null, expectedSeal: String? = null,
+): V2RuntimeBinding {
+    check(access.programId == programId && access.enabled && executionId !in access.completedExecutionIds) {
+        "This workout is not available to start."
+    }
+    inspectV2PublishedPlan(programId, envelope, emptyList())
+    require(access.completedExecutionIds.distinct().size == access.completedExecutionIds.size &&
+        access.completedExecutionIds.all { id -> envelope.items.any { it.executionId == id } })
+    val published = envelope.items.single { it.executionId == executionId }
+    val seal = envelope.seals.single { it.executionId == executionId }
+    check(expectedDate == null || published.plannedLocalDate == expectedDate) { "Refresh this workout before starting." }
+    check(expectedSeal == null || seal.snapshotHash == expectedSeal) { "Refresh this workout before starting." }
+    return V2RuntimeBinding(published, seal).also { it.prescriptionJson() }
+}
+
+internal fun CachedWorkout.downloadedV2Binding(): V2RuntimeBinding {
+    check(status == "planned" && sessionId.startsWith("v2-runtime:"))
+    val binding = apiJson.decodeFromString<V2RuntimeBinding>(
+        checkNotNull(v2BindingJson) { "Connect and refresh this workout before starting offline." },
+    )
+    val published = binding.published
+    check(sessionId == v2RuntimeSessionId(published.executionId) && date == published.plannedLocalDate &&
+        revision == "v2-runtime:${published.programId}:${binding.seal.snapshotHash}")
+    binding.prescriptionJson()
+    return binding
+}
+
+// A cached calendar row alone is not authorization to execute a sealed workout.
+internal fun CachedWorkout.canStartFromCache(): Boolean =
+    if (sessionId.startsWith("v2-runtime:")) runCatching { downloadedV2Binding() }.isSuccess
+    else prescriptionJson != null && revision != null
+
 internal fun v2RuntimeSessionId(executionId: String) = "v2-runtime:$executionId"
 internal val WorkoutExecution.isV2Runtime get() = sessionId.startsWith("v2-runtime:")
 
@@ -58,7 +92,7 @@ private fun V2RuntimeBinding.components(): List<RuntimeComponent> {
 
 /** Preserve full component prescriptions, but give the existing timer unique
  * local keys even when two contributions reuse the same source component. */
-internal fun V2RuntimeBinding.prescriptionJson(): String {
+internal fun V2RuntimeBinding.prescriptionJson(aggregateOptional: Boolean = true): String {
     val items = components()
     val members = published.members.sortedBy { it.order }
     val first = members.first().prescriptionSnapshot
@@ -67,6 +101,8 @@ internal fun V2RuntimeBinding.prescriptionJson(): String {
         if (members.map { it.prescriptionSnapshot.string("sessionType") }.distinct().size > 1)
             put("sessionType", JsonPrimitive("other"))
         if (members.size > 1) {
+            if (members.map { it.prescriptionSnapshot["trainingPeriod"] }.distinct().size > 1)
+                remove("trainingPeriod")
             put("description", JsonPrimitive(members.mapNotNull { it.prescriptionSnapshot.string("description") }.joinToString("\n")))
             put("notes", JsonPrimitive(members.mapNotNull { it.prescriptionSnapshot.string("notes") }.joinToString("\n")))
             for (key in listOf("plannedDurationMin", "plannedDurationMax")) {
@@ -77,6 +113,8 @@ internal fun V2RuntimeBinding.prescriptionJson(): String {
                 if (members.map { it.prescriptionSnapshot[key] }.distinct().size > 1) put(key, JsonNull)
             }
         }
+        val optional = members.all { !it.required || it.prescriptionSnapshot.string("optional") == "true" }
+        if (aggregateOptional && optional != (first.string("optional") == "true")) put("optional", JsonPrimitive(optional))
         put("requiredMeasurements", JsonArray(members.flatMap {
             (it.prescriptionSnapshot["requiredMeasurements"] as? JsonArray).orEmpty()
         }.distinct()))
@@ -133,7 +171,8 @@ internal fun buildV2RuntimeAttempt(execution: WorkoutExecution, data: WorkoutRev
     val published = binding.published
     require(execution.isV2Runtime && execution.sessionId == v2RuntimeSessionId(published.executionId))
     require(execution.state == ExecutionState.finished && !execution.progress.reviewing)
-    require(execution.prescriptionJson == binding.prescriptionJson())
+    require(execution.prescriptionJson == binding.prescriptionJson() ||
+        execution.prescriptionJson == binding.prescriptionJson(aggregateOptional = false))
     val items = binding.components()
     val payload = execution.completionPayload(data)
     val actuals = (payload["componentResults"] as JsonArray).map { it as JsonObject }
@@ -144,10 +183,29 @@ internal fun buildV2RuntimeAttempt(execution: WorkoutExecution, data: WorkoutRev
     val unavailable = (completion["unavailableMeasurements"] as? JsonArray).orEmpty().map { it as JsonObject }
     val byKey = items.associateBy { it.localKey }
     require((actuals + logs).all { it.string("componentKey")?.let { key -> key in byKey } == true })
-    require(sections.all {
-        val target = it["target"] as? JsonObject
-        target != null && target.string("kind") == "component" && target.string("key")?.let { it in byKey } == true
-    })
+    // Resolve a timer target through the exact member and round. Two members
+    // can reuse the same Library routine ID without sharing evidence.
+    fun routineTargets(item: RuntimeComponent): Pair<String, String>? {
+        val routine = item.source["routine"] as? JsonObject ?: return null
+        val id = checkNotNull(routine.string("id"))
+        return "v2-routine:${item.member.order}:$id" to id
+    }
+    fun sourceTarget(target: JsonObject, candidates: List<RuntimeComponent>): JsonObject? =
+        when (target.string("kind")) {
+            "component" -> candidates.singleOrNull { it.localKey == target.string("key") }?.let {
+                JsonObject(target.toMutableMap().apply { put("key", JsonPrimitive(it.sourceKey)) })
+            }
+            "routine" -> candidates.filter {
+                routineTargets(it)?.first == target.string("id") &&
+                    (it.source["routine"] as? JsonObject)?.string("round") == target.string("round")
+            }.takeIf { it.isNotEmpty() }?.let { matches ->
+                val ids = matches.map { checkNotNull(routineTargets(it)).second }.distinct()
+                require(ids.size == 1 && matches.map { it.member.componentKey }.distinct().size == 1)
+                JsonObject(target.toMutableMap().apply { put("id", JsonPrimitive(ids.single())) })
+            }
+            else -> null
+        }
+    require(sections.all { sourceTarget(it["target"] as JsonObject, items) != null })
     require(unavailable.all {
         val measurement = it["measurement"] as? JsonObject
         measurement != null && (measurement.string("scope") == "session" || measurement.string("componentKey")?.let { it in byKey } == true)
@@ -175,10 +233,8 @@ internal fun buildV2RuntimeAttempt(execution: WorkoutExecution, data: WorkoutRev
                 put("timing", JsonObject(timing.toMutableMap().apply {
                     put("sections", JsonArray(sections.mapNotNull { section ->
                         val target = section["target"] as JsonObject
-                        target.string("key")?.let(keys::get)?.let { key ->
-                            JsonObject(section.toMutableMap().apply {
-                                put("target", JsonObject(target.toMutableMap().apply { put("key", JsonPrimitive(key)) }))
-                            })
+                        sourceTarget(target, local)?.let { source ->
+                            JsonObject(section.toMutableMap().apply { put("target", source) })
                         }
                     }))
                 }))

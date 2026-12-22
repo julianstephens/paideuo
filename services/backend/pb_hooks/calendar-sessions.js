@@ -28,7 +28,7 @@ const completionData = (record) => {
   const unavailableMeasurements =
     JSON.parse(record.getString("unavailable_measurements") || "[]") ?? [];
   const timing = JSON.parse(record.getString("timing") || "null");
-  const { timingData } = require(__hooks + "/workout-timing.js");
+  const { timingData } = require(__hooks + "/workout-timing.cjs");
   return {
     completedDate: record.getString("completed_date"),
     actualDurationMin: JSON.parse(record.getString("actual_duration_min") || "null"),

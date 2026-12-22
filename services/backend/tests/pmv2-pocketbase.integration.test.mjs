@@ -2687,7 +2687,6 @@ test(
             activeDurationMs: submission.elapsedMs,
             sections: [
               {
-                label: "Pull up",
                 startedAt: nativeStart,
                 stoppedAt: nativeStop,
                 activeDurationMs: submission.elapsedMs,
@@ -2711,7 +2710,7 @@ test(
         ],
       };
       const unreviewable = structuredClone(nativeAttempt);
-      delete unreviewable.componentResults[0].result.completion.timing.sections[0].label;
+      unreviewable.componentResults[0].result.completion.timing.sections[0].target.key = "foreign";
       unreviewable.componentResults[0].resultHash = nativeHash(
         unreviewable.componentResults[0].result,
       );
@@ -2757,6 +2756,7 @@ test(
       assert.equal(reviews.length, 1);
       assert.equal(reviews[0].status, "completed");
       assert.equal(reviews[0].completion.actualDurationMin, 5);
+      assert.equal(reviews[0].completion.timing.sections[0].label, "Pull up");
       assert.equal(reviews[0].componentResults[0].componentKey, "v2-component:0");
       assert.equal(reviews[0].componentResults[0].strengthSets[0].reps, "5");
       const nativeMetrics = await http(
@@ -3806,10 +3806,12 @@ test(
                 durationMinutes: 60,
                 priority: "required",
                 sessionType: "strength",
+                trainingPeriod: "am",
                 components: [
                   {
                     key: "component-00000000-0000-4000-8000-000000000001",
                     title: "Warm-up",
+                    routine: { id: "circuit-1", name: "Circuit", round: 1 },
                     durationMinutes: 15,
                     classification: "strength",
                     exerciseId: exerciseCreated.data.id,
@@ -3819,6 +3821,7 @@ test(
                   {
                     key: "component-00000000-0000-4000-8000-000000000002",
                     title: "Bike intervals",
+                    routine: { id: "circuit-1", name: "Circuit", round: 1 },
                     durationMinutes: 30,
                     classification: "aerobic",
                     targets: aerobicTargets,
@@ -3828,6 +3831,7 @@ test(
               },
             ],
           },
+          { dayIndex: 3, kind: "rest", protectedRest: true, workouts: [] },
         ],
       };
       const compositionPreview = await author(
@@ -3921,6 +3925,265 @@ test(
         409,
       );
 
+      // Keep the unactivated migration fixture intact. The selection ledger's
+      // down migration correctly refuses to destroy activated execution history.
+      await new Promise((done) => {
+        server.once("exit", done);
+        server.kill("SIGTERM");
+      });
+      const rollbackDir = mkdtempSync(join(tmpdir(), "pmv2-unactivated-rollback-"));
+      t.after(() => rmSync(rollbackDir, { recursive: true, force: true }));
+      cpSync(dir, rollbackDir, { recursive: true });
+      serverOutput = "";
+      server = spawn(
+        "pocketbase",
+        [
+          "serve",
+          "--http=127.0.0.1:" + port,
+          "--dir=" + dir,
+          "--migrationsDir=" + migrations,
+          "--hooksDir=" + hooks,
+        ],
+        { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: activationEnv },
+      );
+      for (const stream of [server.stdout, server.stderr])
+        stream.on("data", (data) => {
+          serverOutput = (serverOutput + String(data)).slice(-15000);
+        });
+      ready = false;
+      for (let i = 0; i < 100; i++) {
+        if (server.exitCode !== null) break;
+        try {
+          if ((await fetch(base + "/api/health")).ok) {
+            ready = true;
+            break;
+          }
+        } catch {}
+        await sleep(150);
+      }
+      assert.ok(ready, "Authored runtime fixture did not start: " + serverOutput);
+
+      // An authored routine publication can be activated, downloaded, completed
+      // with actual member evidence, replayed and reviewed via both MCP and calendar.
+      {
+        const phaseActivation = await http(
+          "GET",
+          phaseRoot + "/runtime-activation/preview",
+          undefined,
+          ownerToken,
+        );
+        assert.equal(phaseActivation.status, 200, JSON.stringify(phaseActivation.data));
+        assert.equal(phaseActivation.data.status, "ready");
+        const activation = await http(
+          "POST",
+          phaseRoot + "/runtime-activation/confirm",
+          {
+            operationId: "activate-authored-routine",
+            expectedBasisHash: phaseActivation.data.basisHash,
+            expectedAuthorityVersion: 0,
+          },
+          ownerToken,
+        );
+        assert.equal(activation.status, 201, JSON.stringify(activation.data));
+        const executor = await issueAuthoring(ownerToken, ["workouts:read", "workouts:write"]);
+        const downloaded = await author("download_v2_workouts", { programId: phasedId }, executor);
+        assert.deepEqual(downloaded, phaseInventory.data);
+        const execution = downloaded.items[0],
+          member = execution.members[0];
+        assert.equal(member.prescriptionSnapshot.trainingPeriod, "am");
+        const start = Date.parse(execution.plannedLocalDate + "T12:00:00Z"),
+          stop = start + 300000;
+        const aerobic = member.prescriptionSnapshot.components.find(
+          (c) => c.classification === "aerobic",
+        );
+        const result = {
+          kind: "v2_workout_member_result",
+          components: member.prescriptionSnapshot.components.map((component) => ({
+            componentKey: component.key,
+            status: "completed",
+            ...(component.classification === "strength"
+              ? {
+                  actual: {
+                    componentKey: component.key,
+                    sets: 1,
+                    reps: "5",
+                    strengthSets: [{ setNumber: 1, reps: "5", load: { value: 20, unit: "kg" } }],
+                  },
+                }
+              : { actual: { componentKey: component.key, durationMin: 4 } }),
+          })),
+          completion: {
+            completedDate: execution.plannedLocalDate,
+            notes: "Authored routine execution",
+            sessionRpe: 7,
+            aerobicMeasurements: [
+              {
+                componentKey: aerobic.key,
+                protocol: { kind: "cycling_4x4" },
+                samples: [
+                  {
+                    elapsedSeconds: 60,
+                    sectionStartedAt: start + 60000,
+                    bout: 1,
+                    phase: "work",
+                    minute: 1,
+                    watts: 160,
+                  },
+                ],
+              },
+            ],
+            timing: {
+              startedAt: start,
+              stoppedAt: stop,
+              activeDurationMs: 300000,
+              sections: [
+                {
+                  target: { kind: "routine", id: "circuit-1", round: 1 },
+                  startedAt: start,
+                  stoppedAt: start + 60000,
+                  activeDurationMs: 60000,
+                },
+                {
+                  target: { kind: "component", key: aerobic.key },
+                  startedAt: start + 60000,
+                  stoppedAt: stop,
+                  activeDurationMs: 240000,
+                },
+              ],
+            },
+          },
+        };
+        const attempt = {
+          schemaVersion: 2,
+          kind: "v2_completion_attempt",
+          programId: phasedId,
+          executionId: execution.executionId,
+          logicalKey: execution.logicalKey,
+          executionRevision: execution.revision,
+          attemptId: "authored-routine-attempt",
+          operationId: "complete:authored-routine-attempt",
+          state: "finished",
+          snapshotHash: downloaded.seals.find((seal) => seal.executionId === execution.executionId)
+            .snapshotHash,
+          finishedAt: new Date(stop).toISOString(),
+          elapsedMs: 300000,
+          componentResults: [
+            {
+              componentKey: member.componentKey,
+              contributionIdentity: member.contributionIdentity,
+              result,
+              resultHash: createHash("sha256").update(domain.serialize(result)).digest("hex"),
+            },
+          ],
+        };
+        const args = { programId: phasedId, executionId: execution.executionId, attempt };
+        const accepted = await author("submit_v2_workout_completion", args, executor);
+        const replayed = await author("submit_v2_workout_completion", args, executor);
+        assert.equal(accepted.status, "accepted");
+        assert.equal(replayed.status, "replayed");
+        assert.equal(replayed.receiptId, accepted.receiptId);
+        const reviewed = await author(
+          "get_workout",
+          { id: "v2-runtime:" + execution.executionId },
+          executor,
+        );
+        assert.equal(reviewed.status, "completed");
+        assert.equal(reviewed.prescription.trainingPeriod, "am");
+        assert.equal(reviewed.completion.timing.sections[0].target.kind, "routine");
+        assert.equal(reviewed.completion.timing.sections[0].label, "Circuit · Round 1");
+        assert.equal(reviewed.componentResults[0].strengthSets[0].load.value, 20);
+        assert.equal(reviewed.completion.actualDurationMin, 5);
+        assert.equal(
+          reviewed.completion.aerobicMeasurements[0].componentKey,
+          reviewed.prescription.components[1].key,
+        );
+        assert.equal(reviewed.completion.aerobicMeasurements[0].samples[0].watts, 160);
+        assert.equal(reviewed.componentResults[1].durationMin, 4);
+        const reviewDate = execution.plannedLocalDate;
+        const webReview = await http(
+          "GET",
+          "/api/paideuo/calendar?start=" + reviewDate + "&end=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(webReview.status, 200);
+        assert.equal(
+          webReview.data.filter((s) => s.id === reviewed.id && s.status === "completed").length,
+          1,
+        );
+        const trainingContext = await http(
+          "GET",
+          "/api/paideuo/v2/training-context?date=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(trainingContext.status, 200, JSON.stringify(trainingContext.data));
+        assert.equal(trainingContext.data.unactivated, false);
+        const dayContext = trainingContext.data.workouts.find((w) => w.sessionId === reviewed.id);
+        assert.ok(dayContext.day > 0 && dayContext.day <= dayContext.dayCount);
+        assert.ok(dayContext.tracks.length > 0);
+        assert.ok(Array.isArray(trainingContext.data.restDays));
+        assert.ok(trainingContext.data.restDays.every((day) => day.date !== reviewDate));
+        const restDay = trainingContext.data.restDays[0];
+        assert.ok(restDay, "The authored publication includes protected rest");
+        assert.equal(restDay.protectedRest, true);
+        const restContext = await http(
+          "GET",
+          "/api/paideuo/v2/training-context?date=" + restDay.date,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(restContext.status, 200, JSON.stringify(restContext.data));
+        assert.deepEqual(
+          restContext.data.restDays.find((day) => day.date === restDay.date),
+          restDay,
+        );
+        assert.equal(restContext.data.workouts.length, 0);
+        for (const view of ["block", "program"]) {
+          const nativeReport = await http(
+            "GET",
+            "/api/paideuo/v1/metrics?analysis=true&view=" + view + "&program=" + phasedId,
+            undefined,
+            ownerToken,
+          );
+          assert.equal(nativeReport.status, 200, JSON.stringify(nativeReport.data));
+          assert.equal(nativeReport.data.total.measuredRpe, 1);
+          assert.equal(nativeReport.data.analysis.measuredSets, 1);
+        }
+        const historyPath = "/api/paideuo/exercises/" + exerciseCreated.data.id + "/history";
+        const history = await http(
+          "GET",
+          historyPath + "?program=" + phasedId + "&before=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(history.status, 200, JSON.stringify(history.data));
+        assert.equal(history.data.occurrences.length, 1);
+        assert.equal(history.data.occurrences[0].sessionId, reviewed.id);
+        assert.equal(history.data.sets[0].load.value, 20);
+        assert.equal(history.data.statistics.reps, 5);
+        const filtered = await http(
+          "GET",
+          historyPath + "?program=" + phasedId + "&start=" + reviewDate + "&before=" + reviewDate,
+          undefined,
+          ownerToken,
+        );
+        assert.deepEqual(filtered.data, history.data);
+        const otherHistory = await http("GET", historyPath, undefined, otherToken);
+        assert.equal(otherHistory.status, 404);
+        const mcpHistory = await author(
+          "get_exercise_history",
+          { id: exerciseCreated.data.id, program: phasedId, before: reviewDate },
+          mcpReader,
+        );
+        assert.deepEqual(mcpHistory, history.data);
+        assert.deepEqual(
+          (await author("get_v2_runtime_access", { programId: phasedId }, executor))
+            .completedExecutionIds,
+          [execution.executionId],
+        );
+      }
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
@@ -3929,7 +4192,7 @@ test(
         server.kill("SIGTERM");
       });
       const inspectHistory = () => {
-        const database = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+        const database = new DatabaseSync(join(rollbackDir, "data.db"), { readOnly: true });
         try {
           return database
             .prepare("SELECT file FROM _migrations WHERE file LIKE '%.js' ORDER BY file DESC")
@@ -3954,9 +4217,44 @@ test(
       const firstV2 = appliedBefore.indexOf("1760000056_program_model_v2.js");
       assert.ok(firstV2 >= 0, "V2 migration was not registered: " + JSON.stringify(appliedBefore));
       const rollbackSteps = firstV2 + 1;
-      const rollback = spawnSync(
+      const protectedRollback = spawnSync(
         "pocketbase",
         ["migrate", "down", String(rollbackSteps), "--dir=" + dir, "--migrationsDir=" + migrations],
+        { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 },
+      );
+      assert.notEqual(protectedRollback.status, 0);
+      assert.match(
+        protectedRollback.stdout + protectedRollback.stderr,
+        /Native V2 publication selection history exists/,
+      );
+      const protectedDb = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      try {
+        assert.equal(
+          protectedDb
+            .prepare(
+              "SELECT count(*) AS n FROM paideuo_v2_publication_selections WHERE program = ?",
+            )
+            .get(phasedId).n,
+          1,
+        );
+        assert.equal(
+          protectedDb
+            .prepare("SELECT count(*) AS n FROM paideuo_v2_execution_results WHERE program = ?")
+            .get(phasedId).n,
+          1,
+        );
+      } finally {
+        protectedDb.close();
+      }
+      const rollback = spawnSync(
+        "pocketbase",
+        [
+          "migrate",
+          "down",
+          String(rollbackSteps),
+          "--dir=" + rollbackDir,
+          "--migrationsDir=" + migrations,
+        ],
         { cwd: root, encoding: "utf8", input: "y\n", timeout: 30000 },
       );
       assert.equal(
@@ -3971,7 +4269,7 @@ test(
         appliedBefore.slice(rollbackSteps),
         "Rollback did not stop at the first V2 migration:\n" + rollback.stdout + rollback.stderr,
       );
-      const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      const db = new DatabaseSync(join(rollbackDir, "data.db"), { readOnly: true });
       try {
         const exists = (name) =>
           db.prepare("SELECT 1 FROM _collections WHERE name = ?").get(name) !== undefined;
