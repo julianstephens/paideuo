@@ -186,6 +186,19 @@ const phaseWorkout = {
       enum: ["climbing", "strength", "conditioning", "mobility", "other"],
     },
     durationMinutes: phaseDuration,
+    durationMaxMinutes: {
+      ...phaseDuration,
+      type: ["integer", "null"],
+      description: "Omit for fixed duration; null for minimum only.",
+    },
+    plannedIntensity: { type: "string", enum: ["easy", "moderate", "hard", "maximal"] },
+    plannedRpeMin: { type: "number", minimum: 1, maximum: 10 },
+    plannedRpeMax: { type: "number", minimum: 1, maximum: 10 },
+    requiredMeasurements: {
+      type: "array",
+      uniqueItems: true,
+      items: { type: "string", enum: ["duration", "rpe"] },
+    },
     components: {
       type: "array",
       maxItems: 24,
@@ -197,6 +210,7 @@ const phaseWorkout = {
           key: { type: "string", pattern: "^component-" + uuid + "$" },
           title: { type: "string", minLength: 1, maxLength: 100 },
           durationMinutes: phaseDuration,
+          durationMaxMinutes: { ...phaseDuration, type: ["integer", "null"] },
           exerciseId: { type: "string", pattern: "^[a-z0-9]{15}$" },
           classification: {
             type: "string",

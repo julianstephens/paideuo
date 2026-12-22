@@ -5,6 +5,9 @@ const {
   normalizeDetails,
   assertReferences,
   toPrescription,
+  normalizeDuration,
+  normalizeSessionDetails,
+  sessionPrescriptionDetails,
 } = require("./program-model-v2-phase-components.cjs");
 const fail = (field) => {
   throw new BadRequestError("This prescription cannot be copied without losing " + field + ".");
@@ -14,12 +17,11 @@ const text = (value, max, label, required = false) => {
     fail(label);
   return value.trim();
 };
-const duration = (min, max) => {
-  if (max != null && max !== min) fail("a duration range");
-  if (min == null) return {};
-  if (!Number.isSafeInteger(min) || min < 1 || min > 1440) fail("the prescribed duration");
-  return { durationMinutes: min };
-};
+const duration = (min, max) =>
+  normalizeDuration({
+    ...(min != null ? { durationMinutes: min } : {}),
+    ...(max != null || min != null ? { durationMaxMinutes: max ?? null } : {}),
+  });
 const copyComponents = (source) => {
   if (!Array.isArray(source) || source.length > 24) fail("the component list");
   return source.map((c) => {
@@ -59,16 +61,21 @@ const copyComponents = (source) => {
 const preview = (db, owner, template) => {
   if (!["climbing", "strength", "conditioning", "mobility", "other"].includes(template.sessionType))
     fail("the session type");
-  if (template.plannedIntensity || template.plannedRpeMin != null || template.plannedRpeMax != null)
-    fail("session intensity or RPE");
-  if (template.requiredMeasurements?.length) fail("session measurement requirements");
   const components = copyComponents(template.components);
   const session = {
     title: text(template.name, 100, "the session name", true),
     notes: text(template.description, 1000, "the session description"),
     sessionType: template.sessionType,
     priority: template.optional ? "optional" : "required",
-    ...duration(template.plannedDurationMin, template.plannedDurationMax),
+    ...normalizeSessionDetails({
+      ...duration(template.plannedDurationMin, template.plannedDurationMax),
+      ...(template.plannedIntensity != null ? { plannedIntensity: template.plannedIntensity } : {}),
+      ...(template.plannedRpeMin != null ? { plannedRpeMin: template.plannedRpeMin } : {}),
+      ...(template.plannedRpeMax != null ? { plannedRpeMax: template.plannedRpeMax } : {}),
+      ...(template.requiredMeasurements?.length
+        ? { requiredMeasurements: template.requiredMeasurements }
+        : {}),
+    }),
     components,
   };
   assertReferences(db, owner, [{ days: [{ workouts: [session] }] }]);
@@ -95,8 +102,7 @@ const templateFromSession = (db, owner, state, command) => {
     description: workout.notes,
     sessionType: workout.sessionType ?? "other",
     optional: workout.priority === "optional",
-    plannedDurationMin: workout.durationMinutes ?? null,
-    plannedDurationMax: workout.durationMinutes ?? null,
+    ...sessionPrescriptionDetails(workout),
     components: (workout.components ?? []).map((component) => {
       const prescription = toPrescription(component);
       delete prescription.key;

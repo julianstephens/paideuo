@@ -55,6 +55,7 @@ export type PhaseComponent = {
   key: string;
   title: string;
   durationMinutes?: number;
+  durationMaxMinutes?: number | null;
   exerciseId?: string;
   classification?: "strength" | "movement" | "aerobic" | "mobility" | "other";
   instructions?: string;
@@ -70,8 +71,76 @@ export type PhaseWorkout = {
   sessionType?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
   priority?: "required" | "optional";
   durationMinutes?: number;
+  durationMaxMinutes?: number | null;
+  plannedIntensity?: "easy" | "moderate" | "hard" | "maximal";
+  plannedRpeMin?: number;
+  plannedRpeMax?: number;
+  requiredMeasurements?: ("duration" | "rpe")[];
   components?: PhaseComponent[];
 };
+type DurationFields = Pick<PhaseWorkout, "durationMinutes" | "durationMaxMinutes">;
+const durationLabel = (v: DurationFields) => {
+  const min = v.durationMinutes,
+    max = v.durationMaxMinutes;
+  if (min === undefined) return max != null ? "Up to " + max + " min" : "";
+  if (max === null) return min + "+ min";
+  return max !== undefined && max !== min ? min + "–" + max + " min" : min + " min";
+};
+const durationNumberValid = (n: number | undefined) =>
+  n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 1440);
+const durationValid = (v: DurationFields) =>
+  durationNumberValid(v.durationMinutes) &&
+  durationNumberValid(v.durationMaxMinutes ?? undefined) &&
+  (v.durationMinutes === undefined ||
+    v.durationMaxMinutes == null ||
+    v.durationMaxMinutes >= v.durationMinutes);
+const rpeValid = (w: PhaseWorkout) =>
+  [w.plannedRpeMin, w.plannedRpeMax].every(
+    (n) => n === undefined || (Number.isFinite(n) && n >= 1 && n <= 10),
+  ) &&
+  (w.plannedRpeMin === undefined ||
+    w.plannedRpeMax === undefined ||
+    w.plannedRpeMin <= w.plannedRpeMax);
+const DurationMaximum = ({
+  id,
+  value,
+  locked,
+  onChange,
+}: {
+  id: string;
+  value: DurationFields;
+  locked: boolean;
+  onChange: (v: DurationFields) => void;
+}) => (
+  <Stack gap="1">
+    <FormField htmlFor={id}>
+      Maximum duration (min)
+      <Input
+        id={id}
+        type="number"
+        min={1}
+        max={1440}
+        value={value.durationMaxMinutes ?? ""}
+        placeholder="Same as duration"
+        disabled={locked || value.durationMaxMinutes === null}
+        onChange={(e) =>
+          onChange({
+            durationMaxMinutes: e.target.value === "" ? undefined : Number(e.target.value),
+          })
+        }
+      />
+    </FormField>
+    <label>
+      <input
+        type="checkbox"
+        checked={value.durationMaxMinutes === null}
+        disabled={locked || value.durationMinutes === undefined}
+        onChange={(e) => onChange({ durationMaxMinutes: e.target.checked ? null : undefined })}
+      />{" "}
+      Minimum only
+    </label>
+  </Stack>
+);
 export type PhaseDay = {
   dayIndex: number;
   kind: "training" | "mixed" | "rest";
@@ -461,8 +530,6 @@ export const PhasePatternEditor = ({
     }));
     setSelectedDay(index);
   };
-  const durationValid = (n: number | undefined) =>
-    n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 1440);
   const components = active?.components ?? [];
   const savedSession = current.days.flatMap((d) => d.workouts).find((w) => w.key === activeKey);
   const canSaveTemplate =
@@ -471,6 +538,11 @@ export const PhasePatternEditor = ({
     active?.title.trim() ||
     active?.notes.trim() ||
     active?.durationMinutes !== undefined ||
+    active?.durationMaxMinutes !== undefined ||
+    active?.plannedIntensity ||
+    active?.plannedRpeMin !== undefined ||
+    active?.plannedRpeMax !== undefined ||
+    active?.requiredMeasurements?.length ||
     active?.priority ||
     active?.sessionType ||
     components.length
@@ -482,6 +554,11 @@ export const PhasePatternEditor = ({
     patchSession({
       ...source,
       durationMinutes: source.durationMinutes,
+      durationMaxMinutes: source.durationMaxMinutes,
+      plannedIntensity: source.plannedIntensity,
+      plannedRpeMin: source.plannedRpeMin,
+      plannedRpeMax: source.plannedRpeMax,
+      requiredMeasurements: source.requiredMeasurements,
       components: source.components.map((c) => ({
         ...c,
         key: "component-" + crypto.randomUUID(),
@@ -529,12 +606,7 @@ export const PhasePatternEditor = ({
   const editComponent = (patch: Partial<PhaseComponent>) =>
     setComponentDraft((old) => old && { ...old, ...patch });
   const acceptComponent = () => {
-    if (
-      !componentDraft ||
-      !componentDraft.title.trim() ||
-      !durationValid(componentDraft.durationMinutes)
-    )
-      return;
+    if (!componentDraft || !componentDraft.title.trim() || !durationValid(componentDraft)) return;
     patchSession({
       components: components.some((c) => c.key === componentDraft.key)
         ? components.map((c) => (c.key === componentDraft.key ? componentDraft : c))
@@ -601,8 +673,9 @@ export const PhasePatternEditor = ({
       d.workouts.every(
         (w) =>
           w.title.trim() &&
-          durationValid(w.durationMinutes) &&
-          (w.components ?? []).every((c) => c.title.trim() && durationValid(c.durationMinutes)),
+          durationValid(w) &&
+          rpeValid(w) &&
+          (w.components ?? []).every((c) => c.title.trim() && durationValid(c)),
       ),
     ) &&
     draft.tracks.every((t) => t.name.trim()) &&
@@ -1028,14 +1101,14 @@ export const PhasePatternEditor = ({
                                   fontSize="xs"
                                   fontWeight="semibold"
                                   lineHeight="1.2"
-                                  lineClamp={w.durationMinutes ? 2 : 3}
+                                  lineClamp={durationLabel(w) ? 2 : 3}
                                   overflowWrap="anywhere"
                                 >
                                   {w.title}
                                 </Text>
-                                {w.durationMinutes && (
+                                {durationLabel(w) && (
                                   <Text as="span" fontSize="2xs" color="fg.muted">
-                                    {w.durationMinutes} min
+                                    {durationLabel(w)}
                                   </Text>
                                 )}
                               </Stack>
@@ -1554,7 +1627,7 @@ export const PhasePatternEditor = ({
                           {templatePreview.data.session.components.map((c, i) => (
                             <Text key={i} fontSize="sm" color="authoring.muted">
                               {c.title}
-                              {c.durationMinutes ? " · " + c.durationMinutes + " min" : ""}
+                              {durationLabel(c) ? " · " + durationLabel(c) : ""}
                             </Text>
                           ))}
                           <Text fontSize="sm" color="authoring.muted">
@@ -1600,6 +1673,12 @@ export const PhasePatternEditor = ({
                           }
                         />
                       </FormField>
+                      <DurationMaximum
+                        id="phase-component-maximum"
+                        value={componentDraft}
+                        locked={locked}
+                        onChange={editComponent}
+                      />
                       <PhaseComponentFields
                         programId={plan.programId}
                         component={componentDraft}
@@ -1788,9 +1867,9 @@ export const PhasePatternEditor = ({
                                 <Text fontSize="sm" fontWeight="semibold" overflowWrap="anywhere">
                                   {c.title || "New component"}
                                 </Text>
-                                {c.durationMinutes !== undefined && (
+                                {durationLabel(c) && (
                                   <Text fontSize="xs" color="authoring.muted">
-                                    {c.durationMinutes} min
+                                    {durationLabel(c)}
                                   </Text>
                                 )}
                               </Stack>
@@ -1881,6 +1960,84 @@ export const PhasePatternEditor = ({
                         </Text>
                         <Disclosure label="Session settings">
                           <Stack gap="3">
+                            <DurationMaximum
+                              id="phase-session-maximum"
+                              value={active}
+                              locked={locked}
+                              onChange={patchSession}
+                            />
+                            <FormField htmlFor="phase-session-intensity">
+                              Planned intensity
+                              <NativeSelect.Root disabled={locked}>
+                                <NativeSelect.Field
+                                  id="phase-session-intensity"
+                                  value={active.plannedIntensity ?? ""}
+                                  onChange={(e) =>
+                                    patchSession({
+                                      plannedIntensity: (e.target.value ||
+                                        undefined) as PhaseWorkout["plannedIntensity"],
+                                    })
+                                  }
+                                >
+                                  <option value="">Not set</option>
+                                  {["easy", "moderate", "hard", "maximal"].map((v) => (
+                                    <option key={v} value={v}>
+                                      {v}
+                                    </option>
+                                  ))}
+                                </NativeSelect.Field>
+                                <NativeSelect.Indicator />
+                              </NativeSelect.Root>
+                            </FormField>
+                            <Flex gap="3">
+                              {(["plannedRpeMin", "plannedRpeMax"] as const).map((k, i) => (
+                                <Box key={k} flex="1" minW="0">
+                                  <FormField htmlFor={k}>
+                                    {i === 0 ? "Minimum RPE" : "Maximum RPE"}
+                                    <Input
+                                      id={k}
+                                      type="number"
+                                      min={1}
+                                      max={10}
+                                      step="any"
+                                      value={active[k] ?? ""}
+                                      disabled={locked}
+                                      onChange={(e) =>
+                                        patchSession({
+                                          [k]:
+                                            e.target.value === ""
+                                              ? undefined
+                                              : Number(e.target.value),
+                                        })
+                                      }
+                                    />
+                                  </FormField>
+                                </Box>
+                              ))}
+                            </Flex>
+                            <Stack gap="1">
+                              <Text fontSize="sm">Required session measurements</Text>
+                              {(["duration", "rpe"] as const).map((m) => (
+                                <label key={m}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={locked}
+                                    checked={active.requiredMeasurements?.includes(m) ?? false}
+                                    onChange={(e) =>
+                                      patchSession({
+                                        requiredMeasurements: e.target.checked
+                                          ? ([
+                                              ...(active.requiredMeasurements ?? []),
+                                              m,
+                                            ].sort() as PhaseWorkout["requiredMeasurements"])
+                                          : active.requiredMeasurements?.filter((v) => v !== m),
+                                      })
+                                    }
+                                  />{" "}
+                                  {m === "rpe" ? "RPE" : "Duration"}
+                                </label>
+                              ))}
+                            </Stack>
                             <FormField htmlFor="phase-session-type">
                               Session type
                               <NativeSelect.Root disabled={locked}>
@@ -2127,9 +2284,7 @@ export const PhasePatternEditor = ({
                       color="authoring.accentText"
                       onClick={acceptComponent}
                       disabled={
-                        locked ||
-                        !componentDraft.title.trim() ||
-                        !durationValid(componentDraft.durationMinutes)
+                        locked || !componentDraft.title.trim() || !durationValid(componentDraft)
                       }
                     >
                       Done

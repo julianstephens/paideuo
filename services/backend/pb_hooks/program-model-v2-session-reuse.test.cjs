@@ -40,12 +40,14 @@ const template = {
   sessionType: "strength",
   optional: true,
   plannedDurationMin: 45,
+  plannedDurationMax: 45,
   components: [
     {
       key: "original",
       name: "Pull ups",
       instructions: "Full range",
       durationMin: 15,
+      durationMax: 15,
       classification: "strength",
       targets: { sets: 3, reps: "5", load: { value: 20, unit: "kg" } },
     },
@@ -75,15 +77,15 @@ test("native template preview retains authored values but no source identities",
 });
 test("native template preview rejects unsupported prescription semantics", () => {
   for (const patch of [
-    { plannedDurationMax: 60 },
-    { plannedRpeMin: 5 },
-    { plannedIntensity: "hard" },
-    { requiredMeasurements: ["rpe"] },
+    { plannedDurationMax: 30 },
+    { plannedRpeMin: 9, plannedRpeMax: 5 },
+    { plannedIntensity: "unknown" },
+    { requiredMeasurements: ["load"] },
     { sessionType: "rest" },
     {
       components: [{ ...template.components[0], routine: { id: "a", name: "Circuit", round: 1 } }],
     },
-    { components: [{ ...template.components[0], durationMax: 20 }] },
+    { components: [{ ...template.components[0], durationMax: 10 }] },
     {
       components: [{ ...template.components[0], targets: { load: { value: 20, unit: "stones" } } }],
     },
@@ -108,6 +110,7 @@ test("MCP native template preview delegates to the owner-scoped template handler
     session_type: template.sessionType,
     optional: true,
     planned_duration_min: "45",
+    planned_duration_max: "45",
     components: JSON.stringify(template.components),
     updated: template.updated,
   };
@@ -273,4 +276,33 @@ test("save native template delegates to checked Library creation and never write
   );
   assert.equal(writes.length, 1);
   assert.deepEqual(state, before);
+});
+
+test("reuse preserves bounded and unbounded durations and session requirements", () => {
+  const source = {
+    ...template,
+    plannedDurationMax: 75,
+    plannedIntensity: "hard",
+    plannedRpeMin: 6,
+    plannedRpeMax: 8,
+    requiredMeasurements: ["rpe", "duration"],
+    components: [
+      { ...template.components[0], durationMax: null },
+      { ...template.components[0], durationMin: null, durationMax: 20 },
+    ],
+  };
+  const copied = preview({}, "owner", source).session;
+  assert.equal(copied.durationMaxMinutes, 75);
+  assert.equal(copied.components[0].durationMaxMinutes, null);
+  assert.equal(copied.components[1].durationMaxMinutes, 20);
+  assert.equal(copied.components[1].durationMinutes, undefined);
+  const next = structuredClone(state);
+  next.patterns["phase-1"].days[0].workouts[0] = { ...copied, key: sessionKey };
+  const result = templateFromSession({}, "owner", next, command);
+  assert.equal(result.plannedDurationMax, 75);
+  assert.equal(result.plannedIntensity, "hard");
+  assert.equal(result.plannedRpeMin, 6);
+  assert.equal(result.plannedRpeMax, 8);
+  assert.deepEqual(result.requiredMeasurements, ["duration", "rpe"]);
+  assert.deepEqual(preview({}, "owner", result).session, { ...copied, title: command.name });
 });

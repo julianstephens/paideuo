@@ -22,6 +22,7 @@ type ReviewSession = {
   track: string | null;
   priority: "required" | "optional";
   durationMinutes: number | null;
+  durationMaxMinutes?: number | null;
 };
 type ReviewDay = {
   date: string;
@@ -276,11 +277,28 @@ export const PhaseCalendarReview = ({
                   </Flex>
                   <Stack gap="0" aria-label="Calendar days">
                     {cycle.days.slice(dayOffset, dayOffset + 14).map((day) => {
-                      const assigned = day.sessions.filter((s) => s.track !== null),
-                        known = assigned.every((s) => s.durationMinutes !== null);
-                      const duration = known
+                      const assigned = day.sessions.filter((s) => s.track !== null);
+                      const minimum = assigned.every((s) => s.durationMinutes !== null)
                         ? assigned.reduce((n, s) => n + (s.durationMinutes ?? 0), 0)
                         : null;
+                      const upper = assigned.map((s) =>
+                        s.durationMaxMinutes !== undefined
+                          ? s.durationMaxMinutes
+                          : s.durationMinutes,
+                      );
+                      const maximum = upper.every((n) => n !== null)
+                        ? upper.reduce<number>((sum, n) => sum + (n ?? 0), 0)
+                        : null;
+                      const duration =
+                        minimum === null
+                          ? maximum === null
+                            ? "Not set"
+                            : "Up to " + maximum + " min"
+                          : maximum === null
+                            ? minimum + "+ min"
+                            : minimum === maximum
+                              ? minimum + " min"
+                              : minimum + "–" + maximum + " min";
                       return (
                         <Grid
                           key={day.date}
@@ -327,11 +345,7 @@ export const PhaseCalendarReview = ({
                             fontSize="sm"
                             textAlign={{ base: "left", sm: "right" }}
                           >
-                            {assigned.length
-                              ? duration === null
-                                ? "Not set"
-                                : duration + " min"
-                              : "—"}
+                            {assigned.length ? duration : "—"}
                           </Text>
                         </Grid>
                       );

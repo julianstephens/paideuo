@@ -59,20 +59,42 @@ export const copyMatrixCells = (
     const track = rows[c.row];
     const sessions = (pattern.days.find((d) => d.dayIndex === c.day)?.workouts ?? [])
       .filter((w) => track?.workoutKeys.includes(w.key))
-      .map(({ key, title, notes, sessionType, priority, durationMinutes, components }) => {
-        const ordinals = track.repeatAssignments?.find((r) => r.workoutKey === key)?.ordinals;
-        return {
+      .map(
+        ({
+          key,
           title,
           notes,
-          ...(sessionType !== undefined ? { sessionType } : {}),
-          ...(priority !== undefined ? { priority } : {}),
-          ...(durationMinutes !== undefined ? { durationMinutes } : {}),
-          ...(components !== undefined
-            ? { components: components.map((c) => structuredClone(c)) }
-            : {}),
-          ...(ordinals ? { ordinals: [...ordinals] } : {}),
-        };
-      });
+          sessionType,
+          priority,
+          durationMinutes,
+          durationMaxMinutes,
+          plannedIntensity,
+          plannedRpeMin,
+          plannedRpeMax,
+          requiredMeasurements,
+          components,
+        }) => {
+          const ordinals = track.repeatAssignments?.find((r) => r.workoutKey === key)?.ordinals;
+          return {
+            title,
+            notes,
+            ...(sessionType !== undefined ? { sessionType } : {}),
+            ...(priority !== undefined ? { priority } : {}),
+            ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+            ...(durationMaxMinutes !== undefined ? { durationMaxMinutes } : {}),
+            ...(plannedIntensity !== undefined ? { plannedIntensity } : {}),
+            ...(plannedRpeMin !== undefined ? { plannedRpeMin } : {}),
+            ...(plannedRpeMax !== undefined ? { plannedRpeMax } : {}),
+            ...(requiredMeasurements !== undefined
+              ? { requiredMeasurements: [...requiredMeasurements] }
+              : {}),
+            ...(components !== undefined
+              ? { components: components.map((c) => structuredClone(c)) }
+              : {}),
+            ...(ordinals ? { ordinals: [...ordinals] } : {}),
+          };
+        },
+      );
     return { row: c.row - firstRow, day: c.day - firstDay, sessions };
   });
   return { cells, count: cells.reduce((sum, c) => sum + c.sessions.length, 0) };

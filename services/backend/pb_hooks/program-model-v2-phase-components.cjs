@@ -206,16 +206,78 @@ const assertReferences = (db, owner, patterns) => {
   const problem = referenceProblem(db, owner, patterns);
   if (problem) throw new BadRequestError(problem);
 };
+// Omitted max is the existing fixed-duration representation; null explicitly
+// requests an open upper bound. A max without a min is also supported.
+const normalizeDuration = (v) => {
+  const min = v.durationMinutes,
+    max = v.durationMaxMinutes;
+  if (
+    (min !== undefined && !positiveInt(min, 1440)) ||
+    (max !== undefined && max !== null && !positiveInt(max, 1440)) ||
+    (min !== undefined && max != null && max < min)
+  )
+    invalid();
+  return {
+    ...(min !== undefined ? { durationMinutes: min } : {}),
+    ...(max !== undefined && max !== min && (max !== null || min !== undefined)
+      ? { durationMaxMinutes: max }
+      : {}),
+  };
+};
+const durationBounds = (v) => ({
+  min: v.durationMinutes ?? null,
+  max: v.durationMaxMinutes !== undefined ? v.durationMaxMinutes : (v.durationMinutes ?? null),
+});
+const normalizeSessionDetails = (v) => {
+  const out = normalizeDuration(v);
+  if (v.plannedIntensity !== undefined) {
+    if (!["easy", "moderate", "hard", "maximal"].includes(v.plannedIntensity)) invalid();
+    out.plannedIntensity = v.plannedIntensity;
+  }
+  for (const k of ["plannedRpeMin", "plannedRpeMax"]) {
+    if (v[k] !== undefined) {
+      if (!number(v[k], 1, 10)) invalid();
+      out[k] = v[k];
+    }
+  }
+  if (
+    out.plannedRpeMin !== undefined &&
+    out.plannedRpeMax !== undefined &&
+    out.plannedRpeMax < out.plannedRpeMin
+  )
+    invalid();
+  if (v.requiredMeasurements !== undefined)
+    out.requiredMeasurements = require("./session-measurements.cjs").parseSessionMeasurements(
+      v.requiredMeasurements,
+    );
+  return out;
+};
+const sessionPrescriptionDetails = (v) => ({
+  requiredMeasurements: v.requiredMeasurements ?? [],
+  plannedDurationMin: durationBounds(v).min,
+  plannedDurationMax: durationBounds(v).max,
+  plannedIntensity: v.plannedIntensity ?? null,
+  ...(v.plannedRpeMin !== undefined ? { plannedRpeMin: v.plannedRpeMin } : {}),
+  ...(v.plannedRpeMax !== undefined ? { plannedRpeMax: v.plannedRpeMax } : {}),
+});
 const toPrescription = (c) => ({
   key: c.key,
   name: c.title,
   instructions: c.instructions ?? "",
-  durationMin: c.durationMinutes ?? null,
-  durationMax: c.durationMinutes ?? null,
+  durationMin: durationBounds(c).min,
+  durationMax: durationBounds(c).max,
   classification: c.classification ?? "other",
   ...(c.exerciseId !== undefined ? { exerciseId: c.exerciseId } : {}),
   ...(c.optional !== undefined ? { optional: c.optional } : {}),
   ...(c.targets !== undefined ? { targets: c.targets } : {}),
   ...(c.samplingProtocol !== undefined ? { samplingProtocol: c.samplingProtocol } : {}),
 });
-module.exports = { normalizeDetails, assertReferences, referenceProblem, toPrescription };
+module.exports = {
+  normalizeDetails,
+  assertReferences,
+  referenceProblem,
+  toPrescription,
+  normalizeDuration,
+  normalizeSessionDetails,
+  sessionPrescriptionDetails,
+};
