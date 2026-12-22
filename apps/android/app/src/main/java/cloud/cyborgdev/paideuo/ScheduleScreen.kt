@@ -168,7 +168,7 @@ internal fun TodayScreen(
     onSignOut: () -> Unit,
     onSettings: () -> Unit,
     onWorkout: (String, String, Boolean) -> Unit,
-    onMenu: (String, String) -> Unit,
+    onMenu: (String) -> Unit,
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
     onLogMeal: () -> Unit,
@@ -188,15 +188,19 @@ internal fun TodayScreen(
     }
 
     val native = nativeTodayState(state, summary, executions, isToday)
+    val nativeDay = state.workouts.any { it.sessionId.startsWith("v2-runtime:") } ||
+        executions.any { it.isV2Runtime && it.scheduledDate == date }
+    val menuFeatured = nativeDay && (summary.featured != null || summary.openWorkout?.scheduledDate == date ||
+        native is NativeTodayState.Completion)
     fun openEntry(entry: ScheduleEntry) {
-        if (entry.id.startsWith("v2-runtime:") && entry.status in setOf("Planned", "Saved on this device", "Synced")) onMenu(entry.date, entry.id)
+        if (entry.id.startsWith("v2-runtime:") || (nativeDay && entry.date == date && entry.status == "Planned")) onMenu(entry.date)
         else onWorkout(entry.date, entry.id, false)
     }
     val futureRest = state.nativeContext?.restDays.orEmpty().filter { it.date > date &&
         state.upcoming.none { entry -> entry.date == it.date } }.map {
         ScheduleEntry(NATIVE_REST_MENU, it.date, "Rest day", "mobility", null, "Rest")
     }
-    val planned = summary.upcoming + (state.upcoming + futureRest).sortedBy { it.date }
+    val planned = (if (menuFeatured) emptyList() else summary.upcoming) + (state.upcoming + futureRest).sortedBy { it.date }
     PullToRefreshBox(
         isRefreshing = state.loading,
         onRefresh = { onDate(state.date) },
@@ -230,7 +234,7 @@ internal fun TodayScreen(
                         showDate = open.scheduledDate != date,
                         onResume = { onWorkout(open.scheduledDate, open.sessionId, true) },
                         context = state.nativeContext?.workouts?.find { it.sessionId == open.sessionId },
-                        onMenu = if (open.isV2Runtime) ({ onMenu(open.scheduledDate, open.sessionId) }) else null,
+                        onMenu = if (open.isV2Runtime || (nativeDay && open.scheduledDate == date)) ({ onMenu(open.scheduledDate) }) else null,
                     )
                 }
             }
@@ -282,7 +286,7 @@ internal fun TodayScreen(
                         HighlightedWorkoutCard(execution.prescription.title, execution.prescription.sessionType.value,
                             "${execution.elapsedMs / 60_000} min",
                             if (execution.state == ExecutionState.finished) "Saved to device" else "Completed", PaideuoIcon.Check) {
-                            WorkoutPrimaryButton("Workout results", true, PaideuoIcon.Forward) { onMenu(execution.scheduledDate, execution.sessionId) }
+                            WorkoutPrimaryButton("Training menu", true, PaideuoIcon.Forward) { onMenu(execution.scheduledDate) }
                         }
                     }
                 }
@@ -303,7 +307,7 @@ internal fun TodayScreen(
                         FeaturedWorkoutCard(featured,
                             native = state.workouts.find { it.sessionId == featured.id && it.sessionId.startsWith("v2-runtime:") },
                             context = state.nativeContext?.workouts?.find { it.sessionId == featured.id },
-                            isToday = isToday) { openEntry(featured) }
+                            isToday = isToday, dayMenu = nativeDay) { openEntry(featured) }
                     }
                 }
                 if (planned.isNotEmpty()) {
@@ -517,7 +521,7 @@ internal fun HighlightedWorkoutCard(
 }
 
 @Composable
-private fun FeaturedWorkoutCard(entry: ScheduleEntry, native: CachedWorkout?, context: V2TrainingDay?, isToday: Boolean, onOpen: () -> Unit) {
+private fun FeaturedWorkoutCard(entry: ScheduleEntry, native: CachedWorkout?, context: V2TrainingDay?, isToday: Boolean, dayMenu: Boolean, onOpen: () -> Unit) {
     HighlightedWorkoutCard(entry.title, entry.type, entry.duration, if (isToday) "Today's workout" else "Scheduled workout", PaideuoIcon.Clock) {
         if (context != null || native != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(context?.compactCycleLabel().orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = PaideuoPale)
@@ -526,7 +530,7 @@ private fun FeaturedWorkoutCard(entry: ScheduleEntry, native: CachedWorkout?, co
         entry.sessionLabel?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        WorkoutPrimaryButton(if (native != null) "Training menu" else "View workout", enabled = true, icon = PaideuoIcon.Forward, onClick = onOpen)
+        WorkoutPrimaryButton(if (dayMenu) "Training menu" else "View workout", enabled = true, icon = PaideuoIcon.Forward, onClick = onOpen)
     }
 }
 
@@ -689,7 +693,7 @@ private fun WorkoutMetadata(
     }
 }
 
-private fun Modifier.scheduleWave() = drawBehind {
+internal fun Modifier.scheduleWave() = drawBehind {
     val width = size.width
     val height = size.height
     repeat(12) { index ->

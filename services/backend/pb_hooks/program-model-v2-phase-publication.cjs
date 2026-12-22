@@ -69,6 +69,7 @@ const checkFresh = (db, programId, owner) => {
 const prescription = (w) => ({
   title: w.title,
   sessionType: w.sessionType ?? "other",
+  ...(w.trainingPeriod !== undefined ? { trainingPeriod: w.trainingPeriod } : {}),
   description: "",
   notes: w.notes,
   ...sessionPrescriptionDetails(w),

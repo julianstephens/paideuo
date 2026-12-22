@@ -87,6 +87,9 @@ const group = (published) => {
     components,
   };
   if (members.length > 1) {
+    // A composed workout has a period only if every sealed member agrees.
+    if (snapshots.some((p) => p.trainingPeriod !== snapshots[0].trainingPeriod))
+      delete prescription.trainingPeriod;
     for (const field of ["description", "notes"])
       prescription[field] = snapshots
         .map((p) => p[field])

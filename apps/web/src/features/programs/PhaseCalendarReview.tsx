@@ -21,6 +21,7 @@ type ReviewSession = {
   title: string;
   track: string | null;
   priority: "required" | "optional";
+  trainingPeriod?: "am" | "pm";
   durationMinutes: number | null;
   durationMaxMinutes?: number | null;
 };
@@ -327,6 +328,7 @@ export const PhaseCalendarReview = ({
                               day.sessions.map((s) => (
                                 <Text key={s.key} fontSize="sm" overflowWrap="anywhere">
                                   {s.title}
+                                  {s.trainingPeriod ? " · " + s.trainingPeriod.toUpperCase() : ""}
                                   {s.track === null
                                     ? " · Unassigned"
                                     : s.priority === "optional"

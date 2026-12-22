@@ -240,6 +240,11 @@ const phaseWorkout = {
       type: "string",
       enum: ["climbing", "strength", "conditioning", "mobility", "other"],
     },
+    trainingPeriod: {
+      type: "string",
+      enum: ["am", "pm"],
+      description: "Optional local training period; omit for flexible scheduling.",
+    },
     durationMinutes: phaseDuration,
     durationMaxMinutes: {
       ...phaseDuration,

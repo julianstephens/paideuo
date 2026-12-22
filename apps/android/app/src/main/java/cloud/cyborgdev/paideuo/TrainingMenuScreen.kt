@@ -57,7 +57,7 @@ internal fun PrescriptionSnapshot.trainingMenuCopy(): String = buildString {
 }.trim()
 
 @Composable
-internal fun TrainingMenuScreen(
+internal fun SessionDetailScreen(
     date: LocalDate,
     workout: CachedWorkout?,
     execution: WorkoutExecution?,
@@ -80,7 +80,7 @@ internal fun TrainingMenuScreen(
     val synced = execution?.state == ExecutionState.synced
     val running = execution?.state in listOf(ExecutionState.active, ExecutionState.paused)
     val finished = pending || synced
-    val canStart = workout?.canStartFromCache() == true && !otherOpen
+    val canStart = workout?.status == "planned" && workout.canStartFromCache() && !otherOpen
     val progress = execution?.progress
     val binding = remember(workout?.v2BindingJson, execution?.progressJson) {
         progress?.v2Runtime ?: runCatching { workout?.downloadedV2Binding() }.getOrNull()
@@ -126,10 +126,10 @@ internal fun TrainingMenuScreen(
         ) {
             androidx.compose.material3.TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
                 PaideuoGlyph(PaideuoIcon.Back)
-                Text("SCHEDULE", Modifier.padding(start = 6.dp))
+                Text("TRAINING MENU", Modifier.padding(start = 6.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (finished) "Workout finished" else "Training menu", style = MaterialTheme.typography.headlineLarge)
+                Text(if (finished) "Workout finished" else "Session detail", style = MaterialTheme.typography.headlineLarge)
                 Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (offline && !finished) PaideuoPanel {

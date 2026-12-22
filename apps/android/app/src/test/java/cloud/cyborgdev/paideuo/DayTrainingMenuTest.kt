@@ -1,0 +1,57 @@
+package cloud.cyborgdev.paideuo
+
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Test
+
+class DayTrainingMenuTest {
+    private val date = LocalDate.parse("2026-12-08")
+    private fun workout(id: String, period: String?, optional: Boolean = false, status: String = "planned",
+                        min: Long = 15, max: Long = min, day: LocalDate = date): CachedWorkout {
+        val periodJson = period?.let { ",\"trainingPeriod\":\"$it\"" }.orEmpty()
+        return CachedWorkout("origin", "owner", day.toString(), id, 0, id, status, min, max, "", "",
+            """{"title":"$id","sessionType":"strength","description":"","notes":"","plannedDurationMin":$min,"plannedDurationMax":$max,"plannedIntensity":null,"optional":$optional,"components":[{"name":"Pull up","instructions":"","durationMin":5}]$periodJson}""",
+            "rev")
+    }
+    private fun attempt(w: CachedWorkout, state: ExecutionState) = WorkoutExecution(
+        "local-${w.sessionId}", w.origin, w.ownerId, w.sessionId, w.date, checkNotNull(w.prescriptionJson), "rev", state = state,
+    )
+
+    @Test fun dayGroupsAllSessionsByExplicitPeriodAndCountsLocalCompletionOnce() {
+        val first = workout("Activation", "am", status = "completed")
+        val second = workout("Climbing", "am", min = 75, max = 90)
+        val third = workout("Mobility", "pm", optional = true, min = 20)
+        val flexible = workout("Other", null, optional = true)
+        val pending = attempt(second, ExecutionState.finished)
+        val plan = ScheduleState(date = date, workouts = listOf(first, second, third, flexible))
+            .dayTrainingPlan(null, listOf(pending))
+        assertEquals(listOf(TrainingPeriod.Morning, TrainingPeriod.Evening, TrainingPeriod.Flexible), plan.groups.map { it.period })
+        assertEquals(4, plan.sessions.size)
+        assertEquals(2, plan.requiredDone)
+        assertEquals("90–105 min", dayDuration(plan.required))
+        assertEquals("Climbing", plan.featured?.entry?.id)
+        assertTrue(plan.copyText(date).contains("Mobility"))
+        assertTrue(plan.copyText(date).contains("FLEXIBLE"))
+    }
+
+    @Test fun aSinglePeriodNeverNeedsAMPMHeadingAndOffDateExecutionIsExcluded() {
+        val first = workout("Activation", "am")
+        val second = workout("Climbing", "am")
+        val earlier = attempt(workout("Earlier", "pm", day = date.minusDays(1)), ExecutionState.active)
+        val plan = ScheduleState(date = date, workouts = listOf(first, second)).dayTrainingPlan(earlier, listOf(earlier))
+        assertFalse(plan.grouped)
+        assertEquals(listOf("Activation", "Climbing"), plan.sessions.map { it.entry.id })
+        assertFalse(plan.copyText(date).contains("MORNING"))
+    }
+
+    @Test fun cachedAndLocalIdentityAreMergedAndLocalOnlyPendingRemainsVisible() {
+        val first = workout("Activation", "am")
+        val second = workout("Climbing", "pm")
+        val running = attempt(first, ExecutionState.active)
+        val pending = attempt(second, ExecutionState.finished)
+        val plan = ScheduleState(date = date, workouts = listOf(first), offline = true).dayTrainingPlan(running, listOf(running, pending))
+        assertEquals(2, plan.sessions.size)
+        assertEquals("Activation", plan.featured?.entry?.id)
+        assertEquals(1, plan.requiredDone)
+    }
+}

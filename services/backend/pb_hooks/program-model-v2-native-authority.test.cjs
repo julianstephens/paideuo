@@ -1000,3 +1000,20 @@ test("runtime activation confirms exact compatible publication and replays safel
     delete global.__hooks;
   }
 });
+
+test("composed sessions display an explicit period only when every sealed member agrees", () => {
+  const { published } = completedFixture(true);
+  const withPeriods = (values) => ({
+    ...published,
+    members: published.members.map((member, index) => ({
+      ...member,
+      prescriptionSnapshot: {
+        ...member.prescriptionSnapshot,
+        ...(values[index] === undefined ? {} : { trainingPeriod: values[index] }),
+      },
+    })),
+  });
+  assert.equal(project(withPeriods(["am", "am"])).prescription.trainingPeriod, "am");
+  assert.equal(project(withPeriods(["am", "pm"])).prescription.trainingPeriod, undefined);
+  assert.equal(project(withPeriods(["am", undefined])).prescription.trainingPeriod, undefined);
+});

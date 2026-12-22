@@ -3806,6 +3806,7 @@ test(
                 durationMinutes: 60,
                 priority: "required",
                 sessionType: "strength",
+                trainingPeriod: "am",
                 components: [
                   {
                     key: "component-00000000-0000-4000-8000-000000000001",
@@ -3989,6 +3990,7 @@ test(
         assert.deepEqual(downloaded, phaseInventory.data);
         const execution = downloaded.items[0],
           member = execution.members[0];
+        assert.equal(member.prescriptionSnapshot.trainingPeriod, "am");
         const start = Date.parse(execution.plannedLocalDate + "T12:00:00Z"),
           stop = start + 300000;
         const aerobic = member.prescriptionSnapshot.components.find(
@@ -4086,6 +4088,7 @@ test(
           executor,
         );
         assert.equal(reviewed.status, "completed");
+        assert.equal(reviewed.prescription.trainingPeriod, "am");
         assert.equal(reviewed.completion.timing.sections[0].target.kind, "routine");
         assert.equal(reviewed.completion.timing.sections[0].label, "Circuit · Round 1");
         assert.equal(reviewed.componentResults[0].strengthSets[0].load.value, 20);

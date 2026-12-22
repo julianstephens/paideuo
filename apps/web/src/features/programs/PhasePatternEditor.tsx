@@ -78,6 +78,7 @@ export type PhaseWorkout = {
   notes: string;
   sessionType?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
   priority?: "required" | "optional";
+  trainingPeriod?: "am" | "pm";
   durationMinutes?: number;
   durationMaxMinutes?: number | null;
   plannedIntensity?: "easy" | "moderate" | "hard" | "maximal";
@@ -2165,6 +2166,26 @@ export const PhasePatternEditor = ({
                                       {t[0].toUpperCase() + t.slice(1)}
                                     </option>
                                   ))}
+                                </NativeSelect.Field>
+                                <NativeSelect.Indicator />
+                              </NativeSelect.Root>
+                            </FormField>
+                            <FormField htmlFor="phase-session-period">
+                              Training period
+                              <NativeSelect.Root disabled={locked}>
+                                <NativeSelect.Field
+                                  id="phase-session-period"
+                                  value={active.trainingPeriod ?? ""}
+                                  onChange={(e) =>
+                                    patchSession({
+                                      trainingPeriod: (e.target.value ||
+                                        undefined) as PhaseWorkout["trainingPeriod"],
+                                    })
+                                  }
+                                >
+                                  <option value="">Flexible</option>
+                                  <option value="am">Morning (AM)</option>
+                                  <option value="pm">Evening (PM)</option>
                                 </NativeSelect.Field>
                                 <NativeSelect.Indicator />
                               </NativeSelect.Root>

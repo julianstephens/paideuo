@@ -101,6 +101,8 @@ internal fun V2RuntimeBinding.prescriptionJson(aggregateOptional: Boolean = true
         if (members.map { it.prescriptionSnapshot.string("sessionType") }.distinct().size > 1)
             put("sessionType", JsonPrimitive("other"))
         if (members.size > 1) {
+            if (members.map { it.prescriptionSnapshot["trainingPeriod"] }.distinct().size > 1)
+                remove("trainingPeriod")
             put("description", JsonPrimitive(members.mapNotNull { it.prescriptionSnapshot.string("description") }.joinToString("\n")))
             put("notes", JsonPrimitive(members.mapNotNull { it.prescriptionSnapshot.string("notes") }.joinToString("\n")))
             for (key in listOf("plannedDurationMin", "plannedDurationMax")) {

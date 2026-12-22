@@ -132,13 +132,19 @@ class TrainNavigationTest {
         val nav = controller()
         val date = "2026-12-09"
         val id = "v2-runtime:session/with+slash"
-        nav.openTrainingMenu(date, id)
+        nav.openTrainingMenu(date)
         assertEquals(TRAINING_MENU_ROUTE, nav.currentDestination?.route)
+        assertEquals(date, nav.currentBackStackEntry?.arguments?.getString("date"))
+        nav.openDayPrescriptions(date)
+        assertEquals(DAY_PRESCRIPTIONS_ROUTE, nav.currentDestination?.route)
+        assertTrue(nav.popBackStack())
+        nav.openSessionDetail(date, id)
         assertEquals(id, nav.currentBackStackEntry?.arguments?.getString("id"))
         nav.openTrainWorkout(date, id, resume = true)
         val restored = controller(nav.saveState())
         assertTrue(restored.popBackStack(TRAINING_MENU_ROUTE, false))
-        assertEquals(id, restored.currentBackStackEntry?.arguments?.getString("id"))
+        assertEquals(date, restored.currentBackStackEntry?.arguments?.getString("date"))
+        assertEquals(null, restored.currentBackStackEntry?.arguments?.getString("id"))
         restored.selectTrainTab(TrainTab.Today)
         assertEquals(TrainTab.Today.route, restored.currentDestination?.route)
     }
@@ -162,6 +168,8 @@ class TrainNavigationTest {
                 })) {}
                 composable(RECOVERY_ROUTE) {}
                 composable(TRAINING_MENU_ROUTE) {}
+                composable(SESSION_DETAIL_ROUTE) {}
+                composable(DAY_PRESCRIPTIONS_ROUTE) {}
                 composable(WORKOUT_ROUTE, arguments = listOf(navArgument("resume") {
                     type = NavType.BoolType
                     defaultValue = false

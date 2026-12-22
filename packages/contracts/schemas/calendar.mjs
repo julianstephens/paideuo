@@ -116,7 +116,7 @@ export const schemas = {
     },
     ["title", "sessionType"],
   ),
-  PrescriptionSnapshot: object(prescribedFields, [
+  PrescriptionSnapshot: object({ ...prescribedFields, trainingPeriod: choice("am", "pm") }, [
     "title",
     "sessionType",
     "description",

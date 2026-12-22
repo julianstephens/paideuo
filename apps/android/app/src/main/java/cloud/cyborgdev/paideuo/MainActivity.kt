@@ -282,6 +282,56 @@ private fun Train(
                 )
             }
             composable(TRAINING_MENU_ROUTE) { entry ->
+                val date = checkNotNull(entry.arguments?.getString("date"))
+                val selected = LocalDate.parse(date)
+                LaunchedEffect(date) { if (schedule.date != selected) planner.load(selected) }
+                val executions by remember(ownerId, selected) {
+                    planner.executionsForDay(ownerId, selected)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val state = schedule.takeIf { it.date == selected } ?: ScheduleState(date = selected, loading = true)
+                val plan = remember(state, unfinished, executions) { state.dayTrainingPlan(unfinished, executions) }
+                val running = unfinished?.takeIf { it.scheduledDate == date }
+                var elapsed by remember(running?.id, running?.state) { mutableStateOf(running?.elapsedMs) }
+                LaunchedEffect(running?.id, running?.state, running?.elapsedMs, running?.activeWallMs) {
+                    val active = running ?: return@LaunchedEffect
+                    do {
+                        elapsed = active.elapsedAt(planner.executionTime())
+                        if (active.state != ExecutionState.active) break
+                        delay(1000)
+                    } while (true)
+                }
+                DayTrainingMenuScreen(
+                    date = selected, plan = plan, offline = state.offline, loading = state.loading,
+                    action = action, otherOpenId = unfinished?.sessionId,
+                    onBack = { nav.popBackStack() },
+                    onDetail = { session ->
+                        if (!session.planned && !session.running && session.execution == null)
+                            nav.openTrainWorkout(date, session.entry.id, false)
+                        else nav.openSessionDetail(date, session.entry.id)
+                    },
+                    onStart = { session ->
+                        if (session.running || (session.canStart && unfinished == null)) {
+                            if (!session.running) planner.changeExecution(session.entry.id, session.execution?.id, ExecutionState.active, date)
+                            nav.openTrainWorkout(date, session.entry.id, true)
+                        }
+                    },
+                    onSync = planner::syncWorkout,
+                    onReviewDay = { nav.openDayPrescriptions(date) },
+                    onRefresh = { planner.load(selected) },
+                    activeElapsedMs = elapsed,
+                )
+            }
+            composable(DAY_PRESCRIPTIONS_ROUTE) { entry ->
+                val date = LocalDate.parse(checkNotNull(entry.arguments?.getString("date")))
+                LaunchedEffect(date) { if (schedule.date != date) planner.load(date) }
+                val executions by remember(ownerId, date) {
+                    planner.executionsForDay(ownerId, date)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val state = schedule.takeIf { it.date == date } ?: ScheduleState(date = date, loading = true)
+                val plan = remember(state, unfinished, executions) { state.dayTrainingPlan(unfinished, executions) }
+                DayPrescriptionsScreen(date, plan) { nav.popBackStack() }
+            }
+            composable(SESSION_DETAIL_ROUTE) { entry ->
                 val id = checkNotNull(entry.arguments?.getString("id"))
                 val date = checkNotNull(entry.arguments?.getString("date"))
                 val selected = LocalDate.parse(date)
@@ -301,7 +351,7 @@ private fun Train(
                         delay(1000)
                     } while (true)
                 }
-                TrainingMenuScreen(
+                SessionDetailScreen(
                     date = selected,
                     workout = workout,
                     execution = current,
@@ -312,10 +362,13 @@ private fun Train(
                     otherOpen = unfinished?.sessionId?.let { it != id } == true,
                     onBack = { nav.popBackStack() },
                     onStart = {
-                        if (current == null || current.state == ExecutionState.ready) {
-                            planner.changeExecution(id, current?.id, ExecutionState.active, date)
+                        if (current?.state in listOf(ExecutionState.active, ExecutionState.paused) ||
+                            (workout?.status == "planned" && workout.canStartFromCache() && unfinished == null)) {
+                            if (current == null || current.state == ExecutionState.ready) {
+                                planner.changeExecution(id, current?.id, ExecutionState.active, date)
+                            }
+                            nav.openTrainWorkout(date, id, true)
                         }
-                        nav.openTrainWorkout(date, id, true)
                     },
                     onReview = { nav.openTrainWorkout(date, id, current?.state in listOf(ExecutionState.finished, ExecutionState.synced)) },
                     onSync = { current?.let(planner::syncWorkout) },
@@ -458,9 +511,10 @@ private fun Train(
                         && currentAction?.busy != true) {
                         performedNative = false
                         if (schedule.date.toString() != date) planner.load(LocalDate.parse(date))
-                        if (!nav.popBackStack(TRAINING_MENU_ROUTE, false)) {
+                        val returned = nav.popBackStack(TRAINING_MENU_ROUTE, false)
+                        if (!returned || nav.currentBackStackEntry?.arguments?.getString("date") != date) {
                             nav.popBackStack(TrainTab.Today.route, false)
-                            nav.openTrainingMenu(date, id)
+                            nav.openTrainingMenu(date)
                         }
                     }
                 }

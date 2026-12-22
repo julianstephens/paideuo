@@ -69,6 +69,7 @@ const schemas = {
       rest: {
         type: "boolean",
       },
+      trainingPeriod: { type: "string", enum: ["am", "pm"] },
       components: {
         type: "array",
         items: {

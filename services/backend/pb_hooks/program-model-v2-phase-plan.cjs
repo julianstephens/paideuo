@@ -171,6 +171,7 @@ const normalizePhaseWorkouts = (list) => {
               "requiredMeasurements",
               "components",
               "sessionType",
+              "trainingPeriod",
             ].includes(k),
         )
       )
@@ -179,7 +180,9 @@ const normalizePhaseWorkouts = (list) => {
     }),
   );
   return base.map((w, i) => {
-    const { priority, components, sessionType } = list[i];
+    const { priority, components, sessionType, trainingPeriod } = list[i];
+    if (trainingPeriod !== undefined && !["am", "pm"].includes(trainingPeriod))
+      bad("Invalid training period.");
     if (
       sessionType !== undefined &&
       !["climbing", "strength", "conditioning", "mobility", "other"].includes(sessionType)
@@ -231,6 +234,7 @@ const normalizePhaseWorkouts = (list) => {
     return {
       ...w,
       ...(sessionType !== undefined ? { sessionType } : {}),
+      ...(trainingPeriod !== undefined ? { trainingPeriod } : {}),
       ...(priority !== undefined ? { priority } : {}),
       ...normalizeSessionDetails(list[i]),
       ...(normalized !== undefined ? { components: normalized } : {}),
@@ -958,6 +962,7 @@ const scheduleReview = (state, cycleIndex) => {
                 title: w.title,
                 track: null,
                 priority: w.priority ?? "required",
+                ...(w.trainingPeriod !== undefined ? { trainingPeriod: w.trainingPeriod } : {}),
                 durationMinutes: w.durationMinutes ?? null,
                 ...(w.durationMaxMinutes !== undefined
                   ? { durationMaxMinutes: w.durationMaxMinutes }
@@ -974,6 +979,7 @@ const scheduleReview = (state, cycleIndex) => {
               title: w.title,
               track: track.name,
               priority: w.priority ?? "required",
+              ...(w.trainingPeriod !== undefined ? { trainingPeriod: w.trainingPeriod } : {}),
               durationMinutes: w.durationMinutes ?? null,
               ...(w.durationMaxMinutes !== undefined
                 ? { durationMaxMinutes: w.durationMaxMinutes }
