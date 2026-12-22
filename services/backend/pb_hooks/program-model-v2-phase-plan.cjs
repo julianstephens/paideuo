@@ -5,6 +5,7 @@ const { serialize, validateModelGraph } = require("./program-model-v2-domain.cjs
 const { snapshot, createDraft } = require("./program-model-v2.cjs");
 const {
   normalizeDetails,
+  assertRoutineOrder,
   assertReferences,
   normalizeDuration,
   normalizeSessionDetails,
@@ -200,6 +201,7 @@ const normalizePhaseWorkouts = (list) => {
               "title",
               "durationMinutes",
               "durationMaxMinutes",
+              "routine",
               "exerciseId",
               "classification",
               "instructions",
@@ -223,6 +225,7 @@ const normalizePhaseWorkouts = (list) => {
         ...normalizeDetails(c),
       };
     });
+    if (normalized) assertRoutineOrder(normalized);
     if (normalized && new Set(normalized.map((c) => c.key)).size !== normalized.length)
       bad("Duplicate component identity.");
     return {

@@ -320,7 +320,7 @@ add(
 );
 add(
   "preview_native_session_template",
-  "Read an owned Library template as a native phase session snapshot. No writes or linked template identity. Assign fresh component keys and a fresh session key for a new placement, then use preview/confirm_program_phase_pattern. Unsupported fields are rejected.",
+  "Read an owned Library template as a native phase session snapshot. No writes or linked template identity. Assign fresh component keys, fresh routine placement ids (one per preview alias), and a fresh session key for a new placement, then use preview/confirm_program_phase_pattern. Unsupported fields are rejected.",
   "GET",
   template + "/native-session",
   {},
@@ -395,7 +395,7 @@ add(
 );
 add(
   "preview_native_routine_components",
-  "Read an owned Library routine as an ordered, independent component snapshot (one round). Assign fresh component keys before previewing and confirming a native phase pattern.",
+  "Read one ordered round of an owned Library routine. To insert repetitions, copy this list in round order, assigning a fresh component key to each occurrence and the same fresh routine placement id and name with consecutive round numbers. Maximum 24 components in the full session. Preview and confirm the native phase pattern to save.",
   "GET",
   routine + "/native-components",
   {},

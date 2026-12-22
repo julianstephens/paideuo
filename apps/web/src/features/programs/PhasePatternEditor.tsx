@@ -34,6 +34,13 @@ import { apiRequest } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { templateKey, templatesApi } from "../templates/templates";
 import { routineKey, routinesApi } from "../prescriptions/routines";
+import {
+  copyPhaseComponents,
+  expandRoutine,
+  reorderPhaseComponents,
+  removePhaseComponent,
+  duplicateRoutineRound,
+} from "./phaseRoutineComponents";
 import { PhaseComponentFields } from "./PhaseComponentFields";
 import { errorMessage } from "./programs";
 import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
@@ -56,6 +63,7 @@ export type PhaseComponent = {
   title: string;
   durationMinutes?: number;
   durationMaxMinutes?: number | null;
+  routine?: { id: string; name: string; round: number };
   exerciseId?: string;
   classification?: "strength" | "movement" | "aerobic" | "mobility" | "other";
   instructions?: string;
@@ -202,6 +210,7 @@ export const PhasePatternEditor = ({
   // The picker replaces the contents of the existing drawer; no stacked dialogs.
   const [templatePicker, setTemplatePicker] = useState<string>();
   const [templateSearch, setTemplateSearch] = useState("");
+  const [routineRounds, setRoutineRounds] = useState("1");
   const [pickerKind, setPickerKind] = useState<"template" | "routine">("template");
   const [templateName, setTemplateName] = useState<string>();
   const [templateMessage, setTemplateMessage] = useState("");
@@ -559,13 +568,18 @@ export const PhasePatternEditor = ({
       plannedRpeMin: source.plannedRpeMin,
       plannedRpeMax: source.plannedRpeMax,
       requiredMeasurements: source.requiredMeasurements,
-      components: source.components.map((c) => ({
-        ...c,
-        key: "component-" + crypto.randomUUID(),
-      })),
+      components: copyPhaseComponents(source.components, () => "component-" + crypto.randomUUID()),
     });
     closeTemplatePicker();
   };
+  const roundCount = Number(routineRounds);
+  const routineComponentCount = routinePreview.data?.components.length ?? 0;
+  const routineFits =
+    routineComponentCount > 0 &&
+    Number.isInteger(roundCount) &&
+    roundCount >= 1 &&
+    roundCount <= 99 &&
+    components.length + routineComponentCount * roundCount <= 24;
   const acceptRoutine = () => {
     const source = routinePreview.data?.components;
     if (
@@ -574,22 +588,26 @@ export const PhasePatternEditor = ({
       routinePreview.isError ||
       locked ||
       !active ||
-      components.length + source.length > 24
+      !routineFits
     )
       return;
     patchSession({
       components: [
         ...components,
-        ...source.map((c) => ({
-          ...c,
-          key: "component-" + crypto.randomUUID(),
-        })),
+        ...expandRoutine(
+          source,
+          routinePreview.data!.name,
+          roundCount,
+          24 - components.length,
+          () => "component-" + crypto.randomUUID(),
+        ),
       ],
     });
     closeTemplatePicker();
   };
   const openPicker = (kind: "template" | "routine") => {
     setPickerKind(kind);
+    setRoutineRounds("1");
     setTemplateSearch("");
     setTemplatePicker("");
     drawerBody.current?.scrollTo({ top: 0 });
@@ -615,11 +633,7 @@ export const PhasePatternEditor = ({
     closeComponent();
   };
   const moveComponent = (index: number, delta: number) => {
-    const next = [...components],
-      destination = index + delta;
-    if (destination < 0 || destination >= next.length) return;
-    [next[index], next[destination]] = [next[destination], next[index]];
-    patchSession({ components: next });
+    patchSession({ components: reorderPhaseComponents(components, index, index + delta) });
   };
   const removeSession = () => {
     setDraft((old) => ({
@@ -1393,7 +1407,7 @@ export const PhasePatternEditor = ({
                       "Create an independent Library copy"
                     ) : templatePicker !== undefined ? (
                       pickerKind === "routine" ? (
-                        "Append one round of a Library routine"
+                        "Add a routine with one or more rounds"
                       ) : (
                         "Copy a Library template into this session"
                       )
@@ -1534,13 +1548,32 @@ export const PhasePatternEditor = ({
                               {c.title}
                             </Text>
                           ))}
+                          <FormField htmlFor="phase-routine-rounds">
+                            Rounds
+                            <Input
+                              id="phase-routine-rounds"
+                              type="number"
+                              min={1}
+                              max={Math.max(
+                                1,
+                                Math.floor((24 - components.length) / routineComponentCount),
+                              )}
+                              value={routineRounds}
+                              onChange={(e) => setRoutineRounds(e.target.value)}
+                            />
+                          </FormField>
                           <Text fontSize="sm" color="authoring.muted">
-                            One round, copied as independent components in order. No routine
-                            grouping or link is retained.
+                            {routineFits
+                              ? roundCount * routineComponentCount +
+                                " components in " +
+                                roundCount +
+                                (roundCount === 1 ? " round" : " rounds")
+                              : "Choose a valid number of rounds."}
+                            {" · Independent routine copy"}
                           </Text>
-                          {components.length + routinePreview.data.components.length > 24 && (
+                          {!routineFits && (
                             <Notice role="alert">
-                              This would exceed the 24 component session limit.
+                              Choose rounds that fit the 24 component session limit.
                             </Notice>
                           )}
                         </Stack>
@@ -1628,6 +1661,9 @@ export const PhasePatternEditor = ({
                             <Text key={i} fontSize="sm" color="authoring.muted">
                               {c.title}
                               {durationLabel(c) ? " · " + durationLabel(c) : ""}
+                              {c.routine
+                                ? " · " + c.routine.name + " · Round " + c.routine.round
+                                : ""}
                             </Text>
                           ))}
                           <Text fontSize="sm" color="authoring.muted">
@@ -1645,6 +1681,11 @@ export const PhasePatternEditor = ({
                     </Stack>
                   ) : componentDraft ? (
                     <Stack gap="4" data-component-editor>
+                      {componentDraft.routine && (
+                        <Text fontSize="sm" color="authoring.muted">
+                          {componentDraft.routine.name} · Round {componentDraft.routine.round}
+                        </Text>
+                      )}
                       <FormField htmlFor={"component-title-" + componentDraft.key}>
                         Component name
                         <Input
@@ -1693,12 +1734,65 @@ export const PhasePatternEditor = ({
                           disabled={locked}
                           onClick={() => {
                             patchSession({
-                              components: components.filter((c) => c.key !== componentDraft.key),
+                              components: removePhaseComponent(components, componentDraft.key),
                             });
                             closeComponent();
                           }}
                         >
                           Remove component
+                        </Button>
+                      )}
+                      {componentDraft.routine && (
+                        <Button
+                          variant="outline"
+                          alignSelf="start"
+                          disabled={
+                            locked ||
+                            !componentDraft.title.trim() ||
+                            !durationValid(componentDraft) ||
+                            components.length +
+                              components.filter(
+                                (c) =>
+                                  c.routine?.id === componentDraft.routine?.id &&
+                                  c.routine?.round === componentDraft.routine?.round,
+                              ).length >
+                              24
+                          }
+                          onClick={() => {
+                            const edited = components.map((c) =>
+                              c.key === componentDraft.key ? componentDraft : c,
+                            );
+                            patchSession({
+                              components: duplicateRoutineRound(
+                                edited,
+                                componentDraft.key,
+                                () => "component-" + crypto.randomUUID(),
+                              ),
+                            });
+                            closeComponent();
+                          }}
+                        >
+                          Duplicate this round
+                        </Button>
+                      )}
+                      {componentDraft.routine && (
+                        <Button
+                          variant="ghost"
+                          colorPalette="red"
+                          alignSelf="start"
+                          disabled={locked}
+                          onClick={() => {
+                            patchSession({
+                              components: removePhaseComponent(
+                                components,
+                                componentDraft.key,
+                                true,
+                              ),
+                            });
+                            closeComponent();
+                          }}
+                        >
+                          Remove entire routine
                         </Button>
                       )}
                     </Stack>
@@ -1813,9 +1907,9 @@ export const PhasePatternEditor = ({
                               );
                               componentDragKey.current = undefined;
                               if (!locked && from >= 0 && from !== i) {
-                                const next = [...components];
-                                next.splice(i, 0, ...next.splice(from, 1));
-                                patchSession({ components: next });
+                                patchSession({
+                                  components: reorderPhaseComponents(components, from, i),
+                                });
                               }
                             }}
                           >
@@ -1826,7 +1920,12 @@ export const PhasePatternEditor = ({
                               color="authoring.muted"
                               cursor={locked ? "default" : "grab"}
                               draggable={!locked}
-                              aria-label={"Reorder component " + (i + 1) + " (use arrow keys)"}
+                              aria-label={
+                                "Reorder component " +
+                                (i + 1) +
+                                (c.routine ? " or routine block" : "") +
+                                " (use arrow keys)"
+                              }
                               disabled={locked}
                               onDragStart={(e) => {
                                 componentDragKey.current = c.key;
@@ -1867,6 +1966,11 @@ export const PhasePatternEditor = ({
                                 <Text fontSize="sm" fontWeight="semibold" overflowWrap="anywhere">
                                   {c.title || "New component"}
                                 </Text>
+                                {c.routine && (
+                                  <Text fontSize="xs" color="authoring.muted">
+                                    {c.routine.name} · Round {c.routine.round}
+                                  </Text>
+                                )}
                                 {durationLabel(c) && (
                                   <Text fontSize="xs" color="authoring.muted">
                                     {durationLabel(c)}
@@ -2234,7 +2338,7 @@ export const PhasePatternEditor = ({
                         !routinePreview.data ||
                         routinePreview.isFetching ||
                         routinePreview.isError ||
-                        components.length + (routinePreview.data?.components.length ?? 0) > 24
+                        !routineFits
                       }
                       onClick={acceptRoutine}
                     >

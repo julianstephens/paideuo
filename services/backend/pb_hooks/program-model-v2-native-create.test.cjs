@@ -1842,6 +1842,7 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
   const climbing = {
     key: "component-12345678-0000-4000-8000-000000000011",
     title: "Board practice",
+    routine: { id: "circuit-1", name: "Circuit", round: 1 },
     durationMinutes: 20,
     durationMaxMinutes: 30,
     classification: "movement",
@@ -1854,6 +1855,7 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
   const aerobic = {
     key: "component-12345678-0000-4000-8000-000000000012",
     title: "Bike intervals",
+    routine: { id: "circuit-1", name: "Circuit", round: 2 },
     classification: "aerobic",
     samplingProtocol: { kind: "cycling_4x4", requiredCueMeasurements: ["watts"] },
     targets: {
@@ -1895,6 +1897,8 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
     ],
   });
   for (const bad of [
+    { ...aerobic, routine: { ...aerobic.routine, round: 3 } },
+    { ...aerobic, routine: { ...aerobic.routine, name: "Other" } },
     { ...aerobic, classification: "strength" },
     { ...aerobic, samplingProtocol: { kind: "cycling_4x4", requiredCueMeasurements: ["talk"] } },
     { ...aerobic, samplingProtocol: { kind: "walking", intervalMinutes: 7 } },
@@ -1963,6 +1967,16 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
     assert.equal(snapshot.plannedRpeMax, 8);
     assert.deepEqual(snapshot.requiredMeasurements, ["duration", "rpe"]);
     const components = snapshot.components;
+    assert.deepEqual(
+      components.map((c) => c.routine),
+      [climbing.routine, aerobic.routine],
+    );
+    const projected = require("./program-model-v2-native-projection.cjs").project(item);
+    assert.deepEqual(
+      projected.prescription.components.map((c) => c.routine.round),
+      [1, 2],
+    );
+    assert.equal(new Set(projected.prescription.components.map((c) => c.routine.id)).size, 1);
     assert.equal(components[0].durationMin, 20);
     assert.equal(components[0].durationMax, 30);
     assert.deepEqual(components[0].targets, climbing.targets);

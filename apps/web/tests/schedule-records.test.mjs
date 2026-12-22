@@ -1001,9 +1001,23 @@ test("details-first workspace appends independent phases and authors a session i
   await page.locator('[data-session-drawer][data-editor-view="routine"]').waitFor();
   await dialog.getByLabel("Search routines").fill("Shoulder");
   await dialog.getByRole("button", { name: /Shoulder warm-up/ }).click();
+  await dialog.getByLabel("Rounds", { exact: true }).fill("20");
+  assert.equal(
+    await dialog.getByRole("button", { name: "Add routine", exact: true }).isDisabled(),
+    true,
+  );
+  await dialog.getByLabel("Rounds", { exact: true }).fill("2");
   await dialog.getByRole("button", { name: "Add routine", exact: true }).click();
-  await dialog.getByRole("button", { name: "Edit Scapular pulls", exact: true }).waitFor();
-  await dialog.getByRole("button", { name: "Edit External rotation", exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Edit Scapular pulls", exact: true }).first().waitFor();
+  await dialog
+    .getByRole("button", { name: "Edit External rotation", exact: true })
+    .first()
+    .waitFor();
+  assert.equal(
+    await dialog.getByRole("button", { name: "Edit Scapular pulls", exact: true }).count(),
+    2,
+  );
+  assert.equal(await dialog.getByText("Shoulder warm-up · Round 2", { exact: true }).count(), 2);
   assert.equal(
     await dialog.getByRole("button", { name: "Save as template", exact: true }).isDisabled(),
     true,

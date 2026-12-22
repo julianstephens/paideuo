@@ -116,8 +116,41 @@ const normalizeTargets = (t) => {
   }
   return out;
 };
+const normalizeRoutine = (r) => {
+  if (
+    !fields(r, ["id", "name", "round"]) ||
+    typeof r.id !== "string" ||
+    !r.id.trim() ||
+    r.id.length > 200 ||
+    typeof r.name !== "string" ||
+    !r.name.trim() ||
+    r.name.length > 200 ||
+    !positiveInt(r.round, 99)
+  )
+    invalid();
+  return { id: r.id.trim(), name: r.name.trim(), round: r.round };
+};
+// A placement is a contiguous block, with consecutive nonempty rounds.
+// Components may differ by round; do not infer or collapse their prescriptions.
+const assertRoutineOrder = (components) => {
+  const seen = new Set();
+  let previous;
+  for (const c of components) {
+    const r = c.routine;
+    if (r?.id !== previous?.id) {
+      if (r && (seen.has(r.id) || r.round !== 1)) invalid();
+      if (r) seen.add(r.id);
+    } else if (
+      r &&
+      (r.name !== previous.name || r.round < previous.round || r.round > previous.round + 1)
+    )
+      invalid();
+    previous = r;
+  }
+};
 const normalizeDetails = (c) => {
   const out = {};
+  if (c.routine !== undefined) out.routine = normalizeRoutine(c.routine);
   if (c.exerciseId !== undefined) {
     if (typeof c.exerciseId !== "string" || !/^[a-z0-9]{15}$/.test(c.exerciseId)) invalid();
     out.exerciseId = c.exerciseId;
@@ -267,6 +300,7 @@ const toPrescription = (c) => ({
   durationMin: durationBounds(c).min,
   durationMax: durationBounds(c).max,
   classification: c.classification ?? "other",
+  ...(c.routine !== undefined ? { routine: c.routine } : {}),
   ...(c.exerciseId !== undefined ? { exerciseId: c.exerciseId } : {}),
   ...(c.optional !== undefined ? { optional: c.optional } : {}),
   ...(c.targets !== undefined ? { targets: c.targets } : {}),
@@ -274,6 +308,7 @@ const toPrescription = (c) => ({
 });
 module.exports = {
   normalizeDetails,
+  assertRoutineOrder,
   assertReferences,
   referenceProblem,
   toPrescription,

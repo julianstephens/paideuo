@@ -1,3 +1,4 @@
+import { copyPhaseComponents } from "./phaseRoutineComponents.ts";
 import { orderedTracks } from "./phaseTrackOrder.ts";
 import type { PhasePattern, PhaseWorkout, PhaseTrack } from "./PhasePatternEditor";
 
@@ -165,10 +166,7 @@ export const pasteMatrixCells = (
         ...details,
         ...(components !== undefined
           ? {
-              components: components.map((c) => ({
-                ...structuredClone(c),
-                key: makeKey().replace(/^session-/, "component-"),
-              })),
+              components: copyPhaseComponents(components, makeKey),
             }
           : {}),
       };

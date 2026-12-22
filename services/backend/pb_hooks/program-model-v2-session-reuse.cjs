@@ -3,6 +3,7 @@
 // Reject fields that cannot round-trip through the native phase ledger.
 const {
   normalizeDetails,
+  assertRoutineOrder,
   assertReferences,
   toPrescription,
   normalizeDuration,
@@ -24,9 +25,8 @@ const duration = (min, max) =>
   });
 const copyComponents = (source) => {
   if (!Array.isArray(source) || source.length > 24) fail("the component list");
-  return source.map((c) => {
+  const components = source.map((c) => {
     if (!c || typeof c !== "object" || Array.isArray(c)) fail("component details");
-    if (c.routine) fail("routine grouping");
     if (
       Object.keys(c).some(
         (k) =>
@@ -47,7 +47,15 @@ const copyComponents = (source) => {
     )
       fail("unrecognized component fields");
     const details = Object.fromEntries(
-      ["exerciseId", "classification", "instructions", "optional", "targets", "samplingProtocol"]
+      [
+        "exerciseId",
+        "classification",
+        "instructions",
+        "optional",
+        "targets",
+        "samplingProtocol",
+        "routine",
+      ]
         .filter((k) => c[k] != null)
         .map((k) => [k, c[k]]),
     );
@@ -57,11 +65,22 @@ const copyComponents = (source) => {
       ...normalizeDetails(details),
     };
   });
+  assertRoutineOrder(components);
+  return components;
+};
+// Preview aliases are request-local, never copied placement identities.
+const aliasRoutines = (components) => {
+  const ids = new Map();
+  return components.map((c) => {
+    if (!c.routine) return c;
+    if (!ids.has(c.routine.id)) ids.set(c.routine.id, "routine-" + (ids.size + 1));
+    return { ...c, routine: { ...c.routine, id: ids.get(c.routine.id) } };
+  });
 };
 const preview = (db, owner, template) => {
   if (!["climbing", "strength", "conditioning", "mobility", "other"].includes(template.sessionType))
     fail("the session type");
-  const components = copyComponents(template.components);
+  const components = aliasRoutines(copyComponents(template.components));
   const session = {
     title: text(template.name, 100, "the session name", true),
     notes: text(template.description, 1000, "the session description"),
@@ -83,7 +102,7 @@ const preview = (db, owner, template) => {
 };
 const previewRoutine = (db, owner, routine) => {
   const components = copyComponents(routine.components);
-  if (!components.length) fail("the component list");
+  if (!components.length || components.some((c) => c.routine)) fail("the component list");
   assertReferences(db, owner, [{ days: [{ workouts: [{ components }] }] }]);
   return { routineId: routine.id, name: routine.name, components };
 };
@@ -103,7 +122,7 @@ const templateFromSession = (db, owner, state, command) => {
     sessionType: workout.sessionType ?? "other",
     optional: workout.priority === "optional",
     ...sessionPrescriptionDetails(workout),
-    components: (workout.components ?? []).map((component) => {
+    components: aliasRoutines(workout.components ?? []).map((component) => {
       const prescription = toPrescription(component);
       delete prescription.key;
       return prescription;

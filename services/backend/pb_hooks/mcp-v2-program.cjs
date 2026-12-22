@@ -211,6 +211,18 @@ const phaseWorkout = {
           title: { type: "string", minLength: 1, maxLength: 100 },
           durationMinutes: phaseDuration,
           durationMaxMinutes: { ...phaseDuration, type: ["integer", "null"] },
+          routine: {
+            type: "object",
+            additionalProperties: false,
+            description:
+              "Independent routine placement; use fresh id per insertion, the same name throughout, and contiguous components in consecutive round order starting at 1.",
+            properties: {
+              id: { type: "string", minLength: 1, maxLength: 200 },
+              name: { type: "string", minLength: 1, maxLength: 200 },
+              round: { type: "integer", minimum: 1, maximum: 99 },
+            },
+            required: ["id", "name", "round"],
+          },
           exerciseId: { type: "string", pattern: "^[a-z0-9]{15}$" },
           classification: {
             type: "string",

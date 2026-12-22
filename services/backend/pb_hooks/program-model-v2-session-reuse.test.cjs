@@ -83,7 +83,7 @@ test("native template preview rejects unsupported prescription semantics", () =>
     { requiredMeasurements: ["load"] },
     { sessionType: "rest" },
     {
-      components: [{ ...template.components[0], routine: { id: "a", name: "Circuit", round: 1 } }],
+      components: [{ ...template.components[0], routine: { id: "a", name: "Circuit", round: 2 } }],
     },
     { components: [{ ...template.components[0], durationMax: 10 }] },
     {
@@ -305,4 +305,35 @@ test("reuse preserves bounded and unbounded durations and session requirements",
   assert.equal(result.plannedRpeMax, 8);
   assert.deepEqual(result.requiredMeasurements, ["duration", "rpe"]);
   assert.deepEqual(preview({}, "owner", result).session, { ...copied, title: command.name });
+});
+
+test("grouped template preview and save-as preserve rounds without copying source placement IDs", () => {
+  const r = (round, id = "source-placement") => ({ id, name: "Circuit", round });
+  const source = {
+    ...template,
+    components: [
+      { ...template.components[0], routine: r(1) },
+      { ...template.components[0], name: "Push ups", routine: r(1) },
+      { ...template.components[0], routine: r(2) },
+      { ...template.components[0], routine: r(1, "second-placement") },
+    ],
+  };
+  const original = structuredClone(source);
+  const copied = preview({}, "owner", source).session;
+  assert.deepEqual(
+    copied.components.map((c) => c.routine),
+    [r(1, "routine-1"), r(1, "routine-1"), r(2, "routine-1"), r(1, "routine-2")],
+  );
+  assert.deepEqual(source, original);
+  const next = structuredClone(state);
+  next.patterns["phase-1"].days[0].workouts[0] = { ...copied, key: sessionKey };
+  const result = templateFromSession({}, "owner", next, command);
+  assert.deepEqual(preview({}, "owner", result).session, { ...copied, title: command.name });
+  for (const components of [
+    [source.components[0], { ...source.components[1], routine: r(3) }],
+    [source.components[0], template.components[0], source.components[2]],
+    [source.components[0], { ...source.components[1], routine: { ...r(1), name: "Different" } }],
+    [source.components[0], source.components[2], source.components[1]],
+  ])
+    assert.throws(() => preview({}, "owner", { ...source, components }), BadRequestError);
 });
