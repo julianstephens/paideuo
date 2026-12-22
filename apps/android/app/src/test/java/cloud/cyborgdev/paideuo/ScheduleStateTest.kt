@@ -186,14 +186,25 @@ class ScheduleStateTest {
     }
 
     @Test
-    fun offlineNativeResumePrecedesOtherWorkouts() {
+    fun nativeResumePrecedesOtherWorkoutsOnlineAndOffline() {
         val date = LocalDate.parse(rest.date)
         val running = openWorkout("v2-runtime:execution", date)
         val schedule = ScheduleState(date = date, offline = true)
         assertEquals(NativeTodayState.InProgress(running),
             nativeTodayState(schedule, schedule.todaySummary(running, emptyList()), emptyList(), true))
-        assertNull(nativeTodayState(schedule.copy(offline = false),
+        assertEquals(NativeTodayState.InProgress(running), nativeTodayState(schedule.copy(offline = false),
             schedule.todaySummary(running, emptyList()), emptyList(), true))
+    }
+
+    @Test
+    fun publishedProtectedRestDoesNotRequireAnExecutableWorkout() {
+        val date = LocalDate.parse(rest.date)
+        val context = V2TrainingContext(rest.date, false, emptyList(), listOf(V2RestDay(rest.date, 3, 9, "Capacity")))
+        val state = ScheduleState(date = date, nativeContext = context)
+        assertTrue(state.isPrescribedRestDay)
+        assertTrue(state.todaySummary(null, emptyList()).restOnly)
+        assertFalse(state.copy(date = date.plusDays(1)).isPrescribedRestDay)
+        assertFalse(state.copy(workouts = listOf(rest.copy(status = "planned"))).isPrescribedRestDay)
     }
 
     private fun openWorkout(sessionId: String, date: LocalDate) = WorkoutExecution(

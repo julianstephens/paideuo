@@ -33,9 +33,9 @@ const read = (event) => {
         require("./program-model-v2-native-create.cjs").isNativeCreated(db, p.id, owner),
     );
     const workouts = [];
-    for (const id of new Set(
-      sessions.filter((s) => s.scheduledDate === date).map((s) => s.programId),
-    )) {
+    const restDays = [];
+    const end = require("./program-model-v2-projection.cjs").addCivilDays(date, 6);
+    for (const id of activeIds) {
       const selected = require("./program-model-v2-native-read.cjs").read(db, id, owner);
       const ws = require("./program-model-v2-published-workspace.cjs").workspace(
         db,
@@ -43,6 +43,25 @@ const read = (event) => {
         owner,
         selected.plan,
       );
+      for (const c of ws.cycles) {
+        c.days.forEach((day, index) => {
+          if (
+            day.date >= date &&
+            day.date <= end &&
+            day.kind === "rest" &&
+            !sessions.some((session) => session.scheduledDate === day.date)
+          ) {
+            restDays.push({
+              date: day.date,
+              day: index + 1,
+              dayCount: c.days.length,
+              cycleName: c.cycleName,
+              protectedRest: day.protectedRest,
+            });
+          }
+        });
+      }
+      if (!sessions.some((s) => s.programId === id && s.scheduledDate === date)) continue;
       const cycle = ws.cycles.find((c) => c.startLocalDate <= date && c.endLocalDate >= date);
       if (!cycle) throw new ApiError(409, "Training context requires reconciliation.");
       for (const execution of selected.plan.items.filter((e) => e.plannedLocalDate === date)) {
@@ -60,7 +79,15 @@ const read = (event) => {
         });
       }
     }
-    result = { date, unactivated: nativeDraft && !activeIds.size && !schedules.length, workouts };
+    result = {
+      date,
+      unactivated: nativeDraft && !activeIds.size && !schedules.length,
+      workouts,
+      // If two overlapping programs disagree on cycle context, don't invent one.
+      restDays: restDays.filter(
+        (day) => restDays.filter((other) => other.date === day.date).length === 1,
+      ),
+    };
   });
   return event.json(200, result);
 };

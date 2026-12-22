@@ -34,6 +34,7 @@ class TrainNavigationTest {
             assertTrue(showsTrainNavigation(nav.currentDestination?.route))
         }
         assertTrue(showsTrainNavigation(RECOVERY_ROUTE))
+        assertTrue(showsTrainNavigation(TRAINING_MENU_ROUTE))
         listOf(WORKOUT_ROUTE, MEAL_FORM_ROUTE, SETTINGS_ROUTE).forEach { route ->
             org.junit.Assert.assertFalse(showsTrainNavigation(route))
         }
@@ -126,6 +127,22 @@ class TrainNavigationTest {
         assertEquals(TrainTab.Meals.route, restored.currentDestination?.route)
     }
 
+    @Test
+    fun trainingMenuRestoresItsIdentityAndExecutionReturnsToMenu() {
+        val nav = controller()
+        val date = "2026-12-09"
+        val id = "v2-runtime:session/with+slash"
+        nav.openTrainingMenu(date, id)
+        assertEquals(TRAINING_MENU_ROUTE, nav.currentDestination?.route)
+        assertEquals(id, nav.currentBackStackEntry?.arguments?.getString("id"))
+        nav.openTrainWorkout(date, id, resume = true)
+        val restored = controller(nav.saveState())
+        assertTrue(restored.popBackStack(TRAINING_MENU_ROUTE, false))
+        assertEquals(id, restored.currentBackStackEntry?.arguments?.getString("id"))
+        restored.selectTrainTab(TrainTab.Today)
+        assertEquals(TrainTab.Today.route, restored.currentDestination?.route)
+    }
+
     private fun controller(state: Bundle? = null): NavHostController {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val lifecycleOwner = object : LifecycleOwner {
@@ -144,6 +161,7 @@ class TrainNavigationTest {
                     defaultValue = null
                 })) {}
                 composable(RECOVERY_ROUTE) {}
+                composable(TRAINING_MENU_ROUTE) {}
                 composable(WORKOUT_ROUTE, arguments = listOf(navArgument("resume") {
                     type = NavType.BoolType
                     defaultValue = false

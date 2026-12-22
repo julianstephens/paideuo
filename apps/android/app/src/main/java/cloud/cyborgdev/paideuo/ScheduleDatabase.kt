@@ -176,6 +176,30 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
         return workouts
     }
 
+    // Preview is intentionally read-only: a calendar row does not grant execution authority.
+    internal suspend fun upcoming(day: ScheduleDay, token: String?): List<ScheduleEntry> {
+        val start = java.time.LocalDate.parse(day.date).plusDays(1)
+        val end = start.plusDays(5)
+        val entries = if (token != null) {
+            api.schedule(token, start.toString(), end.toString()).map {
+                apiJson.decodeFromJsonElement<CalendarSession>(it)
+            }.filter { it.scheduledDate in start.toString()..end.toString() }
+                .map { session ->
+                    val p = session.prescription
+                    ScheduleEntry(session.id, session.scheduledDate, p.title, p.sessionType.value,
+                        workoutDuration(p.plannedDurationMin, p.plannedDurationMax), session.status.value.titleLabel())
+                }
+        } else {
+            (0L..5L).flatMap { offset ->
+                cached(day.copy(date = start.plusDays(offset).toString())).map {
+                    ScheduleEntry(it.sessionId, it.date, it.title, it.prescriptionOrNull()?.sessionType?.value,
+                        workoutDuration(it.durationMin, it.durationMax), it.status.titleLabel())
+                }
+            }
+        }
+        return entries.filter { it.status in setOf("Planned", "Rest") }.sortedBy { it.date }
+    }
+
     fun observe(day: ScheduleDay, id: String) = dao.observeWorkout(day.origin, day.ownerId, day.date, id)
 
     suspend fun cached(day: ScheduleDay) = dao.readDay(day.origin, day.ownerId, day.date)

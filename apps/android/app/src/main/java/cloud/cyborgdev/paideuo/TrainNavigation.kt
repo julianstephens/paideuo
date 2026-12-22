@@ -30,12 +30,13 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import java.time.LocalDate
 
 internal enum class TrainTab(val route: String, val label: String, val glyph: String) {
-    Today("today", "Today", "calendar"),
+    Today("today", "Schedule", "calendar"),
     Meals("meals", "Meals", "meal"),
     CheckIn("check-in", "Check-in", "heart"),
     Measure("measure", "Measure", "measure"),
 }
 
+internal const val TRAINING_MENU_ROUTE = "training-menu/{date}/{id}"
 internal const val SETTINGS_ROUTE = "settings"
 internal const val WORKOUT_ROUTE = "workout/{date}/{id}?resume={resume}"
 internal const val MEAL_FORM_ROUTE = "meal-entry/{date}/{action}/{kind}?id={id}"
@@ -49,12 +50,16 @@ internal fun showsTrainNavigation(route: String?): Boolean =
 internal fun NavController.selectTrainTab(tab: TrainTab) {
     val route = currentDestination?.route
     if (route == tab.route) return
-    if (tab == TrainTab.Today && route == RECOVERY_ROUTE && popBackStack(tab.route, false)) return
+    if (tab == TrainTab.Today && route in setOf(RECOVERY_ROUTE, TRAINING_MENU_ROUTE) && popBackStack(tab.route, false)) return
     navigate(tab.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
+}
+
+internal fun NavController.openTrainingMenu(date: String, id: String) {
+    navigate("training-menu/${Uri.encode(date)}/${Uri.encode(id)}") { launchSingleTop = true }
 }
 
 internal fun NavController.openTrainWorkout(date: String, id: String, resume: Boolean) {

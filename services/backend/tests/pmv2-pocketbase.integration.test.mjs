@@ -4118,6 +4118,22 @@ test(
         const dayContext = trainingContext.data.workouts.find((w) => w.sessionId === reviewed.id);
         assert.ok(dayContext.day > 0 && dayContext.day <= dayContext.dayCount);
         assert.ok(dayContext.tracks.length > 0);
+        assert.ok(Array.isArray(trainingContext.data.restDays));
+        assert.ok(trainingContext.data.restDays.every((day) => day.date !== reviewDate));
+        const restDay = trainingContext.data.restDays[0];
+        assert.ok(restDay, "The published two-on pattern includes explicit rest");
+        const restContext = await http(
+          "GET",
+          "/api/paideuo/v2/training-context?date=" + restDay.date,
+          undefined,
+          ownerToken,
+        );
+        assert.equal(restContext.status, 200, JSON.stringify(restContext.data));
+        assert.deepEqual(
+          restContext.data.restDays.find((day) => day.date === restDay.date),
+          restDay,
+        );
+        assert.equal(restContext.data.workouts.length, 0);
         for (const view of ["block", "program"]) {
           const nativeReport = await http(
             "GET",

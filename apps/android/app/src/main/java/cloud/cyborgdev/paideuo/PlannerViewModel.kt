@@ -29,6 +29,7 @@ data class ScheduleState(
     val error: Boolean = false,
     val offline: Boolean = false,
     val nativeContext: V2TrainingContext? = null,
+    val upcoming: List<ScheduleEntry> = emptyList(),
 ) {
     internal val unavailable: Boolean get() = error || offline
     internal val notice: String? get() = when {
@@ -38,8 +39,10 @@ data class ScheduleState(
         error -> "Could not load the schedule."
         else -> null
     }
+    internal val nativeRest: V2RestDay?
+        get() = nativeContext?.takeIf { it.date == date.toString() }?.restDays?.singleOrNull { it.date == date.toString() }
     internal val isPrescribedRestDay: Boolean
-        get() = workouts.isNotEmpty() && workouts.all { it.status == "rest" }
+        get() = (workouts.isNotEmpty() || nativeRest != null) && workouts.all { it.status == "rest" }
 }
 
 data class ExecutionActionState(
@@ -499,6 +502,17 @@ internal class PlannerViewModel(
                     if (active == auth && mutableSchedule.value.date == date && !isOffline())
                         mutableSchedule.value = mutableSchedule.value.copy(nativeContext = context)
                 }
+                val upcoming = try {
+                    repository.upcoming(day, auth.token.takeUnless { isOffline() })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    try { repository.upcoming(day, null) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { emptyList() }
+                }
+                if (active == auth && mutableSchedule.value.date == date)
+                    mutableSchedule.value = mutableSchedule.value.copy(upcoming = upcoming)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
