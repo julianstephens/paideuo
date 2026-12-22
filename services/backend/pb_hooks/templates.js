@@ -150,6 +150,57 @@ const handleTemplates = (event) => {
   if (method === "GET" && id && action === undefined)
     return event.json(200, present(ownTemplate(app)));
 
+  if (method === "GET" && id && action === "native-session") {
+    const template = present(ownTemplate(app));
+    return event.json(
+      200,
+      require(__hooks + "/program-model-v2-session-reuse.cjs").preview(app, owner, template),
+    );
+  }
+
+  if (method === "POST" && id === "from-native-session" && action === undefined) {
+    const command = event.requestInfo().body;
+    if (
+      !command ||
+      typeof command !== "object" ||
+      Array.isArray(command) ||
+      Object.keys(command).some(
+        (k) => !["programId", "phaseKey", "sessionKey", "stateHash", "name"].includes(k),
+      ) ||
+      typeof command.programId !== "string" ||
+      !/^[a-z0-9]{15}$/.test(command.programId) ||
+      typeof command.phaseKey !== "string" ||
+      !/^phase-[1-9][0-9]*$/.test(command.phaseKey) ||
+      typeof command.sessionKey !== "string" ||
+      !/^session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(command.sessionKey) ||
+      typeof command.stateHash !== "string" ||
+      !/^[a-f0-9]{64}$/.test(command.stateHash) ||
+      typeof command.name !== "string"
+    )
+      throw new BadRequestError("Provide a saved session and its current draft revision.");
+    let result;
+    app.runInTransaction((db) => {
+      const { state } = require(__hooks + "/program-model-v2-phase-plan.cjs").owned(
+        db,
+        command.programId,
+        owner,
+      );
+      const source = require(__hooks + "/program-model-v2-session-reuse.cjs").templateFromSession(
+        db,
+        owner,
+        state,
+        command,
+      );
+      const record = new Record(db.findCollectionByNameOrId(collection), {
+        ...checkedParse(db, source),
+        owner,
+      });
+      db.save(record);
+      result = { id: record.id, name: source.name };
+    });
+    return event.json(201, result);
+  }
+
   if (method === "POST" && !id) {
     const record = new Record(app.findCollectionByNameOrId(collection), {
       ...checkedParse(app, event.requestInfo().body),

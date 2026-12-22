@@ -7,7 +7,11 @@ const { serialize } = require("./program-model-v2-domain.cjs");
 const { projectSchedule } = require("./program-model-v2-projection.cjs");
 const { publicationPreflight } = require("./program-model-v2-publication-preflight.cjs");
 const { validProjection } = require("./program-model-v2-consumer-contract.cjs");
-const { referenceProblem, toPrescription } = require("./program-model-v2-phase-components.cjs");
+const {
+  referenceProblem,
+  toPrescription,
+  sessionPrescriptionDetails,
+} = require("./program-model-v2-phase-components.cjs");
 const hash = (x) => $security.sha256(serialize(x));
 const same = (a, b) => serialize(a) === serialize(b);
 const rows = (db, table, programId) =>
@@ -67,10 +71,7 @@ const prescription = (w) => ({
   sessionType: w.sessionType ?? "other",
   description: "",
   notes: w.notes,
-  requiredMeasurements: [],
-  plannedDurationMin: w.durationMinutes ?? null,
-  plannedDurationMax: w.durationMinutes ?? null,
-  plannedIntensity: null,
+  ...sessionPrescriptionDetails(w),
   optional: w.priority === "optional",
   components: (w.components ?? []).map(toPrescription),
 });

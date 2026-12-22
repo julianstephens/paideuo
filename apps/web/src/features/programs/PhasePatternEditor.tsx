@@ -15,7 +15,7 @@ import {
   Textarea,
   useBreakpointValue,
 } from "@chakra-ui/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -31,6 +31,16 @@ import { moveTrack, orderedTracks } from "./phaseTrackOrder";
 import { colorForTrack, trackColorMap, unassignedColor } from "./phaseTrackColors";
 import { Disclosure, FormField, Notice } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
+import { useSession } from "../auth/session";
+import { templateKey, templatesApi } from "../templates/templates";
+import { routineKey, routinesApi } from "../prescriptions/routines";
+import {
+  copyPhaseComponents,
+  expandRoutine,
+  reorderPhaseComponents,
+  removePhaseComponent,
+  duplicateRoutineRound,
+} from "./phaseRoutineComponents";
 import { PhaseComponentFields } from "./PhaseComponentFields";
 import { errorMessage } from "./programs";
 import type { Phase, PhasePlan } from "./PhaseProgramWorkspace";
@@ -52,6 +62,8 @@ export type PhaseComponent = {
   key: string;
   title: string;
   durationMinutes?: number;
+  durationMaxMinutes?: number | null;
+  routine?: { id: string; name: string; round: number };
   exerciseId?: string;
   classification?: "strength" | "movement" | "aerobic" | "mobility" | "other";
   instructions?: string;
@@ -67,8 +79,76 @@ export type PhaseWorkout = {
   sessionType?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
   priority?: "required" | "optional";
   durationMinutes?: number;
+  durationMaxMinutes?: number | null;
+  plannedIntensity?: "easy" | "moderate" | "hard" | "maximal";
+  plannedRpeMin?: number;
+  plannedRpeMax?: number;
+  requiredMeasurements?: ("duration" | "rpe")[];
   components?: PhaseComponent[];
 };
+type DurationFields = Pick<PhaseWorkout, "durationMinutes" | "durationMaxMinutes">;
+const durationLabel = (v: DurationFields) => {
+  const min = v.durationMinutes,
+    max = v.durationMaxMinutes;
+  if (min === undefined) return max != null ? "Up to " + max + " min" : "";
+  if (max === null) return min + "+ min";
+  return max !== undefined && max !== min ? min + "–" + max + " min" : min + " min";
+};
+const durationNumberValid = (n: number | undefined) =>
+  n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 1440);
+const durationValid = (v: DurationFields) =>
+  durationNumberValid(v.durationMinutes) &&
+  durationNumberValid(v.durationMaxMinutes ?? undefined) &&
+  (v.durationMinutes === undefined ||
+    v.durationMaxMinutes == null ||
+    v.durationMaxMinutes >= v.durationMinutes);
+const rpeValid = (w: PhaseWorkout) =>
+  [w.plannedRpeMin, w.plannedRpeMax].every(
+    (n) => n === undefined || (Number.isFinite(n) && n >= 1 && n <= 10),
+  ) &&
+  (w.plannedRpeMin === undefined ||
+    w.plannedRpeMax === undefined ||
+    w.plannedRpeMin <= w.plannedRpeMax);
+const DurationMaximum = ({
+  id,
+  value,
+  locked,
+  onChange,
+}: {
+  id: string;
+  value: DurationFields;
+  locked: boolean;
+  onChange: (v: DurationFields) => void;
+}) => (
+  <Stack gap="1">
+    <FormField htmlFor={id}>
+      Maximum duration (min)
+      <Input
+        id={id}
+        type="number"
+        min={1}
+        max={1440}
+        value={value.durationMaxMinutes ?? ""}
+        placeholder="Same as duration"
+        disabled={locked || value.durationMaxMinutes === null}
+        onChange={(e) =>
+          onChange({
+            durationMaxMinutes: e.target.value === "" ? undefined : Number(e.target.value),
+          })
+        }
+      />
+    </FormField>
+    <label>
+      <input
+        type="checkbox"
+        checked={value.durationMaxMinutes === null}
+        disabled={locked || value.durationMinutes === undefined}
+        onChange={(e) => onChange({ durationMaxMinutes: e.target.checked ? null : undefined })}
+      />{" "}
+      Minimum only
+    </label>
+  </Stack>
+);
 export type PhaseDay = {
   dayIndex: number;
   kind: "training" | "mixed" | "rest";
@@ -127,12 +207,113 @@ export const PhasePatternEditor = ({
   const [repeatText, setRepeatText] = useState("");
   const [customRepeats, setCustomRepeats] = useState(false);
   const [componentDraft, setComponentDraft] = useState<PhaseComponent>();
+  // The picker replaces the contents of the existing drawer; no stacked dialogs.
+  const [templatePicker, setTemplatePicker] = useState<string>();
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [routineRounds, setRoutineRounds] = useState("1");
+  const [pickerKind, setPickerKind] = useState<"template" | "routine">("template");
+  const [templateName, setTemplateName] = useState<string>();
+  const [templateMessage, setTemplateMessage] = useState("");
+  const templateNameRef = useRef<HTMLInputElement>(null);
+  const saveTemplateTrigger = useRef<HTMLButtonElement>(null);
+  const routineTrigger = useRef<HTMLButtonElement>(null);
+  const queryClient = useQueryClient();
+  const templateSearchRef = useRef<HTMLInputElement>(null);
+  const templateTriggerRef = useRef<HTMLButtonElement>(null);
+  const session = useSession();
+  const ownerId = session.status === "signed-in" ? session.ownerId : "";
+  const templates = useQuery({
+    queryKey: templateKey(ownerId),
+    queryFn: ({ signal }) => templatesApi.list(signal),
+    enabled:
+      !!ownerId &&
+      pickerKind === "template" &&
+      templatePicker !== undefined &&
+      dialog === "session",
+  });
+  const templatePreview = useQuery({
+    queryKey: ["native-session-template-preview", ownerId, templatePicker],
+    queryFn: ({ signal }) =>
+      apiRequest<{
+        session: Omit<PhaseWorkout, "key" | "type" | "components"> & {
+          components: Omit<PhaseComponent, "key">[];
+        };
+      }>(
+        "/api/paideuo/templates/" + encodeURIComponent(templatePicker ?? "") + "/native-session",
+        "GET",
+        undefined,
+        signal,
+      ),
+    enabled: !!ownerId && pickerKind === "template" && !!templatePicker && dialog === "session",
+    staleTime: 0,
+    retry: false,
+  });
+  const routines = useQuery({
+    queryKey: routineKey(ownerId),
+    queryFn: ({ signal }) => routinesApi.list(signal),
+    enabled:
+      !!ownerId && pickerKind === "routine" && templatePicker !== undefined && dialog === "session",
+  });
+  const routinePreview = useQuery({
+    queryKey: ["native-routine-preview", ownerId, templatePicker],
+    queryFn: ({ signal }) =>
+      apiRequest<{ name: string; components: Omit<PhaseComponent, "key">[] }>(
+        "/api/paideuo/routines/" + encodeURIComponent(templatePicker ?? "") + "/native-components",
+        "GET",
+        undefined,
+        signal,
+      ),
+    enabled: !!ownerId && pickerKind === "routine" && !!templatePicker && dialog === "session",
+    staleTime: 0,
+    retry: false,
+  });
+  const saveTemplate = useMutation({
+    retry: false,
+    mutationFn: (name: string) =>
+      apiRequest<{ id: string; name: string }>(
+        "/api/paideuo/templates/from-native-session",
+        "POST",
+        {
+          programId: plan.programId,
+          phaseKey: phase.key,
+          sessionKey: activeKey,
+          stateHash: plan.stateHash,
+          name,
+        },
+      ),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: templateKey(ownerId) });
+      setTemplateMessage(result.name + " saved to Library.");
+      setTemplateName(undefined);
+      requestAnimationFrame(() => saveTemplateTrigger.current?.focus());
+    },
+  });
+  const closeSaveTemplate = () => {
+    if (saveTemplate.isPending) return;
+    setTemplateName(undefined);
+    saveTemplate.reset();
+    requestAnimationFrame(() => saveTemplateTrigger.current?.focus());
+  };
+  const closeTemplatePicker = () => {
+    setTemplatePicker(undefined);
+    drawerBody.current?.scrollTo({ top: 0 });
+    requestAnimationFrame(() =>
+      (pickerKind === "routine" ? routineTrigger : templateTriggerRef).current?.focus(),
+    );
+  };
   const componentDragKey = useRef<string | undefined>(undefined);
   const drawerBody = useRef<HTMLDivElement>(null);
   const componentTitleInput = useRef<HTMLInputElement>(null);
   const componentReturnKey = useRef<string | undefined>(undefined);
   const componentRowRefs = useRef(new Map<string, HTMLButtonElement>());
   const addComponentRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (templatePicker === "") templateSearchRef.current?.focus();
+  }, [templatePicker]);
+  const savingTemplate = templateName !== undefined;
+  useEffect(() => {
+    if (savingTemplate) templateNameRef.current?.focus();
+  }, [savingTemplate]);
   const editingComponentKey = componentDraft?.key;
   useEffect(() => {
     if (dialog !== "session") return;
@@ -225,7 +406,7 @@ export const PhasePatternEditor = ({
       if (rejected) setPending(undefined);
     },
   });
-  const locked = save.isPending || uncertain;
+  const locked = save.isPending || uncertain || saveTemplate.isPending;
   const day = draft.days.find((d) => d.dayIndex === selectedDay);
   const active = day?.workouts.find((w) => w.key === activeKey);
   const track = draft.tracks.find((t) => t.key === activeKey);
@@ -245,6 +426,10 @@ export const PhasePatternEditor = ({
         ?.ordinals.length ?? 0) > 1,
     );
     setComponentDraft(undefined);
+    setTemplatePicker(undefined);
+    setTemplateName(undefined);
+    setTemplateMessage("");
+    saveTemplate.reset();
     setDialog(kind);
     save.reset();
   };
@@ -252,6 +437,10 @@ export const PhasePatternEditor = ({
     if (!locked) {
       setDialog(null);
       setComponentDraft(undefined);
+      setTemplatePicker(undefined);
+      setTemplateName(undefined);
+      setTemplateMessage("");
+      saveTemplate.reset();
       setDraft(current);
       setPending(undefined);
       save.reset();
@@ -278,6 +467,9 @@ export const PhasePatternEditor = ({
   };
   const addSession = (index: number, trackKey = "") => {
     if (locked) return;
+    setTemplateName(undefined);
+    setTemplateMessage("");
+    saveTemplate.reset();
     const w: PhaseWorkout = {
       key: "session-" + crypto.randomUUID(),
       type: "workout",
@@ -305,6 +497,7 @@ export const PhasePatternEditor = ({
     setRepeatText("");
     setCustomRepeats(false);
     setComponentDraft(undefined);
+    setTemplatePicker(undefined);
     setDialog("session");
     save.reset();
   };
@@ -346,9 +539,79 @@ export const PhasePatternEditor = ({
     }));
     setSelectedDay(index);
   };
-  const durationValid = (n: number | undefined) =>
-    n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 1440);
   const components = active?.components ?? [];
+  const savedSession = current.days.flatMap((d) => d.workouts).find((w) => w.key === activeKey);
+  const canSaveTemplate =
+    !!active && !!savedSession && JSON.stringify(active) === JSON.stringify(savedSession);
+  const replacesPrescription = !!(
+    active?.title.trim() ||
+    active?.notes.trim() ||
+    active?.durationMinutes !== undefined ||
+    active?.durationMaxMinutes !== undefined ||
+    active?.plannedIntensity ||
+    active?.plannedRpeMin !== undefined ||
+    active?.plannedRpeMax !== undefined ||
+    active?.requiredMeasurements?.length ||
+    active?.priority ||
+    active?.sessionType ||
+    components.length
+  );
+  const acceptTemplate = () => {
+    const source = templatePreview.data?.session;
+    if (!source || templatePreview.isFetching || templatePreview.isError || locked || !active)
+      return;
+    patchSession({
+      ...source,
+      durationMinutes: source.durationMinutes,
+      durationMaxMinutes: source.durationMaxMinutes,
+      plannedIntensity: source.plannedIntensity,
+      plannedRpeMin: source.plannedRpeMin,
+      plannedRpeMax: source.plannedRpeMax,
+      requiredMeasurements: source.requiredMeasurements,
+      components: copyPhaseComponents(source.components, () => "component-" + crypto.randomUUID()),
+    });
+    closeTemplatePicker();
+  };
+  const roundCount = Number(routineRounds);
+  const routineComponentCount = routinePreview.data?.components.length ?? 0;
+  const routineFits =
+    routineComponentCount > 0 &&
+    Number.isInteger(roundCount) &&
+    roundCount >= 1 &&
+    roundCount <= 99 &&
+    components.length + routineComponentCount * roundCount <= 24;
+  const acceptRoutine = () => {
+    const source = routinePreview.data?.components;
+    if (
+      !source ||
+      routinePreview.isFetching ||
+      routinePreview.isError ||
+      locked ||
+      !active ||
+      !routineFits
+    )
+      return;
+    patchSession({
+      components: [
+        ...components,
+        ...expandRoutine(
+          source,
+          routinePreview.data!.name,
+          roundCount,
+          24 - components.length,
+          () => "component-" + crypto.randomUUID(),
+        ),
+      ],
+    });
+    closeTemplatePicker();
+  };
+  const openPicker = (kind: "template" | "routine") => {
+    setPickerKind(kind);
+    setRoutineRounds("1");
+    setTemplateSearch("");
+    setTemplatePicker("");
+    drawerBody.current?.scrollTo({ top: 0 });
+  };
   const showComponent = (component: PhaseComponent) => {
     componentReturnKey.current = component.key;
     setComponentDraft(component);
@@ -361,12 +624,7 @@ export const PhasePatternEditor = ({
   const editComponent = (patch: Partial<PhaseComponent>) =>
     setComponentDraft((old) => old && { ...old, ...patch });
   const acceptComponent = () => {
-    if (
-      !componentDraft ||
-      !componentDraft.title.trim() ||
-      !durationValid(componentDraft.durationMinutes)
-    )
-      return;
+    if (!componentDraft || !componentDraft.title.trim() || !durationValid(componentDraft)) return;
     patchSession({
       components: components.some((c) => c.key === componentDraft.key)
         ? components.map((c) => (c.key === componentDraft.key ? componentDraft : c))
@@ -375,11 +633,7 @@ export const PhasePatternEditor = ({
     closeComponent();
   };
   const moveComponent = (index: number, delta: number) => {
-    const next = [...components],
-      destination = index + delta;
-    if (destination < 0 || destination >= next.length) return;
-    [next[index], next[destination]] = [next[destination], next[index]];
-    patchSession({ components: next });
+    patchSession({ components: reorderPhaseComponents(components, index, index + delta) });
   };
   const removeSession = () => {
     setDraft((old) => ({
@@ -433,8 +687,9 @@ export const PhasePatternEditor = ({
       d.workouts.every(
         (w) =>
           w.title.trim() &&
-          durationValid(w.durationMinutes) &&
-          (w.components ?? []).every((c) => c.title.trim() && durationValid(c.durationMinutes)),
+          durationValid(w) &&
+          rpeValid(w) &&
+          (w.components ?? []).every((c) => c.title.trim() && durationValid(c)),
       ),
     ) &&
     draft.tracks.every((t) => t.name.trim()) &&
@@ -860,14 +1115,14 @@ export const PhasePatternEditor = ({
                                   fontSize="xs"
                                   fontWeight="semibold"
                                   lineHeight="1.2"
-                                  lineClamp={w.durationMinutes ? 2 : 3}
+                                  lineClamp={durationLabel(w) ? 2 : 3}
                                   overflowWrap="anywhere"
                                 >
                                   {w.title}
                                 </Text>
-                                {w.durationMinutes && (
+                                {durationLabel(w) && (
                                   <Text as="span" fontSize="2xs" color="fg.muted">
-                                    {w.durationMinutes} min
+                                    {durationLabel(w)}
                                   </Text>
                                 )}
                               </Stack>
@@ -1083,7 +1338,9 @@ export const PhasePatternEditor = ({
         open={dialog === "session"}
         onOpenChange={(e) => {
           if (!e.open) {
-            if (componentDraft) closeComponent();
+            if (savingTemplate) closeSaveTemplate();
+            else if (templatePicker !== undefined) closeTemplatePicker();
+            else if (componentDraft) closeComponent();
             else close();
           }
         }}
@@ -1097,7 +1354,15 @@ export const PhasePatternEditor = ({
           <Drawer.Positioner p="0" justifyContent="flex-end">
             <Drawer.Content
               data-session-drawer
-              data-editor-view={componentDraft ? "component" : "session"}
+              data-editor-view={
+                savingTemplate
+                  ? "save-template"
+                  : templatePicker !== undefined
+                    ? pickerKind
+                    : componentDraft
+                      ? "component"
+                      : "session"
+              }
               w={{ base: "100%", md: "440px" }}
               minW="0"
               maxW="100%"
@@ -1127,12 +1392,26 @@ export const PhasePatternEditor = ({
               >
                 <Stack gap="1" pr="8">
                   <Drawer.Title fontSize="2xl" lineHeight="short" overflowWrap="anywhere">
-                    {componentDraft
-                      ? componentDraft.title.trim() || "New component"
-                      : active?.title.trim() || "Session editor"}
+                    {savingTemplate
+                      ? "Save as template"
+                      : templatePicker !== undefined
+                        ? pickerKind === "routine"
+                          ? "Library routines"
+                          : "Workout templates"
+                        : componentDraft
+                          ? componentDraft.title.trim() || "New component"
+                          : active?.title.trim() || "Session editor"}
                   </Drawer.Title>
                   <Text fontSize="sm" color="authoring.muted">
-                    {componentDraft ? (
+                    {savingTemplate ? (
+                      "Create an independent Library copy"
+                    ) : templatePicker !== undefined ? (
+                      pickerKind === "routine" ? (
+                        "Add a routine with one or more rounds"
+                      ) : (
+                        "Copy a Library template into this session"
+                      )
+                    ) : componentDraft ? (
                       (active?.title.trim() || "Session") + " · Component details"
                     ) : (
                       <>
@@ -1145,7 +1424,17 @@ export const PhasePatternEditor = ({
                 </Stack>
                 <Drawer.CloseTrigger asChild>
                   <Button
-                    aria-label={componentDraft ? "Close component editor" : "Close session editor"}
+                    aria-label={
+                      savingTemplate
+                        ? "Close save template"
+                        : templatePicker !== undefined
+                          ? pickerKind === "routine"
+                            ? "Close routine picker"
+                            : "Close template picker"
+                          : componentDraft
+                            ? "Close component editor"
+                            : "Close session editor"
+                    }
                     variant="outline"
                     bg="authoring.raised"
                     borderColor="authoring.border"
@@ -1158,8 +1447,245 @@ export const PhasePatternEditor = ({
               </Drawer.Header>
               <Drawer.Body ref={drawerBody} px={{ base: "4", md: "6" }} py="4" overflowY="auto">
                 <Stack gap="4">
-                  {componentDraft ? (
+                  {savingTemplate ? (
+                    <Stack gap="3">
+                      <FormField htmlFor="phase-template-name">
+                        Template name
+                        <Input
+                          id="phase-template-name"
+                          ref={templateNameRef}
+                          value={templateName}
+                          maxLength={100}
+                          disabled={locked}
+                          onChange={(e) => setTemplateName(e.target.value)}
+                        />
+                      </FormField>
+                      <Text fontSize="sm" color="authoring.muted">
+                        Copies the saved session prescription and its {components.length}{" "}
+                        components. Future edits to either copy are independent.
+                      </Text>
+                      {saveTemplate.isError && (
+                        <Notice role="alert">
+                          {errorMessage(
+                            saveTemplate.error,
+                            "Unable to confirm template creation. Check Library before trying again.",
+                          )}
+                        </Notice>
+                      )}
+                    </Stack>
+                  ) : templatePicker !== undefined && pickerKind === "routine" ? (
+                    <Stack gap="3">
+                      <FormField htmlFor="phase-template-search">
+                        Search routines
+                        <Input
+                          id="phase-template-search"
+                          ref={templateSearchRef}
+                          value={templateSearch}
+                          onChange={(e) => setTemplateSearch(e.target.value)}
+                          placeholder="Search by name"
+                        />
+                      </FormField>
+                      {routines.isPending && <Notice role="status">Loading routines…</Notice>}
+                      {routines.isError && (
+                        <Notice role="alert">
+                          Unable to load routines.{" "}
+                          <Button size="xs" onClick={() => void routines.refetch()}>
+                            Retry
+                          </Button>
+                        </Notice>
+                      )}
+                      {routines.data
+                        ?.filter((r) => r.name.toLowerCase().includes(templateSearch.toLowerCase()))
+                        .map((r) => (
+                          <Button
+                            key={r.id}
+                            variant="outline"
+                            bg={templatePicker === r.id ? "authoring.raised" : "authoring.input"}
+                            borderColor={
+                              templatePicker === r.id ? "authoring.accent" : "authoring.border"
+                            }
+                            borderRadius="xl"
+                            aria-pressed={templatePicker === r.id}
+                            justifyContent="space-between"
+                            textAlign="left"
+                            whiteSpace="normal"
+                            h="auto"
+                            py="3"
+                            onClick={() => setTemplatePicker(r.id)}
+                          >
+                            <Stack gap="1" align="start" minW="0">
+                              <Text fontWeight="semibold" overflowWrap="anywhere">
+                                {r.name}
+                              </Text>
+                              <Text fontSize="xs" color="authoring.muted">
+                                {r.components.length} components
+                              </Text>
+                            </Stack>
+                            <Text aria-hidden="true">›</Text>
+                          </Button>
+                        ))}
+                      {routines.isSuccess &&
+                        !routines.data.some((r) =>
+                          r.name.toLowerCase().includes(templateSearch.toLowerCase()),
+                        ) && (
+                          <Text fontSize="sm" color="authoring.muted">
+                            No matching routines. Create one in the Library.
+                          </Text>
+                        )}
+                      {templatePicker && routinePreview.isFetching && (
+                        <Notice role="status">Checking routine…</Notice>
+                      )}
+                      {templatePicker && routinePreview.isError && (
+                        <Notice role="alert">
+                          {errorMessage(routinePreview.error, "Unable to copy this routine.")}
+                        </Notice>
+                      )}
+                      {templatePicker && routinePreview.data && !routinePreview.isError && (
+                        <Stack gap="2" borderTopWidth="1px" borderColor="authoring.border" pt="3">
+                          <Heading size="sm">Components to append</Heading>
+                          {routinePreview.data.components.map((c, i) => (
+                            <Text key={i} fontSize="sm">
+                              {c.title}
+                            </Text>
+                          ))}
+                          <FormField htmlFor="phase-routine-rounds">
+                            Rounds
+                            <Input
+                              id="phase-routine-rounds"
+                              type="number"
+                              min={1}
+                              max={Math.max(
+                                1,
+                                Math.floor((24 - components.length) / routineComponentCount),
+                              )}
+                              value={routineRounds}
+                              onChange={(e) => setRoutineRounds(e.target.value)}
+                            />
+                          </FormField>
+                          <Text fontSize="sm" color="authoring.muted">
+                            {routineFits
+                              ? roundCount * routineComponentCount +
+                                " components in " +
+                                roundCount +
+                                (roundCount === 1 ? " round" : " rounds")
+                              : "Choose a valid number of rounds."}
+                            {" · Independent routine copy"}
+                          </Text>
+                          {!routineFits && (
+                            <Notice role="alert">
+                              Choose rounds that fit the 24 component session limit.
+                            </Notice>
+                          )}
+                        </Stack>
+                      )}
+                    </Stack>
+                  ) : templatePicker !== undefined ? (
+                    <Stack gap="3">
+                      <FormField htmlFor="phase-template-search">
+                        Search templates
+                        <Input
+                          id="phase-template-search"
+                          ref={templateSearchRef}
+                          value={templateSearch}
+                          onChange={(e) => setTemplateSearch(e.target.value)}
+                          placeholder="Search by name"
+                        />
+                      </FormField>
+                      {templates.isPending && <Notice role="status">Loading templates…</Notice>}
+                      {templates.isError && (
+                        <Notice role="alert">
+                          Unable to load templates.{" "}
+                          <Button size="xs" onClick={() => void templates.refetch()}>
+                            Retry
+                          </Button>
+                        </Notice>
+                      )}
+                      {templates.isSuccess && (
+                        <>
+                          {templates.data
+                            .filter((t) =>
+                              t.name.toLowerCase().includes(templateSearch.toLowerCase()),
+                            )
+                            .map((t) => (
+                              <Button
+                                key={t.id}
+                                variant="outline"
+                                bg={
+                                  templatePicker === t.id ? "authoring.raised" : "authoring.input"
+                                }
+                                borderColor={
+                                  templatePicker === t.id ? "authoring.accent" : "authoring.border"
+                                }
+                                borderRadius="xl"
+                                aria-pressed={templatePicker === t.id}
+                                justifyContent="space-between"
+                                textAlign="left"
+                                whiteSpace="normal"
+                                h="auto"
+                                py="3"
+                                onClick={() => setTemplatePicker(t.id)}
+                              >
+                                <Stack gap="1" align="start" minW="0">
+                                  <Text fontWeight="semibold" overflowWrap="anywhere">
+                                    {t.name}
+                                  </Text>
+                                  <Text fontSize="xs" color="authoring.muted">
+                                    {t.sessionType} · {t.components.length} components
+                                  </Text>
+                                </Stack>
+                                <Text aria-hidden="true">›</Text>
+                              </Button>
+                            ))}
+                          {!templates.data.some((t) =>
+                            t.name.toLowerCase().includes(templateSearch.toLowerCase()),
+                          ) && (
+                            <Text color="authoring.muted" fontSize="sm">
+                              No matching workout templates. Create one in the Library.
+                            </Text>
+                          )}
+                        </>
+                      )}
+                      {templatePicker && templatePreview.isFetching && (
+                        <Notice role="status">Checking template…</Notice>
+                      )}
+                      {templatePicker && templatePreview.isError && (
+                        <Notice role="alert">
+                          {errorMessage(templatePreview.error, "Unable to copy this template.")}
+                        </Notice>
+                      )}
+                      {templatePicker && templatePreview.data && !templatePreview.isError && (
+                        <Stack gap="2" borderTopWidth="1px" borderColor="authoring.border" pt="3">
+                          <Heading size="sm">Session preview</Heading>
+                          <Text>{templatePreview.data.session.title}</Text>
+                          {templatePreview.data.session.components.map((c, i) => (
+                            <Text key={i} fontSize="sm" color="authoring.muted">
+                              {c.title}
+                              {durationLabel(c) ? " · " + durationLabel(c) : ""}
+                              {c.routine
+                                ? " · " + c.routine.name + " · Round " + c.routine.round
+                                : ""}
+                            </Text>
+                          ))}
+                          <Text fontSize="sm" color="authoring.muted">
+                            Copies the prescription into this draft. Placement and repeat scope stay
+                            unchanged; the Library template is not changed.
+                          </Text>
+                          {replacesPrescription && (
+                            <Notice>
+                              Using this template replaces the current session details and
+                              components.
+                            </Notice>
+                          )}
+                        </Stack>
+                      )}
+                    </Stack>
+                  ) : componentDraft ? (
                     <Stack gap="4" data-component-editor>
+                      {componentDraft.routine && (
+                        <Text fontSize="sm" color="authoring.muted">
+                          {componentDraft.routine.name} · Round {componentDraft.routine.round}
+                        </Text>
+                      )}
                       <FormField htmlFor={"component-title-" + componentDraft.key}>
                         Component name
                         <Input
@@ -1188,6 +1714,12 @@ export const PhasePatternEditor = ({
                           }
                         />
                       </FormField>
+                      <DurationMaximum
+                        id="phase-component-maximum"
+                        value={componentDraft}
+                        locked={locked}
+                        onChange={editComponent}
+                      />
                       <PhaseComponentFields
                         programId={plan.programId}
                         component={componentDraft}
@@ -1202,7 +1734,7 @@ export const PhasePatternEditor = ({
                           disabled={locked}
                           onClick={() => {
                             patchSession({
-                              components: components.filter((c) => c.key !== componentDraft.key),
+                              components: removePhaseComponent(components, componentDraft.key),
                             });
                             closeComponent();
                           }}
@@ -1210,9 +1742,91 @@ export const PhasePatternEditor = ({
                           Remove component
                         </Button>
                       )}
+                      {componentDraft.routine && (
+                        <Button
+                          variant="outline"
+                          alignSelf="start"
+                          disabled={
+                            locked ||
+                            !componentDraft.title.trim() ||
+                            !durationValid(componentDraft) ||
+                            components.length +
+                              components.filter(
+                                (c) =>
+                                  c.routine?.id === componentDraft.routine?.id &&
+                                  c.routine?.round === componentDraft.routine?.round,
+                              ).length >
+                              24
+                          }
+                          onClick={() => {
+                            const edited = components.map((c) =>
+                              c.key === componentDraft.key ? componentDraft : c,
+                            );
+                            patchSession({
+                              components: duplicateRoutineRound(
+                                edited,
+                                componentDraft.key,
+                                () => "component-" + crypto.randomUUID(),
+                              ),
+                            });
+                            closeComponent();
+                          }}
+                        >
+                          Duplicate this round
+                        </Button>
+                      )}
+                      {componentDraft.routine && (
+                        <Button
+                          variant="ghost"
+                          colorPalette="red"
+                          alignSelf="start"
+                          disabled={locked}
+                          onClick={() => {
+                            patchSession({
+                              components: removePhaseComponent(
+                                components,
+                                componentDraft.key,
+                                true,
+                              ),
+                            });
+                            closeComponent();
+                          }}
+                        >
+                          Remove entire routine
+                        </Button>
+                      )}
                     </Stack>
                   ) : active ? (
                     <>
+                      <Flex gap="2" wrap="wrap">
+                        <Button
+                          ref={templateTriggerRef}
+                          variant="outline"
+                          borderColor="authoring.border"
+                          size="sm"
+                          disabled={locked}
+                          onClick={() => openPicker("template")}
+                        >
+                          Use workout template
+                        </Button>
+                        <Button
+                          ref={saveTemplateTrigger}
+                          variant="outline"
+                          borderColor="authoring.border"
+                          size="sm"
+                          disabled={locked || !canSaveTemplate}
+                          title={!canSaveTemplate ? "Save the session first" : undefined}
+                          onClick={() => {
+                            saveTemplate.reset();
+                            setTemplateMessage("");
+                            setTemplateName(active.title);
+                            drawerBody.current?.scrollTo({ top: 0 });
+                          }}
+                        >
+                          Save as template
+                        </Button>
+                      </Flex>
+                      {templateMessage && <Notice role="status">{templateMessage}</Notice>}
                       <FormField htmlFor="phase-session-title">
                         Session name
                         <Input
@@ -1293,9 +1907,9 @@ export const PhasePatternEditor = ({
                               );
                               componentDragKey.current = undefined;
                               if (!locked && from >= 0 && from !== i) {
-                                const next = [...components];
-                                next.splice(i, 0, ...next.splice(from, 1));
-                                patchSession({ components: next });
+                                patchSession({
+                                  components: reorderPhaseComponents(components, from, i),
+                                });
                               }
                             }}
                           >
@@ -1306,7 +1920,12 @@ export const PhasePatternEditor = ({
                               color="authoring.muted"
                               cursor={locked ? "default" : "grab"}
                               draggable={!locked}
-                              aria-label={"Reorder component " + (i + 1) + " (use arrow keys)"}
+                              aria-label={
+                                "Reorder component " +
+                                (i + 1) +
+                                (c.routine ? " or routine block" : "") +
+                                " (use arrow keys)"
+                              }
                               disabled={locked}
                               onDragStart={(e) => {
                                 componentDragKey.current = c.key;
@@ -1347,9 +1966,14 @@ export const PhasePatternEditor = ({
                                 <Text fontSize="sm" fontWeight="semibold" overflowWrap="anywhere">
                                   {c.title || "New component"}
                                 </Text>
-                                {c.durationMinutes !== undefined && (
+                                {c.routine && (
                                   <Text fontSize="xs" color="authoring.muted">
-                                    {c.durationMinutes} min
+                                    {c.routine.name} · Round {c.routine.round}
+                                  </Text>
+                                )}
+                                {durationLabel(c) && (
+                                  <Text fontSize="xs" color="authoring.muted">
+                                    {durationLabel(c)}
                                   </Text>
                                 )}
                               </Stack>
@@ -1374,6 +1998,18 @@ export const PhasePatternEditor = ({
                           }}
                         >
                           + Add component
+                        </Button>
+                        <Button
+                          ref={routineTrigger}
+                          variant="ghost"
+                          color="authoring.accent"
+                          size="sm"
+                          alignSelf="start"
+                          px="0"
+                          disabled={locked || components.length >= 24}
+                          onClick={() => openPicker("routine")}
+                        >
+                          + Add routine
                         </Button>
                       </Stack>
                       <Stack borderTopWidth="1px" borderColor="authoring.border" pt="4" gap="3">
@@ -1428,6 +2064,84 @@ export const PhasePatternEditor = ({
                         </Text>
                         <Disclosure label="Session settings">
                           <Stack gap="3">
+                            <DurationMaximum
+                              id="phase-session-maximum"
+                              value={active}
+                              locked={locked}
+                              onChange={patchSession}
+                            />
+                            <FormField htmlFor="phase-session-intensity">
+                              Planned intensity
+                              <NativeSelect.Root disabled={locked}>
+                                <NativeSelect.Field
+                                  id="phase-session-intensity"
+                                  value={active.plannedIntensity ?? ""}
+                                  onChange={(e) =>
+                                    patchSession({
+                                      plannedIntensity: (e.target.value ||
+                                        undefined) as PhaseWorkout["plannedIntensity"],
+                                    })
+                                  }
+                                >
+                                  <option value="">Not set</option>
+                                  {["easy", "moderate", "hard", "maximal"].map((v) => (
+                                    <option key={v} value={v}>
+                                      {v}
+                                    </option>
+                                  ))}
+                                </NativeSelect.Field>
+                                <NativeSelect.Indicator />
+                              </NativeSelect.Root>
+                            </FormField>
+                            <Flex gap="3">
+                              {(["plannedRpeMin", "plannedRpeMax"] as const).map((k, i) => (
+                                <Box key={k} flex="1" minW="0">
+                                  <FormField htmlFor={k}>
+                                    {i === 0 ? "Minimum RPE" : "Maximum RPE"}
+                                    <Input
+                                      id={k}
+                                      type="number"
+                                      min={1}
+                                      max={10}
+                                      step="any"
+                                      value={active[k] ?? ""}
+                                      disabled={locked}
+                                      onChange={(e) =>
+                                        patchSession({
+                                          [k]:
+                                            e.target.value === ""
+                                              ? undefined
+                                              : Number(e.target.value),
+                                        })
+                                      }
+                                    />
+                                  </FormField>
+                                </Box>
+                              ))}
+                            </Flex>
+                            <Stack gap="1">
+                              <Text fontSize="sm">Required session measurements</Text>
+                              {(["duration", "rpe"] as const).map((m) => (
+                                <label key={m}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={locked}
+                                    checked={active.requiredMeasurements?.includes(m) ?? false}
+                                    onChange={(e) =>
+                                      patchSession({
+                                        requiredMeasurements: e.target.checked
+                                          ? ([
+                                              ...(active.requiredMeasurements ?? []),
+                                              m,
+                                            ].sort() as PhaseWorkout["requiredMeasurements"])
+                                          : active.requiredMeasurements?.filter((v) => v !== m),
+                                      })
+                                    }
+                                  />{" "}
+                                  {m === "rpe" ? "RPE" : "Duration"}
+                                </label>
+                              ))}
+                            </Stack>
                             <FormField htmlFor="phase-session-type">
                               Session type
                               <NativeSelect.Root disabled={locked}>
@@ -1584,7 +2298,79 @@ export const PhasePatternEditor = ({
                 px={{ base: "4", md: "6" }}
                 py="4"
               >
-                {componentDraft ? (
+                {savingTemplate ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      borderColor="authoring.border"
+                      disabled={locked}
+                      onClick={closeSaveTemplate}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      flex="1"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
+                      loading={saveTemplate.isPending}
+                      disabled={locked || !canSaveTemplate || !templateName?.trim()}
+                      onClick={() => saveTemplate.mutate(templateName ?? "")}
+                    >
+                      Create template
+                    </Button>
+                  </>
+                ) : templatePicker !== undefined && pickerKind === "routine" ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      borderColor="authoring.border"
+                      onClick={closeTemplatePicker}
+                    >
+                      Back
+                    </Button>
+                    <Button
+                      flex="1"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
+                      disabled={
+                        locked ||
+                        !templatePicker ||
+                        !routinePreview.data ||
+                        routinePreview.isFetching ||
+                        routinePreview.isError ||
+                        !routineFits
+                      }
+                      onClick={acceptRoutine}
+                    >
+                      Add routine
+                    </Button>
+                  </>
+                ) : templatePicker !== undefined ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      borderColor="authoring.border"
+                      onClick={closeTemplatePicker}
+                    >
+                      Back
+                    </Button>
+                    <Button
+                      flex="1"
+                      bg="authoring.accent"
+                      color="authoring.accentText"
+                      disabled={
+                        locked ||
+                        !templatePicker ||
+                        !templatePreview.data ||
+                        templatePreview.isFetching ||
+                        templatePreview.isError
+                      }
+                      onClick={acceptTemplate}
+                    >
+                      {replacesPrescription ? "Replace prescription" : "Use template"}
+                    </Button>
+                  </>
+                ) : componentDraft ? (
                   <>
                     <Button
                       variant="outline"
@@ -1602,9 +2388,7 @@ export const PhasePatternEditor = ({
                       color="authoring.accentText"
                       onClick={acceptComponent}
                       disabled={
-                        locked ||
-                        !componentDraft.title.trim() ||
-                        !durationValid(componentDraft.durationMinutes)
+                        locked || !componentDraft.title.trim() || !durationValid(componentDraft)
                       }
                     >
                       Done

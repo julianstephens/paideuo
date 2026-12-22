@@ -319,6 +319,30 @@ add(
   { templates: true },
 );
 add(
+  "preview_native_session_template",
+  "Read an owned Library template as a native phase session snapshot. No writes or linked template identity. Assign fresh component keys, fresh routine placement ids (one per preview alias), and a fresh session key for a new placement, then use preview/confirm_program_phase_pattern. Unsupported fields are rejected.",
+  "GET",
+  template + "/native-session",
+  {},
+  [],
+  { templates: true },
+);
+add(
+  "save_native_session_as_template",
+  "Create an independent Library template from a verified saved native draft session. Supply its current phase plan stateHash. Does not change the program or publication.",
+  "POST",
+  "from-native-session",
+  {
+    programId: id,
+    phaseKey: text,
+    sessionKey: text,
+    stateHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    name: text,
+  },
+  ["programId", "phaseKey", "sessionKey", "stateHash", "name"],
+  { templates: true },
+);
+add(
   "edit_session_template",
   "Edit a library template using its current updated timestamp. Linked baselines and their generated workouts in editable programs inherit changes.",
   "PATCH",
@@ -365,6 +389,15 @@ add(
   "Get an owned Library routine and its ordered components.",
   "GET",
   routine,
+  {},
+  [],
+  routineOptions,
+);
+add(
+  "preview_native_routine_components",
+  "Read one ordered round of an owned Library routine. To insert repetitions, copy this list in round order, assigning a fresh component key to each occurrence and the same fresh routine placement id and name with consecutive round numbers. Maximum 24 components in the full session. Preview and confirm the native phase pattern to save.",
+  "GET",
+  routine + "/native-components",
   {},
   [],
   routineOptions,
@@ -428,14 +461,21 @@ const run = (event, principal, operation, args) => {
     );
   }
   const handler = require(__hooks + "/" + operation.handler + ".js");
-  return handler({
-    app: event.app,
-    auth: { id: principal.ownerId },
-    request: { method: operation.method, pathValue: () => path },
-    requestInfo: () => ({ body }),
-    json: (status, value) => ({ status, value }),
-    noContent: (status) => ({ status, value: { id: path, deleted: true } }),
-  });
+  const nativeRoutine = operation.tool.name === "preview_native_routine_components";
+  return handler(
+    {
+      app: event.app,
+      auth: { id: principal.ownerId },
+      request: {
+        method: operation.method,
+        pathValue: () => (nativeRoutine ? path.split("/")[0] : path),
+      },
+      requestInfo: () => ({ body }),
+      json: (status, value) => ({ status, value }),
+      noContent: (status) => ({ status, value: { id: path, deleted: true } }),
+    },
+    nativeRoutine,
+  );
 };
 
 // oxlint-disable-next-line import/no-commonjs

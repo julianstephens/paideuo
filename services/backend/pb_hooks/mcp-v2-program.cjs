@@ -186,6 +186,19 @@ const phaseWorkout = {
       enum: ["climbing", "strength", "conditioning", "mobility", "other"],
     },
     durationMinutes: phaseDuration,
+    durationMaxMinutes: {
+      ...phaseDuration,
+      type: ["integer", "null"],
+      description: "Omit for fixed duration; null for minimum only.",
+    },
+    plannedIntensity: { type: "string", enum: ["easy", "moderate", "hard", "maximal"] },
+    plannedRpeMin: { type: "number", minimum: 1, maximum: 10 },
+    plannedRpeMax: { type: "number", minimum: 1, maximum: 10 },
+    requiredMeasurements: {
+      type: "array",
+      uniqueItems: true,
+      items: { type: "string", enum: ["duration", "rpe"] },
+    },
     components: {
       type: "array",
       maxItems: 24,
@@ -197,6 +210,19 @@ const phaseWorkout = {
           key: { type: "string", pattern: "^component-" + uuid + "$" },
           title: { type: "string", minLength: 1, maxLength: 100 },
           durationMinutes: phaseDuration,
+          durationMaxMinutes: { ...phaseDuration, type: ["integer", "null"] },
+          routine: {
+            type: "object",
+            additionalProperties: false,
+            description:
+              "Independent routine placement; use fresh id per insertion, the same name throughout, and contiguous components in consecutive round order starting at 1.",
+            properties: {
+              id: { type: "string", minLength: 1, maxLength: 200 },
+              name: { type: "string", minLength: 1, maxLength: 200 },
+              round: { type: "integer", minimum: 1, maximum: 99 },
+            },
+            required: ["id", "name", "round"],
+          },
           exerciseId: { type: "string", pattern: "^[a-z0-9]{15}$" },
           classification: {
             type: "string",

@@ -108,7 +108,11 @@ const openSchedule = async (t, path, { width = 1440, timerDrafts = {}, healthSta
       if (healthStatus && pathname === "/api/paideuo/v1/google-health" && method === "GET")
         return route.fulfill({ json: healthStatus });
       // Nutrition category listing uses POST as a read-only API operation.
-      if (healthStatus && pathname === "/api/paideuo/v1/nutrition/categories/list" && method === "POST")
+      if (
+        healthStatus &&
+        pathname === "/api/paideuo/v1/nutrition/categories/list" &&
+        method === "POST"
+      )
         return route.fulfill({ json: { categories: [] } });
       if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
       if (method !== "GET") {
@@ -513,6 +517,7 @@ test("details-first workspace appends independent phases and authors a session i
     stateHash: "a".repeat(64),
   };
   const commands = [];
+  const savedTemplates = [];
   let deleted = false;
   let publishReady = false,
     publicationRequest = null,
@@ -553,6 +558,53 @@ test("details-first workspace appends independent phases and authors a session i
           },
         });
       if (pathname.endsWith("/v2/phase-plan")) return route.fulfill({ json: plan });
+      if (pathname === "/api/paideuo/templates")
+        return route.fulfill({
+          json: [
+            {
+              id: "template1234567",
+              name: "Technique template",
+              sessionType: "strength",
+              components: [{ name: "Warm-up", key: "source-component" }],
+            },
+          ],
+        });
+      if (pathname === "/api/paideuo/templates/from-native-session") {
+        assert.equal(route.request().method(), "POST");
+        const body = route.request().postDataJSON();
+        savedTemplates.push(body);
+        return route.fulfill({ status: 201, json: { id: "newtemplate1234", name: body.name } });
+      }
+      if (pathname === "/api/paideuo/routines")
+        return route.fulfill({
+          json: [
+            {
+              id: "routine12345678",
+              name: "Shoulder warm-up",
+              components: [{ name: "Scapular pulls" }, { name: "External rotation" }],
+            },
+          ],
+        });
+      if (pathname === "/api/paideuo/routines/routine12345678/native-components")
+        return route.fulfill({
+          json: {
+            name: "Shoulder warm-up",
+            components: [{ title: "Scapular pulls" }, { title: "External rotation" }],
+          },
+        });
+      if (pathname === "/api/paideuo/templates/template1234567/native-session")
+        return route.fulfill({
+          json: {
+            session: {
+              title: "Technique",
+              notes: "",
+              sessionType: "strength",
+              priority: "optional",
+              durationMinutes: 60,
+              components: [{ title: "Warm-up", classification: "strength", durationMinutes: 15 }],
+            },
+          },
+        });
       if (pathname === "/api/paideuo/exercises")
         return route.fulfill({
           json: [
@@ -832,12 +884,27 @@ test("details-first workspace appends independent phases and authors a session i
     const rect = drawer.getBoundingClientRect();
     return Math.abs(rect.width - 440) <= 1 && rect.right >= 1420 && rect.right <= 1441;
   });
+  const revisionBeforeReuse = plan.revision;
+  await dialog.getByRole("button", { name: "Use workout template" }).click();
+  await page.locator('[data-session-drawer][data-editor-view="template"]').waitFor();
+  await dialog.getByLabel("Search templates").fill("Technique");
+  await dialog.getByRole("button", { name: /Technique template/ }).click();
+  await dialog.getByRole("heading", { name: "Session preview" }).waitFor();
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  assert.equal(await dialog.getByLabel("Session name").inputValue(), "Technique");
+  assert.equal(plan.revision, revisionBeforeReuse);
+  await dialog.getByRole("button", { name: "Use workout template" }).click();
+  await dialog.getByRole("button", { name: /Technique template/ }).click();
+  await dialog.getByRole("button", { name: "Replace prescription" }).click();
+  await page.locator('[data-session-drawer][data-editor-view="session"]').waitFor();
+  assert.equal(await dialog.getByLabel("Duration (min)", { exact: true }).inputValue(), "60");
+  assert.equal(plan.revision, revisionBeforeReuse);
   await dialog.getByLabel("Priority").selectOption("optional");
   await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
   await dialog.getByText("Session settings", { exact: true }).click();
   await dialog.getByLabel("Session type").selectOption("strength");
   await dialog.getByText("Session settings", { exact: true }).click();
-  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
   await page.locator('[data-session-drawer][data-editor-view="component"]').waitFor();
   assert.equal(await dialog.getByLabel("Session name").count(), 0);
   assert.equal(await dialog.getByRole("button", { name: "Save session", exact: true }).count(), 0);
@@ -904,7 +971,61 @@ test("details-first workspace appends independent phases and authors a session i
   );
   await dialog.getByRole("button", { name: "Save session", exact: true }).click();
   await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
+  assert.match(
+    plan.patterns["phase-1"].days.find((d) => d.dayIndex === 1).workouts[0].components[0].key,
+    /^component-[0-9a-f-]{36}$/,
+  );
   const cell = (day) => page.getByRole("gridcell", { name: "Climbing · Day " + day, exact: true });
+  const savedRevision = plan.revision;
+  const savedWorkout = plan.patterns["phase-1"].days.find((d) => d.dayIndex === 1).workouts[0];
+  await cell(1).getByRole("button", { name: "Technique", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save as template", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="save-template"]').waitFor();
+  await dialog.getByLabel("Template name").fill("Technique reusable");
+  await dialog.getByRole("button", { name: "Create template", exact: true }).click();
+  await dialog
+    .getByRole("status")
+    .filter({ hasText: "Technique reusable saved to Library." })
+    .waitFor();
+  assert.deepEqual(savedTemplates, [
+    {
+      programId: id,
+      phaseKey: "phase-1",
+      sessionKey: savedWorkout.key,
+      stateHash: plan.stateHash,
+      name: "Technique reusable",
+    },
+  ]);
+  assert.equal(plan.revision, savedRevision);
+  await dialog.getByRole("button", { name: "+ Add routine", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="routine"]').waitFor();
+  await dialog.getByLabel("Search routines").fill("Shoulder");
+  await dialog.getByRole("button", { name: /Shoulder warm-up/ }).click();
+  await dialog.getByLabel("Rounds", { exact: true }).fill("20");
+  assert.equal(
+    await dialog.getByRole("button", { name: "Add routine", exact: true }).isDisabled(),
+    true,
+  );
+  await dialog.getByLabel("Rounds", { exact: true }).fill("2");
+  await dialog.getByRole("button", { name: "Add routine", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit Scapular pulls", exact: true }).first().waitFor();
+  await dialog
+    .getByRole("button", { name: "Edit External rotation", exact: true })
+    .first()
+    .waitFor();
+  assert.equal(
+    await dialog.getByRole("button", { name: "Edit Scapular pulls", exact: true }).count(),
+    2,
+  );
+  assert.equal(await dialog.getByText("Shoulder warm-up · Round 2", { exact: true }).count(), 2);
+  assert.equal(
+    await dialog.getByRole("button", { name: "Save as template", exact: true }).isDisabled(),
+    true,
+  );
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(plan.revision, savedRevision);
+  assert.equal(savedWorkout.components.length, 3);
   // Consistent widths and stacked day labels, independent of session title length.
   const grid = page.getByRole("grid", { name: "Microcycle matrix" });
   const h1 = grid
@@ -1915,11 +2036,26 @@ test("connected Google Health keeps daily recovery preferences visible when serv
   await page.getByRole("heading", { name: "Recovery and weight" }).waitFor();
   assert.equal(await page.getByLabel("Sync timezone").inputValue(), "America/New_York");
   assert.equal(await page.getByLabel("Sync timezone").isDisabled(), true);
-  for (const name of ["sleep", "resting heart rate", "heart rate variability", "import weight", "export weight"]) {
-    assert.equal(await page.getByRole("button", { name: "Turn off " + name, exact: true }).isDisabled(), true);
+  for (const name of [
+    "sleep",
+    "resting heart rate",
+    "heart rate variability",
+    "import weight",
+    "export weight",
+  ]) {
+    assert.equal(
+      await page.getByRole("button", { name: "Turn off " + name, exact: true }).isDisabled(),
+      true,
+    );
   }
-  assert.equal(await page.getByRole("button", { name: "Sync now", exact: true }).isDisabled(), true);
-  assert.equal(await page.getByRole("button", { name: "Save auto-sync settings" }).isDisabled(), true);
+  assert.equal(
+    await page.getByRole("button", { name: "Sync now", exact: true }).isDisabled(),
+    true,
+  );
+  assert.equal(
+    await page.getByRole("button", { name: "Save auto-sync settings" }).isDisabled(),
+    true,
+  );
   assert.equal(await page.getByRole("button", { name: "Reconnect Google Health" }).count(), 0);
   assert.deepEqual(writes, []);
 });
@@ -1932,7 +2068,10 @@ test("configured Google Health shows actionable recovery settings", async (t) =>
   assert.equal(await page.getByLabel("Sync timezone").isEnabled(), true);
   assert.equal(await page.getByRole("button", { name: "Turn off sleep" }).isEnabled(), true);
   assert.equal(await page.getByRole("button", { name: "Sync now", exact: true }).isEnabled(), true);
-  assert.equal(await page.getByRole("button", { name: "Reconnect Google Health" }).isEnabled(), true);
+  assert.equal(
+    await page.getByRole("button", { name: "Reconnect Google Health" }).isEnabled(),
+    true,
+  );
   assert.deepEqual(writes, []);
 });
 

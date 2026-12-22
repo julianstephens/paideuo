@@ -152,16 +152,27 @@ test("copying session details retains component order and allocates independent 
     priority: "optional",
     sessionType: "strength",
     durationMinutes: 90,
+    durationMaxMinutes: 120,
+    plannedIntensity: "hard",
+    plannedRpeMin: 6,
+    plannedRpeMax: 8,
+    requiredMeasurements: ["rpe"],
     components: [
       {
         key: "component-original",
         title: "Warm-up",
+        routine: { id: "original-routine", name: "Circuit", round: 1 },
         durationMinutes: 15,
+        durationMaxMinutes: 20,
         exerciseId: "abc123456789012",
         classification: "strength",
         targets: { sets: 3, load: { value: 20, unit: "kg" } },
       },
-      { key: "component-second", title: "Practice" },
+      {
+        key: "component-second",
+        title: "Practice",
+        routine: { id: "original-routine", name: "Circuit", round: 2 },
+      },
     ],
   };
   Object.assign(pattern.days[0].workouts[0], details);
@@ -186,8 +197,31 @@ test("copying session details retains component order and allocates independent 
     ],
   );
   assert.ok(copies.every((w) => w.priority === "optional" && w.durationMinutes === 90));
+  assert.ok(
+    copies.every(
+      (w) =>
+        w.durationMaxMinutes === 120 &&
+        w.plannedIntensity === "hard" &&
+        w.plannedRpeMin === 6 &&
+        w.plannedRpeMax === 8 &&
+        w.requiredMeasurements[0] === "rpe" &&
+        w.components[0].durationMaxMinutes === 20,
+    ),
+  );
   assert.equal(new Set(copies.flatMap((w) => w.components.map((c) => c.key))).size, 4);
   assert.equal(pattern.days[0].workouts[0].components[0].key, "component-original");
+  assert.deepEqual(
+    copies.map((w) => w.components.map((c) => c.routine.round)),
+    [
+      [1, 2],
+      [1, 2],
+    ],
+  );
+  assert.ok(copies.every((w) => w.components[0].routine.id === w.components[1].routine.id));
+  assert.equal(
+    new Set(["original-routine", ...copies.map((w) => w.components[0].routine.id)]).size,
+    3,
+  );
   assert.ok(
     copies.every(
       (w) =>

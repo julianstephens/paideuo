@@ -3,7 +3,13 @@
 // until a separate audited publication workflow can bind the complete horizon.
 const { serialize, validateModelGraph } = require("./program-model-v2-domain.cjs");
 const { snapshot, createDraft } = require("./program-model-v2.cjs");
-const { normalizeDetails, assertReferences } = require("./program-model-v2-phase-components.cjs");
+const {
+  normalizeDetails,
+  assertRoutineOrder,
+  assertReferences,
+  normalizeDuration,
+  normalizeSessionDetails,
+} = require("./program-model-v2-phase-components.cjs");
 const { initialPattern } = require("./phase-starting-patterns.cjs");
 const hash = (value) => $security.sha256(serialize(value));
 const same = (a, b) => serialize(a) === serialize(b);
@@ -141,7 +147,6 @@ const modelFor = (programId, timezone, p) => {
 };
 const emptyPattern = () => ({ days: [], tracks: [] });
 // Optional draft-only composition metadata. Keep old receipts canonical when absent.
-const durationValid = (n) => Number.isSafeInteger(n) && n >= 1 && n <= 1440;
 const normalizePhaseWorkouts = (list) => {
   if (!Array.isArray(list)) bad("Invalid phase sessions.");
   const base = require("./program-model-v2-workout-authoring.cjs").normalizeList(
@@ -159,6 +164,11 @@ const normalizePhaseWorkouts = (list) => {
               "notes",
               "priority",
               "durationMinutes",
+              "durationMaxMinutes",
+              "plannedIntensity",
+              "plannedRpeMin",
+              "plannedRpeMax",
+              "requiredMeasurements",
               "components",
               "sessionType",
             ].includes(k),
@@ -169,7 +179,7 @@ const normalizePhaseWorkouts = (list) => {
     }),
   );
   return base.map((w, i) => {
-    const { priority, durationMinutes, components, sessionType } = list[i];
+    const { priority, components, sessionType } = list[i];
     if (
       sessionType !== undefined &&
       !["climbing", "strength", "conditioning", "mobility", "other"].includes(sessionType)
@@ -177,8 +187,6 @@ const normalizePhaseWorkouts = (list) => {
       bad("Invalid session type.");
     if (priority !== undefined && !["required", "optional"].includes(priority))
       bad("Invalid session priority.");
-    if (durationMinutes !== undefined && !durationValid(durationMinutes))
-      bad("Invalid session duration.");
     if (components !== undefined && (!Array.isArray(components) || components.length > 24))
       bad("Invalid session components.");
     const normalized = components?.map((c) => {
@@ -192,6 +200,8 @@ const normalizePhaseWorkouts = (list) => {
               "key",
               "title",
               "durationMinutes",
+              "durationMaxMinutes",
+              "routine",
               "exerciseId",
               "classification",
               "instructions",
@@ -205,24 +215,24 @@ const normalizePhaseWorkouts = (list) => {
         !uuid.test(c.key.slice(10)) ||
         typeof c.title !== "string" ||
         !c.title.trim() ||
-        c.title.trim().length > 100 ||
-        (c.durationMinutes !== undefined && !durationValid(c.durationMinutes))
+        c.title.trim().length > 100
       )
         bad("Invalid session component.");
       return {
         key: c.key,
         title: c.title.trim(),
-        ...(c.durationMinutes !== undefined ? { durationMinutes: c.durationMinutes } : {}),
+        ...normalizeDuration(c),
         ...normalizeDetails(c),
       };
     });
+    if (normalized) assertRoutineOrder(normalized);
     if (normalized && new Set(normalized.map((c) => c.key)).size !== normalized.length)
       bad("Duplicate component identity.");
     return {
       ...w,
       ...(sessionType !== undefined ? { sessionType } : {}),
       ...(priority !== undefined ? { priority } : {}),
-      ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+      ...normalizeSessionDetails(list[i]),
       ...(normalized !== undefined ? { components: normalized } : {}),
     };
   });
@@ -949,6 +959,9 @@ const scheduleReview = (state, cycleIndex) => {
                 track: null,
                 priority: w.priority ?? "required",
                 durationMinutes: w.durationMinutes ?? null,
+                ...(w.durationMaxMinutes !== undefined
+                  ? { durationMaxMinutes: w.durationMaxMinutes }
+                  : {}),
               });
             continue;
           }
@@ -962,6 +975,9 @@ const scheduleReview = (state, cycleIndex) => {
               track: track.name,
               priority: w.priority ?? "required",
               durationMinutes: w.durationMinutes ?? null,
+              ...(w.durationMaxMinutes !== undefined
+                ? { durationMaxMinutes: w.durationMaxMinutes }
+                : {}),
             });
         }
         if (visible)

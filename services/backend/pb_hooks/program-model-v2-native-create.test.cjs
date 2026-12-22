@@ -1345,6 +1345,10 @@ test("phase session details are draft-only, audited, editable and shared with MC
   for (const invalid of [
     { ...w, priority: "high" },
     { ...w, durationMinutes: 0 },
+    { ...w, durationMaxMinutes: 30 },
+    { ...w, plannedIntensity: "invalid" },
+    { ...w, plannedRpeMin: 8, plannedRpeMax: 5 },
+    { ...w, requiredMeasurements: ["rpe", "rpe"] },
     { ...w, components: [component, component] },
     { ...w, components: [{ ...component, title: " " }] },
     { ...w, components: [{ ...component, durationMinutes: 0 }] },
@@ -1838,6 +1842,9 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
   const climbing = {
     key: "component-12345678-0000-4000-8000-000000000011",
     title: "Board practice",
+    routine: { id: "circuit-1", name: "Circuit", round: 1 },
+    durationMinutes: 20,
+    durationMaxMinutes: 30,
     classification: "movement",
     targets: {
       grade: { min: "V5", max: "V7" },
@@ -1848,6 +1855,7 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
   const aerobic = {
     key: "component-12345678-0000-4000-8000-000000000012",
     title: "Bike intervals",
+    routine: { id: "circuit-1", name: "Circuit", round: 2 },
     classification: "aerobic",
     samplingProtocol: { kind: "cycling_4x4", requiredCueMeasurements: ["watts"] },
     targets: {
@@ -1868,7 +1876,19 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
         kind: "training",
         protectedRest: false,
         workouts: [
-          { key, type: "workout", title: "Mixed training", notes: "", components: [climbing, c] },
+          {
+            key,
+            type: "workout",
+            title: "Mixed training",
+            notes: "",
+            durationMinutes: 45,
+            durationMaxMinutes: 75,
+            plannedIntensity: "hard",
+            plannedRpeMin: 6,
+            plannedRpeMax: 8,
+            requiredMeasurements: ["duration", "rpe"],
+            components: [climbing, c],
+          },
         ],
       },
     ],
@@ -1877,6 +1897,8 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
     ],
   });
   for (const bad of [
+    { ...aerobic, routine: { ...aerobic.routine, round: 3 } },
+    { ...aerobic, routine: { ...aerobic.routine, name: "Other" } },
     { ...aerobic, classification: "strength" },
     { ...aerobic, samplingProtocol: { kind: "cycling_4x4", requiredCueMeasurements: ["talk"] } },
     { ...aerobic, samplingProtocol: { kind: "walking", intervalMinutes: 7 } },
@@ -1937,7 +1959,26 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
     "owner1",
   );
   for (const item of inventory.items) {
-    const components = item.members[0].prescriptionSnapshot.components;
+    const snapshot = item.members[0].prescriptionSnapshot;
+    assert.equal(snapshot.plannedDurationMin, 45);
+    assert.equal(snapshot.plannedDurationMax, 75);
+    assert.equal(snapshot.plannedIntensity, "hard");
+    assert.equal(snapshot.plannedRpeMin, 6);
+    assert.equal(snapshot.plannedRpeMax, 8);
+    assert.deepEqual(snapshot.requiredMeasurements, ["duration", "rpe"]);
+    const components = snapshot.components;
+    assert.deepEqual(
+      components.map((c) => c.routine),
+      [climbing.routine, aerobic.routine],
+    );
+    const projected = require("./program-model-v2-native-projection.cjs").project(item);
+    assert.deepEqual(
+      projected.prescription.components.map((c) => c.routine.round),
+      [1, 2],
+    );
+    assert.equal(new Set(projected.prescription.components.map((c) => c.routine.id)).size, 1);
+    assert.equal(components[0].durationMin, 20);
+    assert.equal(components[0].durationMax, 30);
     assert.deepEqual(components[0].targets, climbing.targets);
     assert.deepEqual(components[1].targets, aerobic.targets);
     assert.deepEqual(components[1].samplingProtocol, aerobic.samplingProtocol);
