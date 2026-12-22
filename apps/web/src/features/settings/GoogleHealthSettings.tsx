@@ -24,20 +24,23 @@ type GoogleHealthStatus = {
   available: boolean;
   connected: boolean;
   autoSync: AutoSyncPreferences;
-  recovery: RecoverySyncStatus;
+  recovery?: RecoverySyncStatus;
 };
 
 const AutoSyncSettings = ({
   settings,
   onSave,
   pending,
+  unavailable,
   error,
 }: {
   settings: AutoSyncPreferences;
   onSave: (settings: AutoSyncPreferences) => void;
   pending: boolean;
+  unavailable: boolean;
   error: unknown;
 }) => {
+  const disabled = pending || unavailable;
   const [enabled, setEnabled] = useState(settings.enabled);
   const [delay, setDelay] = useState(String(settings.delayMinutes));
   const delayMinutes = Number(delay);
@@ -47,7 +50,7 @@ const AutoSyncSettings = ({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (validDelay && changed && !pending) onSave({ enabled, delayMinutes });
+        if (validDelay && changed && !disabled) onSave({ enabled, delayMinutes });
       }}
     >
       <Stack gap="2" align="start">
@@ -55,7 +58,7 @@ const AutoSyncSettings = ({
           <input
             type="checkbox"
             checked={enabled}
-            disabled={pending}
+            disabled={disabled}
             onChange={(event) => setEnabled(event.target.checked)}
           />
           Automatically sync workout heart rate
@@ -68,7 +71,7 @@ const AutoSyncSettings = ({
             step={1}
             required
             value={delay}
-            disabled={pending}
+            disabled={disabled}
             onChange={(event) => setDelay(event.target.value)}
           />
         </FormField>
@@ -81,7 +84,7 @@ const AutoSyncSettings = ({
           size="sm"
           variant="outline"
           loading={pending}
-          disabled={!validDelay || !changed}
+          disabled={disabled || !validDelay || !changed}
         >
           Save auto-sync settings
         </Button>
@@ -222,7 +225,15 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
         <Notice role="alert">Unable to load the Google Health connection status.</Notice>
       )}
       {(status.isPending || busy) && <Notice role="status">Checking Google Health…</Notice>}
-      {status.data?.connected && <Text role="status">Connected</Text>}
+      {status.data?.connected && (
+        <Text role="status">{status.data.available ? "Connected" : "Connected (sync unavailable)"}</Text>
+      )}
+      {status.data?.connected && !status.data.available && (
+        <Notice role="alert">
+          Google Health is unavailable on this server. Your saved connection is retained.
+          Restore the server configuration before syncing or reconnecting.
+        </Notice>
+      )}
       {status.data?.connected && status.data.available && (
         <Button variant="outline" disabled={busy} onClick={() => void connect(true)}>
           Reconnect Google Health
@@ -234,19 +245,26 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
           settings={status.data.autoSync}
           onSave={(settings) => saveAutoSync.mutate(settings)}
           pending={saveAutoSync.isPending}
+          unavailable={!status.data.available}
           error={saveAutoSync.error}
         />
       )}
       {status.data?.connected && status.data.available && (
         <GoogleHealthExerciseSync endpoint={endpoint} />
       )}
-      {status.data?.connected && status.data.available && status.data.recovery && (
+      {status.data?.connected && status.data.recovery && (
         <GoogleHealthRecoverySettings
           ownerId={ownerId}
           status={status.data.recovery}
-          busy={busy || disconnect.isPending}
+          busy={busy || disconnect.isPending || !status.data.available}
           onAuthorize={(category, timezone) => void connect(true, category, timezone)}
         />
+      )}
+      {status.data?.connected && !status.data.recovery && (
+        <Notice role="alert">
+          Recovery and weight settings were not returned by the server. Check that the backend
+          and web release are compatible.
+        </Notice>
       )}
       {status.data?.connected && (
         <Button
