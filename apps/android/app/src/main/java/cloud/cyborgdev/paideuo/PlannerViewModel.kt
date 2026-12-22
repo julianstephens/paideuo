@@ -149,7 +149,10 @@ internal class PlannerViewModel(
         val train = trainState.start(account, restoreTrain)
         onWorkoutAccountChanged(account)
         load(train.date)
-        if (active == saved) mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
+        if (active == saved) {
+            mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
+            retryPendingV2()
+        }
     }
 
     suspend fun publishedPrograms(ownerId: String): V2PublishedProgramIndex {
@@ -179,18 +182,21 @@ internal class PlannerViewModel(
     suspend fun startV2(ownerId: String, programId: String, executionId: String, expectedDate: String? = null, expectedSeal: String? = null): WorkoutExecution {
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val account = ExecutionAccount(origin, ownerId)
-        val access = api.v2RuntimeAccess(auth.token, programId)
-        check(access.programId == programId && access.enabled && executionId !in access.completedExecutionIds) {
-            "This workout is not available to start."
+        val binding = if (isOffline()) {
+            val date = checkNotNull(expectedDate) { "Open the downloaded workout from your schedule." }
+            repository.cached(ScheduleDay(origin, ownerId, date))
+                .single { it.sessionId == v2RuntimeSessionId(executionId) }.downloadedV2Binding()
+                .also {
+                    check(it.published.programId == programId &&
+                        (expectedSeal == null || it.seal.snapshotHash == expectedSeal))
+                }
+        } else {
+            val access = api.v2RuntimeAccess(auth.token, programId)
+            val envelope = api.v2PublishedExecutions(auth.token, programId)
+            authorizedV2Binding(access, envelope, programId, executionId, expectedDate, expectedSeal)
         }
-        val envelope = api.v2PublishedExecutions(auth.token, programId)
-        inspectV2PublishedPlan(programId, envelope, emptyList())
-        val published = envelope.items.single { it.executionId == executionId }
-        val seal = envelope.seals.single { it.executionId == executionId }
-        check(expectedDate == null || published.plannedLocalDate == expectedDate) { "Refresh this workout before starting." }
-        check(expectedSeal == null || seal.snapshotHash == expectedSeal) { "Refresh this workout before starting." }
         check(active == auth)
-        val execution = executions.openV2(account, V2RuntimeBinding(published, seal))
+        val execution = executions.openV2(account, binding)
         return if (execution.state == ExecutionState.ready)
             executions.transition(account, execution.id, ExecutionState.active, selectForExecution = true)
         else execution
@@ -336,6 +342,39 @@ internal class PlannerViewModel(
             else executions.saveReview(account, execution.id, edits)
             syncSavedWorkout(account, execution.id)
         }
+
+    // Only durable production workout attempts are retried. Rehearsal journals
+    // have no corresponding runtime execution and must never be submitted here.
+    internal fun retryPendingV2() {
+        val auth = active ?: return
+        val owner = auth.ownerId ?: return
+        val db = publishedDatabase ?: return
+        if (isOffline() || executionJob?.isActive == true) return
+        val account = ExecutionAccount(origin, owner)
+        executionJob = viewModelScope.launch {
+            for (attempt in db.v2Offline().accountAttempts(origin, owner).filter { it.state == "pending" }) {
+                if (active != auth || isOffline()) break
+                val execution = executions.read(account, attempt.attemptId)
+                    ?.takeIf { it.isV2Runtime && it.state == ExecutionState.finished } ?: continue
+                mutableExecutionAction.value = ExecutionActionState(execution.sessionId, busy = true)
+                try {
+                    syncSavedWorkout(account, execution.id)
+                    mutableExecutionAction.value = ExecutionActionState()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (error is HttpException && error.isExpiredSession()) {
+                        endSession("Your session expired. Sign in again. Saved workouts are kept on this device.")
+                        break
+                    }
+                    mutableExecutionAction.value = ExecutionActionState(execution.sessionId,
+                        error = "Your workout is saved. Retry sync when connected.")
+                    // Avoid repeated submissions while the server or network is unavailable.
+                    break
+                }
+            }
+        }
+    }
 
     internal fun syncWorkout(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) { syncSavedWorkout(it, execution.id) }

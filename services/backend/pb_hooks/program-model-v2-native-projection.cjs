@@ -5,6 +5,7 @@ const { serialize } = require("./program-model-v2-domain.cjs");
 const {
   validatePublishedExecution,
 } = require("./program-model-v2-published-execution-contract.cjs");
+const { parseTiming } = require("./workout-timing.cjs");
 const { validateRuntimeEvidence } = require("./program-model-v2-runtime.cjs");
 const types = new Set(["climbing", "strength", "conditioning", "mobility", "other"]);
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
@@ -47,7 +48,14 @@ const group = (published) => {
         !key(component.name)
       )
         fail();
-      if (component.routine != null && (!object(component.routine) || !key(component.routine.id)))
+      if (
+        component.routine != null &&
+        (!object(component.routine) ||
+          !key(component.routine.id) ||
+          !key(component.routine.name) ||
+          !Number.isSafeInteger(component.routine.round) ||
+          component.routine.round < 1)
+      )
         fail();
       const localKey = "v2-component:" + components.length;
       keys.set(component.key, localKey);
@@ -150,16 +158,31 @@ const project = (published, attempt) => {
       );
     }
     for (const section of result.completion.timing.sections) {
-      const key = keys.get(section.target.key);
-      if (!key) fail();
-      sections.push({ ...section, target: { ...section.target, key } });
+      const target = section.target;
+      if (target.kind === "routine") {
+        sections.push({
+          ...section,
+          target: { ...target, id: "v2-routine:" + member.order + ":" + target.id },
+        });
+      } else {
+        const key = keys.get(target.key);
+        if (!key) fail();
+        sections.push({ ...section, target: { ...target, key } });
+      }
     }
   }
   // Timing and session RPE describe the execution, not each member. Combining
   // intervals must not double count or silently accept globally overlapping work.
   sections.sort((a, b) => a.startedAt - b.startedAt || a.stoppedAt - b.stoppedAt);
-  if (sections.some((s, i) => i > 0 && s.startedAt < sections[i - 1].stoppedAt)) fail();
   const shared = byMember.get(members[0].componentKey).completion;
+  // Derive display labels from the sealed prescription, just as the legacy
+  // workout endpoint does. Android journals carry identity and timestamps.
+  let timing;
+  try {
+    timing = parseTiming({ ...shared.timing, sections }, prescription.components);
+  } catch {
+    fail();
+  }
   return {
     prescription,
     status: "completed",
@@ -170,7 +193,7 @@ const project = (published, attempt) => {
       sessionRpe: shared.sessionRpe ?? null,
       aerobicMeasurements,
       unavailableMeasurements: distinct(unavailableMeasurements),
-      timing: { ...shared.timing, sections },
+      timing,
     },
   };
 };

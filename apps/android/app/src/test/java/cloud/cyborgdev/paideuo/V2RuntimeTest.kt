@@ -26,7 +26,8 @@ class V2RuntimeTest {
         {"title":"Strength","sessionType":"strength","description":"","notes":"",
         "plannedDurationMin":20,"plannedIntensity":null,
         "components":[{"key":"shared","name":"Pull up","instructions":"","durationMin":null,
-        "classification":"strength","targets":{"sets":1,"reps":"5"}}]}
+        "classification":"strength","targets":{"sets":1,"reps":"5"},
+        "routine":{"id":"shared-routine","name":"Routine","round":1}}]}
     """.trimIndent()) as JsonObject
     private val published = V2PublishedExecution(2, "v2_published_execution", "published",
         "program", "execution", "staging", "logical", "host", "2027-01-06", "UTC", 1,
@@ -49,11 +50,33 @@ class V2RuntimeTest {
         val clock = ExecutionClock { ExecutionTime(now, now, 1) }
         var db = open()
         try {
+            val day = ScheduleDay(account.origin, account.ownerId, published.plannedLocalDate)
+            MockWebServer().use { server ->
+                val api = createPaideuoApi(server.url("/").toString())
+                fun respond(json: String) = server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(json))
+                respond("""[{"id":"v2-runtime:execution","scheduledDate":"${day.date}","originalDate":"${day.date}",
+                    "timezone":"UTC","manuallyMoved":false,"programId":"program","programName":"Native",
+                    "status":"planned","revision":"v2-runtime:program:${binding.seal.snapshotHash}",
+                    "completion":null,"componentResults":[],"sessionLoad":null,"prescription":${binding.prescriptionJson()}}]""")
+                respond(apiJson.encodeToString(V2RuntimeAccess("program", true, emptyList())))
+                respond(apiJson.encodeToString(V2PublishedExecutionEnvelope(2, "v2_published_execution_collection",
+                    "program", false, false, "unverified", listOf(published), listOf(binding.seal))))
+                ScheduleRepository(api, db.workouts()).refresh(day, "token")
+                assertEquals(3, server.requestCount)
+            }
+            db.close()
+            db = open()
             var repository = ExecutionRepository(db, clock)
-            val draft = repository.openV2(account, binding)
+            val cached = db.workouts().readDay(day.origin, day.ownerId, day.date).single()
+            assertEquals(binding, cached.downloadedV2Binding())
+            assertTrue(runCatching { cached.copy(v2BindingJson = null).downloadedV2Binding() }.isFailure)
+            assertTrue(runCatching { cached.copy(revision = "v2-runtime:program:wrong").downloadedV2Binding() }.isFailure)
+            val draft = repository.openV2(account, cached.downloadedV2Binding())
             assertEquals(listOf("v2-component:0","v2-component:1"), draft.prescription.components.map { it.key })
             assertEquals(draft.id, repository.openV2(account, binding).id)
-            repository.transition(account, draft.id, ExecutionState.active, selectForExecution = true)
+            repository.transition(account, draft.id, ExecutionState.active)
+            repository.startSection(account, draft.id, "routine-timer",
+                SectionTarget.Routine("v2-routine:0:shared-routine", 1), "Routine · Round 1")
             now += 1000
             repository.recordSet(account, draft.id, 0, 0, StrengthSet(15.0, "lb", "5", 7.0))
             now += 1000
@@ -74,6 +97,11 @@ class V2RuntimeTest {
                 val actual = component["actual"] as JsonObject
                 val set = (actual["strengthSets"] as JsonArray).single() as JsonObject
                 assertEquals(if (i == 0) "5" else "4", set.string("reps"))
+                val timing = (member["completion"] as JsonObject)["timing"] as JsonObject
+                val section = (timing["sections"] as JsonArray).single() as JsonObject
+                val target = section["target"] as JsonObject
+                assertEquals(if (i == 0) "routine" else "component", target.string("kind"))
+                assertEquals(if (i == 0) "shared-routine" else "shared", target.string(if (i == 0) "id" else "key"))
                 assertEquals(evidence.resultHash, v2ResultDigest(member))
             }
             db.close()

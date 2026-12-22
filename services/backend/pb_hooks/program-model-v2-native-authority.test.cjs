@@ -25,7 +25,7 @@ const setup = (timerReady = false) => {
     prescriptionSnapshot: {
       title: key,
       sessionType: "strength",
-      description: "",
+      ...(timerReady === "invalid" ? {} : { description: "" }),
       notes: "",
       plannedDurationMin: 20,
       plannedIntensity: null,
@@ -343,7 +343,7 @@ const activationSetup = (timerReady = false) => {
   return Object.assign(f, { event, input, table, receipts, selections, triggerSql });
 };
 test("native selection atomically stores an exact receipt and replays without granting runtime permission", () => {
-  const f = activationSetup(),
+  const f = activationSetup("invalid"),
     input = f.input();
   assert.equal(confirm(f.event(input)).status, 201);
   const receipt = f.tables[f.receipts][0],
@@ -638,35 +638,42 @@ test("ordinary native runtime and dated consumers agree without disposable opt-i
   nativeRead.assertResult(f.published, f.attempt);
   const invalid = structuredClone(f.attempt);
   delete invalid.componentResults[0].result.completion.timing.sections[0].label;
+  assert.doesNotThrow(() => nativeRead.assertResult(f.published, invalid));
+  invalid.componentResults[0].result.completion.timing.sections[0].target.key = "foreign";
   assert.throws(() => nativeRead.assertResult(f.published, invalid), /reconciliation/);
 });
-test("incompatible timer publications remain selected but cannot enter ordinary consumers", () => {
+test("grouped routines and mixed optional members enter ordinary consumers; invalid prescriptions fail closed", () => {
   const f = activationSetup(),
     input = f.input();
   assert.equal(confirm(f.event(input)).status, 201);
   const selection = nativeRead.read(f.db, "program1", "owner1");
-  assert.equal(
-    nativeRead.ready(selection, "Native program"),
-    null,
-    "routine timing is unsupported",
-  );
-  assert.deepEqual(nativeCalendar.read(f.db, { owner: "owner1" }), []);
+  assert.equal(nativeRead.ready(selection, "Native program").length, 2);
+  assert.equal(nativeCalendar.read(f.db, { owner: "owner1" }).length, 2);
   const p = structuredClone(selection);
-  for (const item of p.plan.items)
-    for (const m of item.members) delete m.prescriptionSnapshot.components[0].routine;
   p.plan.items[0].members[0].prescriptionSnapshot.optional = true;
-  assert.equal(
-    nativeRead.ready(p, "Native program"),
-    null,
-    "first member optional disagrees with aggregate",
-  );
-  p.plan.items[0].members[0].prescriptionSnapshot.optional = false;
+  assert.equal(nativeRead.ready(p, "Native program")[0].prescription.optional, false);
   delete p.plan.items[1].members[0].prescriptionSnapshot.description;
-  assert.equal(
-    nativeRead.ready(p, "Native program"),
-    null,
-    "generated prescription contract must hold",
+  assert.equal(nativeRead.ready(p, "Native program"), null);
+});
+
+test("routine rounds map to each sealed member and labels derive from the prescription", () => {
+  const f = completedFixture();
+  for (const evidence of f.attempt.componentResults) {
+    const section = evidence.result.completion.timing.sections[0];
+    section.target = { kind: "routine", id: "routine", round: 1 };
+    delete section.label;
+  }
+  const projected = project(f.published, f.attempt);
+  assert.deepEqual(
+    projected.completion.timing.sections.map((s) => [s.target.id, s.target.round, s.label]),
+    [
+      ["v2-routine:0:routine", 1, "Routine · Round 1"],
+      ["v2-routine:1:routine", 1, "Routine · Round 1"],
+    ],
   );
+  const wrong = structuredClone(f.attempt);
+  wrong.componentResults[0].result.completion.timing.sections[0].target.round = 2;
+  assert.throws(() => project(f.published, wrong), /reconciliation/);
 });
 
 const revisionPublication = require("./program-model-v2-revision-publication.cjs");
@@ -940,7 +947,7 @@ test("runtime completion authority requires exact selected snapshot and seal bef
 
 test("activation preview reports candidate compatibility without granting or writing authority", () => {
   for (const compatible of [true, false]) {
-    const f = activationSetup(compatible),
+    const f = activationSetup(compatible ? true : "invalid"),
       before = JSON.stringify(f.tables);
     const result = preview(f.event()).value;
     assert.equal(result.status, "ready");
@@ -954,11 +961,11 @@ test("activation preview reports candidate compatibility without granting or wri
 
 test("runtime activation blocks incompatible publication without writing selection", () => {
   const { previewRuntime, confirmRuntime } = require("./program-model-v2-native-activation.cjs");
-  const f = activationSetup();
+  const f = activationSetup("invalid");
   const before = JSON.stringify(f.tables);
   const candidate = previewRuntime(f.event()).value;
   assert.equal(candidate.status, "blocked");
-  assert.equal(candidate.blocker, "routine_targets");
+  assert.equal(candidate.blocker, "execution_contract");
   assert.equal(candidate.executionEnabled, false);
   assert.throws(() => confirmRuntime(f.event(f.input())), /incompatible/);
   assert.equal(JSON.stringify(f.tables), before);
@@ -966,7 +973,7 @@ test("runtime activation blocks incompatible publication without writing selecti
 
 test("runtime activation confirms exact compatible publication and replays safely", () => {
   const { previewRuntime, confirmRuntime } = require("./program-model-v2-native-activation.cjs");
-  const f = activationSetup(true);
+  const f = activationSetup();
   global.__hooks = __dirname;
   try {
     const input = f.input();

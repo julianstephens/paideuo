@@ -283,7 +283,7 @@ export const inspectCueInventory = (db, programId, { archived = false } = {}) =>
   try {
     globalThis.__hooks = hooks;
     const { completionData, statusFor } = compile("calendar-sessions.js", {
-      [join(hooks, "workout-timing.js")]: compile("workout-timing.js"),
+      [join(hooks, "workout-timing.cjs")]: compile("workout-timing.cjs"),
     });
     const { resultData } = compile("component-results.js");
     // statusFor uses the original V1 rest classification.

@@ -110,16 +110,11 @@ const ready = (selection, programName) => {
   const { validProjection } = require("./program-model-v2-consumer-contract.cjs");
   const compatible =
     projected.every(validProjection) &&
-    selection.plan.items.every((item, index) => {
+    selection.plan.items.every((item) => {
       const members = [...item.members].sort((a, b) => a.order - b.order);
-      // Existing Android clients inherit the first member's optional status and
-      // cannot submit routine-target timing evidence. Until those contracts
-      // change, refuse incompatible selections rather than mutate old caches.
       return (
         (typeof Timezone === "undefined" ||
           new Timezone(item.timezone).string() === item.timezone) &&
-        projected[index].prescription.optional ===
-          (members[0].prescriptionSnapshot.optional === true) &&
         members.every(
           (member) =>
             member.prescriptionSnapshot.rest !== true &&
@@ -128,8 +123,7 @@ const ready = (selection, programName) => {
               prescription: member.prescriptionSnapshot,
               completion: null,
               componentResults: [],
-            }) &&
-            member.prescriptionSnapshot.components.every((component) => component.routine == null),
+            }),
         )
       );
     });

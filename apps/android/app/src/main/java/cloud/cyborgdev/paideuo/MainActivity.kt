@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -121,6 +122,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val reconnect = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                runOnUiThread { if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) planner.retryPendingV2() }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(reconnect)
+        planner.retryPendingV2()
+    }
+
+    override fun onStop() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(reconnect)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

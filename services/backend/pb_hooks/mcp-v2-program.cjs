@@ -117,6 +117,38 @@ add(
   "program-model-v2-native-activation.cjs",
   "confirmRuntime",
 );
+const executionOperations = new Set([
+  "get_v2_runtime_access",
+  "download_v2_workouts",
+  "submit_v2_workout_completion",
+]);
+add(
+  "get_v2_runtime_access",
+  "Check the current execution authority and completed execution identities for an owned program.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-runtime.cjs",
+  "get",
+);
+add(
+  "download_v2_workouts",
+  "Read sealed published execution snapshots and their hashes. Check runtime access separately before executing.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-published-consumer.cjs",
+  "read",
+);
+add(
+  "submit_v2_workout_completion",
+  "Submit real member-attributed completion evidence for an authorized published workout. Preserve the original attempt and operation IDs on retry; the server verifies the seal, result hashes and receipt.",
+  { programId: id, executionId: id, attempt: { type: "object", additionalProperties: true } },
+  ["programId", "executionId", "attempt"],
+  false,
+  "program-model-v2-execution-results.cjs",
+  "submit",
+);
 const pair = (suffix, description, properties, required, prefix, hook) => {
   add(
     "preview_program_" + suffix,
@@ -561,11 +593,22 @@ const run = (event, principal, name, args) => {
     )
       throw new BadRequestError("Invalid program authoring arguments.");
     const { programId, ...body } = args;
+    const completion = name === "submit_v2_workout_completion";
+    if (
+      completion &&
+      (!validId(body.executionId) ||
+        !body.attempt ||
+        typeof body.attempt !== "object" ||
+        Array.isArray(body.attempt))
+    )
+      throw new BadRequestError("Invalid completion arguments.");
     const request = {
       app: event.app,
       auth: { id: principal.ownerId },
-      request: { pathValue: () => programId },
-      requestInfo: () => ({ body }),
+      request: {
+        pathValue: (key) => (key === "executionId" && completion ? body.executionId : programId),
+      },
+      requestInfo: () => ({ body: completion ? body.attempt : body }),
       json: (status, value) => ({ status, value }),
     };
     return require(__hooks + "/" + entry.hook)[entry.action](request);
@@ -611,4 +654,4 @@ const run = (event, principal, name, args) => {
     ? interchange.exportDraft(request)
     : interchange.importDraft(request);
 };
-module.exports = { tools, readOnly, names, run };
+module.exports = { tools, readOnly, names, run, executionOperations };

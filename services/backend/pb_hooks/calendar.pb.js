@@ -580,7 +580,7 @@ routerAdd(
           );
         }
         const snapshot = JSON.parse(row.getString("prescription_snapshot"));
-        const { parseTiming, timingData } = require(__hooks + "/workout-timing.js");
+        const { parseTiming, timingData } = require(__hooks + "/workout-timing.cjs");
         const timing =
           completion?.timing === undefined
             ? current.completion?.timing

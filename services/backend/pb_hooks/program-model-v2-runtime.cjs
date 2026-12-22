@@ -147,6 +147,17 @@ const actualValid = (a, c) =>
           (s.notes == null || typeof s.notes === "string") &&
           (s.recordedAt == null || finite(s.recordedAt)),
       )));
+// Routine targets are scoped to a sealed member, not to the whole execution.
+const validTimingTarget = (target, components) =>
+  (fields(target, ["kind", "key"]) &&
+    target.kind === "component" &&
+    components.some((c) => c.key === target.key)) ||
+  (fields(target, ["kind", "id", "round"]) &&
+    target.kind === "routine" &&
+    key(target.id) &&
+    Number.isSafeInteger(target.round) &&
+    target.round > 0 &&
+    components.some((c) => c.routine?.id === target.id && c.routine.round === target.round));
 const resultValid = (result, member, attempt) => {
   if (
     !fields(result, ["kind", "components", "completion"]) ||
@@ -205,8 +216,7 @@ const resultValid = (result, member, attempt) => {
       section.stoppedAt < section.startedAt ||
       section.stoppedAt > timing.stoppedAt ||
       !optionalNumber(section.activeDurationMs, 0, section.stoppedAt - section.startedAt) ||
-      section.target?.kind !== "component" ||
-      !keys.includes(section.target.key)
+      !validTimingTarget(section.target, member.prescriptionSnapshot.components)
     )
       return false;
     previous = section.stoppedAt;

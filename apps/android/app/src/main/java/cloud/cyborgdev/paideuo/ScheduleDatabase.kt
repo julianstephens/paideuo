@@ -14,6 +14,8 @@ import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
 import cloud.cyborgdev.paideuo.contracts.models.ComponentResult
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 
 @Entity(primaryKeys = ["origin", "ownerId", "date", "sessionId"])
 data class CachedWorkout(
@@ -32,6 +34,7 @@ data class CachedWorkout(
     val revision: String? = null,
     val timezone: String? = null,
     val componentResultsJson: String? = null,
+    val v2BindingJson: String? = null,
 )
 
 data class ScheduleDay(val origin: String, val ownerId: String, val date: String)
@@ -115,13 +118,19 @@ internal fun CachedWorkout.recordedStrengthProgress(components: List<Prescriptio
     return progress.takeIf { it.isNotEmpty() }?.let { WorkoutProgress(components = it) }
 }
 
+val SCHEDULE_MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE CachedWorkout ADD COLUMN v2BindingJson TEXT")
+    }
+}
+
 @Database(
     entities = [
         CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class,
         PendingNutritionWrite::class, RecentMealFood::class, PendingLogWrite::class,
         V2OfflineAttempt::class, V2OfflineQueueReport::class,
     ],
-    version = 9,
+    version = 10,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
@@ -134,11 +143,24 @@ abstract class ScheduleDatabase : RoomDatabase() {
 
 class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDao) {
     suspend fun refresh(day: ScheduleDay, token: String): List<CachedWorkout> {
+        val publications = mutableMapOf<String, Pair<V2RuntimeAccess, V2PublishedExecutionEnvelope>>()
         val workouts = api.schedule(token, day.date, day.date)
             .map { apiJson.decodeFromJsonElement<CalendarSession>(it) to it }
             .filter { (session, _) -> session.scheduledDate == day.date }
             .mapIndexed { position, (session, payload) ->
                 val prescription = session.prescription
+                val binding = if (session.id.startsWith("v2-runtime:") && session.status.value == "planned") {
+                    val revision = checkNotNull(session.revision).split(":")
+                    require(revision.size == 3 && revision[0] == "v2-runtime" && revision[1] == session.programId)
+                    val programId = revision[1]
+                    val (access, envelope) = publications.getOrPut(programId) {
+                        val authority = api.v2RuntimeAccess(token, programId)
+                        val inventory = api.v2PublishedExecutions(token, programId)
+                        inspectV2PublishedPlan(programId, inventory, emptyList())
+                        authority to inventory
+                    }
+                    authorizedV2Binding(access, envelope, programId, session.id.removePrefix("v2-runtime:"), day.date, revision[2])
+                } else null
                 CachedWorkout(
                     day.origin, day.ownerId, day.date, session.id, position, prescription.title,
                     session.status.value, prescription.plannedDurationMin, prescription.plannedDurationMax,
@@ -147,6 +169,7 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
                     payload["componentResults"]?.toString()?.takeIf {
                         session.componentResults.any { result -> !result.strengthSets.isNullOrEmpty() }
                     },
+                    binding?.let { apiJson.encodeToString(it) },
                 )
             }
         dao.replaceDay(day, workouts)

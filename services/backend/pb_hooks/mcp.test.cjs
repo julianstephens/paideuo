@@ -471,3 +471,24 @@ test("activation MCP uses the reviewed runtime operation and separates read/writ
     /Missing required scope: programs:read/,
   );
 });
+
+test("native runtime MCP uses workout scopes and exposes the stable attempt contract", () => {
+  const principal = {
+    ...credentials.servicePrincipalFromEvent(),
+    scopes: new Set(["programs:read", "programs:write"]),
+  };
+  for (const [name, scope] of [
+    ["get_v2_runtime_access", "workouts:read"],
+    ["download_v2_workouts", "workouts:read"],
+    ["submit_v2_workout_completion", "workouts:write"],
+  ]) {
+    assert.ok(tools.some((tool) => tool.name === name));
+    assert.throws(
+      () => callTool(event({}), principal, name, {}),
+      new RegExp("Missing required scope: " + scope),
+    );
+  }
+  const submit = tools.find((tool) => tool.name === "submit_v2_workout_completion");
+  assert.deepEqual(submit.inputSchema.required, ["programId", "executionId", "attempt"]);
+  assert.equal(submit.annotations.readOnlyHint, false);
+});
