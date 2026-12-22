@@ -1,16 +1,16 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
-import { Notice, PageHeader, Panel, ProgramStatusBadge } from "../../components/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router";
+import { Notice, PageHeader, ProgramStatusBadge } from "../../components/ui";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
-import { dateKey, localToday } from "../calendar/dates";
 import { useSession } from "../auth/session";
-import { selectedProgramId } from "./workspace";
-import { ProgramForm } from "./ProgramForm";
+import { dateKey, localToday } from "../calendar/dates";
+import { NativeProgramForm } from "./NativeProgramForm";
 import { ProgramDetail } from "./ProgramPage";
-import { errorMessage, programKeys, programsApi, statuses } from "./programs";
 import type { ProgramStatus } from "./programs";
+import { errorMessage, programKeys, programsApi, statuses } from "./programs";
+import { displayProgramStatus, showProgramBrowser } from "./workspace";
 
 export const ProgramsPage = () => {
   const session = useSession();
@@ -23,6 +23,8 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const { programId } = useParams();
   const [filter, setFilter] = useState<ProgramStatus | "all">("all");
   const [creating, setCreating] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [nativeLocked, setNativeLocked] = useState(false);
   const [visited, setVisited] = useState<string[]>([]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -40,17 +42,9 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
     enabled: !!programs.data?.some((p) => p.status === "active" && p.scheduled),
     retry: false,
   });
-  const create = useMutation({
-    mutationFn: programsApi.create,
-    onSuccess: async ({ id }) => {
-      await queryClient.invalidateQueries({ queryKey: programKeys.list(ownerId) });
-      setCreating(false);
-      setFilter("all");
-      void navigate(`/programs/${encodeURIComponent(id)}`);
-    },
-  });
-  const visible = programs.data?.filter((p) => filter === "all" || p.status === filter) ?? [];
-  const selectedId = selectedProgramId(visible, programId);
+  const visible =
+    programs.data?.filter((p) => filter === "all" || displayProgramStatus(p) === filter) ?? [];
+  const selectedId = programId;
   // Keep visited editor panes mounted across selection and filter changes. Local
   // unsaved forms belong to their program, never to the newly selected record.
   if (selectedId && !visited.includes(selectedId))
@@ -58,6 +52,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const mounted = visited.filter(
     (id) => !programs.isSuccess || programs.data?.some((p) => p.id === id) || id === selectedId,
   );
+  const browserVisible = showProgramBrowser(programId, browseOpen, creating);
   const labels = {
     all: "All programs",
     active: "Active",
@@ -68,67 +63,90 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="5" minW="0">
-      <PageHeader title="Programs" />
-      <Text color="fg.muted" mt="-3">
-        Build training cycles, arrange blocks, and prescribe repeatable weekly structure
-      </Text>
-      <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
-        {(["all", ...statuses] as const).map((status) => (
-          <Button
-            key={status}
-            size="sm"
-            borderRadius="full"
-            aria-pressed={filter === status}
-            colorPalette={filter === status ? "teal" : "gray"}
-            variant="subtle"
-            onClick={() => setFilter(status)}
-          >
-            {labels[status]}
-          </Button>
-        ))}
-        <Button
-          size="sm"
-          colorPalette="teal"
-          aria-expanded={creating}
-          disabled={create.isPending}
-          onClick={() => {
-            create.reset();
-            setCreating((open) => !open);
-          }}
-        >
-          {creating ? "Cancel" : "+ New program"}
-        </Button>
-      </Flex>
-      {creating && (
-        <Panel maxW="xl">
-          <Heading as="h2" size="md">
-            New program
-          </Heading>
-          <ProgramForm
-            buttonLabel="Create draft"
-            pending={create.isPending}
-            onSave={create.mutate}
-            error={
-              create.isError
-                ? errorMessage(create.error, "Unable to create the program. Try again.")
-                : undefined
-            }
-          />
-        </Panel>
+      {!creating && (
+        <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+          <PageHeader title="Programs" />
+          {programId && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-expanded={browserVisible}
+              aria-controls="program-browser"
+              onClick={() => setBrowseOpen((open) => !open)}
+            >
+              {browserVisible ? "Focus on program" : "Browse programs"}
+            </Button>
+          )}
+        </Flex>
       )}
-      {programs.isPending && <Notice role="status">Loading programs…</Notice>}
-      {programs.isError && (
+      {!creating && browserVisible && (
+        <Flex gap="2" wrap="wrap" align="center" role="group" aria-label="Filter programs">
+          {(["all", ...statuses] as const).map((status) => (
+            <Button
+              key={status}
+              size="sm"
+              borderRadius="full"
+              aria-pressed={filter === status}
+              colorPalette={filter === status ? "teal" : "gray"}
+              variant="subtle"
+              onClick={() => setFilter(status)}
+            >
+              {labels[status]}
+            </Button>
+          ))}
+          <Button
+            size="sm"
+            colorPalette="teal"
+            aria-expanded={creating}
+            onClick={() => setCreating(true)}
+          >
+            + New program
+          </Button>
+        </Flex>
+      )}
+      {creating && (
+        <NativeProgramForm
+          onLockChange={setNativeLocked}
+          onCancel={() => {
+            if (!nativeLocked) setCreating(false);
+          }}
+          onCreated={async (id) => {
+            await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
+            setNativeLocked(false);
+            setCreating(false);
+            setBrowseOpen(false);
+            setFilter("all");
+            void navigate(`/programs/${encodeURIComponent(id)}`);
+          }}
+        />
+      )}
+      {!creating && programs.isPending && <Notice role="status">Loading programs…</Notice>}
+      {!creating && programs.isError && (
         <Stack align="start">
           <Notice role="alert">{errorMessage(programs.error, "Unable to load programs.")}</Notice>
           <Button onClick={() => void programs.refetch()}>Retry</Button>
         </Stack>
       )}
       <Grid
-        templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(0, 2fr)" }}
+        hidden={creating}
+        display={creating ? "none" : undefined}
+        templateColumns="minmax(0, 1fr)"
         gap="4"
         alignItems="start"
       >
-        <Stack gap="3" as="nav" aria-label="Programs">
+        <Grid
+          as="nav"
+          aria-label="Programs"
+          id="program-browser"
+          gap="3"
+          templateColumns={{
+            base: "minmax(0, 1fr)",
+            md: "repeat(2, minmax(0, 1fr))",
+            xl: "repeat(3, minmax(0, 1fr))",
+          }}
+          hidden={!browserVisible || creating}
+          display={!browserVisible || creating ? "none" : "grid"}
+        >
           {programs.isSuccess && visible.length === 0 && <Notice>No programs in this view.</Notice>}
           {visible.map((program) => {
             const currentWeek = plan.data?.programs
@@ -136,68 +154,75 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
               ?.blocks.flatMap((block) => block.weeks)
               .find((week) => week.start <= todayKey && week.end >= todayKey);
             return (
-              <Box
+              <Link
+                asChild
                 key={program.id}
+                variant="plain"
+                display="flex"
+                alignItems="stretch"
+                minW="0"
                 borderWidth="1px"
                 borderRadius="lg"
-                p="5"
-                minH="9rem"
+                p="4"
                 bg={program.id === selectedId ? "teal.subtle" : "bg.panel"}
                 borderColor={program.id === selectedId ? "teal.muted" : "border"}
+                _hover={{ bg: "bg.muted", borderColor: "teal.muted", textDecoration: "none" }}
+                _focusVisible={{
+                  outline: "2px solid",
+                  outlineColor: "teal.solid",
+                  outlineOffset: "2px",
+                }}
+                aria-label={program.name}
+                aria-current={program.id === selectedId ? "page" : undefined}
               >
-                <Stack gap="3">
-                  <Flex align="center" gap="2" wrap="wrap">
-                    <Heading as="h2" size="md">
-                      <Link
-                        asChild
-                        variant="plain"
-                        aria-current={program.id === selectedId ? "page" : undefined}
-                      >
-                        <RouterLink to={`/programs/${encodeURIComponent(program.id)}`}>
-                          {program.name}
-                        </RouterLink>
-                      </Link>
+                <RouterLink
+                  to={`/programs/${encodeURIComponent(program.id)}`}
+                  onClick={() => setBrowseOpen(false)}
+                >
+                  <Stack gap="2" w="full" minW="0" align="start">
+                    <Heading as="h2" size="md" color="fg" overflowWrap="anywhere">
+                      {program.name}
                     </Heading>
-                    <ProgramStatusBadge status={program.status} />
-                  </Flex>
-                  <Text fontSize="sm" color="fg.muted">
-                    {program.weekCount} {program.weekCount === 1 ? "week" : "weeks"} ·{" "}
-                    {program.blockCount} {program.blockCount === 1 ? "block" : "blocks"}
-                  </Text>
-                  <Text fontSize="xs" color="fg.muted">
-                    {program.scheduled
-                      ? currentWeek && program.status === "active"
-                        ? `Currently scheduled · Week ${currentWeek.position} of block`
-                        : "Scheduled"
-                      : program.status === "draft"
-                        ? "Open to edit training structure"
-                        : "Unscheduled"}
-                  </Text>
-                </Stack>
-              </Box>
+                    <Flex align="center" gap="2" wrap="wrap">
+                      {program.nativeRuntime && displayProgramStatus(program) === "active" ? (
+                        <Badge colorPalette="teal">Active</Badge>
+                      ) : (
+                        <ProgramStatusBadge status={displayProgramStatus(program)} />
+                      )}
+                    </Flex>
+                    {!program.nativeRuntime && (program.blockCount > 0 || program.scheduled) && (
+                      <Text fontSize="sm" color="fg.muted">
+                        {program.weekCount} {program.weekCount === 1 ? "week" : "weeks"} ·{" "}
+                        {program.blockCount} {program.blockCount === 1 ? "block" : "blocks"}
+                      </Text>
+                    )}
+                    {program.nativeRuntime ? (
+                      <Text fontSize="xs" color="fg.muted">
+                        Published sessions
+                      </Text>
+                    ) : program.scheduled ? (
+                      <Text fontSize="xs" color="fg.muted">
+                        {currentWeek && program.status === "active"
+                          ? `Currently scheduled · Week ${currentWeek.position} of block`
+                          : "Scheduled"}
+                      </Text>
+                    ) : program.blockCount > 0 ? (
+                      <Text fontSize="xs" color="fg.muted">
+                        Unscheduled program
+                      </Text>
+                    ) : null}
+                  </Stack>
+                </RouterLink>
+              </Link>
             );
           })}
-        </Stack>
-        <Stack minW="0" gap="4">
-          {programId &&
-            programs.isSuccess &&
-            !visible.some((p) => p.id === programId) &&
-            programs.data?.some((p) => p.id === programId) && (
-              <Flex align="center" gap="2" wrap="wrap">
-                <Badge>Selection outside filter</Badge>
-                <Button size="xs" variant="ghost" onClick={() => setFilter("all")}>
-                  Show all programs
-                </Button>
-              </Flex>
-            )}
-          {!selectedId && programs.isSuccess && (
-            <Panel>
-              <Heading as="h2" size="md">
-                Select a program
-              </Heading>
-              <Text color="fg.muted">Choose a training program or create a new draft.</Text>
-            </Panel>
-          )}
+        </Grid>
+        <Stack
+          minW="0"
+          gap="4"
+          hidden={creating || browserVisible}
+          display={creating || browserVisible ? "none" : undefined}
+        >
           {mounted.map((id) => (
             <Box key={id} hidden={id !== selectedId} minW="0">
               <ProgramDetail id={id} ownerId={ownerId} embedded />

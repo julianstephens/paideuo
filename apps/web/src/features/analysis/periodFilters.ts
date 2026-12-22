@@ -1,12 +1,12 @@
 import { addDays, dateKey, monday } from "../calendar/dates.ts";
 
 type ScheduledProgram = { id: string; status: string };
-export function analysisPeriodParams(
+export const analysisPeriodParams = (
   shortcut: "current" | "recent",
   programs: ScheduledProgram[],
   selectedProgram: string | null,
   today: Date,
-): Record<string, string | null> {
+): Record<string, string | null> => {
   const common = { block: null, week: null, date: null, tab: null };
   if (shortcut === "current") {
     const program =
@@ -30,4 +30,4 @@ export function analysisPeriodParams(
     start: dateKey(addDays(monday(today), -35)),
     end: dateKey(today),
   };
-}
+};

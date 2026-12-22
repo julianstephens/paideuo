@@ -181,7 +181,7 @@ internal class PlannerViewModel(
         val account = ExecutionAccount(origin, ownerId)
         val access = api.v2RuntimeAccess(auth.token, programId)
         check(access.programId == programId && access.enabled && executionId !in access.completedExecutionIds) {
-            "This V2 workout is not available to start."
+            "This workout is not available to start."
         }
         val envelope = api.v2PublishedExecutions(auth.token, programId)
         inspectV2PublishedPlan(programId, envelope, emptyList())
@@ -347,12 +347,12 @@ internal class PlannerViewModel(
             try {
                 V2RuntimeSync(api, executions).submit(account, id, auth.token)
             } catch (_: IOException) {
-                error("Offline. Your V2 workout is saved on this device. Retry sync when connected.")
+                error("Offline. Your workout is saved on this device. Retry sync when connected.")
             } catch (_: SerializationException) {
-                error("Could not read the receipt. Your V2 workout is saved. Retry sync.")
+                error("Could not read the receipt. Your workout is saved. Retry sync.")
             } catch (failure: HttpException) {
                 if (failure.isExpiredSession()) throw failure
-                error("V2 completion was not accepted. Your original workout is saved. Retry sync or review the server.")
+                error("Workout completion was not accepted. Your original workout is saved. Retry sync or review the server.")
             }
             LocalDate.parse(execution.scheduledDate)
         } else workoutSync.submit(account, id, auth.token) ?: return

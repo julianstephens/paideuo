@@ -46,8 +46,8 @@ internal fun V2PublishedPlansScreen(
         catch (_: Exception) { detailError = true }
     }
     PaideuoScreen(header = { PaideuoHeader("Settings", onBack) }) {
-        PaideuoTitle("Published plans", "V2", if (detail?.runtime?.enabled == true) "Workout execution available" else "Read only · workout execution is disabled")
-        if (startError) Text("Could not start this V2 workout. Check connection and finish any open workout.", color = MaterialTheme.colorScheme.error)
+        PaideuoTitle("Published plans", "Training", if (detail?.runtime?.enabled == true) "Workout execution available" else "Read only · workout execution is disabled")
+        if (startError) Text("Could not start this workout. Check connection and finish any open workout.", color = MaterialTheme.colorScheme.error)
         if (indexError) {
             Text("Published plans unavailable.", color = MaterialTheme.colorScheme.error)
             WorkoutSecondaryButton("Retry") { refresh++ }
@@ -72,7 +72,7 @@ internal fun V2PublishedPlansScreen(
                 else {
                     val review = checkNotNull(detail)
                     if (review.conflictingAttemptCount > 0) {
-                        Text("${review.conflictingAttemptCount} local V2 attempts do not match this publication. Their evidence is retained.",
+                        Text("${review.conflictingAttemptCount} local workout attempts do not match this publication. Their evidence is retained.",
                             color = MaterialTheme.colorScheme.error)
                     }
                     if (review.items.isEmpty()) Text("No published workouts.")

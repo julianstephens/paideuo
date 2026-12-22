@@ -249,43 +249,47 @@ description, serving size, serving unit, and any food description to OpenAI.
 
 ## Seed a test program
 
-With PocketBase running, set `TEST_EMAIL` and `TEST_PASSWORD` for an existing
-`paideuo_users` account in your shell or the root `.env` file. Then run:
+With PocketBase running, run:
 
 ```sh
 pnpm run seed:program
 ```
 
-The script seeds an active eight-week climbing program and an earlier completed
-cycle with two training blocks. The earlier cycle has completed and skipped
-sessions with varied durations, effort ratings, and notes. Daily check-ins cover
-the earlier cycle and recent days, with varied sleep, soreness, readiness,
-nutrition, and occasional gaps. Both cycles include sample macro targets.
-The active cycle also has block, week, weekday, and date overrides, plus an
-inactive deload week.
+Sign in with an existing Paideuo account when prompted. The terminal hides the
+password as you type. For unattended runs, set `TEST_EMAIL` and `TEST_PASSWORD`
+in your shell or the root `.env` file. If PocketBase rejects those credentials
+in an interactive terminal, the script asks you to sign in again.
+
+The script publishes and activates two native v2 climbing programs. Each has two
+training phases and eight weekly cycles. The earlier program includes workout
+results with varied durations, effort ratings, and notes, plus three unlogged
+sessions. Daily check-ins cover the earlier cycle and recent days, with varied
+sleep, soreness, readiness, nutrition, and occasional gaps. Both programs get
+sample base macro plans. Effective macro targets and overrides currently require
+a legacy schedule.
 Sample breakfasts and dinners cover the entire earlier cycle. They also cover
 the active cycle from its start through the current week, with at least two weeks
 of plans inside the schedule. Historical meals vary planned and eaten portions
 across days, with some days below plan, near plan, or above plan. Eaten logs
 also include a dinner substitution. The current day includes a breakfast log, and future dates have plans only.
-Reruns fill missing sample targets while preserving existing target values and
-leaving independently created nutrition plans alone. Meal and log IDs stay stable
-on reruns so the script preserves edits and avoids duplicate entries.
+Reruns preserve existing macro plans. Meal and log IDs stay stable on reruns so
+the script preserves edits and avoids duplicate entries.
 
 The active schedule defaults to the current week's Monday in the local
 timezone. Set `SEED_START_DATE` to a Monday in `YYYY-MM-DD` format or
 `SEED_TIMEZONE` to an IANA timezone to override the defaults for a new
-schedule. Reruns reuse existing schedules and fill in missing history while
-preserving existing check-ins and session outcomes. The script prints calendar
-and program routes for both cycles.
+schedule. Reruns reuse existing v2 anchors and publications and fill in missing
+history while preserving existing check-ins and workout results. The v2 fixtures
+have distinct names from the legacy fixtures. The script prints calendar and
+program routes for both cycles.
 
 The default PocketBase URL is `http://127.0.0.1:8090`. Set `POCKETBASE_URL` to
 use another instance.
 
 ## Seed a test food bank
 
-With PocketBase running, use the same `TEST_EMAIL`, `TEST_PASSWORD`, and optional
-`POCKETBASE_URL` as the program seeder, then run:
+With PocketBase running, run the Food Bank seeder. It uses the same sign-in
+prompts and environment variables as the program seeder.
 
 ```sh
 pnpm run seed:food-bank

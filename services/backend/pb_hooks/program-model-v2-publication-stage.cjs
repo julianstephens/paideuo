@@ -65,50 +65,60 @@ const stageDraft = (event) => {
       !evaluated.publication.candidates.length
     )
       throw new ApiError(409, "Publication preflight is stale or not ready.");
-    const stagingIds = [];
-    const keys = new Set();
-    for (const candidate of evaluated.publication.candidates) {
-      if (keys.has(candidate.logicalKey))
-        throw new ApiError(409, "Duplicate logical execution identity.");
-      keys.add(candidate.logicalKey);
-      const row = new Record(tx.findCollectionByNameOrId("paideuo_v2_execution_staging"), {
-        owner,
-        program: programId,
-        logical_key: candidate.logicalKey,
-        host_identity: candidate.hostIdentity,
-        planned_local_date: candidate.plannedLocalDate,
-        timezone: candidate.timezone,
-        preflight_hash: input.revisionHash,
-        member_snapshots: candidate.members,
-        state: "staged",
-        revision: 1,
-        operation_id: input.operationId,
-      });
-      tx.save(row);
-      stagingIds.push(row.id);
-    }
-    result = {
-      status: "staged",
-      operationId: input.operationId,
-      revisionHash: input.revisionHash,
-      stagingIds,
-      stagedCount: stagingIds.length,
-      published: false,
-    };
-    tx.save(
-      new Record(tx.findCollectionByNameOrId("paideuo_v2_revisions"), {
-        owner,
-        program: programId,
-        operation_id: input.operationId,
-        request_hash: hash,
-        kind: "stage",
-        reason: "Draft V2 execution staging",
-        before_state: { stageCount: 0, revisionHash: input.revisionHash },
-        after_state: { result, candidates: evaluated.publication.candidates },
-        affected_ids: stagingIds,
-      }),
-    );
+    result = writeStage(tx, programId, owner, input, evaluated);
   });
   return event.json(replayed ? 200 : 201, { ...result, replayed });
 };
-module.exports = { stageDraft };
+// Shared staging writer. Call only with a verified server-owned preflight inside a transaction.
+const writeStage = (tx, programId, owner, input, evaluated, phasePublication) => {
+  const hash = $security.sha256(serialize(input));
+  const stagingIds = [];
+  const keys = new Set();
+  for (const candidate of evaluated.publication.candidates) {
+    if (keys.has(candidate.logicalKey))
+      throw new ApiError(409, "Duplicate logical execution identity.");
+    keys.add(candidate.logicalKey);
+    const row = new Record(tx.findCollectionByNameOrId("paideuo_v2_execution_staging"), {
+      owner,
+      program: programId,
+      logical_key: candidate.logicalKey,
+      host_identity: candidate.hostIdentity,
+      planned_local_date: candidate.plannedLocalDate,
+      timezone: candidate.timezone,
+      preflight_hash: input.revisionHash,
+      member_snapshots: candidate.members,
+      state: "staged",
+      revision: 1,
+      operation_id: input.operationId,
+    });
+    tx.save(row);
+    stagingIds.push(row.id);
+  }
+  const result = {
+    status: "staged",
+    operationId: input.operationId,
+    revisionHash: input.revisionHash,
+    stagingIds,
+    stagedCount: stagingIds.length,
+    published: false,
+  };
+  tx.save(
+    new Record(tx.findCollectionByNameOrId("paideuo_v2_revisions"), {
+      owner,
+      program: programId,
+      operation_id: input.operationId,
+      request_hash: hash,
+      kind: "stage",
+      reason: "Draft V2 execution staging",
+      before_state: { stageCount: 0, revisionHash: input.revisionHash },
+      after_state: {
+        result,
+        candidates: evaluated.publication.candidates,
+        ...(phasePublication ? { phasePublication } : {}),
+      },
+      affected_ids: stagingIds,
+    }),
+  );
+  return result;
+};
+module.exports = { stageDraft, writeStage };

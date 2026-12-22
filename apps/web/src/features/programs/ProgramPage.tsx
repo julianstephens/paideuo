@@ -1,3 +1,5 @@
+import { ProgramWorkspaceSettings } from "./ProgramWorkspaceSettings";
+import { ProgramWorkspaceHeader } from "./ProgramWorkspaceChrome";
 import {
   Badge,
   Box,
@@ -15,6 +17,9 @@ import {
 import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ClientResponseError } from "pocketbase";
+import { apiRequest } from "../../lib/api/request";
+import { inspectAnchor } from "./nativeProgramModel";
 import { Link as RouterLink, useParams } from "react-router";
 import { useSession } from "../auth/session";
 import { SavedReviews } from "../reviews/SavedReviews";
@@ -22,11 +27,13 @@ import { ProgramScheduling } from "../calendar/ProgramScheduling";
 import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
 import { ProgramActions } from "./ProgramActions";
+import { PhaseProgramWorkspace, inspectPhasePlan } from "./PhaseProgramWorkspace";
+import type { PhasePlan } from "./PhaseProgramWorkspace";
 import { V2ProgramPlan } from "./V2ProgramPlan";
 import { V2PublishedPlan, useV2PublishedPlan, useV2RuntimeAccess } from "./V2PublishedPlan";
 import { V2Activation } from "./V2Activation";
 import { programEditorMode } from "./v2ActivationModel";
-import { blockWeekSpans } from "./workspace";
+import { blockWeekSpans, programWorkspaceStatus } from "./workspace";
 import { ProgramForm } from "./ProgramForm";
 import {
   blockEditorPath,
@@ -90,6 +97,48 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     { status: runtime.status, enabled: runtime.data?.enabled },
     { status: published.status, count: published.data?.length ?? 0 },
   );
+  const anchor = useQuery({
+    queryKey: [...programKeys.owner(ownerId), "v2-anchor", program.id],
+    queryFn: async ({ signal }) => {
+      try {
+        return inspectAnchor(
+          await apiRequest<unknown>(
+            `/api/paideuo/programs/${encodeURIComponent(program.id)}/v2/anchor`,
+            "GET",
+            undefined,
+            signal,
+          ),
+          program.id,
+        );
+      } catch (error) {
+        if (error instanceof ClientResponseError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    enabled: mode === "legacy" && !program.scheduled,
+    retry: false,
+  });
+  const phasePlan = useQuery({
+    queryKey: [...programKeys.owner(ownerId), "phase-plan", program.id],
+    queryFn: async ({ signal }) => {
+      try {
+        return inspectPhasePlan(
+          await apiRequest<PhasePlan>(
+            `/api/paideuo/programs/${encodeURIComponent(program.id)}/v2/phase-plan`,
+            "GET",
+            undefined,
+            signal,
+          ),
+          program.id,
+        );
+      } catch (e) {
+        if (e instanceof ClientResponseError && e.status === 404) return null;
+        throw e;
+      }
+    },
+    enabled: mode === "legacy" && !program.scheduled && program.status === "draft",
+    retry: false,
+  });
   const editable = isProgramEditable(program.status);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -126,46 +175,142 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     reorder.mutate(ids);
   };
 
-  if (mode === "loading" || mode === "unavailable") return (
-    <Panel gap="3">
-      <Heading as="h2" size="xl">{program.name}</Heading>
-      <Notice role={mode === "loading" ? "status" : "alert"}>
-        {mode === "loading" ? "Checking publication and runtime authority…" :
-          "Program authority is unavailable or inconsistent. Legacy editing and activation are disabled."}
-      </Notice>
-      {mode === "unavailable" && (
-        <Button alignSelf="start" onClick={() => {
-          void runtime.refetch();
-          void published.refetch();
-        }}>Retry authority check</Button>
-      )}
-    </Panel>
-  );
+  if (mode === "loading" || mode === "unavailable")
+    return (
+      <Panel gap="3">
+        <Heading as="h2" size="xl">
+          {program.name}
+        </Heading>
+        <Notice role={mode === "loading" ? "status" : "alert"}>
+          {mode === "loading"
+            ? "Checking publication and runtime authority…"
+            : "Program status cannot be verified. Editing and activation are disabled."}
+        </Notice>
+        {mode === "unavailable" && (
+          <Button
+            alignSelf="start"
+            onClick={() => {
+              void runtime.refetch();
+              void published.refetch();
+            }}
+          >
+            Retry authority check
+          </Button>
+        )}
+      </Panel>
+    );
 
-  if (mode === "sealed") return (
-    <Stack gap="5">
-      <Heading as="h2" size="2xl">{program.name}</Heading>
-      <V2Activation programId={program.id} ownerId={ownerId} publishedCount={published.data?.length ?? 0} />
-      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
-    </Stack>
+  const lifecycle = programWorkspaceStatus(program.status, mode);
+  const settings = (
+    <ProgramWorkspaceSettings
+      program={program}
+      ownerId={ownerId}
+      canDelete={mode === "legacy" && program.status === "draft" && !program.scheduled}
+    />
   );
+  const closed = program.status === "completed" || program.status === "archived";
+  if (mode === "sealed" || mode === "active") {
+    const workouts = published.data ?? [];
+    const first = workouts[0],
+      last = workouts.at(-1);
+    const dates =
+      first && last
+        ? `${first.plannedLocalDate} – ${last.plannedLocalDate} · ${first.timezone === last.timezone && workouts.every((w) => w.timezone === first.timezone) ? first.timezone : "Multiple timezones"} · Published sessions`
+        : undefined;
+    return (
+      <Stack gap="4" minW="0">
+        <ProgramWorkspaceHeader
+          name={program.name}
+          status={lifecycle}
+          objective={program.objective}
+          dates={dates}
+          settings={settings}
+        />
+        {mode === "sealed" && !closed && (
+          <V2Activation programId={program.id} ownerId={ownerId} publishedCount={workouts.length} />
+        )}
+        <V2PublishedPlan programId={program.id} ownerId={ownerId} />
+        {mode === "active" && (
+          <Disclosure label="Program analysis and nutrition">
+            {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
+            <ProgramTargets ownerId={ownerId} program={program} />
+            <SavedReviews ownerId={ownerId} programId={program.id} />
+          </Disclosure>
+        )}
+      </Stack>
+    );
+  }
 
-  if (mode === "active") return (
-    <Stack gap="5">
-      <Heading as="h2" size="2xl">{program.name}</Heading>
-      <Notice>V2 execution is active. Published prescriptions are read only; record workouts in Android Today.</Notice>
-      <V2PublishedPlan programId={program.id} ownerId={ownerId} />
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
-      {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
-      <ProgramTargets ownerId={ownerId} program={program} />
-      <SavedReviews ownerId={ownerId} programId={program.id} />
-    </Stack>
-  );
+  if (
+    !program.scheduled &&
+    program.status === "draft" &&
+    (phasePlan.isPending || phasePlan.isError)
+  )
+    return (
+      <Panel gap="3">
+        <Heading as="h2" size="xl">
+          {program.name}
+        </Heading>
+        <Notice role={phasePlan.isError ? "alert" : "status"}>
+          {phasePlan.isError
+            ? "Draft phase plan is unavailable. Editing is disabled."
+            : "Checking draft phases…"}
+        </Notice>
+        {phasePlan.isError && <Button onClick={() => void phasePlan.refetch()}>Retry</Button>}
+      </Panel>
+    );
+  if (phasePlan.data)
+    return (
+      <PhaseProgramWorkspace
+        plan={phasePlan.data}
+        name={program.name}
+        objective={program.objective}
+        onConfirmed={sync}
+        settings={settings}
+      />
+    );
+  if (!program.scheduled && (anchor.isPending || anchor.isError))
+    return (
+      <Panel gap="3">
+        <Heading as="h2" size="xl">
+          {program.name}
+        </Heading>
+        <Notice role={anchor.isError ? "alert" : "status"}>
+          {anchor.isError
+            ? "Schedule anchor is unavailable. Editing is disabled until it can be verified."
+            : "Checking program dates…"}
+        </Notice>
+        {anchor.isError && (
+          <Button alignSelf="start" onClick={() => void anchor.refetch()}>
+            Retry
+          </Button>
+        )}
+      </Panel>
+    );
+  if (!program.scheduled && anchor.data)
+    return (
+      <Stack gap="4" minW="0">
+        <ProgramWorkspaceHeader
+          name={program.name}
+          status={lifecycle}
+          objective={program.objective}
+          settings={settings}
+          dates={`${anchor.data.startLocalDate} – ${anchor.data.endLocalDate} · ${anchor.data.timezone}`}
+        />
+        {program.status !== "draft" && <Notice>This training plan is read-only.</Notice>}
+        <V2ProgramPlan
+          programId={program.id}
+          ownerId={ownerId}
+          nativeDraft
+          anchor={anchor.data}
+          readOnly={program.status !== "draft"}
+        />
+      </Stack>
+    );
 
   return (
     <>
-      <V2ProgramPlan programId={program.id} ownerId={ownerId} />
+      <V2ProgramPlan programId={program.id} ownerId={ownerId} readOnly={!editable} />
       <Panel gap="5" minW="0">
         <Stack gap="2" align="start">
           <Badge
@@ -190,7 +335,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         </Stack>
         <Flex justify="space-between" align="center" wrap="wrap" gap="3">
           <Heading as="h3" size="lg">
-            Legacy weekly training blocks
+            Training blocks
           </Heading>
           {editable && (
             <Button
@@ -486,5 +631,3 @@ const BlockForm = ({ ownerId, pending, error, onSave }: BlockFormProps) => {
     </form>
   );
 };
-
-

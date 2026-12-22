@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectedProgramId, blockWeekSpans } from "./workspace.ts";
+import {
+  selectedProgramId,
+  blockWeekSpans,
+  displayProgramStatus,
+  showProgramBrowser,
+  programWorkspaceStatus,
+} from "./workspace.ts";
 
 test("explicit program route wins over list filtering and default selection", () => {
   const programs = [
@@ -36,4 +42,30 @@ test("week spans include single-week recovery blocks and follow current order", 
     ],
   );
   assert.deepEqual(blockWeekSpans([]), []);
+});
+
+test("native runtime discovery overrides a legacy draft label, not explicit lifecycle history", () => {
+  const native = { id: "native", status: "draft", nativeRuntime: true };
+  const legacy = { id: "legacy", status: "draft", nativeRuntime: false };
+  assert.equal(displayProgramStatus(native), "active");
+  assert.equal(displayProgramStatus(legacy), "draft");
+  assert.equal(displayProgramStatus({ ...native, status: "completed" }), "completed");
+  assert.equal(displayProgramStatus({ ...native, status: "archived" }), "archived");
+  assert.equal(selectedProgramId([legacy, native]), "native");
+});
+
+test("direct program navigation focuses the editor while browse and creation remain available", () => {
+  assert.equal(showProgramBrowser(undefined, false, false), true);
+  assert.equal(showProgramBrowser("draft", false, false), false);
+  assert.equal(showProgramBrowser("draft", true, false), true);
+  assert.equal(showProgramBrowser("draft", false, true), true);
+});
+
+test("verified lifecycle distinguishes draft, publication and runtime without overwriting history", () => {
+  assert.equal(programWorkspaceStatus("draft", "legacy"), "Draft");
+  assert.equal(programWorkspaceStatus("draft", "sealed"), "Published");
+  assert.equal(programWorkspaceStatus("draft", "active"), "Active");
+  assert.equal(programWorkspaceStatus("completed", "active"), "Completed");
+  assert.equal(programWorkspaceStatus("archived", "sealed"), "Archived");
+  assert.equal(programWorkspaceStatus("draft", "unavailable"), "Status unavailable");
 });

@@ -8,4 +8,5 @@ const parseSessionMeasurements = (values = []) => {
   }
   return [...values].sort();
 };
+// oxlint-disable-next-line import/no-commonjs
 module.exports = { parseSessionMeasurements };

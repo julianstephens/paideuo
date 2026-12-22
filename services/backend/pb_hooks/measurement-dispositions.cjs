@@ -50,4 +50,5 @@ const parseUnavailable = (values, snapshot, completion, results) => {
     };
   });
 };
+// oxlint-disable-next-line import/no-commonjs
 module.exports = { parseUnavailable };

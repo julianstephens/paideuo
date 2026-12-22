@@ -167,6 +167,1605 @@ const noLiveControls = async (scope) => {
   );
 };
 
+// A seeded, published V2 program may contain a full season of executions.
+for (const width of [1440, 390]) {
+  test(`published program workspace stays bounded at ${width}px and retains history details`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      timezoneId: "UTC",
+      locale: "en-US",
+      colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(
+      (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+      auth,
+    );
+    const id = "native-seeded";
+    const program = {
+      id,
+      name: "Season training",
+      description: "",
+      objective: "",
+      status: "draft",
+      weekCount: 0,
+      blockCount: 0,
+      scheduled: false,
+      nativeRuntime: true,
+    };
+    const root = "/api/paideuo/programs";
+    const disabled = {
+      executionEnabled: false,
+      completionEnabled: false,
+      offlineSyncAuthority: "unverified",
+    };
+    const items = Array.from({ length: 75 }, (_, i) => ({
+      ...disabled,
+      schemaVersion: 2,
+      kind: "v2_published_execution",
+      programId: id,
+      state: "published",
+      executionId: "execution-" + i,
+      stagingId: "stage-" + i,
+      logicalKey: "logical-" + i,
+      hostIdentity: "host-" + i,
+      revision: 1,
+      plannedLocalDate: new Date(Date.UTC(2026, 11, i + 1)).toISOString().slice(0, 10),
+      timezone: "UTC",
+      members: [
+        {
+          contributionIdentity: "contribution-" + i,
+          componentKey: "member-" + i,
+          trackKey: "strength",
+          sourceRuleKey: "strength-rule",
+          recurrenceOrdinal: i + 1,
+          prescriptionVersion: 1,
+          order: 0,
+          required: true,
+          prescriptionSnapshot: { title: "Strength " + i, sessionType: "strength" },
+        },
+      ],
+    }));
+    const published = {
+      ...disabled,
+      schemaVersion: 2,
+      kind: "v2_published_execution_collection",
+      programId: id,
+      items,
+      seals: items.map(({ executionId }) => ({ executionId, snapshotHash: "a".repeat(64) })),
+    };
+    const matrix = {
+      kind: "published_program_workspace",
+      programId: id,
+      anchor: {
+        startLocalDate: items[0].plannedLocalDate,
+        endLocalDate: items.at(-1).plannedLocalDate,
+        timezone: "UTC",
+      },
+      cycles: Array.from({ length: 10 }, (_, i) => {
+        const chunk = items.slice(i * 8, (i + 1) * 8);
+        return {
+          key: "cycle-" + i,
+          phaseKey: "phase-1",
+          phaseName: "Foundation",
+          startLocalDate: chunk[0].plannedLocalDate,
+          endLocalDate: chunk.at(-1).plannedLocalDate,
+          days: chunk.map((w) => ({
+            date: w.plannedLocalDate,
+            kind: "training",
+            protectedRest: false,
+          })),
+          assignments: chunk.map((w) => ({
+            executionId: w.executionId,
+            contributionIdentity: w.members[0].contributionIdentity,
+            trackKey: "strength",
+            trackName: "Strength",
+            date: w.plannedLocalDate,
+          })),
+        };
+      }),
+    };
+    const requests = [];
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const { pathname } = new URL(route.request().url());
+        requests.push(pathname);
+        if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+        if (pathname === root)
+          return route.fulfill({
+            json: [
+              program,
+              { ...program, id: "other-draft", name: "Another draft", nativeRuntime: false },
+            ],
+          });
+        if (pathname === root + "/" + id && route.request().method() === "PATCH") {
+          Object.assign(program, route.request().postDataJSON());
+          return route.fulfill({ json: { id } });
+        }
+        if (pathname === root + "/" + id + "/v2/published-workspace")
+          return route.fulfill({ json: matrix });
+        if (pathname === root + "/" + id)
+          return route.fulfill({
+            json: {
+              ...program,
+              blocks: [],
+              schedule: null,
+              pendingScheduleChanges: false,
+            },
+          });
+        if (pathname === root + "/" + id + "/v2/runtime")
+          return route.fulfill({
+            json: {
+              programId: id,
+              enabled: true,
+              completedExecutionIds: items.slice(0, 13).map((w) => w.executionId),
+            },
+          });
+        if (pathname === root + "/" + id + "/v2/published-executions")
+          return route.fulfill({ json: published });
+        return route.fulfill({ status: 404, json: {} });
+      },
+    );
+    await page.goto(origin + "/programs");
+    const cards = page.getByRole("navigation", { name: "Programs", exact: true });
+    const card = cards.getByRole("link", { name: program.name, exact: true });
+    await card.waitFor();
+    assert.equal(await cards.getByRole("link").count(), 2);
+    assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
+    assert.equal(requests.includes(root + "/" + id), false);
+    const first = await card.boundingBox(),
+      second = await cards.getByRole("link", { name: "Another draft" }).boundingBox();
+    assert.ok(second.x >= first.x + first.width + 8 || second.y >= first.y + first.height + 8);
+    await card.click({ position: { x: 5, y: 5 } });
+    await page.waitForURL("**/programs/" + id);
+    const workspace = page.getByRole("group", { name: "Authoring views" });
+    await workspace.getByRole("button", { name: "Program", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Program timeline" }).waitFor();
+    const programMatrix = page.getByRole("table", { name: "Program matrix" });
+    await programMatrix.waitFor();
+    await programMatrix.getByRole("button", { name: "Cycle 1", exact: true }).click();
+    await page.getByRole("table", { name: "Published microcycle day grid" }).waitFor();
+    await page.getByRole("button", { name: "Program settings", exact: true }).click();
+    const settings = page.getByRole("dialog");
+    assert.equal(
+      await settings.getByRole("button", { name: "Delete program", exact: true }).count(),
+      0,
+    );
+    await settings.getByLabel("Name", { exact: true }).fill("Renamed season");
+    await settings.getByRole("button", { name: "Save changes" }).click();
+    await settings.waitFor({ state: "hidden" });
+    await page.getByRole("heading", { name: "Renamed season", exact: true }).waitFor();
+    await workspace.getByRole("button", { name: "Calendar", exact: true }).click();
+    const list = page.getByRole("list", { name: "Published sessions" });
+    await list.getByText("Strength 13", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 8);
+    assert.equal(await page.getByText("Showing 1–8 of 62", { exact: true }).count(), 1);
+    assert.equal(await page.getByText("0 weeks · 0 blocks", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Browse programs" }).click();
+    await page.getByRole("button", { name: "Active", exact: true }).click();
+    assert.equal(
+      await page
+        .getByRole("navigation", { name: "Programs", exact: true })
+        .getByText("Active", { exact: true })
+        .count(),
+      1,
+    );
+    assert.equal(await page.getByRole("button", { name: /legacy weekly/i }).count(), 0);
+    await page.getByRole("button", { name: "Focus on program" }).click();
+    assert.equal(await page.getByText(/\bV2\b/i).count(), 0);
+    await page.getByRole("button", { name: "History (13)", exact: true }).click();
+    await list.getByText("Strength 12", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 8);
+    assert.equal(await list.getByText(/Execution:/).count(), 0);
+    await list.getByRole("button", { name: "Show details for Strength 12 on 2026-12-13" }).click();
+    await list.getByText(/Execution: execution-12/).waitFor();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await list.getByText("Strength 0", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 5);
+    assert.equal(await list.getByText(/Execution:/).count(), 0);
+    await page.getByText("Program analysis and nutrition", { exact: true }).click();
+    await page.getByRole("heading", { name: "Nutrition targets" }).waitFor();
+    await page.getByRole("heading", { name: "Saved reviews" }).waitFor();
+    assert.equal(
+      requests.some((path) => path.endsWith("/interchange/revision-state")),
+      false,
+    );
+  });
+}
+
+// Dedicated creation view follows the desktop/tablet/narrow Figma layout.
+// Invalid details must not create a draft; a valid submission creates no cycle.
+for (const width of [1440, 768, 390, 320]) {
+  test(`program creation saves details without a synthetic microcycle at ${width}px`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      timezoneId: "UTC",
+      locale: "en-US",
+      colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(
+      (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+      auth,
+    );
+    const requests = [];
+    let created = false;
+    const programId = "created-draft";
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+        if (pathname === "/api/paideuo/programs") return route.fulfill({ json: [] });
+        if (
+          pathname === "/api/paideuo/v2/programs/details" &&
+          route.request().method() === "POST"
+        ) {
+          const request = route.request().postDataJSON();
+          requests.push(request);
+          if (requests.length === 1)
+            return route.fulfill({ status: 503, json: { message: "Temporary failure" } });
+          created = true;
+          return route.fulfill({
+            json: {
+              id: programId,
+              modelVersion: 2,
+              status: "draft",
+              replayed: true,
+              startLocalDate: "2027-01-04",
+              timezone: "America/New_York",
+            },
+          });
+        }
+        return route.fulfill({ status: 404, json: {} });
+      },
+    );
+    await page.goto(origin + "/programs");
+    await page.getByRole("button", { name: "+ New program", exact: true }).click();
+    await page.getByRole("heading", { name: "Create a training program", exact: true }).waitFor();
+    assert.equal(await page.getByRole("group", { name: "Filter programs" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Programs", exact: true }).count(), 0);
+    assert.equal(await page.getByLabel(/Microcycle length/).count(), 0);
+    const next = page.getByRole("button", { name: "Create draft →", exact: true });
+    await next.click();
+    await page.getByText("1 field needs attention", { exact: true }).waitFor();
+    assert.equal(
+      await page.locator('input[name="name"]').evaluate((el) => document.activeElement === el),
+      true,
+    );
+    assert.deepEqual(requests, []);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("group", { name: "Filter programs" }).waitFor();
+    await page.getByRole("button", { name: "+ New program", exact: true }).click();
+    await page.locator('input[name="name"]').fill("Winter Capacity");
+    await page.locator('textarea[name="objective"]').fill("Build strength and technique");
+    await page.locator('input[name="startLocalDate"]').fill("2027-01-04");
+    await page.locator('input[name="timezone"]').fill("America/New_York");
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    );
+    await next.click();
+    await page.getByRole("button", { name: "Retry creation", exact: true }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Cancel", exact: true }).isDisabled(),
+      true,
+    );
+    assert.equal(await page.locator('input[name="name"]').isDisabled(), true);
+    assert.equal(created, false);
+    await page.getByRole("button", { name: "Retry creation", exact: true }).click();
+    await page.waitForURL("**/programs/" + programId);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0], requests[1]);
+    assert.deepEqual(
+      { ...requests[0], operationId: undefined },
+      {
+        name: "Winter Capacity",
+        objective: "Build strength and technique",
+        startLocalDate: "2027-01-04",
+        timezone: "America/New_York",
+        operationId: undefined,
+      },
+    );
+    assert.equal(created, true);
+  });
+}
+
+test("details-first workspace appends independent phases and authors a session inside the selected phase", async (t) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    timezoneId: "UTC",
+    locale: "en-US",
+    colorScheme: "dark",
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(15000);
+  await page.clock.setFixedTime(new Date(now));
+  await page.addInitScript(
+    (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+    auth,
+  );
+  const id = "phase-draft",
+    root = "/api/paideuo/programs",
+    program = {
+      id,
+      name: "Climbing Performance",
+      description: "",
+      objective: "",
+      status: "draft",
+      weekCount: 0,
+      blockCount: 0,
+      scheduled: false,
+    };
+  const plan = {
+    programId: id,
+    startLocalDate: "2027-01-04",
+    endLocalDate: null,
+    timezone: "UTC",
+    phases: [],
+    patterns: {},
+    revision: 1,
+    stateHash: "a".repeat(64),
+  };
+  const commands = [];
+  let deleted = false;
+  let publishReady = false,
+    publicationRequest = null,
+    publicationCount = 0;
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (pathname === root) return route.fulfill({ json: deleted ? [] : [program] });
+      if (pathname === root + "/" + id && route.request().method() === "PATCH") {
+        Object.assign(program, route.request().postDataJSON());
+        return route.fulfill({ json: { id } });
+      }
+      if (pathname === root + "/" + id + "/delete" && route.request().method() === "POST") {
+        deleted = true;
+        return route.fulfill({ json: { id } });
+      }
+      if (pathname === root + "/" + id)
+        return route.fulfill({
+          json: { ...program, blocks: [], schedule: null, pendingScheduleChanges: false },
+        });
+      if (pathname.endsWith("/v2/runtime"))
+        return route.fulfill({
+          json: { programId: id, enabled: false, completedExecutionIds: [] },
+        });
+      if (pathname.endsWith("/v2/published-executions"))
+        return route.fulfill({
+          json: {
+            executionEnabled: false,
+            completionEnabled: false,
+            offlineSyncAuthority: "unverified",
+            schemaVersion: 2,
+            kind: "v2_published_execution_collection",
+            programId: id,
+            items: [],
+            seals: [],
+          },
+        });
+      if (pathname.endsWith("/v2/phase-plan")) return route.fulfill({ json: plan });
+      if (pathname === "/api/paideuo/exercises")
+        return route.fulfill({
+          json: [
+            {
+              id: "abc123456789012",
+              name: "Warm-up",
+              isLoaded: true,
+              instructions: "Controlled movement",
+            },
+          ],
+        });
+      if (pathname.endsWith("/v2/phase-publication/confirm")) {
+        publicationRequest = route.request().postDataJSON();
+        return route.fulfill({
+          json: {
+            kind: "v2_publication",
+            status: "published",
+            programId: id,
+            publishedCount: publicationCount,
+            executionEnabled: false,
+            completionEnabled: false,
+          },
+        });
+      }
+      if (pathname.endsWith("/v2/phase-schedule/preview")) {
+        const { cycleIndex } = route.request().postDataJSON();
+        const cycles = plan.phases.flatMap((p) =>
+          Array.from({ length: p.repeatCount }, (_, i) => ({ p, ordinal: i + 1 })),
+        );
+        let assignments = 0,
+          unassigned = 0,
+          protectedRestDays = 0;
+        const projected = cycles.map(({ p, ordinal }, i) => {
+          const pattern = plan.patterns[p.key] ?? { days: [], tracks: [] };
+          const days = Array.from({ length: p.microcycleDays }, (_, j) => {
+            const d = pattern.days.find((d) => d.dayIndex === j + 1),
+              date = new Date(
+                Date.parse(p.startLocalDate + "T00:00:00Z") +
+                  ((ordinal - 1) * p.microcycleDays + j) * 86400000,
+              )
+                .toISOString()
+                .slice(0, 10);
+            if (d?.protectedRest) protectedRestDays++;
+            const sessions = (d?.workouts ?? []).flatMap((w) => {
+              const track = pattern.tracks.find((t) => t.workoutKeys.includes(w.key)),
+                repeats = track?.repeatAssignments?.find((r) => r.workoutKey === w.key)?.ordinals;
+              if (repeats && !repeats.includes(ordinal)) return [];
+              if (track) assignments++;
+              else unassigned++;
+              return [
+                {
+                  key: w.key,
+                  title: w.title,
+                  track: track?.name ?? null,
+                  priority: w.priority ?? "required",
+                  durationMinutes: w.durationMinutes ?? null,
+                },
+              ];
+            });
+            return {
+              date,
+              dayIndex: j + 1,
+              kind: d?.kind ?? "unplanned",
+              protectedRest: d?.protectedRest ?? false,
+              sessions,
+            };
+          });
+          return {
+            index: i + 1,
+            phaseKey: p.key,
+            phaseName: p.name,
+            ordinal,
+            days,
+            startLocalDate: days[0].date,
+            endLocalDate: days.at(-1).date,
+          };
+        });
+        publicationCount = assignments;
+        return route.fulfill({
+          json: {
+            kind: "phase_schedule_review",
+            programId: id,
+            stateHash: plan.stateHash,
+            revision: plan.revision,
+            previewHash: "d".repeat(64),
+            timezone: plan.timezone,
+            startLocalDate: plan.startLocalDate,
+            endLocalDate: plan.endLocalDate,
+            counts: {
+              microcycles: cycles.length,
+              assignments,
+              days: plan.phases.reduce((n, p) => n + p.durationDays, 0),
+              unassigned,
+              protectedRestDays,
+            },
+            cycle: projected[cycleIndex - 1] ?? null,
+            draftSaved: true,
+            published: false,
+            publicationReady: publishReady,
+            publicationPreviewHash: "e".repeat(64),
+            placementPolicy: "fixed_day_independent_v1",
+            blockers: publishReady
+              ? []
+              : [
+                  {
+                    code: "missing_components",
+                    message: "Session needs at least one component before publication.",
+                  },
+                ],
+          },
+        });
+      }
+      if (pathname.includes("/v2/mesocycles/")) {
+        const body = route.request().postDataJSON(),
+          index = plan.phases.length + 1,
+          elapsed = plan.phases.reduce((n, p) => n + p.durationDays, 0);
+        const date = (n) =>
+          new Date(Date.parse(plan.startLocalDate + "T00:00:00Z") + n * 86400000)
+            .toISOString()
+            .slice(0, 10);
+        const { name, microcycleDays, repeatCount, startingPattern } = body,
+          durationDays = microcycleDays * repeatCount;
+        const startingDays =
+          startingPattern === "two-on-v1"
+            ? [
+                "training",
+                "training",
+                "rest",
+                "training",
+                "training",
+                "rest",
+                "training",
+                "rest",
+              ].map((kind, i) => ({ dayIndex: i + 1, kind, protectedRest: false, workouts: [] }))
+            : [];
+        const phase = {
+          key: "phase-" + index,
+          index,
+          name,
+          microcycleDays,
+          repeatCount,
+          startingPattern,
+          durationDays,
+          startRelativeDay: elapsed + 1,
+          startLocalDate: date(elapsed),
+          endLocalDate: date(elapsed + durationDays - 1),
+        };
+        if (pathname.endsWith("/preview"))
+          return route.fulfill({
+            json: {
+              phase,
+              command: { name, microcycleDays, repeatCount, startingPattern },
+              startingDays,
+              previewHash: "b".repeat(64),
+            },
+          });
+        assert.match(body.operationId, /^phase-append:/);
+        commands.push(body);
+        plan.phases.push(phase);
+        if (startingDays.length) plan.patterns[phase.key] = { days: startingDays, tracks: [] };
+        plan.endLocalDate = phase.endLocalDate;
+        plan.revision++;
+        return route.fulfill({ json: { ...plan, replayed: false } });
+      }
+      if (pathname.includes("/v2/phase-pattern/")) {
+        const body = route.request().postDataJSON(),
+          command = {
+            phaseKey: body.phaseKey,
+            days: body.days,
+            tracks: body.tracks,
+            ...(body.trackOrder ? { trackOrder: body.trackOrder } : {}),
+          };
+        if (pathname.endsWith("/preview"))
+          return route.fulfill({ json: { command, previewHash: "c".repeat(64), repeatCount: 2 } });
+        assert.match(body.operationId, /^phase-pattern:/);
+        plan.patterns[body.phaseKey] = {
+          days: body.days,
+          tracks: body.tracks,
+          ...(body.trackOrder ? { trackOrder: body.trackOrder } : {}),
+        };
+        plan.revision++;
+        return route.fulfill({ json: plan });
+      }
+      return route.fulfill({ status: 404, json: {} });
+    },
+  );
+  await page.goto(origin + "/programs/" + id);
+  const workspaceTabs = page.getByRole("group", { name: "Authoring views" });
+  await workspaceTabs.getByRole("button", { name: "Program", exact: true }).waitFor();
+  assert.equal(
+    await workspaceTabs.getByRole("button", { name: "Microcycle", exact: true }).isDisabled(),
+    true,
+  );
+  await page.getByRole("button", { name: "Program settings" }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByRole("button", { name: "Delete program", exact: true }).click();
+  await settings.getByRole("heading", { name: "Delete program?", exact: true }).waitFor();
+  await settings.getByRole("button", { name: "Back", exact: true }).click();
+  await settings.getByRole("heading", { name: "Program settings", exact: true }).waitFor();
+  assert.equal(deleted, false);
+  await settings.getByLabel("Name", { exact: true }).fill("Climbing Performance Renamed");
+  await settings.getByRole("button", { name: "Save changes" }).click();
+  await settings.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Climbing Performance Renamed", exact: true }).waitFor();
+  assert.equal(deleted, false);
+  await page.getByRole("button", { name: "Add first mesocycle" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Phase name").fill("Base");
+  await dialog.getByLabel("Microcycle length (days)").fill("8");
+  await dialog.getByLabel("Number of repeats").fill("2");
+  const preset = dialog.getByLabel("Starting pattern");
+  assert.equal(await preset.locator("option").count(), 4);
+  await preset.selectOption("two-on-v1");
+  await dialog.getByLabel("Microcycle length (days)").fill("1");
+  assert.equal(await preset.inputValue(), "empty");
+  assert.equal(await preset.locator("option").count(), 3);
+  await dialog.getByLabel("Microcycle length (days)").fill("8");
+  await preset.selectOption("two-on-v1");
+  await dialog.getByRole("button", { name: "Add mesocycle", exact: true }).click();
+  await page.getByRole("columnheader", { name: "Base", exact: true }).waitFor();
+  // Short timelines must occupy the workspace, not shrink to their content.
+  const firstTimeline = page.locator("[data-program-timeline]");
+  const firstMatrix = page.getByRole("table", { name: "Program matrix" });
+  assert.ok(
+    (await firstMatrix.boundingBox()).width >= (await firstTimeline.boundingBox()).width - 3,
+  );
+
+  assert.equal(commands[0].startingPattern, "two-on-v1");
+  assert.equal(plan.patterns["phase-1"].days.length, 8);
+  await page.getByRole("button", { name: "Cycle 1", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add training track", exact: true }).click();
+  await dialog.getByLabel("Track name").fill("Climbing");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByRole("button", { name: "Climbing", exact: true }).waitFor();
+  await page
+    .getByRole("row")
+    .filter({ has: page.getByRole("button", { name: "Climbing", exact: true }) })
+    .getByRole("button", { name: "+ Add session", exact: true })
+    .first()
+    .click();
+  await dialog.getByLabel("Session name").fill("Technique");
+  await page.locator("[data-session-drawer]").waitFor();
+  const drawerBounds = await page.locator("[data-session-drawer]").boundingBox();
+  assert.ok(
+    drawerBounds && drawerBounds.width <= 470 && drawerBounds.x > page.viewportSize().width / 2,
+    "session drawer must use the right edge rather than a centered modal",
+  );
+  const sessionDrawer = page.locator("[data-session-drawer]");
+  assert.equal(
+    await sessionDrawer.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(22, 37, 45)",
+    "dark authoring drawer uses the Figma panel color",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Resizing an open drawer changes its responsive styles while the entrance
+  // animation may still be settling. Wait for the final geometry, not a frame
+  // captured immediately after the resize. Keep coverage for both edges.
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector("[data-session-drawer]");
+    if (!drawer || window.innerWidth !== 390) return false;
+    const rect = drawer.getBoundingClientRect();
+    return rect.width >= 370 && rect.width <= 391 && rect.left >= -1 && rect.right <= 391;
+  });
+  const mobileDrawerBounds = await sessionDrawer.boundingBox();
+  assert.ok(
+    mobileDrawerBounds &&
+      mobileDrawerBounds.width >= 370 &&
+      mobileDrawerBounds.width <= 391 &&
+      mobileDrawerBounds.x >= -1 &&
+      mobileDrawerBounds.x + mobileDrawerBounds.width <= 391,
+    "390px drawer must fill the available viewport without horizontal overflow",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector("[data-session-drawer]");
+    if (!drawer || window.innerWidth !== 1440) return false;
+    const rect = drawer.getBoundingClientRect();
+    return Math.abs(rect.width - 440) <= 1 && rect.right >= 1420 && rect.right <= 1441;
+  });
+  await dialog.getByLabel("Priority").selectOption("optional");
+  await dialog.getByLabel("Duration (min)", { exact: true }).fill("60");
+  await dialog.getByText("Session settings", { exact: true }).click();
+  await dialog.getByLabel("Session type").selectOption("strength");
+  await dialog.getByText("Session settings", { exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="component"]').waitFor();
+  assert.equal(await dialog.getByLabel("Session name").count(), 0);
+  assert.equal(await dialog.getByRole("button", { name: "Save session", exact: true }).count(), 0);
+  await dialog.getByLabel("Library exercise").selectOption("abc123456789012");
+  await dialog.getByLabel("Component name").fill("Warm-up");
+  await dialog.getByLabel("Component type").selectOption("strength");
+  await dialog.getByLabel("Sets", { exact: true }).fill("3");
+  await dialog.getByLabel("Reps", { exact: true }).fill("5");
+  await dialog.getByLabel("Load", { exact: true }).fill("20");
+  await dialog.getByLabel("Rest (sec)", { exact: true }).fill("60");
+  await dialog.getByLabel("Component duration (min)").fill("15");
+  await dialog.getByLabel("RPE target / minimum", { exact: true }).fill("7");
+  await dialog.getByLabel("RPE maximum", { exact: true }).fill("9");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.locator('[data-session-drawer][data-editor-view="session"]').waitFor();
+  assert.equal(await dialog.getByLabel("RPE maximum").count(), 0);
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
+  assert.equal(await dialog.getByLabel("RPE maximum").inputValue(), "9");
+  await dialog.getByLabel("RPE maximum").fill("10");
+  await dialog.getByRole("button", { name: "Cancel component", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit Warm-up", exact: true }).click();
+  assert.equal(await dialog.getByLabel("RPE maximum").inputValue(), "9");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Board practice");
+  await dialog.getByLabel("Component type").selectOption("movement");
+  await dialog.getByLabel("Minimum grade").fill("V5");
+  await dialog.getByLabel("Maximum grade").fill("V7");
+  await dialog.getByLabel("Wall angle (degrees)").fill("45");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Bike intervals");
+  await dialog.getByLabel("Component type").selectOption("aerobic");
+  await dialog.getByLabel("Aerobic sampling protocol").selectOption("cycling_4x4");
+  await dialog.getByLabel("Require power at each applicable reached cue").check();
+  await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
+  await dialog.getByLabel("Segment duration (sec)").fill("240");
+  await dialog.getByRole("button", { name: "+ Add segment", exact: true }).click();
+  await dialog.getByLabel("Segment 2 type", { exact: true }).selectOption("recovery");
+  await dialog.getByLabel("Segment duration (sec)").last().fill("180");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.getByRole("button", { name: "+ Add component", exact: true }).click();
+  await dialog.getByLabel("Component name").fill("Discarded component");
+  await dialog.getByRole("button", { name: "Cancel component", exact: true }).click();
+  assert.equal(await dialog.getByRole("button", { name: "Edit Discarded component" }).count(), 0);
+  const secondHandle = dialog.getByRole("button", { name: "Reorder component 2 (use arrow keys)" });
+  await secondHandle.press("ArrowUp");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: /^Edit / })
+      .first()
+      .getAttribute("aria-label"),
+    "Edit Board practice",
+  );
+  await dialog
+    .getByRole("button", { name: "Reorder component 1 (use arrow keys)" })
+    .press("ArrowDown");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: /^Edit / })
+      .first()
+      .getAttribute("aria-label"),
+    "Edit Warm-up",
+  );
+  await dialog.getByRole("button", { name: "Save session", exact: true }).click();
+  await page.getByRole("button", { name: "Technique", exact: true }).waitFor();
+  const cell = (day) => page.getByRole("gridcell", { name: "Climbing · Day " + day, exact: true });
+  // Consistent widths and stacked day labels, independent of session title length.
+  const grid = page.getByRole("grid", { name: "Microcycle matrix" });
+  const h1 = grid
+    .getByRole("columnheader")
+    .filter({ has: page.getByRole("button", { name: "Day 1", exact: true }) });
+  const h2 = grid
+    .getByRole("columnheader")
+    .filter({ has: page.getByRole("button", { name: "Day 2", exact: true }) });
+  assert.ok(Math.abs((await h1.boundingBox()).width - (await h2.boundingBox()).width) < 2);
+  assert.ok(
+    (await h1.getByText("Training", { exact: true }).boundingBox()).y >
+      (await h1.getByRole("button").boundingBox()).y,
+  );
+  // Normal background click, then shift range. Modifier clicks on buttons select
+  // cells rather than opening session dialogs.
+  await cell(1)
+    .getByRole("button", { name: "Technique", exact: true })
+    .click({ modifiers: ["Control"] });
+  await cell(2).click({ modifiers: ["Shift"] });
+  assert.equal(await cell(1).getAttribute("aria-selected"), "true");
+  assert.equal(await cell(2).getAttribute("aria-selected"), "true");
+  await cell(2).click({ modifiers: ["Control"] });
+  assert.equal(await cell(2).getAttribute("aria-selected"), "false");
+  await cell(1).press("Control+c");
+  await page.getByRole("status").filter({ hasText: "1 session copied" }).waitFor();
+  await cell(2).locator('[data-matrix-tile="empty"]').click();
+  assert.equal(await cell(2).getAttribute("aria-selected"), "true");
+  await dialog.waitFor({ state: "hidden" });
+  await cell(3).click({ modifiers: ["Control"] });
+  await cell(3).press("Control+v");
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Cannot paste sessions onto rest days" })
+    .waitFor();
+  await dialog.waitFor({ state: "hidden" });
+  await cell(3).click({ modifiers: ["Control"] });
+  await cell(4).click({ modifiers: ["Control"] });
+  await cell(4).press("Control+v");
+  await dialog
+    .getByText(
+      "Add 2 copied sessions to the selected destinations. Existing sessions remain unchanged.",
+    )
+    .waitFor();
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await cell(4).getByRole("button", { name: "Technique", exact: true }).waitFor();
+  const pasted = plan.patterns["phase-1"].days.flatMap((d) => d.workouts);
+  assert.equal(pasted.length, 3);
+  assert.equal(new Set(pasted.map((w) => w.key)).size, 3);
+  assert.ok(
+    pasted.every(
+      (w) =>
+        w.priority === "optional" &&
+        w.durationMinutes === 60 &&
+        w.components[0].title === "Warm-up" &&
+        w.components[0].durationMinutes === 15,
+    ),
+  );
+  assert.equal(new Set(pasted.map((w) => w.components[0].key)).size, 3);
+  assert.ok(
+    pasted.every(
+      (w) =>
+        w.sessionType === "strength" &&
+        w.components[0].exerciseId === "abc123456789012" &&
+        w.components[0].classification === "strength" &&
+        w.components[0].instructions === "Controlled movement",
+    ),
+  );
+  assert.ok(
+    pasted.every(
+      (w) =>
+        w.components[0].targets.sets === 3 &&
+        w.components[0].targets.reps === "5" &&
+        w.components[0].targets.load.value === 20 &&
+        w.components[0].targets.rest_seconds === 60,
+    ),
+  );
+  for (const workout of pasted) {
+    assert.deepEqual(workout.components[0].targets.intensity, { scale: "RPE", min: 7, max: 9 });
+    assert.deepEqual(workout.components[1].targets, {
+      grade: { min: "V5", max: "V7" },
+      angle_degrees: 45,
+    });
+    assert.deepEqual(workout.components[2].samplingProtocol, {
+      kind: "cycling_4x4",
+      requiredCueMeasurements: ["watts"],
+    });
+    assert.deepEqual(workout.components[2].targets, {
+      segments: [
+        { type: "work", duration_seconds: 240 },
+        { type: "recovery", duration_seconds: 180 },
+      ],
+    });
+  }
+  assert.equal(new Set(pasted.flatMap((w) => w.components.map((c) => c.key))).size, 9);
+  // Single session, empty and protected rest tiles have the same footprint.
+  const sessionTile = cell(1).locator('[data-matrix-tile="session"]');
+  const emptyTile = cell(5).locator('[data-matrix-tile="empty"]');
+  const restTile = cell(3).locator('[data-matrix-tile="rest"]');
+  const tileSize = await sessionTile.boundingBox();
+  for (const tile of [emptyTile, restTile]) {
+    const bounds = await tile.boundingBox();
+    assert.ok(Math.abs(bounds.height - tileSize.height) < 2);
+    assert.ok(Math.abs(bounds.width - tileSize.width) < 2);
+  }
+  assert.equal(await sessionTile.getAttribute("data-track-color"), "teal");
+  await page.getByRole("button", { name: "+ Add training track", exact: true }).click();
+  await dialog.getByLabel("Track name").fill("Strength & Conditioning");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  const strengthCell = page.getByRole("gridcell", {
+    name: "Strength & Conditioning · Day 1",
+    exact: true,
+  });
+  await strengthCell.getByRole("button", { name: "+ Add session", exact: true }).click();
+  await dialog.getByLabel("Session name").fill("Compression and Extended Positions");
+  await dialog.getByRole("button", { name: "Save session", exact: true }).click();
+  const strengthTile = strengthCell.locator('[data-matrix-tile="session"]');
+  await strengthTile.waitFor();
+  assert.equal(await strengthTile.getAttribute("data-track-color"), "indigo");
+  assert.notEqual(
+    await strengthTile.evaluate((el) => getComputedStyle(el).backgroundColor),
+    await sessionTile.evaluate((el) => getComputedStyle(el).backgroundColor),
+  );
+  assert.ok(
+    Math.abs((await strengthTile.boundingBox()).height - (await sessionTile.boundingBox()).height) <
+      2,
+  );
+  const strengthLabel = page.getByRole("button", { name: "Strength & Conditioning", exact: true });
+  assert.equal(await strengthLabel.locator('[aria-hidden="true"]').count(), 0);
+  const labelBounds = await strengthLabel.boundingBox();
+  const labelCell = await page
+    .getByRole("row")
+    .filter({ has: strengthLabel })
+    .locator("td")
+    .first()
+    .boundingBox();
+  assert.ok(labelBounds.x + labelBounds.width <= labelCell.x + labelCell.width);
+
+  const beforeReorder = JSON.stringify(plan.patterns["phase-1"].days);
+  const rowFor = (name) =>
+    page.getByRole("row").filter({ has: page.getByRole("button", { name, exact: true }) });
+  await page
+    .getByRole("button", { name: "Reorder Strength & Conditioning", exact: true })
+    .dragTo(rowFor("Climbing"), { targetPosition: { x: 30, y: 4 } });
+  const strengthKey = plan.patterns["phase-1"].tracks.find(
+    (t) => t.name === "Strength & Conditioning",
+  ).key;
+  const climbingKey = plan.patterns["phase-1"].tracks.find((t) => t.name === "Climbing").key;
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector("[data-track-key]")
+        ?.querySelector('button[aria-label="Reorder Strength & Conditioning"]') !== null &&
+      document
+        .querySelector("[data-track-key]")
+        ?.querySelector('button[aria-label="Reorder Strength & Conditioning"]') !== undefined,
+  );
+  assert.deepEqual(plan.patterns["phase-1"].trackOrder, [strengthKey, climbingKey]);
+  assert.equal(JSON.stringify(plan.patterns["phase-1"].days), beforeReorder);
+  await page.reload();
+  await page.getByRole("button", { name: "Cycle 1", exact: true }).click();
+  assert.equal(
+    await page.locator("[data-track-key]").first().getAttribute("data-track-key"),
+    strengthKey,
+  );
+  await page
+    .getByRole("button", { name: "Reorder Strength & Conditioning", exact: true })
+    .press("ArrowDown");
+  await page.waitForFunction(
+    (key) => document.querySelector("[data-track-key]")?.getAttribute("data-track-key") === key,
+    climbingKey,
+  );
+  assert.deepEqual(plan.patterns["phase-1"].trackOrder, [climbingKey, strengthKey]);
+
+  await page.getByRole("button", { name: "Program timeline", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add mesocycle", exact: true }).click();
+  await dialog.getByLabel("Phase name").fill("Performance");
+  await dialog.getByLabel("Microcycle length (days)").fill("9");
+  await dialog.getByLabel("Number of repeats").fill("1");
+  assert.equal(
+    await dialog.getByLabel("Start", { exact: true }).inputValue(),
+    "After Base · 2027-01-20",
+  );
+  await dialog.getByRole("button", { name: "Add mesocycle", exact: true }).click();
+  await page.getByRole("columnheader", { name: "Performance", exact: true }).waitFor();
+  assert.equal(commands.length, 2);
+  assert.equal(commands[1].startingPattern, "empty");
+  assert.equal(plan.endLocalDate, "2027-01-28");
+  assert.equal(plan.patterns["phase-1"].days[0].workouts[0].title, "Technique");
+  assert.equal(plan.patterns["phase-2"], undefined);
+  const savedBeforeCalendar = JSON.stringify(plan);
+  await page.getByRole("button", { name: "Preview schedule", exact: true }).click();
+  await page.getByRole("heading", { name: "Review schedule", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Base · Cycle 1", exact: true }).waitFor();
+  await page.getByText("60 min", { exact: true }).first().waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Publish program", exact: true }).isDisabled(),
+    true,
+  );
+  await page.getByRole("button", { name: "Next cycle", exact: true }).click();
+  await page.getByRole("heading", { name: "Base · Cycle 2", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Next cycle", exact: true }).click();
+  await page.getByRole("heading", { name: "Performance · Cycle 3", exact: true }).waitFor();
+  await page.getByText("Unplanned", { exact: true }).first().waitFor();
+  await page.getByRole("button", { name: "Back to builder", exact: true }).click();
+  await page.getByRole("heading", { name: "Program timeline", exact: true }).waitFor();
+  assert.equal(JSON.stringify(plan), savedBeforeCalendar);
+  // A full program window fits the actual workspace width; narrow windows
+  // paginate without horizontal scrolling or dropping cycle identities.
+  await page.getByRole("button", { name: "+ Add mesocycle", exact: true }).click();
+  await dialog.getByLabel("Phase name").fill("Final");
+  await dialog.getByLabel("Microcycle length (days)").fill("7");
+  await dialog.getByLabel("Number of repeats").fill("7");
+  await dialog.getByRole("button", { name: "Add mesocycle", exact: true }).click();
+  await page.getByRole("columnheader", { name: "Final", exact: true }).waitFor();
+  const timeline = page.locator("[data-program-timeline]");
+  const matrix = page.getByRole("table", { name: "Program matrix" });
+  const noOverflow = () => timeline.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  assert.equal(await noOverflow(), true);
+  await matrix.getByRole("button", { name: "Cycle 8", exact: true }).waitFor();
+  assert.equal(await matrix.getByRole("button", { name: /^Cycle \d+$/ }).count(), 8);
+  await page.getByRole("button", { name: "Next cycles", exact: true }).click();
+  await matrix.getByRole("button", { name: "Cycle 10", exact: true }).waitFor();
+  assert.equal(await noOverflow(), true);
+  await page.getByRole("button", { name: "Previous cycles", exact: true }).click();
+  await matrix.getByRole("button", { name: "Cycle 1", exact: true }).waitFor();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.waitForFunction(
+    () => document.querySelector("[data-program-timeline]")?.clientWidth < 390,
+  );
+  await page.waitForFunction(
+    () => document.querySelectorAll("[data-program-timeline] thead button").length <= 3,
+  );
+  assert.equal(await noOverflow(), true);
+  const narrowCount = await matrix.getByRole("button", { name: /^Cycle \d+$/ }).count();
+  assert.ok(narrowCount >= 1 && narrowCount < 8);
+  await page.getByRole("button", { name: "Next cycles", exact: true }).click();
+  await matrix.getByRole("button", { name: "Cycle " + (narrowCount + 1), exact: true }).waitFor();
+  assert.equal(await noOverflow(), true);
+  // Reopen a disposable single-cycle fixture at desktop width: the exact
+  // reported regression was a 370px-wide table in a full-width workspace.
+  plan.phases = [
+    { ...plan.phases[0], repeatCount: 1, durationDays: 8, endLocalDate: "2027-01-11" },
+  ];
+  plan.endLocalDate = "2027-01-11";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await matrix.getByRole("button", { name: "Cycle 1", exact: true }).waitFor();
+  assert.equal(await matrix.getByRole("button", { name: /^Cycle \d+$/ }).count(), 1);
+  const desktopWidth = (await timeline.boundingBox()).width;
+  const matrixBounds = await matrix.boundingBox();
+  assert.ok(matrixBounds.width >= desktopWidth - 3);
+  assert.equal(await noOverflow(), true);
+  await page.waitForFunction(
+    () => document.querySelector("[data-program-timeline] th")?.getBoundingClientRect().width > 150,
+  );
+  assert.ok(
+    (
+      await matrix
+        .getByRole("columnheader", { name: "Training sessions", exact: true })
+        .boundingBox()
+    ).width <
+      desktopWidth * 0.35,
+  );
+  publishReady = true;
+  await page.getByRole("button", { name: "Preview schedule", exact: true }).click();
+  await page.getByText("Preview ready", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Publish program", exact: true }).click();
+  await page.getByRole("dialog", { name: "Publish program?" }).waitFor();
+  assert.equal(publicationRequest, null);
+  await page.getByRole("button", { name: "Confirm publication", exact: true }).click();
+  await page.getByText("Published · Activation is separate", { exact: true }).waitFor();
+  assert.equal(publicationRequest.expectedPreviewHash, "e".repeat(64));
+  assert.match(publicationRequest.operationId, /^phase-publish:/);
+});
+for (const width of [1440, 390]) {
+  test(`native draft authoring views retain local inputs at ${width}px`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      timezoneId: "UTC",
+      locale: "en-US",
+      colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(
+      (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+      auth,
+    );
+    const id = "native-draft";
+    const root = "/api/paideuo/programs";
+    const program = {
+      id,
+      name: "Eight-day draft",
+      description: "",
+      objective: "",
+      status: "draft",
+      weekCount: 0,
+      blockCount: 0,
+      scheduled: false,
+    };
+    const disabled = {
+      executionEnabled: false,
+      completionEnabled: false,
+      offlineSyncAuthority: "unverified",
+    };
+    const writes = [];
+    let failPlan = false;
+    let mismatchDates = false;
+    let grouped = false;
+    let withWorkouts = false,
+      distributed = false;
+    let visualAuthoring = false,
+      savedDays = [],
+      savedWorkouts = [],
+      savedTracks = [];
+    const workout = {
+      key: "session-00000000-0000-4000-8000-000000000001",
+      type: "workout",
+      title: "Climbing",
+      notes: "",
+    };
+    const track = {
+      key: "track-00000000-0000-4000-8000-000000000001",
+      name: "Climbing track",
+      workoutKeys: [workout.key],
+    };
+    const selectedTrack = {
+      ...track,
+      repeatAssignments: [{ workoutKey: workout.key, ordinals: [1] }],
+    };
+    const trackCommand = { cycleKey: "initial-microcycle", tracks: [selectedTrack] };
+    const hierarchyCommand = {
+      mesocycleKey: "capacity",
+      macrocycleKey: null,
+      microcyclesPerMesocycle: 1,
+    };
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+        if (route.request().method() !== "GET") writes.push(pathname);
+        if (pathname === root) return route.fulfill({ json: [program] });
+        if (pathname === root + "/" + id)
+          return route.fulfill({
+            json: {
+              ...program,
+              blocks: [],
+              schedule: null,
+              pendingScheduleChanges: false,
+            },
+          });
+        if (pathname.endsWith("/v2/runtime"))
+          return route.fulfill({
+            json: {
+              programId: id,
+              enabled: false,
+              completedExecutionIds: [],
+            },
+          });
+        if (pathname.endsWith("/v2/published-executions"))
+          return route.fulfill({
+            json: {
+              ...disabled,
+              schemaVersion: 2,
+              kind: "v2_published_execution_collection",
+              programId: id,
+              items: [],
+              seals: [],
+            },
+          });
+        if (pathname.endsWith("/v2/anchor"))
+          return route.fulfill({
+            json: {
+              programId: id,
+              startLocalDate: "2027-01-04",
+              endLocalDate: mismatchDates ? "2027-01-20" : "2027-01-19",
+              timezone: "UTC",
+              revision: 1,
+            },
+          });
+        if (pathname.includes("/v2/cycle-structure/")) {
+          const body = route.request().postDataJSON();
+          const preview = {
+            programId: id,
+            command: hierarchyCommand,
+            previewHash: "b".repeat(64),
+            durationDays: 16,
+            microcycleCount: 2,
+            mesocycleCount: 2,
+            microcyclesPerMesocycle: 1,
+            cycles: [
+              { key: "initial-microcycle", kind: "micro", durationDays: 8 },
+              { key: "capacity", kind: "meso", durationDays: 8 },
+            ],
+          };
+          if (pathname.endsWith("/preview")) assert.deepEqual(body, hierarchyCommand);
+          else {
+            assert.deepEqual(
+              { ...body, operationId: undefined },
+              { ...hierarchyCommand, previewHash: preview.previewHash, operationId: undefined },
+            );
+            assert.match(body.operationId, /^hierarchy:/);
+            grouped = true;
+          }
+          return route.fulfill({ json: preview });
+        }
+        if (pathname.includes("/v2/relative-days/")) {
+          assert.equal(visualAuthoring, true);
+          const body = route.request().postDataJSON(),
+            command = {
+              cycleKey: "initial-microcycle",
+              days: [
+                { dayIndex: 1, kind: "training", protectedRest: false },
+                { dayIndex: 2, kind: "rest", protectedRest: true },
+              ],
+            };
+          const preview = {
+            programId: id,
+            cycleKey: command.cycleKey,
+            durationDays: 8,
+            instanceCount: 2,
+            command,
+            previewHash: "1".repeat(64),
+            affectedOccurrences: 4,
+            changes: command.days.map((d) => ({
+              dayIndex: d.dayIndex,
+              before: null,
+              after: d,
+              firstDate: d.dayIndex === 1 ? "2027-01-04" : "2027-01-05",
+              lastDate: d.dayIndex === 1 ? "2027-01-12" : "2027-01-13",
+            })),
+          };
+          if (pathname.endsWith("/preview")) assert.deepEqual(body, command);
+          else {
+            assert.deepEqual(
+              { ...body, operationId: undefined },
+              { ...command, previewHash: preview.previewHash, operationId: undefined },
+            );
+            assert.match(body.operationId, /^relative-days:/);
+            savedDays = command.days;
+          }
+          return route.fulfill({ json: preview });
+        }
+        if (pathname.includes("/v2/workouts/")) {
+          assert.equal(visualAuthoring, true);
+          const body = route.request().postDataJSON();
+          assert.equal(body.cycleKey, "initial-microcycle");
+          assert.equal(body.dayIndex, 1);
+          assert.equal(body.workouts.length, 1);
+          assert.equal(body.workouts[0].title, "Board practice");
+          assert.match(body.workouts[0].key, /^session-/);
+          const command = {
+            cycleKey: body.cycleKey,
+            dayIndex: body.dayIndex,
+            workouts: body.workouts,
+          };
+          const preview = {
+            programId: id,
+            command,
+            previewHash: "2".repeat(64),
+            before: [],
+            after: command.workouts,
+            repeatCount: 2,
+            firstDate: "2027-01-04",
+            lastDate: "2027-01-12",
+          };
+          if (pathname.endsWith("/confirm")) {
+            assert.equal(body.previewHash, preview.previewHash);
+            assert.match(body.operationId, /^workouts:/);
+            savedWorkouts = command.workouts;
+          }
+          return route.fulfill({ json: preview });
+        }
+        if (pathname.includes("/v2/tracks/")) {
+          const body = route.request().postDataJSON();
+          if (visualAuthoring) {
+            const { operationId, previewHash, ...command } = body;
+            const nextWorkouts = command.dayEdit?.workouts ?? savedWorkouts;
+            const preview = {
+              programId: id,
+              command,
+              previewHash: "6".repeat(64),
+              before: savedTracks,
+              after: command.tracks,
+              boundWorkouts: command.tracks.flatMap((t) => t.workoutKeys).length,
+              unboundWorkouts:
+                nextWorkouts.length - command.tracks.flatMap((t) => t.workoutKeys).length,
+              repeatCount: 2,
+              ...(command.dayEdit
+                ? { beforeWorkouts: savedWorkouts, afterWorkouts: nextWorkouts }
+                : {}),
+            };
+            if (pathname.endsWith("/confirm")) {
+              assert.match(operationId, /^tracks:/);
+              assert.equal(previewHash, preview.previewHash);
+              savedTracks = command.tracks;
+              savedWorkouts = nextWorkouts;
+            }
+            return route.fulfill({ json: preview });
+          }
+          const preview = {
+            programId: id,
+            command: trackCommand,
+            previewHash: "d".repeat(64),
+            before: [track],
+            after: [selectedTrack],
+            boundWorkouts: 1,
+            unboundWorkouts: 0,
+            repeatCount: 2,
+          };
+          if (pathname.endsWith("/preview")) assert.deepEqual(body, trackCommand);
+          else {
+            assert.deepEqual(
+              { ...body, operationId: undefined },
+              { ...trackCommand, previewHash: preview.previewHash, operationId: undefined },
+            );
+            assert.match(body.operationId, /^tracks:/);
+            distributed = true;
+          }
+          return route.fulfill({ json: preview });
+        }
+        if (pathname.endsWith("/interchange/revision-state")) {
+          if (failPlan) return route.fulfill({ status: 404, json: {} });
+          return route.fulfill({
+            json: {
+              ...disabled,
+              schemaVersion: 2,
+              kind: "v2_program_revision_state",
+              programId: id,
+              importable: false,
+              revisionCount: grouped ? 2 : 1,
+              receipts: grouped ? [{}] : [],
+              stateHash: (visualAuthoring
+                ? savedWorkouts.length
+                  ? savedWorkouts[0].title === "Board practice"
+                    ? "3"
+                    : "7"
+                  : savedTracks.length
+                    ? "8"
+                    : savedDays.length
+                      ? "4"
+                      : "5"
+                : distributed
+                  ? "e"
+                  : withWorkouts
+                    ? "f"
+                    : grouped
+                      ? "c"
+                      : "a"
+              ).repeat(64),
+              hierarchyEditable: !grouped,
+              relativeDaysEditable: visualAuthoring
+                ? !savedTracks.length && !savedWorkouts.length
+                : !withWorkouts,
+              tracksEditable: visualAuthoring ? !!savedDays.length : withWorkouts,
+              workoutsEditable: visualAuthoring && !!savedDays.length,
+              model: {
+                modelVersion: 2,
+                programKey: id,
+                cycles: [
+                  {
+                    key: "initial-microcycle",
+                    kind: "micro",
+                    durationDays: 8,
+                    position: 1,
+                    ...(grouped ? { parentKey: "capacity" } : {}),
+                  },
+                  ...(grouped ? [{ key: "capacity", kind: "meso", durationDays: 8 }] : []),
+                ],
+                instances: [
+                  {
+                    key: "repeat-1",
+                    cycleKey: "initial-microcycle",
+                    ordinal: 1,
+                    startRelativeDay: 1,
+                    endRelativeDayExclusive: 9,
+                    ...(grouped ? { parentKey: "capacity-1" } : {}),
+                  },
+                  {
+                    key: "repeat-2",
+                    cycleKey: "initial-microcycle",
+                    ordinal: 2,
+                    startRelativeDay: 9,
+                    endRelativeDayExclusive: 17,
+                    ...(grouped ? { parentKey: "capacity-2" } : {}),
+                  },
+                  ...(grouped
+                    ? [
+                        {
+                          key: "capacity-1",
+                          cycleKey: "capacity",
+                          ordinal: 1,
+                          startRelativeDay: 1,
+                          endRelativeDayExclusive: 9,
+                        },
+                        {
+                          key: "capacity-2",
+                          cycleKey: "capacity",
+                          ordinal: 2,
+                          startRelativeDay: 9,
+                          endRelativeDayExclusive: 17,
+                        },
+                      ]
+                    : []),
+                ],
+                tracks: visualAuthoring
+                  ? savedTracks.map((t) => ({
+                      key: t.key,
+                      name: t.name,
+                      temporalBasis: "cycle_relative",
+                      scopeCycleKey: "initial-microcycle",
+                      range: { mode: "inherit" },
+                      recurrence: {
+                        kind: "each_cycle_instance",
+                        dayIndices: t.workoutKeys.length ? [1] : [],
+                      },
+                      prescriptionRules: savedWorkouts
+                        .filter((w) => t.workoutKeys.includes(w.key))
+                        .map((w) => ({
+                          key: w.key,
+                          version: 1,
+                          when: { dayIndex: 1 },
+                          snapshot: { title: w.title, notes: w.notes },
+                        })),
+                    }))
+                  : withWorkouts
+                    ? [
+                        {
+                          key: track.key,
+                          name: track.name,
+                          temporalBasis: "cycle_relative",
+                          scopeCycleKey: "initial-microcycle",
+                          range: { mode: "inherit" },
+                          recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
+                          prescriptionRules: [
+                            {
+                              key: workout.key,
+                              version: 1,
+                              when: { dayIndex: 1, ...(distributed ? { ordinals: [1] } : {}) },
+                              snapshot: { title: workout.title, notes: "" },
+                            },
+                          ],
+                          exceptions: distributed ? [{ kind: "omit", date: "2027-01-12" }] : [],
+                        },
+                      ]
+                    : [],
+                relativeDays: visualAuthoring
+                  ? savedDays.map((d) => ({
+                      ...d,
+                      cycleKey: "initial-microcycle",
+                      prescriptions:
+                        d.dayIndex === 1
+                          ? savedWorkouts.map((w) => {
+                              const t = savedTracks.find((t) => t.workoutKeys.includes(w.key));
+                              return t ? { ...w, binding: { trackKey: t.key, ruleKey: w.key } } : w;
+                            })
+                          : [],
+                    }))
+                  : withWorkouts
+                    ? [
+                        {
+                          cycleKey: "initial-microcycle",
+                          dayIndex: 1,
+                          kind: "training",
+                          prescriptions: [
+                            {
+                              ...workout,
+                              binding: {
+                                trackKey: track.key,
+                                ruleKey: workout.key,
+                                ...(distributed ? { activeOrdinals: [1] } : {}),
+                              },
+                            },
+                          ],
+                        },
+                      ]
+                    : [],
+                contributions: [],
+              },
+            },
+          });
+        }
+        return route.fulfill({ status: 404, json: {} });
+      },
+    );
+    await page.goto(origin + "/programs/" + id);
+    const views = page.getByRole("group", { name: "Authoring views" });
+    await views.getByRole("button", { name: "Program", exact: true }).waitFor();
+    assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
+    await page.getByRole("heading", { name: "Program timeline" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Training plan" }).count(), 0);
+    const matrix = page.getByRole("table", { name: "Program matrix" });
+    await matrix
+      .getByText("No training sessions yet. Open a cycle to build the training pattern.")
+      .waitFor();
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    );
+    await page.getByRole("button", { name: "+ Add mesocycle" }).click();
+    await page.getByRole("heading", { name: "Add cycle hierarchy" }).waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await matrix
+      .getByRole("button", { name: "Open microcycle 2, 2027-01-12 to 2027-01-19" })
+      .click();
+    await page.getByRole("heading", { name: "Microcycle 2", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Save pattern", exact: true }).waitFor();
+    if (width < 768) await page.getByRole("group", { name: "Focused day planner" }).waitFor();
+    else await page.getByRole("table", { name: "Microcycle day grid" }).waitFor();
+    await page.getByRole("button", { name: "Edit day 1", exact: true }).click();
+    const day = page.getByRole("button", { name: "Protected rest", exact: true });
+    await day.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await views.getByRole("button", { name: "Calendar", exact: true }).click();
+    await page.getByText("No dated sessions yet.").waitFor();
+    await views.getByRole("button", { name: "Microcycle", exact: true }).click();
+    await page.getByRole("button", { name: "Edit day 1", exact: true }).click();
+    assert.equal(await day.getAttribute("aria-pressed"), "true");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Browse programs" }).click();
+    assert.equal(new URL(page.url()).pathname, "/programs/" + id);
+    assert.equal(
+      await page.getByRole("button", { name: "Focus on program" }).getAttribute("aria-expanded"),
+      "true",
+    );
+    await page.getByRole("button", { name: "Drafts", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Programs", exact: true })
+      .getByText("Eight-day draft")
+      .waitFor();
+    await page.getByRole("button", { name: "Focus on program" }).click();
+    await page.getByRole("button", { name: "Edit day 1", exact: true }).click();
+    assert.equal(await day.getAttribute("aria-pressed"), "true");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    assert.deepEqual(writes, []);
+    await page.getByRole("button", { name: "Discard changes" }).click();
+    // The hierarchy form belongs to the Program tab and uses the same reviewed
+    // command as MCP. Confirm only after checking navigation itself wrote nothing.
+    await views.getByRole("button", { name: "Program", exact: true }).click();
+    await page.getByRole("button", { name: "+ Add mesocycle" }).click();
+    await page.getByPlaceholder("capacity", { exact: true }).fill("capacity");
+    await page.getByRole("dialog").locator("select").selectOption("1");
+    await page.getByRole("button", { name: "Preview hierarchy" }).click();
+    await page.getByText("16 days · 2 existing microcycles · 2 mesocycle instances").waitFor();
+    await page.getByRole("button", { name: "Confirm hierarchy" }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    await matrix.getByRole("columnheader", { name: "capacity · 1", exact: true }).waitFor();
+    await matrix.getByRole("columnheader", { name: "capacity · 2", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "+ Add mesocycle" }).count(), 0);
+    assert.deepEqual(writes, [
+      root + "/" + id + "/v2/cycle-structure/preview",
+      root + "/" + id + "/v2/cycle-structure/confirm",
+    ]);
+    program.status = "archived";
+    await page.reload();
+    await page.getByText("This training plan is read-only.").waitFor();
+    await page
+      .getByRole("group", { name: "Authoring views" })
+      .getByRole("button", { name: "Microcycle", exact: true })
+      .click();
+    if (width < 768) await page.getByRole("group", { name: "Focused day planner" }).waitFor();
+    else await page.getByRole("table", { name: "Microcycle day grid" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Review day changes" }).count(), 0);
+    program.status = "draft";
+    mismatchDates = true;
+    await page.reload();
+    await page.getByText("The program matrix could not be verified", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
+    mismatchDates = false;
+    failPlan = true;
+    await page.reload();
+    await page.getByText("The training plan could not be verified.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("group", { name: "Authoring views" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Review day changes" }).count(), 0);
+    // Author a partial repeat assignment through the matrix, not a second transaction.
+    failPlan = false;
+    withWorkouts = true;
+    await page.reload();
+    await page.getByRole("button", { name: "Edit distribution", exact: true }).click();
+    await matrix.getByRole("button", { name: "Climbing, day 1, cycle 2, 1 assignment" }).click();
+    const omitted = matrix.getByRole("button", { name: "Climbing, day 1, cycle 2, omitted" });
+    await omitted.waitFor();
+    assert.equal(
+      await matrix
+        .getByRole("button", { name: "Climbing, day 1, cycle 1, 1 assignment" })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(writes.length, 2);
+    await views.getByRole("button", { name: "Microcycle", exact: true }).click();
+    await views.getByRole("button", { name: "Program", exact: true }).click();
+    await omitted.waitFor();
+    await page.getByRole("button", { name: "Preview impact", exact: true }).click();
+    await page.getByText("Workout assignments across all cycles: 2 → 1").waitFor();
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    await page.getByRole("button", { name: "Edit distribution", exact: true }).waitFor();
+    await omitted.waitFor();
+    assert.deepEqual(writes.slice(2), [
+      root + "/" + id + "/v2/tracks/preview",
+      root + "/" + id + "/v2/tracks/confirm",
+    ]);
+    visualAuthoring = true;
+    withWorkouts = false;
+    distributed = false;
+    await page.reload();
+    await page.getByRole("button", { name: "Build training pattern" }).click();
+    await page.getByRole("button", { name: "Edit day 1", exact: true }).click();
+    await page.getByRole("button", { name: "Training", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    if (width < 768) await page.getByRole("button", { name: "Select day 2", exact: true }).click();
+    await page.getByRole("button", { name: "Edit day 2", exact: true }).click();
+    await page.getByRole("button", { name: "Protected rest", exact: true }).click();
+    await page.getByRole("button", { name: "Review day changes" }).click();
+    await page.getByText("4 affected dates across 2 repeats").waitFor();
+    await page.getByRole("button", { name: "Save day pattern" }).click();
+    if (width < 768) await page.getByRole("button", { name: "Select day 1", exact: true }).click();
+    await page.getByRole("button", { name: "+ Add training track", exact: true }).click();
+    const trackDialog = page.getByRole("dialog");
+    await trackDialog.getByRole("button", { name: "Add track", exact: true }).click();
+    await trackDialog.getByLabel("Track name").fill("Climbing");
+    await trackDialog.getByRole("button", { name: "Review changes", exact: true }).click();
+    await trackDialog.getByRole("button", { name: "Save changes", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Add session to Climbing on day 1", exact: true })
+      .click();
+    await page.getByLabel("Session name").fill("Board practice");
+    await page.getByRole("button", { name: "Review workout changes" }).click();
+    await page.getByText("After: Board practice").waitFor();
+    await page.getByRole("button", { name: "Save sessions", exact: true }).click();
+    await views.getByRole("button", { name: "Program", exact: true }).click();
+    await matrix
+      .getByRole("button", { name: "Board practice, day 1, cycle 1, 1 assignment" })
+      .click();
+    await page.getByRole("button", { name: "Edit Board practice on day 1", exact: true }).click();
+    await page.getByLabel("Session name").fill("Limit board practice");
+    await page.getByRole("button", { name: "Review workout changes" }).click();
+    await page.getByRole("button", { name: "Save sessions", exact: true }).click();
+    await views.getByRole("button", { name: "Program", exact: true }).click();
+    await matrix
+      .getByRole("button", { name: "Limit board practice, day 1, cycle 1, 1 assignment" })
+      .waitFor();
+    assert.deepEqual(
+      writes.slice(4),
+      [
+        "relative-days/preview",
+        "relative-days/confirm",
+        "tracks/preview",
+        "tracks/confirm",
+        "tracks/preview",
+        "tracks/confirm",
+        "tracks/preview",
+        "tracks/confirm",
+      ].map((path) => root + "/" + id + "/v2/" + path),
+    );
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    );
+  });
+}
+
 test("Schedule keeps planning, daily check-ins and manual backfill without starting a workout", async (t) => {
   const { page, dialog, writes } = await openSchedule(t, "/schedule?view=week&date=" + date);
   await page.getByRole("heading", { name: "Schedule", exact: true }).waitFor();
@@ -242,8 +1841,18 @@ test("web correction preserves Android timing and strength sets even if a browse
   assert.equal(await dialog.getByText("Existing browser timing draft").count(), 0);
   await dialog.getByLabel("Completion notes").fill("Corrected on web");
   await dialog.getByRole("button", { name: "Save completion details" }).click();
+  // Wait for the read-only result view, rather than the editor or a stale view.
+  await dialog.getByRole("button", { name: "Edit completion details" }).waitFor();
   await dialog.getByText("Corrected on web", { exact: true }).waitFor();
-  await dialog.getByText("Component results (1)", { exact: true }).click();
+  // The native details element can stay expanded across the saved result refresh.
+  // Open it only when closed so this assertion never toggles visible results shut.
+  const componentSummary = dialog.locator("details > summary").filter({
+    hasText: /^Component results \(1\)$/,
+  });
+  await componentSummary.waitFor();
+  if (!(await componentSummary.evaluate((summary) => summary.parentElement.open))) {
+    await componentSummary.click();
+  }
   await dialog.getByText("Set 1 · 70 kg · 5 reps", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
   const [{ pathname, method, body }] = writes;

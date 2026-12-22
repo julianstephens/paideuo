@@ -120,7 +120,7 @@ internal fun PaideuoSettingsScreen(ownerId: String, onPublishedPlans: (() -> Uni
         }
         if (onPublishedPlans != null) {
             PaideuoPanel {
-                Text("Published V2 plans", style = MaterialTheme.typography.titleLarge)
+                Text("Published plans", style = MaterialTheme.typography.titleLarge)
                 Text("Review published prescriptions without changing your training calendar.")
                 WorkoutSecondaryButton("View published plans") { onPublishedPlans() }
             }

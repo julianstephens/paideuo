@@ -315,7 +315,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
 
     suspend fun open(account: ExecutionAccount, session: String, date: String): WorkoutExecution =
         database.withTransaction {
-            check(!session.startsWith("v2-runtime:") && !session.startsWith("v2-history:")) { "Use the V2 workout journal." }
+            check(!session.startsWith("v2-runtime:") && !session.startsWith("v2-history:")) { "Use the published workout journal." }
             dao.session(account.origin, account.ownerId, session)?.let { return@withTransaction it }
             check(dao.unfinished(account.origin, account.ownerId) == null) { "Finish the open workout first." }
             val workout = database.workouts().readDay(account.origin, account.ownerId, date)
@@ -614,7 +614,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     internal suspend fun beginReview(account: ExecutionAccount, id: String) = database.withTransaction {
         val execution = requireExecution(account, id)
         if (execution.progress.reviewing) return@withTransaction
-        check(!execution.isV2Runtime || execution.state !in listOf(ExecutionState.finished, ExecutionState.synced)) { "Saved V2 results cannot be edited yet." }
+        check(!execution.isV2Runtime || execution.state !in listOf(ExecutionState.finished, ExecutionState.synced)) { "Saved workout results cannot be edited yet." }
         if (execution.state == ExecutionState.finished || execution.state == ExecutionState.synced) {
             dao.update(execution.withProgress(execution.progress.copy(reviewing = true)))
             return@withTransaction
@@ -633,7 +633,7 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
     internal suspend fun prepareSync(account: ExecutionAccount, id: String, timezone: String? = null): JsonObject =
         database.withTransaction {
             val execution = requireExecution(account, id)
-            check(!execution.isV2Runtime) { "V2 workouts cannot use V1 synchronization." }
+            check(!execution.isV2Runtime) { "This workout cannot use the selected synchronization path." }
             val progress = execution.progress
             check((execution.state == ExecutionState.finished || execution.needsStrengthSetSync) && !progress.reviewing)
             check(progress.conflictRevision == null) { "Review the server changes before syncing again." }

@@ -1,4 +1,6 @@
-import PocketBase, { ClientResponseError } from "pocketbase";
+import { ClientResponseError } from "pocketbase";
+import { authenticateSeed } from "./seed-auth.mjs";
+import { nutritionPath, nutritionPost } from "./seed-nutrition.mjs";
 
 const samples = [
   {
@@ -71,17 +73,10 @@ const samples = [
 ];
 
 const seed = async () => {
-  const { TEST_EMAIL, TEST_PASSWORD, POCKETBASE_URL = "http://127.0.0.1:8090" } = process.env;
-  if (!TEST_EMAIL || !TEST_PASSWORD) {
-    throw new Error("Set TEST_EMAIL and TEST_PASSWORD for an existing paideuo_users account.");
-  }
+  const pb = await authenticateSeed();
+  const post = (path, body) => nutritionPost(pb, path, body);
 
-  const pb = new PocketBase(POCKETBASE_URL);
-  await pb.collection("paideuo_users").authWithPassword(TEST_EMAIL, TEST_PASSWORD);
-  const post = (path, body) =>
-    pb.send("/api/paideuo/v1/nutrition/" + path, { method: "POST", body });
-
-  const { categories } = await pb.send("/api/paideuo/v1/nutrition/food-categories");
+  const { categories } = await pb.send(nutritionPath + "/food-categories");
   const allowed = new Map(categories.map((category) => [category.toLowerCase(), category]));
   const existingFoods = async () => {
     const foods = new Map();

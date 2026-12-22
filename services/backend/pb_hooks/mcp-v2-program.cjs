@@ -1,71 +1,565 @@
 /* oxlint-disable import/no-commonjs */
 // Explicit V2 MCP operations. Never route a V2 graph through V1 block/week tools.
-const id={type:"string",pattern:"^[A-Za-z0-9]{15}$"};
-const operationId={type:"string",minLength:1,maxLength:120,
-  pattern:"^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$"};
-const contract=(name,description,properties,required,readOnly)=>({
-  name,description,
-  annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly,
-    openWorldHint:false},
-  inputSchema:{type:"object",properties,required,additionalProperties:false},
-});
-const tools=[
-  contract("get_v2_program_graph",
-    "Read the canonical V2 model graph for an owned program. Does not flatten cycles or tracks into V1 weeks.",
-    {programId:id},["programId"],true),
-  contract("export_v2_program_revision_transfer",
-    "Export a portable audited initial V2 graph, server anchor, and confirmed reschedule history. Rejects unsupported publication, availability or composition evidence.",
-    {programId:id},["programId"],true),
-  contract("import_v2_program_revision_transfer",
-    "Atomically import a V2 initial graph, schedule anchor, and provenance-preserving reschedule history into a new owned target draft. Does not enable execution.",
-    {programId:id,operationId,document:{type:"object",additionalProperties:true}},
-    ["programId","operationId","document"],false),
-  contract("export_v2_program_revision_state",
-    "Read an audited current V2 draft graph plus confirmed revision evidence; intentionally not importable or executable.",
-    {programId:id},["programId"],true),
-  contract("export_v2_program_draft",
-    "Export an unchanged initial V2 draft as a versioned, hashed graph. Revised drafts and published programs are not exportable.",
-    {programId:id},["programId"],true),
-  contract("import_v2_program_draft",
-    "Import a versioned V2 source graph into an owned program as its first V2 draft. Does not publish workouts or overwrite existing V2 edits.",
-    {programId:id,operationId,
-      document:{type:"object",additionalProperties:true}},
-    ["programId","operationId","document"],false),
-];
-const readOnly=new Set(["get_v2_program_graph","export_v2_program_draft","export_v2_program_revision_state","export_v2_program_revision_transfer"]);
-const names=new Set(tools.map(t=>t.name));
-const validId=value=>typeof value==="string"&&/^[A-Za-z0-9]{15}$/.test(value);
-const validOperation=value=>typeof value==="string"&&
-  /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value);
-const run=(event,principal,name,args)=>{
-  if(!names.has(name))throw new BadRequestError("Unknown V2 MCP operation.");
-  const expected=["import_v2_program_draft","import_v2_program_revision_transfer"].includes(name)?
-    ["programId","operationId","document"]:["programId"];
-  if(!args||typeof args!=="object"||Array.isArray(args)||
-    Object.keys(args).some(key=>!expected.includes(key))||
-    !validId(args.programId)||
-    (["import_v2_program_draft","import_v2_program_revision_transfer"].includes(name)&&
-      (!validOperation(args.operationId)||!args.document||
-        typeof args.document!=="object"||Array.isArray(args.document))))
-    throw new BadRequestError("Invalid V2 MCP program arguments.");
-  const request={
-    app:event.app,auth:{id:principal.ownerId},
-    request:{pathValue:()=>args.programId},
-    requestInfo:()=>({body:{
-      operationId:args.operationId,document:args.document,
-    }}),
-    json:(status,value)=>({status,value}),
-  };
-  if(name==="export_v2_program_revision_transfer")
-    return require(__hooks+"/program-model-v2-revision-transfer.cjs").exportTransfer(request);
-  if(name==="import_v2_program_revision_transfer")
-    return require(__hooks+"/program-model-v2-revision-transfer.cjs").importTransfer(request);
-  if(name==="export_v2_program_revision_state")
-    return require(__hooks+"/program-model-v2-revision-export.cjs").read(request);
-  if(name==="get_v2_program_graph")
-    return require(__hooks+"/program-model-v2.cjs").read(request);
-  const interchange=require(__hooks+"/program-model-v2-interchange.cjs");
-  return name==="export_v2_program_draft"?
-    interchange.exportDraft(request):interchange.importDraft(request);
+const id = { type: "string", pattern: "^[A-Za-z0-9]{15}$" };
+const operationId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 120,
+  pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$",
 };
-module.exports={tools,readOnly,names,run};
+const contract = (name, description, properties, required, readOnly) => ({
+  name,
+  description,
+  annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, openWorldHint: false },
+  inputSchema: { type: "object", properties, required, additionalProperties: false },
+});
+const uuid = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+const uuidSchema = { type: "string", pattern: "^" + uuid + "$" };
+const previewHash = { type: "string", pattern: "^[a-f0-9]{64}$" };
+const editOperation = (prefix) => ({ type: "string", pattern: "^" + prefix + ":" + uuid + "$" });
+const cycleKey = { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" };
+const dayIndex = { type: "integer", minimum: 1, maximum: 365 };
+const day = {
+  type: "object",
+  properties: {
+    dayIndex,
+    kind: { type: "string", enum: ["training", "mixed", "rest"] },
+    protectedRest: { type: "boolean" },
+  },
+  required: ["dayIndex", "kind", "protectedRest"],
+  additionalProperties: false,
+};
+const workout = {
+  type: "object",
+  properties: {
+    key: { type: "string", pattern: "^session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$" },
+    type: { type: "string", const: "workout" },
+    title: { type: "string", minLength: 1, maxLength: 100 },
+    notes: { type: "string", maxLength: 1000 },
+  },
+  required: ["key", "type", "title", "notes"],
+  additionalProperties: false,
+};
+// One descriptor drives discovery, scope gates and dispatch. Every operation
+// delegates to the same owner-scoped handler used by the web REST routes.
+const authoring = new Map();
+const add = (name, description, properties, required, readOnly, hook, action) => {
+  authoring.set(name, {
+    tool: contract(name, description, properties, required, readOnly),
+    hook,
+    action,
+  });
+};
+add(
+  "create_native_program",
+  "Create a training program with a repeated arbitrary-length microcycle and schedule anchor. Returns its ID; no sessions are scheduled.",
+  {
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    objective: { type: "string", maxLength: 10000 },
+    startLocalDate: { type: "string", format: "date" },
+    timezone: { type: "string", minLength: 1, maxLength: 100 },
+    microcycleDays: { type: "integer", minimum: 1, maximum: 365 },
+    repeatCount: { type: "integer", minimum: 1, maximum: 520 },
+    operationId: uuidSchema,
+  },
+  ["name", "startLocalDate", "timezone", "microcycleDays", "repeatCount", "operationId"],
+  false,
+  "program-model-v2-native-create.cjs",
+  "create",
+);
+add(
+  "delete_unpublished_program",
+  "Permanently delete an owned unpublished native draft and its authored plan. Published or staged evidence is protected.",
+  { programId: id, confirm: { type: "boolean", const: true } },
+  ["programId", "confirm"],
+  false,
+  "program-model-v2-lifecycle.cjs",
+  "deleteDraft",
+);
+add(
+  "get_published_program_workspace",
+  "Read verified published microcycle boundaries and sealed session assignments.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-published-workspace.cjs",
+  "read",
+);
+add(
+  "get_program_schedule_anchor",
+  "Read the owned program's authoritative dates, timezone and anchor revision.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-anchor.cjs",
+  "read",
+);
+const pair = (suffix, description, properties, required, prefix, hook) => {
+  add(
+    "preview_program_" + suffix,
+    description + " Preview only; return the canonical command and preview hash.",
+    { programId: id, ...properties },
+    ["programId", ...required],
+    true,
+    hook,
+    "preview",
+  );
+  add(
+    "confirm_program_" + suffix,
+    "Confirm the exact reviewed " +
+      suffix.replaceAll("_", " ") +
+      " preview using its canonical command, preview hash and stable operation ID. Retry unchanged after an uncertain outcome.",
+    { programId: id, ...properties, previewHash, operationId: editOperation(prefix) },
+    ["programId", ...required, "previewHash", "operationId"],
+    false,
+    hook,
+    "confirm",
+  );
+};
+add(
+  "create_program_details",
+  "Create a draft with program details only; append named mesocycles separately.",
+  {
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    objective: { type: "string", maxLength: 10000 },
+    startLocalDate: { type: "string", format: "date" },
+    timezone: { type: "string", minLength: 1, maxLength: 100 },
+    operationId: uuidSchema,
+  },
+  ["name", "startLocalDate", "timezone", "operationId"],
+  false,
+  "program-model-v2-phase-plan.cjs",
+  "create",
+);
+add(
+  "get_program_phase_plan",
+  "Read the owned draft's ordered mesocycles and derived dates.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-phase-plan.cjs",
+  "read",
+);
+add(
+  "preview_program_phase_schedule",
+  "Review one cycle of the saved phased draft calendar and publication blockers. This does not stage, publish or activate workouts.",
+  { programId: id, cycleIndex: { type: "integer", minimum: 1, maximum: 520 } },
+  ["programId", "cycleIndex"],
+  true,
+  "program-model-v2-phase-plan.cjs",
+  "previewSchedule",
+);
+add(
+  "confirm_program_phase_publication",
+  "Publish the complete saved fixed-day phased draft as immutable workout snapshots; does not activate execution.",
+  { programId: id, expectedPreviewHash: previewHash, operationId: editOperation("phase-publish") },
+  ["programId", "expectedPreviewHash", "operationId"],
+  false,
+  "program-model-v2-phase-publication.cjs",
+  "confirm",
+);
+pair(
+  "mesocycle",
+  "Append an independent named phase after the current draft horizon.",
+  {
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    microcycleDays: { type: "integer", minimum: 1, maximum: 365 },
+    repeatCount: { type: "integer", minimum: 1, maximum: 520 },
+    startingPattern: {
+      type: "string",
+      enum: require("./phase-starting-patterns.cjs").startingPatternIds,
+      description: "Length-aware editable day-type preset; empty is always available.",
+    },
+  },
+  ["name", "microcycleDays", "repeatCount", "startingPattern"],
+  "phase-append",
+  "program-model-v2-phase-plan.cjs",
+);
+const phaseDuration = { type: "integer", minimum: 1, maximum: 1440 };
+const phaseWorkout = {
+  ...workout,
+  properties: {
+    ...workout.properties,
+    priority: { type: "string", enum: ["required", "optional"] },
+    sessionType: {
+      type: "string",
+      enum: ["climbing", "strength", "conditioning", "mobility", "other"],
+    },
+    durationMinutes: phaseDuration,
+    components: {
+      type: "array",
+      maxItems: 24,
+      description:
+        "Ordered authored components; exercise references and targets are validated before publication.",
+      items: {
+        type: "object",
+        properties: {
+          key: { type: "string", pattern: "^component-" + uuid + "$" },
+          title: { type: "string", minLength: 1, maxLength: 100 },
+          durationMinutes: phaseDuration,
+          exerciseId: { type: "string", pattern: "^[a-z0-9]{15}$" },
+          classification: {
+            type: "string",
+            enum: ["strength", "movement", "aerobic", "mobility", "other"],
+          },
+          instructions: { type: "string", maxLength: 10000 },
+          optional: { type: "boolean" },
+          samplingProtocol: {
+            ...require("./aerobic-measurements.cjs").protocolSchema,
+            type: "object",
+            description:
+              "Optional aerobic-only sampling protocol; cue measurements must match the protocol.",
+          },
+          targets: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              sets: { type: "integer", minimum: 1, maximum: 1000 },
+              reps: { type: "string", minLength: 1, maxLength: 100 },
+              load: {
+                type: "object",
+                additionalProperties: false,
+                required: ["value", "unit"],
+                properties: {
+                  value: { type: "number", minimum: 0, maximum: 10000 },
+                  unit: { type: "string", enum: ["kg", "lb"] },
+                },
+              },
+              repetitions: {
+                type: "integer",
+                minimum: 1,
+                maximum: 360,
+                description:
+                  "Repeated work/rest mode; omit with segments. Cycling intervals allow at most four work bouts.",
+              },
+              segments: {
+                type: "array",
+                minItems: 1,
+                maxItems: 100,
+                description:
+                  "Complete ordered interval timeline; omit repetitions, work_seconds and rest_seconds.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["type", "duration_seconds"],
+                  properties: {
+                    type: { enum: ["warmup", "work", "recovery", "cooldown"] },
+                    duration_seconds: { type: "integer", minimum: 1, maximum: 86400 },
+                    modality: { enum: ["running", "walking"] },
+                  },
+                },
+              },
+              intensity: {
+                type: "object",
+                additionalProperties: false,
+                required: ["scale"],
+                properties: {
+                  scale: { const: "RPE" },
+                  value: { type: "number", minimum: 1, maximum: 10 },
+                  min: { type: "number", minimum: 1, maximum: 10 },
+                  max: { type: "number", minimum: 1, maximum: 10 },
+                },
+              },
+              grade: {
+                type: "object",
+                additionalProperties: false,
+                minProperties: 1,
+                properties: {
+                  min: { type: "string", maxLength: 64 },
+                  max: { type: "string", maxLength: 64 },
+                },
+              },
+              angle_degrees: { type: "number", minimum: 0, maximum: 180 },
+              work_seconds: { type: "integer", minimum: 1, maximum: 86400 },
+              rest_seconds: { type: "integer", minimum: 0, maximum: 86400 },
+              requiredMeasurements: {
+                type: "array",
+                uniqueItems: true,
+                items: {
+                  type: "string",
+                  enum: ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"],
+                },
+              },
+            },
+          },
+        },
+        required: ["key", "title"],
+        additionalProperties: false,
+      },
+    },
+  },
+};
+const phasePattern = {
+  phaseKey: cycleKey,
+  trackOrder: {
+    type: "array",
+    maxItems: 24,
+    uniqueItems: true,
+    items: cycleKey,
+    description:
+      "Optional presentation order: every track key exactly once. Omit to retain saved ordering.",
+  },
+  days: {
+    type: "array",
+    maxItems: 365,
+    items: {
+      type: "object",
+      properties: {
+        ...day.properties,
+        workouts: { type: "array", maxItems: 12, items: phaseWorkout },
+      },
+      required: ["dayIndex", "kind", "protectedRest", "workouts"],
+      additionalProperties: false,
+    },
+  },
+  tracks: {
+    type: "array",
+    maxItems: 24,
+    items: {
+      type: "object",
+      properties: {
+        key: cycleKey,
+        name: { type: "string", minLength: 1, maxLength: 100 },
+        workoutKeys: { type: "array", items: workout.properties.key },
+        repeatAssignments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              workoutKey: workout.properties.key,
+              ordinals: {
+                type: "array",
+                minItems: 1,
+                items: { type: "integer", minimum: 1, maximum: 520 },
+              },
+            },
+            required: ["workoutKey", "ordinals"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["key", "name", "workoutKeys"],
+      additionalProperties: false,
+    },
+  },
+};
+add(
+  "preview_program_phase_pattern",
+  "Preview the complete day, session and track pattern for one phase.",
+  { programId: id, ...phasePattern },
+  ["programId", "phaseKey", "days", "tracks"],
+  true,
+  "program-model-v2-phase-plan.cjs",
+  "previewPattern",
+);
+add(
+  "confirm_program_phase_pattern",
+  "Save the exact reviewed phase pattern atomically. Omitted days or tracks are removed only from this phase.",
+  { programId: id, ...phasePattern, previewHash, operationId: editOperation("phase-pattern") },
+  ["programId", "phaseKey", "days", "tracks", "previewHash", "operationId"],
+  false,
+  "program-model-v2-phase-plan.cjs",
+  "confirmPattern",
+);
+pair(
+  "cycle_structure",
+  "Add equal-length containing mesocycles before the first relative-day edit. Optional microcyclesPerMesocycle must divide the total repeats exactly; omission creates one mesocycle.",
+  {
+    mesocycleKey: cycleKey,
+    macrocycleKey: { anyOf: [cycleKey, { type: "null" }] },
+    microcyclesPerMesocycle: { type: "integer", minimum: 1, maximum: 520 },
+  },
+  ["mesocycleKey"],
+  "hierarchy",
+  "program-model-v2-cycle-structure.cjs",
+);
+pair(
+  "relative_days",
+  "Replace the complete classified day pattern for every repeat of the microcycle; omitted days are unspecified. Protected rest is valid only for rest days.",
+  { cycleKey, days: { type: "array", maxItems: 365, items: day } },
+  ["cycleKey", "days"],
+  "relative-days",
+  "program-model-v2-relative-day-authoring.cjs",
+);
+pair(
+  "workouts",
+  "Replace the ordered draft workout intentions on one training or mixed day. Preserve keys when editing; send an empty list to clear. Unbound intentions are not executable.",
+  { cycleKey, dayIndex, workouts: { type: "array", maxItems: 12, items: workout } },
+  ["cycleKey", "dayIndex", "workouts"],
+  "workouts",
+  "program-model-v2-workout-authoring.cjs",
+);
+pair(
+  "tracks",
+  "Replace the complete set of named cycle-relative tracks and explicit workout assignments. Tracks may be empty. Optional dayEdit replaces one classified day’s ordered workouts atomically with the track assignments. Optional repeatAssignments select nonempty microcycle ordinals per bound workout; omission means all repeats. No contributions or sessions are generated.",
+  {
+    cycleKey,
+    dayEdit: {
+      type: "object",
+      properties: { dayIndex, workouts: { type: "array", maxItems: 12, items: workout } },
+      required: ["dayIndex", "workouts"],
+      additionalProperties: false,
+    },
+    tracks: {
+      type: "array",
+      maxItems: 24,
+      items: {
+        type: "object",
+        properties: {
+          key: { type: "string", pattern: "^track-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$" },
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          workoutKeys: {
+            type: "array",
+            minItems: 0,
+            maxItems: 4380,
+            uniqueItems: true,
+            items: workout.properties.key,
+          },
+          repeatAssignments: {
+            type: "array",
+            minItems: 1,
+            maxItems: 4380,
+            items: {
+              type: "object",
+              properties: {
+                workoutKey: workout.properties.key,
+                ordinals: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 520,
+                  uniqueItems: true,
+                  items: { type: "integer", minimum: 1, maximum: 520 },
+                },
+              },
+              required: ["workoutKey", "ordinals"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["key", "name", "workoutKeys"],
+        additionalProperties: false,
+      },
+    },
+  },
+  ["cycleKey", "tracks"],
+  "tracks",
+  "program-model-v2-track-authoring.cjs",
+);
+const tools = [
+  ...Array.from(authoring.values(), (entry) => entry.tool),
+  contract(
+    "get_v2_program_graph",
+    "Read the canonical V2 model graph for an owned program. Does not flatten cycles or tracks into V1 weeks.",
+    { programId: id },
+    ["programId"],
+    true,
+  ),
+  contract(
+    "export_v2_program_revision_transfer",
+    "Export a portable audited initial V2 graph, server anchor, and confirmed reschedule history. Rejects unsupported publication, availability or composition evidence.",
+    { programId: id },
+    ["programId"],
+    true,
+  ),
+  contract(
+    "import_v2_program_revision_transfer",
+    "Atomically import a V2 initial graph, schedule anchor, and provenance-preserving reschedule history into a new owned target draft. Does not enable execution.",
+    { programId: id, operationId, document: { type: "object", additionalProperties: true } },
+    ["programId", "operationId", "document"],
+    false,
+  ),
+  contract(
+    "export_v2_program_revision_state",
+    "Read an audited current V2 draft graph plus confirmed revision evidence; intentionally not importable or executable.",
+    { programId: id },
+    ["programId"],
+    true,
+  ),
+  contract(
+    "export_v2_program_draft",
+    "Export an unchanged initial V2 draft as a versioned, hashed graph. Revised drafts and published programs are not exportable.",
+    { programId: id },
+    ["programId"],
+    true,
+  ),
+  contract(
+    "import_v2_program_draft",
+    "Import a versioned V2 source graph into an owned program as its first V2 draft. Does not publish workouts or overwrite existing V2 edits.",
+    { programId: id, operationId, document: { type: "object", additionalProperties: true } },
+    ["programId", "operationId", "document"],
+    false,
+  ),
+];
+const readOnly = new Set(tools.filter((t) => t.annotations.readOnlyHint).map((t) => t.name));
+const names = new Set(tools.map((t) => t.name));
+const validId = (value) => typeof value === "string" && /^[A-Za-z0-9]{15}$/.test(value);
+const validOperation = (value) =>
+  typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value);
+const run = (event, principal, name, args) => {
+  if (!names.has(name)) throw new BadRequestError("Unknown V2 MCP operation.");
+  const entry = authoring.get(name);
+  if (entry) {
+    const schema = entry.tool.inputSchema;
+    if (
+      !args ||
+      typeof args !== "object" ||
+      Array.isArray(args) ||
+      Object.keys(args).some(
+        (key) => !Object.prototype.hasOwnProperty.call(schema.properties, key),
+      ) ||
+      schema.required.some((key) => !Object.prototype.hasOwnProperty.call(args, key)) ||
+      (schema.properties.programId && !validId(args.programId))
+    )
+      throw new BadRequestError("Invalid program authoring arguments.");
+    const { programId, ...body } = args;
+    const request = {
+      app: event.app,
+      auth: { id: principal.ownerId },
+      request: { pathValue: () => programId },
+      requestInfo: () => ({ body }),
+      json: (status, value) => ({ status, value }),
+    };
+    return require(__hooks + "/" + entry.hook)[entry.action](request);
+  }
+  const expected = ["import_v2_program_draft", "import_v2_program_revision_transfer"].includes(name)
+    ? ["programId", "operationId", "document"]
+    : ["programId"];
+  if (
+    !args ||
+    typeof args !== "object" ||
+    Array.isArray(args) ||
+    Object.keys(args).some((key) => !expected.includes(key)) ||
+    !validId(args.programId) ||
+    (["import_v2_program_draft", "import_v2_program_revision_transfer"].includes(name) &&
+      (!validOperation(args.operationId) ||
+        !args.document ||
+        typeof args.document !== "object" ||
+        Array.isArray(args.document)))
+  )
+    throw new BadRequestError("Invalid V2 MCP program arguments.");
+  const request = {
+    app: event.app,
+    auth: { id: principal.ownerId },
+    request: { pathValue: () => args.programId },
+    requestInfo: () => ({
+      body: {
+        operationId: args.operationId,
+        document: args.document,
+      },
+    }),
+    json: (status, value) => ({ status, value }),
+  };
+  if (name === "export_v2_program_revision_transfer")
+    return require(__hooks + "/program-model-v2-revision-transfer.cjs").exportTransfer(request);
+  if (name === "import_v2_program_revision_transfer")
+    return require(__hooks + "/program-model-v2-revision-transfer.cjs").importTransfer(request);
+  if (name === "export_v2_program_revision_state")
+    return require(__hooks + "/program-model-v2-revision-export.cjs").read(request);
+  if (name === "get_v2_program_graph")
+    return require(__hooks + "/program-model-v2.cjs").read(request);
+  const interchange = require(__hooks + "/program-model-v2-interchange.cjs");
+  return name === "export_v2_program_draft"
+    ? interchange.exportDraft(request)
+    : interchange.importDraft(request);
+};
+module.exports = { tools, readOnly, names, run };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router";
@@ -90,6 +90,11 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const thisMonday = monday(localToday());
   const start = dateKey(thisMonday);
   const historyStart = start;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [showAllDecisions, setShowAllDecisions] = useState(false);
   const end = dateKey(addDays(thisMonday, 6));
   const through = dateKey(addDays(thisMonday, 13));
@@ -155,7 +160,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
       : program.isSuccess
         ? { status: "ready", pending: program.data.pendingScheduleChanges }
         : { status: program.isError ? "error" : "loading" },
-    now: new Date(),
+    now,
   });
   const weekPosition = block?.weekPosition ?? null;
   const weekHref = block

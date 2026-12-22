@@ -25,7 +25,7 @@ const blank: ExerciseFields = {
 };
 const equipmentOptions = ["barbell", "dumbbell", "kettlebell", "exercise band"] as const;
 
-export function ExerciseLibrary({
+export const ExerciseLibrary = ({
   ownerId,
   search,
   onSearch,
@@ -35,7 +35,7 @@ export function ExerciseLibrary({
   search: string;
   onSearch: (value: string) => void;
   resourceFilters: ReactNode;
-}) {
+}) => {
   const client = useQueryClient();
   const key = exercisesKey(ownerId);
   const exercises = useQuery({ queryKey: key, queryFn: ({ signal }) => exercisesApi.list(signal) });
@@ -264,9 +264,15 @@ export function ExerciseLibrary({
       )}
     </Stack>
   );
-}
+};
 
-function ExerciseHistoryPreview({ ownerId, exerciseId }: { ownerId: string; exerciseId: string }) {
+const ExerciseHistoryPreview = ({
+  ownerId,
+  exerciseId,
+}: {
+  ownerId: string;
+  exerciseId: string;
+}) => {
   const query = useQuery({
     queryKey: ["exercise-load-history", ownerId, exerciseId, "", "", "", ""],
     queryFn: () => exercisesApi.history(exerciseId),
@@ -308,15 +314,15 @@ function ExerciseHistoryPreview({ ownerId, exerciseId }: { ownerId: string; exer
       )}
     </Stack>
   );
-}
+};
 
-export function ExerciseLoadHistory({
+export const ExerciseLoadHistory = ({
   ownerId,
   exerciseId,
 }: {
   ownerId: string;
   exerciseId: string;
-}) {
+}) => {
   const [start, setStart] = useState("");
   const [before, setBefore] = useState("");
   const [program, setProgram] = useState("");
@@ -381,15 +387,15 @@ export function ExerciseLoadHistory({
       )}
     </Stack>
   );
-}
+};
 
-function ExerciseConversionPanel({
+const ExerciseConversionPanel = ({
   ownerId,
   exercises,
 }: {
   ownerId: string;
   exercises: Exercise[];
-}) {
+}) => {
   const client = useQueryClient();
   const [exerciseId, setExerciseId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -487,4 +493,4 @@ function ExerciseConversionPanel({
       </Stack>
     </Panel>
   );
-}
+};

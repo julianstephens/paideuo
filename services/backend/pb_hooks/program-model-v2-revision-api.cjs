@@ -236,7 +236,10 @@ const assessRevision = (event, todayOverride) => {
     });
   }
   const publication = revisionPublication.inspect(event.app, programId, owner);
-  const historical = revisionPublication.apply(evidenceFor(event.app, source, programId, owner), publication);
+  const historical = revisionPublication.apply(
+    evidenceFor(event.app, source, programId, owner),
+    publication,
+  );
   const today =
     todayOverride ?? require(__hooks + "/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if (!today || !/\d{4}-\d{2}-\d{2}/.test(today))
@@ -295,9 +298,16 @@ const assessRevision = (event, todayOverride) => {
   }
   // Never authorize commit from a preview; a follow-on atomic transaction
   // must re-read all evidence and independently verify the exact hash.
-  const publishedImpact = revisionPublication.impact(publication, body.command.contributionIdentity);
+  const publishedImpact = revisionPublication.impact(
+    publication,
+    body.command.contributionIdentity,
+  );
   if (publishedImpact) {
-    assessment = {...assessment, ready: false, conflicts: [...assessment.conflicts, ...publishedImpact.conflicts]};
+    assessment = {
+      ...assessment,
+      ready: false,
+      conflicts: [...assessment.conflicts, ...publishedImpact.conflicts],
+    };
   }
   const previewHash = $security.sha256(
     serialize({
@@ -322,9 +332,12 @@ const assessRevision = (event, todayOverride) => {
 };
 const readOnlyPreview = (event, todayOverride) => {
   let result;
-  event.app.runInTransaction(tx => {
-    result=assessRevision({app:tx,auth:event.auth,request:event.request,requestInfo:()=>event.requestInfo()},todayOverride);
+  event.app.runInTransaction((tx) => {
+    result = assessRevision(
+      { app: tx, auth: event.auth, request: event.request, requestInfo: () => event.requestInfo() },
+      todayOverride,
+    );
   });
-  return event.json(200,result);
+  return event.json(200, result);
 };
 module.exports = { readOnlyPreview, assessRevision, evidenceFor, protectedDatesFor };

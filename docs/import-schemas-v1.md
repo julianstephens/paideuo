@@ -302,6 +302,8 @@ provenance fields have the same meaning as on the generic commit endpoint.
 
 ## MCP tools
 
+For cycle-based program creation and reviewed authoring, see [Program authoring and MCP parity](v2-interchange.md#program-authoring-and-mcp-parity). Use `create_native_program` for new programs; the weekly-format `create_draft` tool remains for compatibility.
+
 ### Connect ChatGPT
 
 ## v0.2.0

@@ -22,11 +22,14 @@ const preview = {
 };
 test("only compatible owner-scoped initial preview can produce an activation request", () => {
   const p = inspectActivationPreview(preview, "program1");
-  assert.deepEqual(activationRequest(p, undefined, () => "op1"), {
-    operationId: "op1",
-    expectedBasisHash: preview.basisHash,
-    expectedAuthorityVersion: 0,
-  });
+  assert.deepEqual(
+    activationRequest(p, undefined, () => "op1"),
+    {
+      operationId: "op1",
+      expectedBasisHash: preview.basisHash,
+      expectedAuthorityVersion: 0,
+    },
+  );
   for (const changed of [
     { programId: "other" },
     { authorityVersion: 1 },
@@ -48,7 +51,10 @@ test("only compatible owner-scoped initial preview can produce an activation req
 test("ambiguous retry reuses operation identity but changed preview requires a new operation", () => {
   const p = inspectActivationPreview(preview, "program1");
   const initial = activationRequest(p, undefined, () => "op1");
-  assert.equal(activationRequest(p, initial, () => "op2"), initial);
+  assert.equal(
+    activationRequest(p, initial, () => "op2"),
+    initial,
+  );
   const changed = inspectActivationPreview({ ...preview, basisHash: "c".repeat(64) }, "program1");
   assert.equal(activationRequest(changed, initial, () => "op2").operationId, "op2");
 });

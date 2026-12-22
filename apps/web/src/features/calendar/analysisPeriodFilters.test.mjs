@@ -8,8 +8,10 @@ const programs = [
 const today = new Date("2026-12-13T00:00:00Z");
 const apply = (params, changes) => {
   const next = new URLSearchParams(params);
-  for (const [key, value] of Object.entries(changes))
-    value === null ? next.delete(key) : next.set(key, value);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+  }
   return next;
 };
 test("last six weeks can return to current active block without stale range or block", () => {

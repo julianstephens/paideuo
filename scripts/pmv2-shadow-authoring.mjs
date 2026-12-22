@@ -10,14 +10,7 @@ const assert = (ok, message) => {
   if (!ok) throw Error(message);
 };
 
-const types = new Set([
-  "climbing",
-  "strength",
-  "conditioning",
-  "mobility",
-  "other",
-  "rest",
-]);
+const types = new Set(["climbing", "strength", "conditioning", "mobility", "other", "rest"]);
 
 const text = (row, k) => {
   assert(typeof row[k] === "string", "Invalid source text: " + k);
@@ -57,8 +50,7 @@ const json = (row, k) => {
   return JSON.parse(row[k]);
 };
 
-const positionOrder = (a, b) =>
-  a.position - b.position || a.id.localeCompare(b.id);
+const positionOrder = (a, b) => a.position - b.position || a.id.localeCompare(b.id);
 
 // Reproduce the current V1 buildSchedule presentation contract,
 // using its shared component presenter. Never use an extant dated
@@ -68,10 +60,7 @@ export const currentPrescriptionSnapshot = (p, components) => {
   const sessionType = text(p, "session_type");
   const title = text(p, "title");
 
-  assert(
-    types.has(sessionType) && title.trim(),
-    "Invalid source prescription type/title.",
-  );
+  assert(types.has(sessionType) && title.trim(), "Invalid source prescription type/title.");
 
   const optional = flag(p, "optional");
   const measurements = json(p, "required_measurements") ?? [];
@@ -80,11 +69,7 @@ export const currentPrescriptionSnapshot = (p, components) => {
 
   const duration = number(p, "planned_duration_min");
   const durationSpecified = flag(p, "duration_specified");
-  const maxSpecified = optionalMaximumFlag(
-    p,
-    "duration_max_specified",
-    "planned_duration_max",
-  );
+  const maxSpecified = optionalMaximumFlag(p, "duration_max_specified", "planned_duration_max");
 
   // An unspecified maximum may be NULL in SQLite.
   // Match V1: read and validate it only when specified.
@@ -96,20 +81,13 @@ export const currentPrescriptionSnapshot = (p, components) => {
     const key = text(c, "external_key") || c.id;
 
     assert(
-      key &&
-      !seen.has(key) &&
-      Number.isSafeInteger(c.position) &&
-      c.position > 0,
+      key && !seen.has(key) && Number.isSafeInteger(c.position) && c.position > 0,
       "Duplicate/invalid component identity.",
     );
 
     seen.add(key);
 
-    const componentMaxSpecified = optionalMaximumFlag(
-      c,
-      "duration_max_specified",
-      "duration_max",
-    );
+    const componentMaxSpecified = optionalMaximumFlag(c, "duration_max_specified", "duration_max");
 
     return presentComponent({
       key,
@@ -153,10 +131,7 @@ const addDays = (start, days) => {
 
   const result = d.toISOString().slice(0, 10);
 
-  assert(
-    /^\d{4}-\d{2}-\d{2}$/.test(result),
-    "Source date exceeds supported range.",
-  );
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(result), "Source date exceeds supported range.");
 
   return result;
 };
@@ -203,15 +178,15 @@ export const buildAuthoringShadow = (shadow) => {
   const slotFor = (p) => slots.get(p.slot);
 
   const startFor = (p) =>
-    instances.get(weekMaps.get(p.program_week)?.instanceKey)
-      ?.startRelativeDay ?? Number.MAX_SAFE_INTEGER;
+    instances.get(weekMaps.get(p.program_week)?.instanceKey)?.startRelativeDay ??
+    Number.MAX_SAFE_INTEGER;
 
   const sourcePrescriptions = rows(shadow, "prescriptions").sort(
     (a, b) =>
       startFor(a) - startFor(b) ||
       (slotFor(a)?.weekday ?? 8) - (slotFor(b)?.weekday ?? 8) ||
       (slotFor(a)?.position ?? Number.MAX_SAFE_INTEGER) -
-      (slotFor(b)?.position ?? Number.MAX_SAFE_INTEGER) ||
+        (slotFor(b)?.position ?? Number.MAX_SAFE_INTEGER) ||
       a.id.localeCompare(b.id),
   );
 
@@ -260,17 +235,12 @@ export const buildAuthoringShadow = (shadow) => {
     mapping.relativeDayKey = dayKey;
     mapping.slotPosition = slot.position;
 
-    mapping.projectedDate = addDays(
-      start,
-      instance.startRelativeDay + dayIndex - 2,
-    );
+    mapping.projectedDate = addDays(start, instance.startRelativeDay + dayIndex - 2);
 
-    mapping.componentKeys = [...(components.get(p.id) ?? [])]
-      .sort(positionOrder)
-      .map((c, i) => ({
-        sourceComponentId: c.id,
-        componentKey: snapshot.components[i].key,
-      }));
+    mapping.componentKeys = [...(components.get(p.id) ?? [])].sort(positionOrder).map((c, i) => ({
+      sourceComponentId: c.id,
+      componentKey: snapshot.components[i].key,
+    }));
 
     const rest = snapshot.sessionType === "rest";
 
@@ -332,8 +302,7 @@ export const buildAuthoringShadow = (shadow) => {
 
     const kinds = new Set(day.prescriptions.map((x) => x.type));
 
-    day.kind =
-      kinds.size > 1 ? "mixed" : kinds.has("rest") ? "rest" : "training";
+    day.kind = kinds.size > 1 ? "mixed" : kinds.has("rest") ? "rest" : "training";
 
     days.set(dayKey, day);
 
@@ -354,9 +323,7 @@ export const buildAuthoringShadow = (shadow) => {
     let snapshotEqual = false;
 
     try {
-      snapshotEqual =
-        serialize(snapshot) ===
-        serialize(JSON.parse(row.prescription_snapshot));
+      snapshotEqual = serialize(snapshot) === serialize(JSON.parse(row.prescription_snapshot));
     } catch {
       conflict("malformed_dated_prescription_snapshot", row.id);
     }
@@ -365,10 +332,7 @@ export const buildAuthoringShadow = (shadow) => {
 
     const sourceSlotEqual = slot.position === row.slot_position;
 
-    const historical =
-      row.status === "completed" ||
-      row.status === "skipped" ||
-      row.deleted === 1;
+    const historical = row.status === "completed" || row.status === "skipped" || row.deleted === 1;
 
     const relation = {
       sourceId: p.id,

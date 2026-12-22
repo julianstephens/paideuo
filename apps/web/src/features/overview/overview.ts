@@ -16,11 +16,11 @@ export type CurrentBlock = {
   end: string;
 };
 
-export function selectCurrentBlock(
+export const selectCurrentBlock = (
   programs: ProgramSummary[],
   annual: AnnualProgram[],
   today: string,
-): CurrentBlock | null {
+): CurrentBlock | null => {
   const activeIds = new Set(
     programs.filter((p) => p.status === "active" && p.scheduled).map((p) => p.id),
   );
@@ -51,7 +51,7 @@ export function selectCurrentBlock(
     start: selected.block.start,
     end: selected.block.end,
   };
-}
+};
 
 export type WeekStats = {
   required: number;
@@ -67,12 +67,12 @@ export type WeekStats = {
   plannedWorkouts: number;
 };
 
-export function summarizeWeek(
+export const summarizeWeek = (
   sessions: CalendarSession[],
   start: string,
   end: string,
   today: string,
-): WeekStats {
+): WeekStats => {
   const week = sessions.filter(
     (session) => start <= session.scheduledDate && session.scheduledDate <= end,
   );
@@ -111,10 +111,10 @@ export function summarizeWeek(
     specifiedDurations: withDuration.length,
     plannedWorkouts: workouts.length,
   };
-}
+};
 
 /** Return the next explicit recovery date, ignoring past rest days. */
-export function nextRestDay(sessions: CalendarSession[], today: string): string | null {
+export const nextRestDay = (sessions: CalendarSession[], today: string): string | null => {
   return (
     sessions
       .filter(
@@ -125,4 +125,4 @@ export function nextRestDay(sessions: CalendarSession[], today: string): string 
       .map((session) => session.scheduledDate)
       .sort()[0] ?? null
   );
-}
+};

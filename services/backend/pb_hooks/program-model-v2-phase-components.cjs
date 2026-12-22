@@ -1,0 +1,221 @@
+/* oxlint-disable import/no-commonjs */
+// Canonical authored component fields are an additive extension of the existing
+// phase ledger. Absent optional fields remain absent, preserving old receipts.
+const object = (v) => v && typeof v === "object" && !Array.isArray(v);
+const fields = (v, allowed) => object(v) && Object.keys(v).every((k) => allowed.includes(k));
+const invalid = () => {
+  throw new BadRequestError("Invalid component prescription or target.");
+};
+const positiveInt = (v, max) => Number.isSafeInteger(v) && v >= 1 && v <= max;
+const number = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+const classifications = ["strength", "movement", "aerobic", "mobility", "other"];
+const measurements = ["duration", "sets", "reps", "load", "rpe", "aerobicWatts", "aerobicTalk"];
+const normalizeTargets = (t) => {
+  if (
+    !fields(t, [
+      "sets",
+      "reps",
+      "load",
+      "work_seconds",
+      "rest_seconds",
+      "requiredMeasurements",
+      "repetitions",
+      "segments",
+      "intensity",
+      "grade",
+      "angle_degrees",
+    ])
+  )
+    invalid();
+  const out = {};
+  if (t.sets !== undefined) {
+    if (!positiveInt(t.sets, 1000)) invalid();
+    out.sets = t.sets;
+  }
+  if (t.reps !== undefined) {
+    if (typeof t.reps !== "string" || !t.reps.trim() || t.reps.length > 100) invalid();
+    out.reps = t.reps.trim();
+  }
+  if (t.load !== undefined) {
+    if (
+      !fields(t.load, ["value", "unit"]) ||
+      !number(t.load.value, 0, 10000) ||
+      !["kg", "lb"].includes(t.load.unit)
+    )
+      invalid();
+    out.load = { value: t.load.value, unit: t.load.unit };
+  }
+  for (const k of ["work_seconds", "rest_seconds"])
+    if (t[k] !== undefined) {
+      if (!Number.isSafeInteger(t[k]) || !number(t[k], k === "work_seconds" ? 1 : 0, 86400))
+        invalid();
+      out[k] = t[k];
+    }
+  if (t.repetitions !== undefined) {
+    if (!positiveInt(t.repetitions, 360)) invalid();
+    out.repetitions = t.repetitions;
+  }
+  if (t.segments !== undefined) {
+    if (!Array.isArray(t.segments) || !t.segments.length || t.segments.length > 100) invalid();
+    out.segments = t.segments.map((segment) => {
+      if (
+        !fields(segment, ["type", "duration_seconds", "modality"]) ||
+        !["warmup", "work", "recovery", "cooldown"].includes(segment.type) ||
+        !positiveInt(segment.duration_seconds, 86400) ||
+        (segment.modality !== undefined && !["running", "walking"].includes(segment.modality))
+      )
+        invalid();
+      return {
+        type: segment.type,
+        duration_seconds: segment.duration_seconds,
+        ...(segment.modality !== undefined ? { modality: segment.modality } : {}),
+      };
+    });
+  }
+  if (t.intensity !== undefined) {
+    const v = t.intensity;
+    if (
+      !fields(v, ["scale", "value", "min", "max"]) ||
+      v.scale !== "RPE" ||
+      (v.value === undefined && v.min === undefined) ||
+      (v.value !== undefined && (v.min !== undefined || v.max !== undefined)) ||
+      (v.min !== undefined && v.max !== undefined && v.max < v.min) ||
+      [v.value, v.min, v.max].some((x) => x !== undefined && !number(x, 1, 10))
+    )
+      invalid();
+    out.intensity = {
+      scale: "RPE",
+      ...(v.value !== undefined ? { value: v.value } : {}),
+      ...(v.min !== undefined ? { min: v.min } : {}),
+      ...(v.max !== undefined ? { max: v.max } : {}),
+    };
+  }
+  if (t.grade !== undefined) {
+    if (
+      !fields(t.grade, ["min", "max"]) ||
+      !Object.keys(t.grade).length ||
+      Object.values(t.grade).some((v) => typeof v !== "string" || !v.trim() || v.trim().length > 64)
+    )
+      invalid();
+    out.grade = Object.fromEntries(
+      ["min", "max"].filter((k) => t.grade[k] !== undefined).map((k) => [k, t.grade[k].trim()]),
+    );
+  }
+  if (t.angle_degrees !== undefined) {
+    if (!number(t.angle_degrees, 0, 180)) invalid();
+    out.angle_degrees = t.angle_degrees;
+  }
+  if (t.requiredMeasurements !== undefined) {
+    if (
+      !Array.isArray(t.requiredMeasurements) ||
+      t.requiredMeasurements.some((m) => !measurements.includes(m)) ||
+      new Set(t.requiredMeasurements).size !== t.requiredMeasurements.length
+    )
+      invalid();
+    out.requiredMeasurements = measurements.filter((m) => t.requiredMeasurements.includes(m));
+  }
+  return out;
+};
+const normalizeDetails = (c) => {
+  const out = {};
+  if (c.exerciseId !== undefined) {
+    if (typeof c.exerciseId !== "string" || !/^[a-z0-9]{15}$/.test(c.exerciseId)) invalid();
+    out.exerciseId = c.exerciseId;
+  }
+  if (c.classification !== undefined) {
+    if (!classifications.includes(c.classification)) invalid();
+    out.classification = c.classification;
+  }
+  if (c.instructions !== undefined) {
+    if (typeof c.instructions !== "string" || c.instructions.length > 10000) invalid();
+    out.instructions = c.instructions;
+  }
+  if (c.optional !== undefined) {
+    if (typeof c.optional !== "boolean") invalid();
+    out.optional = c.optional;
+  }
+  if (c.targets !== undefined) out.targets = normalizeTargets(c.targets);
+  if (c.samplingProtocol !== undefined) {
+    if (c.classification !== "aerobic" || !object(c.samplingProtocol)) invalid();
+    out.samplingProtocol = require("./aerobic-measurements.cjs").protocol(c.samplingProtocol);
+  }
+  // Explicit segments are the complete timeline, not a repeated fragment.
+  // Reject ambiguous or truncated interval prescriptions rather than silently
+  // letting execution consumers ignore fields or clamp the number of bouts.
+  const t = out.targets ?? {};
+  const kind = out.samplingProtocol?.kind;
+  const intervalProtocol = ["cycling_4x4", "walking_intervals", "run_walk"].includes(kind);
+  if (
+    t.segments &&
+    (t.repetitions !== undefined || t.work_seconds !== undefined || t.rest_seconds !== undefined)
+  )
+    throw new BadRequestError("Choose ordered segments or repeated work/rest intervals, not both.");
+  const workSegments = t.segments?.filter((s) => s.type === "work").length;
+  if (intervalProtocol && t.segments && !workSegments)
+    throw new BadRequestError("An interval protocol requires at least one work segment.");
+  if (kind === "cycling_4x4" && ((t.repetitions ?? 0) > 4 || (workSegments ?? 0) > 4))
+    throw new BadRequestError("Cycling work intervals support up to four work bouts.");
+  if (t.repetitions !== undefined && t.work_seconds === undefined && kind !== "cycling_4x4")
+    throw new BadRequestError("Specify work duration for repeated intervals.");
+  if (
+    ["walking_intervals", "run_walk"].includes(kind) &&
+    !t.segments &&
+    (t.repetitions === undefined || t.work_seconds === undefined)
+  )
+    throw new BadRequestError("Specify repeated work intervals or ordered work segments.");
+  if (
+    c.classification !== "aerobic" &&
+    out.targets?.requiredMeasurements?.some((m) => ["aerobicWatts", "aerobicTalk"].includes(m))
+  )
+    invalid();
+  return out;
+};
+const referenceProblem = (db, owner, patterns) => {
+  const cache = new Map();
+  for (const pattern of patterns)
+    for (const day of pattern.days)
+      for (const w of day.workouts)
+        for (const c of w.components ?? []) {
+          if (!c.exerciseId) continue;
+          if (!cache.has(c.exerciseId)) {
+            const rows = db.findRecordsByFilter(
+              "paideuo_exercises",
+              "id = {:id} && owner = {:owner}",
+              "id",
+              2,
+              0,
+              { id: c.exerciseId, owner },
+            );
+            if (
+              rows.length !== 1 ||
+              rows[0].id !== c.exerciseId ||
+              rows[0].getString("owner") !== owner
+            )
+              return "The selected exercise is not available in your library.";
+            cache.set(c.exerciseId, rows[0]);
+          }
+          if (
+            !cache.get(c.exerciseId).getBool("is_loaded") &&
+            (c.targets?.load !== undefined || c.targets?.requiredMeasurements?.includes("load"))
+          )
+            return "Unloaded exercises cannot prescribe or require load.";
+        }
+  return null;
+};
+const assertReferences = (db, owner, patterns) => {
+  const problem = referenceProblem(db, owner, patterns);
+  if (problem) throw new BadRequestError(problem);
+};
+const toPrescription = (c) => ({
+  key: c.key,
+  name: c.title,
+  instructions: c.instructions ?? "",
+  durationMin: c.durationMinutes ?? null,
+  durationMax: c.durationMinutes ?? null,
+  classification: c.classification ?? "other",
+  ...(c.exerciseId !== undefined ? { exerciseId: c.exerciseId } : {}),
+  ...(c.optional !== undefined ? { optional: c.optional } : {}),
+  ...(c.targets !== undefined ? { targets: c.targets } : {}),
+  ...(c.samplingProtocol !== undefined ? { samplingProtocol: c.samplingProtocol } : {}),
+});
+module.exports = { normalizeDetails, assertReferences, referenceProblem, toPrescription };

@@ -44,7 +44,7 @@ const matchesAnalysisFocus = (session, focus) =>
       ? category === "strength"
       : category === "aerobic" || category === "aerobic intervals",
   );
-function categoryAdherence(sessions) {
+const categoryAdherence = (sessions) => {
   const groups = new Map();
   for (const session of sessions) {
     if (session.prescription?.optional) continue;
@@ -64,11 +64,11 @@ function categoryAdherence(sessions) {
     ...group,
     adherence: group.due ? group.completed / group.due : null,
   }));
-}
+};
 
 // Consume exactly the source sessions already selected by metrics/review. In
 // particular, block/week attribution is not reconstructed from calendar dates.
-function analysisEvidence(sessions) {
+const analysisEvidence = (sessions) => {
   const counts = { eligible: 0, recorded: 0, missing: 0, unavailable: 0, indeterminate: 0 };
   const rows = [];
   const byComponent = new Map();
@@ -198,5 +198,5 @@ function analysisEvidence(sessions) {
     strengthVolumeKg,
     measuredSets,
   };
-}
+};
 module.exports = { analysisEvidence, matchesAnalysisFocus, categoryAdherence };

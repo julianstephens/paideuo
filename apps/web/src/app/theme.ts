@@ -62,6 +62,18 @@ export const theme = createSystem(
             DEFAULT: color("#dce1e7", "#30343a"),
             control: color("#64748b", "#8b9eb5"),
           },
+          // Scoped visual-authoring surfaces from Figma; do not change the
+          // application's existing canvas, palette or light-mode defaults.
+          authoring: {
+            panel: color("#ffffff", "#16252d"),
+            raised: color("#eaedf1", "#1c3039"),
+            input: color("#ffffff", "#0d151a"),
+            border: color("#64748b", "#2a434d"),
+            text: color("#161b23", "#f1f7f5"),
+            muted: color("#4e5967", "#a7b7b9"),
+            accent: color("#08665e", "#3be9d0"),
+            accentText: color("#ffffff", "#0d151a"),
+          },
           focusRing: color("#08756d", "#70e5ce"),
           teal: {
             solid: color("#08665e", "#70e5ce"),
