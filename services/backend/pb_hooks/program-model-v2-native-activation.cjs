@@ -1,10 +1,6 @@
 /* oxlint-disable import/no-commonjs */
 const { serialize } = require("./program-model-v2-domain.cjs");
-const {
-  inspect,
-  inspectInitial,
-  inspectSelected,
-} = require("./program-model-v2-native-authority.cjs");
+const { inspectInitial, inspectSelected } = require("./program-model-v2-native-authority.cjs");
 const { triggerStatements } = require("./program-model-v2-v1-guard.cjs");
 const table = "paideuo_v2_native_authority",
   receiptsTable = "paideuo_v2_activation_receipts";
@@ -172,7 +168,21 @@ const validateStored = (basis, authority, receipt, selection) => {
   )
     fail();
 };
-const preview = (event) => {
+// Runtime activation is stricter than the historical selection primitive.
+const compatible = (plan) =>
+  !!require("./program-model-v2-native-read.cjs").ready({ plan, completed: new Map() }, null);
+const activeResult = (db, basis, receipt, authority, owner) => {
+  const access = require("./program-model-v2-runtime.cjs").access(db, basis.programId, owner);
+  const enabled = access.enabled === true && access.native === true;
+  return {
+    ...publicResult(basis, receipt, authority),
+    status: enabled ? "active" : "selected",
+    runtimeCompatible: enabled,
+    executionEnabled: enabled,
+    completionEnabled: enabled,
+  };
+};
+const preview = (event, runtime = false) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   let result;
@@ -186,7 +196,9 @@ const preview = (event) => {
       : inspectInitial(tx, programId, owner);
     if (authority) {
       validateStored(basis, authority, receipt, selection);
-      result = publicResult(basis, receipt, authority);
+      result = runtime
+        ? activeResult(tx, basis, receipt, authority, owner)
+        : publicResult(basis, receipt, authority);
     } else
       result = {
         kind: "v2_native_activation_preview",
@@ -196,21 +208,18 @@ const preview = (event) => {
         publishedCount: basis.publishedCount,
         basisHash: basis.basisHash,
         authorityVersion: 0,
-        status: "ready",
+        status: runtime && !compatible(plan) ? "blocked" : "ready",
         executionEnabled: false,
         completionEnabled: false,
         offlineSyncAuthority: "unverified",
         // Compatibility is an advisory read of the exact verified candidate, not
         // a grant of execution or completion authority.
-        runtimeCompatible: !!require("./program-model-v2-native-read.cjs").ready(
-          { plan, completed: new Map() },
-          null,
-        ),
+        runtimeCompatible: compatible(plan),
       };
   });
   return event.json(200, result);
 };
-const confirm = (event) => {
+const confirm = (event, runtime = false) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   const input = event.requestInfo().body;
@@ -230,9 +239,9 @@ const confirm = (event) => {
     noRehearsal(programId, owner);
     requireFences(tx);
     const { authority, receipt, selection } = checkStorage(tx, programId, owner);
-    const basis = authority
-      ? inspectSelected(tx, programId, owner).basis
-      : inspect(tx, programId, owner);
+    const { basis, plan } = authority
+      ? inspectSelected(tx, programId, owner)
+      : inspectInitial(tx, programId, owner);
     if (basis.basisHash !== input.expectedBasisHash) fail("Native V2 activation preview is stale.");
     if (
       rows(tx, "paideuo_v2_revisions", programId).some(
@@ -247,10 +256,14 @@ const confirm = (event) => {
         receipt.getString("request_hash") !== sha(input)
       )
         fail("Native V2 authority already selected with different content.");
-      result = publicResult(basis, receipt, authority);
+      result = runtime
+        ? activeResult(tx, basis, receipt, authority, owner)
+        : publicResult(basis, receipt, authority);
       replayed = true;
       return;
     }
+    if (runtime && !compatible(plan))
+      fail("This publication is incompatible with the current execution contract.");
     const savedReceipt = new Record(tx.findCollectionByNameOrId(receiptsTable), {
       owner,
       program: programId,
@@ -286,7 +299,10 @@ const confirm = (event) => {
     )
       fail();
     validateStored(basis, persisted.authority, persisted.receipt, persisted.selection);
-    result = publicResult(basis, persisted.receipt, persisted.authority);
+    result = runtime
+      ? activeResult(tx, basis, persisted.receipt, persisted.authority, owner)
+      : publicResult(basis, persisted.receipt, persisted.authority);
+    if (runtime && !result.executionEnabled) fail("Runtime activation could not be verified.");
   });
   return event.json(replayed ? 200 : 201, { ...result, replayed });
 };
@@ -309,4 +325,12 @@ const readSelection = (db, programId, owner) => {
     selectionId: selection.id,
   };
 };
-module.exports = { preview, confirm, statements, selectionStatements, readSelection };
+module.exports = {
+  preview,
+  confirm,
+  statements,
+  selectionStatements,
+  readSelection,
+  previewRuntime: (event) => preview(event, true),
+  confirmRuntime: (event) => confirm(event, true),
+};

@@ -94,6 +94,29 @@ add(
   "program-model-v2-anchor.cjs",
   "read",
 );
+add(
+  "preview_program_activation",
+  "Review the exact sealed publication and runtime compatibility without activating it.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-native-activation.cjs",
+  "previewRuntime",
+);
+add(
+  "confirm_program_activation",
+  "Activate a compatible sealed publication using its reviewed basis hash and stable operation ID. Does not modify existing execution identities.",
+  {
+    programId: id,
+    operationId,
+    expectedBasisHash: previewHash,
+    expectedAuthorityVersion: { type: "integer", const: 0 },
+  },
+  ["programId", "operationId", "expectedBasisHash", "expectedAuthorityVersion"],
+  false,
+  "program-model-v2-native-activation.cjs",
+  "confirmRuntime",
+);
 const pair = (suffix, description, properties, required, prefix, hook) => {
   add(
     "preview_program_" + suffix,

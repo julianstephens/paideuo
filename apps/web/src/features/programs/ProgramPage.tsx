@@ -227,7 +227,13 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           settings={settings}
         />
         {mode === "sealed" && !closed && (
-          <V2Activation programId={program.id} ownerId={ownerId} publishedCount={workouts.length} />
+          <V2Activation
+            key={program.id}
+            programId={program.id}
+            programName={program.name}
+            ownerId={ownerId}
+            publishedCount={workouts.length}
+          />
         )}
         <V2PublishedPlan programId={program.id} ownerId={ownerId} />
         {mode === "active" && (

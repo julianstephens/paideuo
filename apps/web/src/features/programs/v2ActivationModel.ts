@@ -5,8 +5,8 @@ type Preview = {
   publishedCount: number;
   basisHash: string;
 } & (
-  | { status: "ready"; authorityVersion: 0; runtimeCompatible: boolean }
-  | { status: "selected"; authorityVersion: 1 }
+  | { status: "ready" | "blocked"; authorityVersion: 0; runtimeCompatible: boolean }
+  | { status: "selected" | "active"; authorityVersion: 1 }
 );
 
 export type ActivationRequest = {
@@ -28,8 +28,8 @@ export const inspectActivationPreview = (value: unknown, programId: string): Pre
   const p = value as Record<string, unknown>;
   if (
     p.programId !== programId ||
-    p.executionEnabled !== false ||
-    p.completionEnabled !== false ||
+    p.executionEnabled !== (p.status === "active") ||
+    p.completionEnabled !== (p.status === "active") ||
     p.offlineSyncAuthority !== "unverified" ||
     typeof p.publishedCount !== "number" ||
     !Number.isSafeInteger(p.publishedCount) ||
@@ -44,19 +44,24 @@ export const inspectActivationPreview = (value: unknown, programId: string): Pre
     basisHash: hash(p.basisHash),
   };
   if (
-    p.status === "ready" &&
+    (p.status === "ready" || p.status === "blocked") &&
     p.kind === "v2_native_activation_preview" &&
     p.authorityVersion === 0 &&
     typeof p.runtimeCompatible === "boolean"
   )
     return {
       ...common,
-      status: "ready",
+      status: p.status,
       authorityVersion: 0,
       runtimeCompatible: p.runtimeCompatible,
     };
-  if (p.status === "selected" && p.kind === "v2_native_authority" && p.authorityVersion === 1)
-    return { ...common, status: "selected", authorityVersion: 1 };
+  if (
+    (p.status === "selected" || p.status === "active") &&
+    p.kind === "v2_native_authority" &&
+    p.authorityVersion === 1 &&
+    p.runtimeCompatible === (p.status === "active")
+  )
+    return { ...common, status: p.status, authorityVersion: 1 };
   return fail();
 };
 

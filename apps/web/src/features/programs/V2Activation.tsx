@@ -1,6 +1,6 @@
-import { Badge, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
+import { Badge, Button, Dialog, Flex, Heading, Portal, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
@@ -10,16 +10,21 @@ import type { ActivationRequest } from "./v2ActivationModel";
 
 export const V2Activation = ({
   programId,
+  programName,
   ownerId,
   publishedCount,
 }: {
   programId: string;
+  programName: string;
   ownerId: string;
   publishedCount: number;
 }) => {
   const queryClient = useQueryClient();
+  const [reviewedBasis, setReviewedBasis] = useState<string | null>(null);
+  const opened = reviewedBasis !== null;
+  const close = () => setReviewedBasis(null);
   const request = useRef<ActivationRequest | undefined>(undefined);
-  const path = `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/activation`;
+  const path = `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/runtime-activation`;
   const preview = useQuery({
     queryKey: [...programKeys.owner(ownerId), "v2-activation", programId],
     queryFn: async ({ signal }) =>
@@ -34,8 +39,19 @@ export const V2Activation = ({
       predicate: ({ queryKey }) => queryKey.includes(ownerId),
     });
   const select = useMutation({
-    mutationFn: (input: ActivationRequest) => apiRequest<unknown>(`${path}/confirm`, "POST", input),
-    onSuccess: refresh,
+    mutationFn: async (input: ActivationRequest) => {
+      const result = inspectActivationPreview(
+        await apiRequest<unknown>(`${path}/confirm`, "POST", input),
+        programId,
+      );
+      if (result.status !== "active" || result.basisHash !== input.expectedBasisHash)
+        throw Error("Activation was not verified. Refresh readiness.");
+      return result;
+    },
+    onSuccess: async () => {
+      await refresh();
+      close();
+    },
     retry: false,
   });
   const data = preview.data;
@@ -53,16 +69,28 @@ export const V2Activation = ({
     !select.isPending &&
     !select.isSuccess;
 
+  const reviewed = canConfirm && data?.basisHash === reviewedBasis;
+
   return (
     <Panel gap="4" minW="0">
       <Flex justify="space-between" align="center" wrap="wrap" gap="2">
         <Heading as="h3" size="lg">
           Activate published program
         </Heading>
-        <Badge colorPalette={data?.status === "selected" ? "orange" : "gray"}>
+        <Badge
+          colorPalette={
+            data?.status === "active"
+              ? "teal"
+              : data?.status === "selected" || data?.status === "blocked"
+                ? "orange"
+                : "gray"
+          }
+        >
           {data?.status === "selected"
             ? "Selected · execution unavailable"
-            : "Published · inactive"}
+            : data?.status === "active"
+              ? "Active"
+              : "Published · inactive"}
         </Badge>
       </Flex>
       {preview.isPending && (
@@ -95,6 +123,8 @@ export const V2Activation = ({
               This publication is selected, but ordinary runtime access is unavailable. Refresh
               readiness; do not select it again.
             </Notice>
+          ) : data.status === "active" ? (
+            <Notice role="status">Activation verified. Refreshing the training workspace.</Notice>
           ) : data.runtimeCompatible ? (
             <Notice>
               Compatible with the current runtime. Execution remains disabled until the server
@@ -138,14 +168,79 @@ export const V2Activation = ({
           disabled={!canConfirm}
           loading={select.isPending}
           onClick={() => {
-            if (!data || !canConfirm) return;
-            request.current = activationRequest(data, request.current, () => crypto.randomUUID());
-            select.mutate(request.current);
+            if (data && canConfirm) setReviewedBasis(data.basisHash);
           }}
         >
           {select.isError && !needsRefresh ? "Retry activation" : "Activate program"}
         </Button>
       </Flex>
+      <Dialog.Root
+        open={opened}
+        onOpenChange={(e) => {
+          if (!select.isPending && !e.open) close();
+        }}
+        closeOnEscape={!select.isPending}
+        closeOnInteractOutside={false}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Activate program</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="3">
+                  <Text fontWeight="medium">{programName}</Text>
+                  <Text>Make this published program available for training.</Text>
+                  <Text fontWeight="medium">{publishedCount} scheduled executions</Text>
+                  <Text color="fg.muted" fontSize="sm">
+                    Publication and activation are separate. Existing training history and execution
+                    identities remain unchanged.
+                  </Text>
+                  <Notice>
+                    Activation does not reconcile offline workouts. Existing offline evidence is
+                    preserved.
+                  </Notice>
+                  {!reviewed && !select.isPending && (
+                    <Notice role="alert">
+                      Review the latest activation readiness before confirming.
+                    </Notice>
+                  )}
+                  {select.isError && (
+                    <Notice role="alert">
+                      {errorMessage(
+                        select.error,
+                        "Activation outcome unknown. Retry the same request or refresh readiness.",
+                      )}
+                    </Notice>
+                  )}
+                </Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button variant="outline" disabled={select.isPending} onClick={close}>
+                  Cancel
+                </Button>
+                <Button
+                  colorPalette="teal"
+                  disabled={!reviewed}
+                  loading={select.isPending}
+                  onClick={() => {
+                    if (!data || !reviewed) return;
+                    request.current = activationRequest(data, request.current, () =>
+                      crypto.randomUUID(),
+                    );
+                    select.mutate(request.current);
+                  }}
+                >
+                  {select.isError && !needsRefresh ? "Retry activation" : "Activate program"}
+                </Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
     </Panel>
   );
 };
