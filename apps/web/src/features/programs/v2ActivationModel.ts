@@ -61,7 +61,7 @@ export const inspectActivationPreview = (value: unknown, programId: string): Pre
       ...common,
       status: p.status,
       authorityVersion: 0,
-      runtimeCompatible: p.runtimeCompatible,
+      runtimeCompatible: p.status === "ready",
     };
   if (
     (p.status === "selected" || p.status === "active") &&
@@ -73,7 +73,7 @@ export const inspectActivationPreview = (value: unknown, programId: string): Pre
       ...common,
       status: p.status,
       authorityVersion: 1,
-      runtimeCompatible: p.runtimeCompatible,
+      runtimeCompatible: p.status === "active",
     };
   return fail();
 };

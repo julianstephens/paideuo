@@ -2082,3 +2082,179 @@ test("connected Google Health explains missing recovery payload instead of silen
   await page.getByText(/Recovery and weight settings were not returned by the server/).waitFor();
   assert.equal(await page.getByRole("heading", { name: "Recovery and weight" }).count(), 0);
 });
+
+// Figma activation review, blocked, success and narrow-width behavior.
+for (const width of [1440, 390]) {
+  test(`reviewed activation stays safe and responsive at ${width}px`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      timezoneId: "UTC",
+      locale: "en-US",
+      colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(
+      (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+      auth,
+    );
+    const id = "activation-fixture";
+    const root = "/api/paideuo/programs";
+    const path = root + "/" + id;
+    const program = {
+      id,
+      name: "Winter Capacity",
+      description: "",
+      objective: "",
+      status: "draft",
+      weekCount: 0,
+      blockCount: 0,
+      scheduled: false,
+      blocks: [],
+      schedule: null,
+      pendingScheduleChanges: false,
+    };
+    const disabled = {
+      executionEnabled: false,
+      completionEnabled: false,
+      offlineSyncAuthority: "unverified",
+    };
+    const workout = {
+      ...disabled,
+      schemaVersion: 2,
+      kind: "v2_published_execution",
+      programId: id,
+      state: "published",
+      executionId: "execution-1",
+      stagingId: "stage-1",
+      logicalKey: "logical-1",
+      hostIdentity: "host-1",
+      revision: 1,
+      plannedLocalDate: date,
+      timezone: "UTC",
+      members: [
+        {
+          contributionIdentity: "contribution-1",
+          componentKey: "member-1",
+          trackKey: "strength",
+          sourceRuleKey: "strength-rule",
+          recurrenceOrdinal: 1,
+          prescriptionVersion: 1,
+          order: 0,
+          required: true,
+          prescriptionSnapshot: { title: "Strength", sessionType: "strength" },
+        },
+      ],
+    };
+    const published = {
+      ...disabled,
+      schemaVersion: 2,
+      kind: "v2_published_execution_collection",
+      programId: id,
+      items: [workout],
+      seals: [{ executionId: workout.executionId, snapshotHash: "a".repeat(64) }],
+    };
+    const matrix = {
+      kind: "published_program_workspace",
+      programId: id,
+      anchor: { startLocalDate: date, endLocalDate: date, timezone: "UTC" },
+      cycles: [
+        {
+          key: "cycle-1",
+          phaseKey: "phase-1",
+          phaseName: "Foundation",
+          startLocalDate: date,
+          endLocalDate: date,
+          days: [{ date, kind: "training", protectedRest: false }],
+          assignments: [
+            {
+              executionId: workout.executionId,
+              contributionIdentity: "contribution-1",
+              trackKey: "strength",
+              trackName: "Strength",
+              date,
+            },
+          ],
+        },
+      ],
+    };
+    let blocked = true;
+    let active = false;
+    const writes = [];
+    const basisHash = "b".repeat(64);
+    const readiness = () => ({
+      ...disabled,
+      kind: active ? "v2_native_authority" : "v2_native_activation_preview",
+      programId: id,
+      publicationReceiptId: "publication-1",
+      publicationFingerprint: "c".repeat(64),
+      publishedCount: 1,
+      basisHash,
+      authorityVersion: active ? 1 : 0,
+      status: active ? "active" : blocked ? "blocked" : "ready",
+      runtimeCompatible: active || !blocked,
+      executionEnabled: active,
+      completionEnabled: active,
+      blocker: blocked ? "routine_targets" : null,
+    });
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+        if (pathname === root)
+          return route.fulfill({ json: [{ ...program, nativeRuntime: active }] });
+        if (pathname === path) return route.fulfill({ json: program });
+        if (pathname === path + "/v2/runtime")
+          return route.fulfill({
+            json: { programId: id, enabled: active, completedExecutionIds: [] },
+          });
+        if (pathname === path + "/v2/published-executions")
+          return route.fulfill({ json: published });
+        if (pathname === path + "/v2/published-workspace") return route.fulfill({ json: matrix });
+        if (pathname === path + "/v2/runtime-activation/preview")
+          return route.fulfill({ json: readiness() });
+        if (pathname === path + "/v2/runtime-activation/confirm") {
+          writes.push(route.request().postDataJSON());
+          if (blocked) return route.fulfill({ status: 409, json: {} });
+          active = true;
+          return route.fulfill({ status: 201, json: readiness() });
+        }
+        return route.fulfill({ status: 404, json: {} });
+      },
+    );
+    await page.goto(origin + "/programs/" + id);
+    await page.getByRole("button", { name: "Activate program", exact: true }).click();
+    await page.getByRole("heading", { name: "Activation needs attention" }).waitFor();
+    await page.getByText(/Routine timer configuration is unsupported/).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Activate", exact: true }).isEnabled(),
+      false,
+    );
+    assert.equal(writes.length, 0);
+    blocked = false;
+    await page.getByRole("button", { name: "Refresh readiness" }).click();
+    await page.getByRole("heading", { name: "Activate published program" }).waitFor();
+    const left = await page.getByRole("heading", { name: "Selected publication" }).boundingBox();
+    const right = await page.getByRole("heading", { name: "Readiness", exact: true }).boundingBox();
+    assert.ok(left && right);
+    if (width === 1440) assert.ok(right.x > left.x && Math.abs(right.y - left.y) < 4);
+    else assert.ok(right.y > left.y && Math.abs(right.x - left.x) < 4);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(writes.length, 0);
+    await page.getByRole("button", { name: "Activate →", exact: true }).click();
+    await page.getByRole("heading", { name: "Program is ready for training" }).waitFor();
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].expectedAuthorityVersion, 0);
+    assert.equal(writes[0].expectedBasisHash, basisHash);
+    assert.ok(writes[0].operationId);
+    await page.getByRole("button", { name: "Open calendar →", exact: true }).click();
+    const tab = page
+      .getByRole("group", { name: "Authoring views" })
+      .getByRole("button", { name: "Calendar", exact: true });
+    await tab.waitFor();
+    assert.equal(await tab.getAttribute("aria-pressed"), "true");
+    assert.equal(writes.length, 1);
+  });
+}

@@ -958,6 +958,7 @@ test("runtime activation blocks incompatible publication without writing selecti
   const before = JSON.stringify(f.tables);
   const candidate = previewRuntime(f.event()).value;
   assert.equal(candidate.status, "blocked");
+  assert.equal(candidate.blocker, "routine_targets");
   assert.equal(candidate.executionEnabled, false);
   assert.throws(() => confirmRuntime(f.event(f.input())), /incompatible/);
   assert.equal(JSON.stringify(f.tables), before);
