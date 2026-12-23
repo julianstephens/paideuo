@@ -186,6 +186,44 @@ const workspace = (db, programId, owner, published) => {
       published,
       selected?.authorityVersion ?? 0,
     );
+    // Migration keeps the source block/week records behind the V1 write fence.
+    // Stable graph keys encode their IDs; use these labels only on the migrated
+    // publication, never interpret similarly named native-authored keys.
+    const migration = snapshot.revisions.some(
+      (r) => r.kind === "publish" && r.after_state?.migrationPublication,
+    );
+    if (migration) {
+      const blocks = new Map(
+        db
+          .findRecordsByFilter("paideuo_blocks", "program = {:programId}", "id", 0, 0, {
+            programId,
+          })
+          .map((row) => ["legacy-block-" + row.id, row.getString("name")]),
+      );
+      const weeks = new Map(
+        db
+          .findRecordsByFilter(
+            "paideuo_program_weeks",
+            "block.program = {:programId}",
+            "id",
+            0,
+            0,
+            { programId },
+          )
+          .map((row) => [
+            "legacy-week-" + row.id,
+            {
+              label: row.getString("label"),
+              position: row.getInt("position"),
+            },
+          ]),
+      );
+      for (const cycle of result.cycles) {
+        const week = weeks.get(cycle.cycleName);
+        if (blocks.has(cycle.phaseName)) cycle.phaseName = blocks.get(cycle.phaseName);
+        if (week) cycle.cycleName = week.label || "Week " + week.position;
+      }
+    }
     if (phaseNames)
       for (const c of result.cycles)
         if (c.phaseName && phaseNames.has(c.phaseName)) {
