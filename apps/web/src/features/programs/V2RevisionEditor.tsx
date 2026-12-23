@@ -219,6 +219,9 @@ export const V2RevisionEditor = ({
     },
     onSuccess: async () => {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["programs", ownerId, "annual-plan"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar", ownerId] }),
+        queryClient.invalidateQueries({ queryKey: ["metrics", ownerId] }),
         queryClient.invalidateQueries({
           queryKey: ["programs", ownerId, "v2-published", programId],
         }),

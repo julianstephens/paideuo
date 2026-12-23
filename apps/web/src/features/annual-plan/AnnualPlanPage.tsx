@@ -113,6 +113,13 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
   const yearMonths = yearTimeline(year).months;
   const allPrograms = plan.data?.programs ?? [];
   const programs = allPrograms.filter(visible);
+  const allV2Programs = plan.data?.v2Programs ?? [];
+  const v2Programs = allV2Programs.filter(visible);
+  const currentCycles = (currentPlan.data?.v2Programs ?? []).flatMap((program) =>
+    program.cycles
+      .filter((cycle) => cycle.start <= dateKey(today) && cycle.end >= dateKey(today))
+      .map((cycle) => ({ program, cycle })),
+  );
   const zoom = month ? `month-${month}` : quarter ? `quarter-${quarter}` : "year";
   const zoomed = month > 0 || quarter > 0;
   const programList = useQuery({
@@ -136,7 +143,10 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
   const selectedBlock = detail?.block;
   const structure = plannedStructure(allPrograms, year);
   const activeCount = programList.isSuccess
-    ? allPrograms.filter((p) => activeIds.has(p.id)).length
+    ? new Set([
+        ...allPrograms.filter((p) => activeIds.has(p.id)).map((p) => p.id),
+        ...allV2Programs.map((p) => p.id),
+      ]).size
     : null;
   const workload = new Map(hours.data?.workload.map((total) => [total.start, total]));
   const maxMinutes = Math.max(1, ...Array.from(workload.values(), ({ minutes }) => minutes));
@@ -319,7 +329,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
             </Button>
           </Notice>
         )}
-        {plan.isSuccess && !programs.length && (
+        {plan.isSuccess && !programs.length && !v2Programs.length && (
           <Notice>No programs scheduled in this period.</Notice>
         )}
         {showHours && hours.isPending && <Notice role="status">Loading planned hours…</Notice>}
@@ -598,6 +608,116 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
             </Box>
           )}
         </Box>
+        {!!v2Programs.length && (
+          <Stack gap="3" aria-label="Published V2 programs">
+            {v2Programs.map((program) => (
+              <Stack key={program.id} gap="2" borderTopWidth="1px" pt="3">
+                <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+                  <Stack gap="0">
+                    <Link asChild fontWeight="semibold">
+                      <RouterLink to={`/programs/${program.id}`}>{program.name}</RouterLink>
+                    </Link>
+                    <Text fontSize="xs" color="fg.muted">
+                      {dateRange(program)} · Published microcycles
+                    </Text>
+                  </Stack>
+                  <Button asChild size="xs" variant="outline">
+                    <RouterLink to={`/programs/${program.id}`}>Manage program</RouterLink>
+                  </Button>
+                </Flex>
+                {listView ? (
+                  <Stack gap="1">
+                    {program.cycles.filter(visible).map((cycle) => (
+                      <Flex
+                        key={cycle.id}
+                        gap="2"
+                        wrap="wrap"
+                        align="center"
+                        justify="space-between"
+                        borderBottomWidth="1px"
+                        py="2"
+                      >
+                        <Stack gap="0">
+                          <Text fontWeight="medium">
+                            {cycle.phaseName} · Cycle {cycle.ordinal}
+                          </Text>
+                          <Text fontSize="sm" color="fg.muted">
+                            {dateRange(cycle)} · {cycle.dayCount} days · {cycle.executionCount}{" "}
+                            sessions
+                          </Text>
+                          <Text fontSize="xs" color="fg.muted">
+                            {cycle.protectedRestDays} protected rest days
+                            {cycle.trackNames.length ? " · " + cycle.trackNames.join(", ") : ""}
+                          </Text>
+                        </Stack>
+                        <Button asChild size="xs" variant="outline">
+                          <RouterLink
+                            to={
+                              `/programs/${program.id}?` + new URLSearchParams({ cycle: cycle.id })
+                            }
+                          >
+                            Open cycle
+                          </RouterLink>
+                        </Button>
+                      </Flex>
+                    ))}
+                  </Stack>
+                ) : (
+                  <Box
+                    className="annual-scroll"
+                    tabIndex={0}
+                    role="region"
+                    aria-label={`${program.name} microcycle timeline`}
+                  >
+                    <Box
+                      className={`annual-timeline${month ? " annual-month" : quarter ? " annual-quarter" : ""}`}
+                      style={{ "--annual-days": columns, minHeight: "auto" } as CSSProperties}
+                    >
+                      <Box className="annual-row annual-months">
+                        {months.map(({ date, ...span }) => (
+                          <Text key={span.start} gridColumn={place(span)} fontSize="xs">
+                            {formatDate(date, { month: month ? "long" : "short" })}
+                          </Text>
+                        ))}
+                      </Box>
+                      <Box className="annual-row">
+                        {program.cycles.filter(visible).map((cycle) => (
+                          <Link
+                            key={cycle.id}
+                            asChild
+                            gridColumn={place(cycle)}
+                            className="annual-block"
+                            bg="teal.muted"
+                            color="teal.fg"
+                            fontSize="xs"
+                            aria-current={
+                              cycle.start <= dateKey(today) && cycle.end >= dateKey(today)
+                                ? "date"
+                                : undefined
+                            }
+                            title={`${cycle.phaseName} · Cycle ${cycle.ordinal} · ${cycle.dayCount} days · ${dateRange(cycle)} · ${cycle.executionCount} sessions · ${cycle.protectedRestDays} protected rest days${cycle.trackNames.length ? " · " + cycle.trackNames.join(", ") : ""}`}
+                            aria-label={`${cycle.phaseName} · Cycle ${cycle.ordinal}, ${cycle.dayCount} days, ${dateRange(cycle)}`}
+                          >
+                            <RouterLink
+                              to={
+                                `/programs/${program.id}?` +
+                                new URLSearchParams({ cycle: cycle.id })
+                              }
+                            >
+                              <span>
+                                {zoomed ? `${cycle.phaseName} · ${cycle.ordinal}` : cycle.ordinal}
+                              </span>
+                            </RouterLink>
+                          </Link>
+                        ))}
+                      </Box>
+                    </Box>
+                  </Box>
+                )}
+              </Stack>
+            ))}
+          </Stack>
+        )}
         {listView && (
           <Stack gap="6">
             {programs.map((program) => (
@@ -693,6 +813,29 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
               </Button>
             </Flex>
           </Panel>
+        ) : currentCycles.length ? (
+          <Panel gap="3" as="section" aria-label="Current microcycles">
+            <Heading as="h2" size="md">
+              Current microcycle{currentCycles.length === 1 ? "" : "s"}
+            </Heading>
+            {currentCycles.map(({ program, cycle }) => (
+              <Stack key={program.id + ":" + cycle.id} gap="1">
+                <Text fontWeight="medium">
+                  {program.name} · {cycle.phaseName} · Cycle {cycle.ordinal}
+                </Text>
+                <Text fontSize="sm" color="fg.muted">
+                  {dateRange(cycle)} · {cycle.dayCount} days
+                </Text>
+                <Button asChild size="sm" variant="outline" alignSelf="start">
+                  <RouterLink
+                    to={`/programs/${program.id}?` + new URLSearchParams({ cycle: cycle.id })}
+                  >
+                    Open microcycle
+                  </RouterLink>
+                </Button>
+              </Stack>
+            ))}
+          </Panel>
         ) : (
           <Panel gap="3">
             <Heading as="h2" size="md">
@@ -725,6 +868,12 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
               ["Training blocks", plan.isSuccess ? structure.blocks : null],
               ["Recovery weeks", plan.isSuccess ? structure.recoveryWeeks : null],
               ["Scheduled weeks", plan.isSuccess ? structure.weeks : null],
+              [
+                "Published microcycles",
+                plan.isSuccess
+                  ? allV2Programs.reduce((n, program) => n + program.cycles.length, 0)
+                  : null,
+              ],
             ] as const
           ).map(([label, value]) => (
             <Flex key={label} justify="space-between" py="2" borderBottomWidth="1px">
@@ -733,7 +882,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
             </Flex>
           ))}
           <Text fontSize="xs" color="fg.muted">
-            Full-year totals; overlapping program weeks are counted separately.
+            Full-year totals; calendar weeks and published microcycles are counted separately.
           </Text>
         </Panel>
       </Grid>

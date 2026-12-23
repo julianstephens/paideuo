@@ -346,6 +346,7 @@ const verifiedSelection = (db, programId, owner, storage) => {
     return {
       basis: initialBasis,
       plan: initialPlan,
+      initialPlan,
       authorityId: authority.id,
       activationReceiptId: receipt.id,
       authorityVersion: 1,
@@ -379,6 +380,7 @@ const verifiedSelection = (db, programId, owner, storage) => {
   return {
     basis,
     plan: selected.plan,
+    initialPlan,
     authorityId: authority.id,
     activationReceiptId: receipt.id,
     authorityVersion: latest.getInt("version"),

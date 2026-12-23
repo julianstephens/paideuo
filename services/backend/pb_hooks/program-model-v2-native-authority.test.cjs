@@ -1565,6 +1565,15 @@ test("reordered successor has matching membership and fingerprint and reads back
       ["execution2", "execution1"],
     );
     assert.equal(current.completed.size, 1);
+    const moved = nativeRead
+      .sessions(current, "Program")
+      .find((s) => s.id === "v2-runtime:execution2");
+    assert.equal(moved.scheduledDate, "2026-12-31");
+    assert.equal(
+      moved.originalDate,
+      selection.plan.items.find((i) => i.executionId === "execution2").plannedLocalDate,
+    );
+    assert.equal(moved.manuallyMoved, true);
   } finally {
     global.$security.randomStringWithAlphabet = random;
   }

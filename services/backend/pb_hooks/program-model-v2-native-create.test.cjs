@@ -1625,6 +1625,45 @@ test("phase publication atomically seals authored fixed-day workouts, supports M
   );
   assert.equal(projected.cycles[0].days[1].protectedRest, true);
   assert.equal(projected.cycles[0].days.length, 3);
+  // A verified successor can retain the source cycle while moving a sealed
+  // assignment or introducing a new prescription identity; unverified plans cannot.
+  const original = require("./program-model-v2-published-consumer.cjs").inventory(
+    f.app,
+    id,
+    "owner1",
+  );
+  const graph = require("./program-model-v2-hydrate.cjs").hydrateV2Graph(
+    require("./program-model-v2.cjs").snapshot(f.app, id, "owner1"),
+    id,
+  );
+  const moved = structuredClone(original);
+  const item = moved.items.find(
+    (i) => i.executionId === projected.cycles[0].assignments[0].executionId,
+  );
+  item.plannedLocalDate = projected.cycles[0].days[2].date;
+  item.revision = 2;
+  assert.throws(() => matrix.build(graph, projected.anchor, moved), { status: 409 });
+  const revised = matrix.build(graph, projected.anchor, moved, 2);
+  assert.equal(revised.cycles[0].assignments[0].date, item.plannedLocalDate);
+  const synthetic = item.members[0];
+  synthetic.contributionIdentity = "revision-contribution:replacement";
+  synthetic.prescriptionVersion++;
+  assert.equal(
+    matrix.build(graph, projected.anchor, moved, 2).cycles[0].assignments[0].contributionIdentity,
+    synthetic.contributionIdentity,
+  );
+  // A synthetic identity must derive from an unambiguous original source.
+  synthetic.sourceRuleKey = "invalid";
+  assert.throws(() => matrix.build(graph, projected.anchor, moved, 2), { status: 409 });
+  const annual = require("./program-model-v2-annual-plan.cjs").project(
+    projected,
+    "Capacity",
+    projected.cycles[1].startLocalDate,
+    projected.cycles[1].endLocalDate,
+  );
+  assert.equal(annual.cycles.length, 1);
+  assert.equal(annual.cycles[0].ordinal, 2);
+  assert.equal(annual.cycles[0].dayCount, 3);
   assert.deepEqual(
     mcp.run({ app: f.app }, principal, "get_published_program_workspace", { programId: id }).value,
     projected,

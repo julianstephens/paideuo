@@ -12,7 +12,7 @@ const same = (a, b) => serialize(a) === serialize(b);
 // Project only the anchored, persisted hierarchy, and account for every sealed
 // member by its contribution identity. Never synthesize weeks from dates or
 // infer protected rest from a missing workout.
-const build = (model, anchor, published) => {
+const build = (model, anchor, published, verifiedVersion = 0) => {
   validateModelGraph(model);
   const definitions = new Map(model.cycles.map((c) => [c.key, c]));
   const instances = new Map(model.instances.map((i) => [i.key, i]));
@@ -70,16 +70,34 @@ const build = (model, anchor, published) => {
     );
     if (!cycle) fail();
     for (const member of workout.members) {
-      const source = evidence.get(member.contributionIdentity),
-        track = tracks.get(member.trackKey);
+      const revised = workout.revision > 1 && workout.revision <= verifiedVersion;
+      let source = evidence.get(member.contributionIdentity);
+      // Insert/replace creates a new contribution identity, with the original
+      // track/rule/ordinal retained in the verified successor seal. Never
+      // infer lineage by date or title, and reject ambiguous source tuples.
+      if (!source && revised && member.contributionIdentity.startsWith("revision-contribution:")) {
+        const candidates = [...evidence.values()].filter(
+          (c) =>
+            c.trackKey === member.trackKey &&
+            c.sourceRuleKey === member.sourceRuleKey &&
+            c.recurrenceOrdinal === member.recurrenceOrdinal &&
+            c.prescriptionVersion < member.prescriptionVersion,
+        );
+        if (candidates.length === 1) source = candidates[0];
+      }
+      const synthetic = source && source.identity !== member.contributionIdentity;
+      const track = tracks.get(member.trackKey);
       if (
         !source ||
         !track ||
         source.trackKey !== member.trackKey ||
         source.sourceRuleKey !== member.sourceRuleKey ||
         source.recurrenceOrdinal !== member.recurrenceOrdinal ||
-        source.prescriptionVersion !== member.prescriptionVersion ||
-        (source.persistedPlannedLocalDate ?? source.plannedLocalDate) !== workout.plannedLocalDate
+        (!synthetic && source.prescriptionVersion !== member.prescriptionVersion) ||
+        (verifiedVersion > 0 && workout.revision > verifiedVersion) ||
+        (!revised &&
+          (source.persistedPlannedLocalDate ?? source.plannedLocalDate) !==
+            workout.plannedLocalDate)
       )
         fail();
       // A scheduled date may move inside the source cycle under a reviewed
@@ -102,7 +120,27 @@ const build = (model, anchor, published) => {
   return { kind: "published_program_workspace", programId: model.programKey, anchor, cycles };
 };
 // Shared transaction-bound read for publication, runtime context and analysis.
+const selectedPublication = (db, programId, owner) => {
+  const tables = [
+    "paideuo_v2_native_authority",
+    "paideuo_v2_activation_receipts",
+    "paideuo_v2_publication_selections",
+  ];
+  const installed = tables.filter((table) => {
+    try {
+      db.findCollectionByNameOrId(table);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!installed.length) return null;
+  if (installed.length !== tables.length) fail();
+  return require("./program-model-v2-native-read.cjs").read(db, programId, owner);
+};
 const workspace = (db, programId, owner, published) => {
+  const selected = selectedPublication(db, programId, owner);
+  if (selected && !same(selected.plan, published)) fail();
   if (!published.items.length) throw new NotFoundError("No published program.");
   const anchorRows = rows(db, "paideuo_v2_schedule_anchors", programId);
   if (anchorRows.length !== 1 || anchorRows[0].getString("owner") !== owner) fail();
@@ -142,7 +180,12 @@ const workspace = (db, programId, owner, published) => {
         fail();
       phaseNames = new Map(audited.state.phases.map((p) => [p.key, p.name]));
     }
-    const result = build(hydrateV2Graph(snapshot, programId), anchor, published);
+    const result = build(
+      hydrateV2Graph(snapshot, programId),
+      anchor,
+      published,
+      selected?.authorityVersion ?? 0,
+    );
     if (phaseNames)
       for (const c of result.cycles)
         if (c.phaseName && phaseNames.has(c.phaseName)) {
@@ -159,11 +202,10 @@ const read = (event) => {
     owner = event.auth.id;
   let result;
   event.app.runInTransaction((db) => {
-    const published = require("./program-model-v2-published-consumer.cjs").inventory(
-      db,
-      programId,
-      owner,
-    );
+    const selected = selectedPublication(db, programId, owner);
+    const published =
+      selected?.plan ??
+      require("./program-model-v2-published-consumer.cjs").inventory(db, programId, owner);
     result = workspace(db, programId, owner, published);
   });
   return event.json(200, result);

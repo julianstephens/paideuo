@@ -18,8 +18,20 @@ export type AnnualBlock = Span & {
   weeks: TrainingWeek[];
 };
 export type AnnualProgram = Span & { id: string; name: string; blocks: AnnualBlock[] };
+export type AnnualCycle = Span & {
+  id: string;
+  phaseId: string | null;
+  phaseName: string;
+  ordinal: number;
+  dayCount: number;
+  protectedRestDays: number;
+  trackNames: string[];
+  executionCount: number;
+};
+export type AnnualV2Program = Span & { id: string; name: string; cycles: AnnualCycle[] };
 type AnnualPlan = {
   programs: AnnualProgram[];
+  v2Programs?: AnnualV2Program[];
   workload: { start: string; minutes: number; missing: number }[];
 };
 

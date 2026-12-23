@@ -16,6 +16,7 @@ routerAdd(
     const start = dates.format(first);
     const end = dates.format(last);
     const programs = [];
+    let v2Programs = [];
     const workload = new Map();
     event.app.runInTransaction((tx) => {
       const owner = event.auth.id;
@@ -102,7 +103,23 @@ routerAdd(
         }
       }
 
+      const native = require(__hooks + "/program-model-v2-annual-plan.cjs").read(
+        tx,
+        owner,
+        start,
+        end,
+      );
+      v2Programs = native.programs;
       if (query.get("hours") !== "true") return;
+      const addWorkload = (scheduledDate, plannedDurationMin) => {
+        const date = dates.parse(scheduledDate);
+        const monday = date.getTime() - ((date.getUTCDay() + 6) % 7) * day;
+        const key = dateKey(Math.max(monday, first.getTime()));
+        if (!workload.has(key)) workload.set(key, { start: key, minutes: 0, missing: 0 });
+        const total = workload.get(key);
+        if (plannedDurationMin == null) total.missing++;
+        else total.minutes += plannedDurationMin;
+      };
       const sessions = tx.findRecordsByFilter(
         "paideuo_scheduled_sessions",
         "deleted = false && schedule.program.owner = {:owner} && scheduled_date >= {:start} && scheduled_date <= {:end}",
@@ -112,17 +129,19 @@ routerAdd(
         { owner, start, end },
       );
       for (const session of sessions) {
-        const date = dates.parse(session.getString("scheduled_date"));
-        const monday = date.getTime() - ((date.getUTCDay() + 6) % 7) * day;
-        const key = dateKey(Math.max(monday, first.getTime()));
-        if (!workload.has(key)) workload.set(key, { start: key, minutes: 0, missing: 0 });
-        const total = workload.get(key);
         const { plannedDurationMin } = JSON.parse(session.getString("prescription_snapshot"));
-        if (plannedDurationMin == null) total.missing++;
-        else total.minutes += plannedDurationMin;
+        addWorkload(session.getString("scheduled_date"), plannedDurationMin);
       }
+      // The native calendar returns one projection per execution, including
+      // composed prescriptions. Never count its members as separate sessions.
+      for (const session of native.sessions)
+        addWorkload(session.scheduledDate, session.prescription.plannedDurationMin);
     });
-    return event.json(200, { programs, workload: [...workload.values()] });
+    return event.json(200, {
+      programs,
+      v2Programs,
+      workload: [...workload.values()].sort((a, b) => a.start.localeCompare(b.start)),
+    });
   },
   $apis.requireAuth("paideuo_users"),
 );
