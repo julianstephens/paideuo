@@ -2584,10 +2584,15 @@ test(
         ).status,
         409,
       );
-      assert.deepEqual(
-        (await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)).data,
-        { programId: stagingId, enabled: true, completedExecutionIds: [] },
-      );
+      const runtimeAuthority = (
+        await http("GET", stageEndpoint + "/runtime", undefined, ownerToken)
+      ).data;
+      assert.equal(runtimeAuthority.programId, stagingId);
+      assert.equal(runtimeAuthority.enabled, true);
+      assert.deepEqual(runtimeAuthority.completedExecutionIds, []);
+      assert.equal(runtimeAuthority.authorityVersion, 1);
+      assert.match(runtimeAuthority.basisHash, /^[a-f0-9]{64}$/);
+      assert.match(runtimeAuthority.publicationReceiptId, /^[a-z0-9]{15}$/);
       // A sealed native source must never be reclassified as an editable draft.
       const nativeRevisionUrl = stageEndpoint + "/revisions/preview";
       const nativeCommand = {
@@ -4392,6 +4397,9 @@ for (const restored of [false, true])
           // Recreate the reviewed initial cutover schema, before native authority.
           rmSync(join(seedMigrations, "1760000075_v2_native_authority.js"));
           rmSync(join(seedMigrations, "1760000076_v2_publication_selection_ledger.js"));
+          rmSync(join(seedMigrations, "1760000077_v2_download_authority.js"));
+          rmSync(join(seedMigrations, "1760000078_v2_successor_publication_storage.js"));
+          rmSync(join(seedMigrations, "1760000079_v2_revision_publication_kind.js"));
           rmSync(join(seedMigrations, "1760000099_program_display_metadata.js"));
         }
         const id = (n) => String(n).padStart(15, "0");

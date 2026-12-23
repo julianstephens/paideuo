@@ -71,6 +71,7 @@ internal fun SessionDetailScreen(
     onReview: () -> Unit,
     onSync: () -> Unit,
     onRefresh: () -> Unit,
+    onReleaseDownload: () -> Unit,
     elapsedMs: Long? = null,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
@@ -86,6 +87,7 @@ internal fun SessionDetailScreen(
         progress?.v2Runtime ?: runCatching { workout?.downloadedV2Binding() }.getOrNull()
     }
     var showPrescription by rememberSaveable { mutableStateOf(false) }
+    var confirmRelease by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val day = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
     val subtitle = listOfNotNull(day, context?.let { "Day ${it.day} of ${it.dayCount}" }).joinToString(" · ")
@@ -93,6 +95,18 @@ internal fun SessionDetailScreen(
     val completed = prescription?.components?.indices?.count { progress?.component(it)?.status == ComponentStatus.Complete } ?: 0
     val count = prescription?.components?.size ?: 0
     val fraction = if (count > 0) completed.toFloat() / count else 0f
+    if (confirmRelease) AlertDialog(
+        onDismissRequest = { confirmRelease = false },
+        title = { Text("Release downloaded workout?") },
+        text = { Text("This removes the unused prescription from this device so the schedule can be revised. It does not complete or cancel a workout.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmRelease = false
+                onReleaseDownload()
+            }) { Text("Release download") }
+        },
+        dismissButton = { TextButton(onClick = { confirmRelease = false }) { Text("Keep download") } },
+    )
     if (showPrescription && prescription != null) AlertDialog(
         onDismissRequest = { showPrescription = false },
         title = { Text("Review prescription") },
@@ -159,6 +173,11 @@ internal fun SessionDetailScreen(
                         PaideuoProgress({ fraction })
                     } else if (finished) {
                         progress?.sessionRpe?.let { Text("Session RPE ${it.targetNumber()}") }
+                    }
+                }
+                if (canStart && binding != null && !busy) {
+                    androidx.compose.material3.TextButton(onClick = { confirmRelease = true }) {
+                        Text("Release download for schedule changes")
                     }
                 }
                 if (pending) PaideuoPanel {

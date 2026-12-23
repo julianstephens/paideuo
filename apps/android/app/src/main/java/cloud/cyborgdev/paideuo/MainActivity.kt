@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
                 val api = createPaideuoApi(origin)
                 val app = application as PaideuoApplication
                 PlannerViewModel(
-                    origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
+                    origin, api, TokenStore(app, origin), ScheduleRepository(
+                        api,
+                        app.database.workouts(),
+                        V2DownloadAuthorityRepository(app.database, api, V2InstallationIdentity(app)),
+                    ),
                     app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
                     LogWriteJournal(app.database.logWrites(), origin),
                     publishedDatabase = app.database,
@@ -373,6 +377,7 @@ private fun Train(
                     onReview = { nav.openTrainWorkout(date, id, current?.state in listOf(ExecutionState.finished, ExecutionState.synced)) },
                     onSync = { current?.let(planner::syncWorkout) },
                     onRefresh = { planner.load(selected) },
+                    onReleaseDownload = { workout?.let(planner::releaseV2Download) },
                     elapsedMs = elapsed,
                 )
             }

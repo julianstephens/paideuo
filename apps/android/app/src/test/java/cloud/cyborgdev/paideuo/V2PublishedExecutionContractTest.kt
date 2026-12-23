@@ -65,7 +65,7 @@ class V2PublishedExecutionContractTest {
         val current = contract()
         val attempt = WorkoutExecution(
             id = "local-attempt", origin = "https://example.test", ownerId = "owner1",
-            sessionId = "exec1", scheduledDate = "2027-01-06",
+            sessionId = v2RuntimeSessionId("exec1"), scheduledDate = "2027-01-06",
             prescriptionJson = """{"title":"Climbing"}""",
             revision = "v2-r1", state = ExecutionState.finished,
         )

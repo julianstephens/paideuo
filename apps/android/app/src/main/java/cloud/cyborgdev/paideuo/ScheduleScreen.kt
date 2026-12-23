@@ -247,6 +247,17 @@ internal fun TodayScreen(
                     else CircularProgressIndicator(progress = { pullProgress }, modifier = Modifier.size(28.dp))
                 }
             }
+            if (state.revisionConflicts.isNotEmpty()) item(key = "today-revision-conflicts") {
+                PaideuoPanel(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    Text("Schedule revision needs attention", color = MaterialTheme.colorScheme.error)
+                    state.revisionConflicts.forEach { conflict ->
+                        Text(conflict.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    WorkoutSecondaryButton("Review saved workout") {
+                        onWorkout(state.revisionConflicts.first().date, v2RuntimeSessionId(state.revisionConflicts.first().executionId), false)
+                    }
+                }
+            }
             if (state.unavailable) item(key = "today-schedule-notice") {
                 val message = checkNotNull(state.notice)
                 PaideuoPanel(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {

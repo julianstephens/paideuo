@@ -62,6 +62,38 @@ test("published nutrition routes use the backend catalog's methods and schemas",
   );
 });
 
+test("PMv2 revision contract covers every command and exact successor release lifecycle", () => {
+  const commandNames = openapi.components.schemas.V2RevisionCommand.oneOf.map(
+    ({ $ref }) => openapi.components.schemas[$ref.split("/").at(-1)].properties.kind.enum[0],
+  );
+  assert.deepEqual(commandNames, [
+    "move",
+    "postpone",
+    "skip",
+    "insert",
+    "replace-prescription",
+    "edit-source",
+    "resize-cycle",
+    "compensate",
+  ]);
+  const base = "/api/paideuo/programs/{programId}/v2/revisions";
+  assert.deepEqual(
+    openapi.paths[base + "/commit-successor"].post.requestBody.content["application/json"].schema,
+    { $ref: "#/components/schemas/V2SuccessorRevisionCommitRequest" },
+  );
+  assert.match(
+    openapi.paths[base + "/commit-successor"].post.description,
+    /exact previewed command set/i,
+  );
+  const downloadBase = "/api/paideuo/programs/{programId}/v2/download-authority";
+  assert.ok(openapi.paths[downloadBase + "/download"].post);
+  const release = openapi.components.schemas.V2DownloadReleaseRequest;
+  assert.ok(release.properties.deviceKey);
+  assert.ok(release.properties.downloadSequence);
+  assert.equal(release.properties.deviceId, undefined);
+  assert.ok(openapi.paths[downloadBase + "/release"].post);
+});
+
 test("nutrition layer writes preserve omitted values, null overrides and known zero", () => {
   const { inputSchema } = catalog.restContract("plans.upsert");
   const validate = new Ajv({ strict: false }).compile(inputSchema);

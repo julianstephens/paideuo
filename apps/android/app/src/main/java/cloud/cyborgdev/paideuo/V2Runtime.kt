@@ -21,6 +21,9 @@ data class V2RuntimeAccess(
     val programId: String,
     val enabled: Boolean,
     val completedExecutionIds: List<String>,
+    val authorityVersion: Long? = null,
+    val basisHash: String? = null,
+    val publicationReceiptId: String? = null,
 )
 
 @Serializable

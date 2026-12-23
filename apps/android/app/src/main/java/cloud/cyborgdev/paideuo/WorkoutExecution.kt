@@ -177,6 +177,9 @@ interface ExecutionDao {
     @Query("SELECT * FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner AND sessionId = :session LIMIT 1")
     suspend fun session(origin: String, owner: String, session: String): WorkoutExecution?
 
+    @Query("SELECT * FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner AND sessionId LIKE 'v2-runtime:%'")
+    suspend fun accountV2(origin: String, owner: String): List<WorkoutExecution>
+
     @Query("SELECT * FROM WorkoutExecution WHERE origin = :origin AND ownerId = :owner AND id = :id")
     suspend fun read(origin: String, owner: String, id: String): WorkoutExecution?
 

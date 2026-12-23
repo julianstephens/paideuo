@@ -226,12 +226,14 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
       )}
       {(status.isPending || busy) && <Notice role="status">Checking Google Health…</Notice>}
       {status.data?.connected && (
-        <Text role="status">{status.data.available ? "Connected" : "Connected (sync unavailable)"}</Text>
+        <Text role="status">
+          {status.data.available ? "Connected" : "Connected (sync unavailable)"}
+        </Text>
       )}
       {status.data?.connected && !status.data.available && (
         <Notice role="alert">
-          Google Health is unavailable on this server. Your saved connection is retained.
-          Restore the server configuration before syncing or reconnecting.
+          Google Health is unavailable on this server. Your saved connection is retained. Restore
+          the server configuration before syncing or reconnecting.
         </Notice>
       )}
       {status.data?.connected && status.data.available && (
@@ -262,8 +264,8 @@ export const GoogleHealthSettings = ({ ownerId }: { ownerId: string }) => {
       )}
       {status.data?.connected && !status.data.recovery && (
         <Notice role="alert">
-          Recovery and weight settings were not returned by the server. Check that the backend
-          and web release are compatible.
+          Recovery and weight settings were not returned by the server. Check that the backend and
+          web release are compatible.
         </Notice>
       )}
       {status.data?.connected && (

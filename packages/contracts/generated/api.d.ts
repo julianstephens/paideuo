@@ -2365,6 +2365,134 @@ export interface paths {
         patch: operations["updateComponentRanges"];
         trace?: never;
     };
+    "/api/paideuo/programs/{programId}/v2/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List authoritative successor publication revisions */
+        get: operations["listV2ProgramRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/revisions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a draft program revision */
+        post: operations["previewV2DraftRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/revisions/confirm-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm an eligible draft revision */
+        post: operations["confirmV2DraftRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/revisions/preview-successor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview an authoritative successor publication */
+        post: operations["previewV2SuccessorRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/revisions/commit-successor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit the complete previewed command set
+         * @description The transaction commits the exact previewed command set. A blocked command must be removed explicitly and re-previewed.
+         */
+        post: operations["commitV2SuccessorRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/download-authority/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a device's exact sealed execution download
+         * @description The idempotent receipt establishes conservative downloaded authority for this device and exact publication seal.
+         */
+        post: operations["recordV2DownloadedAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/download-authority/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release an unused downloaded execution for revision
+         * @description The device durably proves that no active, paused, finished, or pending local attempt exists for the exact sealed binding and names its download sequence.
+         */
+        post: operations["releaseV2DownloadedAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5860,6 +5988,313 @@ export interface components {
             revision: string | null;
             /** @enum {string} */
             action: "reset";
+        };
+        V2RevisionCommand: components["schemas"]["V2MoveCommand"] | components["schemas"]["V2PostponeCommand"] | components["schemas"]["V2SkipCommand"] | components["schemas"]["V2InsertCommand"] | components["schemas"]["V2ReplacePrescriptionCommand"] | components["schemas"]["V2EditSourceCommand"] | components["schemas"]["V2ResizeCycleCommand"] | components["schemas"]["V2CompensateCommand"];
+        V2MoveCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "move";
+            contributionIdentity: string;
+            /** Format: date */
+            toLocalDate: string;
+        };
+        V2PostponeCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "postpone";
+            contributionIdentity: string;
+            /** Format: int64 */
+            postponeDays: number;
+        };
+        V2SkipCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "skip";
+            contributionIdentity: string;
+        };
+        V2InsertCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "insert";
+            targetIdentity: string;
+            /** Format: date */
+            localDate: string;
+            prescriptionSourceId: string;
+        };
+        V2ReplacePrescriptionCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "replace-prescription";
+            targetIdentity: string;
+            prescriptionSourceId: string;
+        };
+        V2EditSourceCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "edit-source";
+            sourcePrescriptionId: string;
+            futureOccurrenceIds: string[];
+        };
+        V2ResizeCycleCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "resize-cycle";
+            cycleId: string;
+            /** Format: int64 */
+            newDayCount: number;
+        };
+        V2CompensateCommand: {
+            commandId: string;
+            reason?: string;
+            /** @enum {string} */
+            scope: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+            /** @enum {string} */
+            kind: "compensate";
+            revisionReceiptId: string;
+        };
+        V2RevisionChange: {
+            identity: string;
+            trackKey: string;
+            occurrenceId: string;
+            /** @enum {string} */
+            kind: "move" | "postpone" | "skip" | "insert" | "replace-prescription";
+            before: {
+                /** Format: date */
+                plannedLocalDate: string;
+                state: string;
+            };
+            after: {
+                /** Format: date */
+                plannedLocalDate: string;
+                state: string;
+                prescriptionSourceId?: string;
+                successorContributionIdentity?: string;
+            };
+        };
+        V2RevisionConflict: {
+            code: string;
+            /** @enum {string} */
+            severity: "hard" | "warning";
+            commandId?: string;
+            contributionIdentity?: string;
+            message?: string;
+        };
+        V2RevisionPreviewRequest: {
+            command: {
+                commandId?: string;
+                reason?: string;
+                /** @enum {string} */
+                scope?: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+                /** @enum {string} */
+                kind: "move";
+                contributionIdentity: string;
+                /** Format: date */
+                toLocalDate: string;
+            } | {
+                commandId?: string;
+                reason?: string;
+                /** @enum {string} */
+                scope?: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+                /** @enum {string} */
+                kind: "postpone";
+                contributionIdentity: string;
+                /** Format: int64 */
+                postponeDays: number;
+            } | {
+                commandId?: string;
+                reason?: string;
+                /** @enum {string} */
+                scope?: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+                /** @enum {string} */
+                kind: "skip";
+                contributionIdentity: string;
+            };
+            expectedRevision: string;
+        };
+        V2RevisionPreview: {
+            ready: boolean;
+            baseRevision: string;
+            previewHash: string;
+            commitEnabled: boolean;
+            /** @enum {string} */
+            evidenceStatus?: "verified" | "incomplete";
+            /** @enum {string} */
+            offlineSyncStatus?: "verified" | "unverified" | "protected";
+            changes: components["schemas"]["V2RevisionChange"][];
+            conflicts: components["schemas"]["V2RevisionConflict"][];
+            affectedContributionIds: string[];
+            actorId?: string;
+            requiresExplicitConfirmation?: boolean;
+        };
+        V2RevisionConfirmRequest: {
+            operationId: string;
+            command: {
+                commandId?: string;
+                reason?: string;
+                /** @enum {string} */
+                scope?: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+                /** @enum {string} */
+                kind: "move";
+                contributionIdentity: string;
+                /** Format: date */
+                toLocalDate: string;
+            } | {
+                commandId?: string;
+                reason?: string;
+                /** @enum {string} */
+                scope?: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+                /** @enum {string} */
+                kind: "postpone";
+                contributionIdentity: string;
+                /** Format: int64 */
+                postponeDays: number;
+            } | {
+                commandId?: string;
+                reason?: string;
+                /** @enum {string} */
+                scope?: "contribution" | "occurrence" | "track" | "source-prescription" | "cycle";
+                /** @enum {string} */
+                kind: "skip";
+                contributionIdentity: string;
+            };
+            expectedRevision: string;
+            previewHash: string;
+        };
+        V2RevisionReceipt: {
+            /** @enum {string} */
+            status: "committed";
+            operationId: string;
+            contributionIdentity: string;
+            /** Format: date */
+            plannedLocalDate: string;
+            /** Format: date */
+            originalLocalDate: string;
+            /** @enum {string} */
+            kind: "move" | "postpone";
+            previewHash: string;
+            replayed: boolean;
+        };
+        V2SuccessorRevisionPreviewRequest: {
+            commands: components["schemas"]["V2RevisionCommand"][];
+            /** Format: int64 */
+            expectedPublicationVersion: number;
+            expectedAuthorityBasis: string;
+        };
+        V2SuccessorRevisionPreview: {
+            previewId: string;
+            previewHash: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            /** Format: int64 */
+            proposedPublicationVersion: number;
+            commands: components["schemas"]["V2RevisionCommand"][];
+            changes: components["schemas"]["V2RevisionChange"][];
+            conflicts: components["schemas"]["V2RevisionConflict"][];
+            selectedPublicationIds: string[];
+            commitEnabled: boolean;
+            requiresExplicitConfirmation: boolean;
+        };
+        V2SuccessorRevisionCommitRequest: {
+            operationId: string;
+            previewId: string;
+            previewHash: string;
+            /** Format: int64 */
+            expectedPublicationVersion: number;
+            expectedAuthorityBasis: string;
+            commands: components["schemas"]["V2RevisionCommand"][];
+        };
+        V2SuccessorRevisionReceipt: {
+            /** @enum {string} */
+            status: "committed";
+            operationId: string;
+            previewId: string;
+            previewHash: string;
+            /** Format: int64 */
+            previousPublicationVersion: number;
+            /** Format: int64 */
+            publicationVersion: number;
+            revisionReceiptId: string;
+            replayed: boolean;
+        };
+        V2RevisionHistoryItem: {
+            revisionReceiptId: string;
+            operationId: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            /** Format: int64 */
+            previousPublicationVersion: number;
+            previewHash: string;
+            /** Format: int64 */
+            changeCount: number;
+            kinds: string[];
+            created: string;
+        };
+        V2DownloadRequest: {
+            operationId: string;
+            deviceKey: string;
+            executionId: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            snapshotHash: string;
+        };
+        V2DownloadReceipt: {
+            /** @enum {string} */
+            status: "downloaded";
+            operationId: string;
+            deviceKey: string;
+            executionId: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            snapshotHash: string;
+            /** Format: int64 */
+            sequence: number;
+            receiptId: string;
+            replayed: boolean;
+        };
+        V2DownloadReleaseRequest: {
+            operationId: string;
+            deviceKey: string;
+            executionId: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            snapshotHash: string;
+            /** Format: int64 */
+            downloadSequence: number;
+        };
+        V2DownloadReleaseReceipt: {
+            /** @enum {string} */
+            status: "released";
+            operationId: string;
+            deviceKey: string;
+            executionId: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            snapshotHash: string;
+            /** Format: int64 */
+            sequence: number;
+            receiptId: string;
+            replayed: boolean;
         };
     };
     responses: {
@@ -9919,6 +10354,230 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComponentRangeState"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    listV2ProgramRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionHistoryItem"][];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    previewV2DraftRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2RevisionPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionPreview"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    confirmV2DraftRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2RevisionConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description An identical operation was replayed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionReceipt"];
+                };
+            };
+            /** @description The draft revision was committed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    previewV2SuccessorRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2SuccessorRevisionPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2SuccessorRevisionPreview"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    commitV2SuccessorRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2SuccessorRevisionCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description An identical successor operation was replayed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2SuccessorRevisionReceipt"];
+                };
+            };
+            /** @description The successor publication was committed and selected. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2SuccessorRevisionReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    recordV2DownloadedAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2DownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2DownloadReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    releaseV2DownloadedAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2DownloadReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2DownloadReleaseReceipt"];
                 };
             };
             400: components["responses"]["400"];

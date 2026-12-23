@@ -85,14 +85,22 @@ const checkStorage = (db, programId, owner) => {
     selections = rows(db, selectionsTable, programId);
   if (
     authority.length !== receipts.length ||
-    authority.length !== selections.length ||
     authority.length > 1 ||
+    (authority.length === 0 && selections.length !== 0) ||
+    (authority.length === 1 && selections.length === 0) ||
     [...authority, ...receipts, ...selections].some(
       (r) => r.getString("owner") !== owner || r.getString("program") !== programId,
     )
   )
     fail();
-  return { authority: authority[0], receipt: receipts[0], selection: selections[0] };
+  const genesis = selections.filter((row) => row.getInt("version") === 1);
+  if (authority.length && genesis.length !== 1) fail();
+  return {
+    authority: authority[0],
+    receipt: receipts[0],
+    selection: genesis[0],
+    selections,
+  };
 };
 const noRehearsal = (programId, owner) => {
   if (
@@ -102,14 +110,14 @@ const noRehearsal = (programId, owner) => {
   )
     fail("Disable disposable runtime opt-in before initial native selection.");
 };
-const publicResult = (basis, receipt, authority) => ({
+const publicResult = (basis, receipt, authority, authorityVersion = 1) => ({
   kind: "v2_native_authority",
   programId: basis.programId,
   publicationReceiptId: basis.receiptId,
   publicationFingerprint: basis.publicationFingerprint,
   publishedCount: basis.publishedCount,
   basisHash: basis.basisHash,
-  authorityVersion: 1,
+  authorityVersion,
   activationReceiptId: receipt.id,
   authorityId: authority.id,
   status: "selected",
@@ -172,11 +180,11 @@ const validateStored = (basis, authority, receipt, selection) => {
 const compatible = (plan) =>
   !!require("./program-model-v2-native-read.cjs").ready({ plan, completed: new Map() }, null);
 const blocker = () => "execution_contract";
-const activeResult = (db, basis, plan, receipt, authority, owner) => {
+const activeResult = (db, basis, plan, receipt, authority, owner, authorityVersion = 1) => {
   const access = require("./program-model-v2-runtime.cjs").access(db, basis.programId, owner);
   const enabled = access.enabled === true && access.native === true;
   return {
-    ...publicResult(basis, receipt, authority),
+    ...publicResult(basis, receipt, authority, authorityVersion),
     status: enabled ? "active" : "selected",
     runtimeCompatible: enabled,
     blocker: enabled ? null : blocker(),
@@ -192,16 +200,23 @@ const preview = (event, runtime = false) => {
     owned(tx, programId, owner);
     noRehearsal(programId, owner);
     requireFences(tx);
-    const { authority, receipt, selection } = checkStorage(tx, programId, owner);
-    const { basis, plan } = authority
-      ? inspectSelected(tx, programId, owner)
-      : inspectInitial(tx, programId, owner);
+    const storage = checkStorage(tx, programId, owner);
+    const { authority, receipt } = storage;
     if (authority) {
-      validateStored(basis, authority, receipt, selection);
+      const selected = verifiedSelection(tx, programId, owner, storage);
       result = runtime
-        ? activeResult(tx, basis, plan, receipt, authority, owner)
-        : publicResult(basis, receipt, authority);
+        ? activeResult(
+            tx,
+            selected.basis,
+            selected.plan,
+            receipt,
+            authority,
+            owner,
+            selected.authorityVersion,
+          )
+        : publicResult(selected.basis, receipt, authority, selected.authorityVersion);
     } else {
+      const { basis, plan } = inspectInitial(tx, programId, owner);
       const runtimeCompatible = compatible(plan);
       result = {
         kind: "v2_native_activation_preview",
@@ -243,7 +258,8 @@ const confirm = (event, runtime = false) => {
     owned(tx, programId, owner);
     noRehearsal(programId, owner);
     requireFences(tx);
-    const { authority, receipt, selection } = checkStorage(tx, programId, owner);
+    const storage = checkStorage(tx, programId, owner);
+    const { authority, receipt, selection } = storage;
     const { basis, plan } = authority
       ? inspectSelected(tx, programId, owner)
       : inspectInitial(tx, programId, owner);
@@ -256,6 +272,7 @@ const confirm = (event, runtime = false) => {
       fail("Operation ID already belongs to a program revision.");
     if (authority) {
       validateStored(basis, authority, receipt, selection);
+      verifiedSelection(tx, programId, owner, storage);
       if (
         receipt.getString("operation_id") !== input.operationId ||
         receipt.getString("request_hash") !== sha(input)
@@ -311,24 +328,72 @@ const confirm = (event, runtime = false) => {
   });
   return event.json(replayed ? 200 : 201, { ...result, replayed });
 };
+const verifiedSelection = (db, programId, owner, storage) => {
+  const { authority, receipt, selection, selections } = storage;
+  if (!authority) return null;
+  requireFences(db);
+  const { basis: initialBasis, plan: initialPlan } = inspectSelected(db, programId, owner);
+  validateStored(initialBasis, authority, receipt, selection);
+  const chain = require("./program-model-v2-selected-publication.cjs").selectedChain(
+    db,
+    programId,
+    owner,
+  );
+  if (chain.length !== selections.length || chain[0]?.id !== selection.id)
+    fail("Native V2 publication selection chain requires reconciliation.");
+  const latest = chain.at(-1);
+  if (latest.id === selection.id)
+    return {
+      basis: initialBasis,
+      plan: initialPlan,
+      authorityId: authority.id,
+      activationReceiptId: receipt.id,
+      authorityVersion: 1,
+      selectionId: selection.id,
+    };
+  const selected = require("./program-model-v2-selected-publication.cjs").loadSuccessor(
+    db,
+    programId,
+    owner,
+    latest,
+  );
+  const publicationByExecution = new Map(
+    selected.publicationRows.map((row) => [row.getString("reservation"), row.id]),
+  );
+  const sealByExecution = new Map(
+    selected.plan.seals.map((seal) => [seal.executionId, seal.snapshotHash]),
+  );
+  const basis = {
+    ...initialBasis,
+    receiptId: latest.getString("publication_receipt"),
+    publicationFingerprint: selected.result.publicationFingerprint,
+    publishedCount: selected.plan.items.length,
+    basisHash: selected.result.basisHash,
+    executions: selected.plan.items.map((item) => ({
+      publicationId: publicationByExecution.get(item.executionId),
+      executionId: item.executionId,
+      logicalKey: item.logicalKey,
+      snapshotHash: sealByExecution.get(item.executionId),
+    })),
+  };
+  return {
+    basis,
+    plan: selected.plan,
+    authorityId: authority.id,
+    activationReceiptId: receipt.id,
+    authorityVersion: latest.getInt("version"),
+    selectionId: latest.id,
+  };
+};
+
 // Verify an already selected publication inside the caller's read/write transaction.
 // Does not return execution permission or treat initial-activation eligibility as
 // a prerequisite for reading persisted results.
 const readSelection = (db, programId, owner) => {
   owned(db, programId, owner);
-  const { authority, receipt, selection } = checkStorage(db, programId, owner);
-  if (!authority) return null;
-  requireFences(db);
-  const { basis, plan } = inspectSelected(db, programId, owner);
-  validateStored(basis, authority, receipt, selection);
-  return {
-    basis,
-    plan,
-    authorityId: authority.id,
-    activationReceiptId: receipt.id,
-    authorityVersion: selection.getInt("version"),
-    selectionId: selection.id,
-  };
+  const storage = checkStorage(db, programId, owner);
+  if (!storage.authority) return null;
+  return verifiedSelection(db, programId, owner, storage);
 };
 module.exports = {
   preview,

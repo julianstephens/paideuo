@@ -14,6 +14,7 @@ const setup = (timerReady = false) => {
     getString: (key) =>
       typeof fields[key] === "object" ? JSON.stringify(fields[key]) : (fields[key] ?? ""),
     getInt: (key) => fields[key] ?? 0,
+    getBool: (key) => fields[key] === true,
   });
   const member = (key, order) => ({
     contributionIdentity: key,
@@ -152,6 +153,11 @@ const setup = (timerReady = false) => {
         const id = table === "paideuo_programs" ? row.id : row.getString("program");
         return (
           (!params.programId || id === params.programId) &&
+          (!params.id || row.id === params.id) &&
+          (!params.operationId || row.getString("operation_id") === params.operationId) &&
+          (!params.executionId ||
+            row.getString("execution") === params.executionId ||
+            row.getString("reservation") === params.executionId) &&
           (!filter.includes("owner =") ||
             row.getString("owner") === params.owner ||
             (filter.includes("program.owner") &&
@@ -292,8 +298,16 @@ const activationSetup = (timerReady = false) => {
       this.collectionName = collection.name;
       this.fields = fields;
     }
+    set(key, value) {
+      if (key === "id") this.id = value;
+      else this.fields[key] = value;
+    }
     getString(key) {
-      return this.fields[key] ?? "";
+      const value = this.fields[key];
+      return typeof value === "object" ? JSON.stringify(value) : (value ?? "");
+    }
+    getInt(key) {
+      return Number(this.fields[key] ?? 0);
     }
   };
   let nextId = 0;
@@ -325,7 +339,7 @@ const activationSetup = (timerReady = false) => {
       (row.collectionName === selections && f.failSelectionSave)
     )
       throw Error("injected authority save failure");
-    row.id = "new" + ++nextId;
+    row.id ||= "new" + ++nextId;
     f.tables[row.collectionName].push(f.record(row.id, row.fields));
   };
   const event = (body = {}, owner = "owner1") => ({
@@ -611,6 +625,9 @@ test("ordinary native runtime and dated consumers agree without disposable opt-i
       programId: "program1",
       enabled: true,
       completedExecutionIds: ["execution1"],
+      authorityVersion: 1,
+      basisHash: selection.basis.basisHash,
+      publicationReceiptId: selection.basis.receiptId,
       native: true,
     });
   } finally {
@@ -786,9 +803,490 @@ test("absent, foreign, corrupt or unsupported successors fail closed without alt
 });
 
 const {
+  assess: assessSuccessorRevision,
+  commit: commitSuccessorRevision,
+  list: listSuccessorRevisions,
+} = require("./program-model-v2-successor-revision.cjs");
+const {
   assessSuccessor,
   requireSealedExecution,
 } = require("./program-model-v2-successor-assessment.cjs");
+
+test("successor preview moves one eligible execution and protects completed or downloaded work", () => {
+  const f = completedFixture(true);
+  f.tables.paideuo_v2_download_authority = [];
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const command = {
+    commandId: "revision:move",
+    scope: "contribution",
+    kind: "move",
+    contributionIdentity: "strength-2",
+    toLocalDate: "2027-01-05",
+  };
+  const preview = () =>
+    assessSuccessorRevision(
+      f.db,
+      "program1",
+      "owner1",
+      {
+        commands: [command],
+        expectedPublicationVersion: 1,
+        expectedAuthorityBasis: selection.basis.basisHash,
+      },
+      "2027-01-01",
+      () => [],
+    );
+  const moved = preview();
+  assert.equal(moved.ready, true);
+  assert.equal(moved.changes.length, 1);
+  assert.equal(moved.candidateItems.find((item) => item.executionId === "execution2").revision, 2);
+  assert.equal(
+    moved.candidateItems.find((item) => item.executionId === "execution2").plannedLocalDate,
+    "2027-01-05",
+  );
+  f.tables.paideuo_v2_download_authority.push(
+    f.record("download", {
+      owner: "owner1",
+      program: "program1",
+      publication: "publication2",
+      device_key: "android:one",
+      execution_id: "execution2",
+      publication_version: 1,
+      snapshot_hash: selection.plan.seals.find((seal) => seal.executionId === "execution2")
+        .snapshotHash,
+      operation_id: "download:one",
+      request_hash: "a".repeat(64),
+      event: "downloaded",
+      sequence: 1,
+    }),
+  );
+  assert.ok(preview().conflicts.some((item) => item.code === "downloaded_unreconciled"));
+  const completed = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    {
+      commands: [
+        { ...command, commandId: "revision:completed", contributionIdentity: "strength-1" },
+      ],
+      expectedPublicationVersion: 1,
+      expectedAuthorityBasis: selection.basis.basisHash,
+    },
+    "2027-01-01",
+    () => [],
+  );
+  assert.ok(completed.conflicts.some((item) => item.code === "completed"));
+});
+
+test("successor preview inserts and replaces with new prescription identities", () => {
+  const f = completedFixture(true);
+  f.tables.paideuo_v2_download_authority = [];
+  f.tables.paideuo_session_templates = [
+    f.record("template-strength", {
+      owner: "owner1",
+      name: "Replacement strength",
+      description: "A revised prescription",
+      session_type: "strength",
+      optional: false,
+      required_measurements: [],
+      planned_duration_min: 30,
+      planned_duration_max: 40,
+      planned_rpe_min: 5,
+      planned_rpe_max: 7,
+      planned_intensity: "moderate",
+      components: [
+        {
+          key: "template-component",
+          name: "Press",
+          instructions: "Controlled reps",
+          durationMin: 20,
+          classification: "strength",
+          targets: { sets: 3, reps: "8" },
+        },
+      ],
+      updated: "2027-01-01 00:00:00.000Z",
+    }),
+  ];
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const input = (commands) => ({
+    commands,
+    expectedPublicationVersion: 1,
+    expectedAuthorityBasis: selection.basis.basisHash,
+  });
+  const inserted = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    input([
+      {
+        commandId: "revision:insert",
+        scope: "occurrence",
+        kind: "insert",
+        targetIdentity: "strength-2",
+        localDate: "2027-01-05",
+        prescriptionSourceId: "template-strength",
+      },
+    ]),
+    "2027-01-01",
+    () => [],
+  );
+  assert.equal(inserted.ready, true, JSON.stringify(inserted.conflicts));
+  assert.equal(inserted.candidateItems.length, 3);
+  assert.equal(inserted.additions.size, 1);
+  const insertedItem = [...inserted.additions.values()][0];
+  assert.notEqual(insertedItem.executionId, "execution2");
+  assert.equal(insertedItem.members[0].prescriptionSnapshot.title, "Replacement strength");
+  const replaced = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    input([
+      {
+        commandId: "revision:replace",
+        scope: "occurrence",
+        kind: "replace-prescription",
+        targetIdentity: "strength-2",
+        prescriptionSourceId: "template-strength",
+      },
+    ]),
+    "2027-01-01",
+    () => [],
+  );
+  assert.equal(replaced.ready, true, JSON.stringify(replaced.conflicts));
+  assert.equal(replaced.candidateItems.length, 2);
+  assert.equal(replaced.removed.has("execution2"), true);
+  assert.equal(replaced.additions.size, 1);
+  assert.ok(
+    [...replaced.additions.values()].some((item) =>
+      item.members.some((member) => member.prescriptionSnapshot.title === "Replacement strength"),
+    ),
+  );
+  const sourceEdit = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    input([
+      {
+        commandId: "revision:edit-source",
+        scope: "source-prescription",
+        kind: "edit-source",
+        sourcePrescriptionId: "template-strength",
+        futureOccurrenceIds: ["strength-2"],
+      },
+    ]),
+    "2027-01-01",
+    () => [],
+  );
+  assert.equal(sourceEdit.ready, true, JSON.stringify(sourceEdit.conflicts));
+  assert.equal(sourceEdit.changes[0].kind, "replace-prescription");
+});
+
+test("cycle resize expands explicit future instance movements", () => {
+  const f = completedFixture(true);
+  f.tables.paideuo_v2_download_authority = [];
+  f.tables.paideuo_v2_cycles = [
+    f.record("cycle", {
+      owner: "owner1",
+      program: "program1",
+      key: "microcycle",
+      duration_days: 9,
+    }),
+  ];
+  f.tables.paideuo_v2_cycle_instances = [
+    f.record("instance1", {
+      owner: "owner1",
+      program: "program1",
+      definition: "cycle",
+      ordinal: 1,
+      start_relative_day: 1,
+    }),
+    f.record("instance2", {
+      owner: "owner1",
+      program: "program1",
+      definition: "cycle",
+      ordinal: 2,
+      start_relative_day: 10,
+    }),
+  ];
+  f.tables.paideuo_v2_tracks = [
+    f.record("track2", {
+      owner: "owner1",
+      program: "program1",
+      track_key: "track-1",
+    }),
+  ];
+  f.tables.paideuo_v2_contributions = [
+    f.record("contribution2", {
+      owner: "owner1",
+      program: "program1",
+      track: "track2",
+      cycle_instance: "instance2",
+      source_rule_key: "strength-2",
+      recurrence_ordinal: 1,
+      relative_day_index: 1,
+    }),
+  ];
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const preview = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    {
+      commands: [
+        {
+          commandId: "revision:resize-cycle",
+          scope: "cycle",
+          kind: "resize-cycle",
+          cycleId: "cycle",
+          newDayCount: 10,
+        },
+      ],
+      expectedPublicationVersion: 1,
+      expectedAuthorityBasis: selection.basis.basisHash,
+    },
+    "2027-01-01",
+    () => [],
+  );
+  assert.equal(preview.ready, true, JSON.stringify(preview.conflicts));
+  assert.equal(preview.changes.length, 1);
+  assert.equal(preview.changes[0].after.plannedLocalDate, "2027-01-03");
+  assert.equal(preview.candidateItems[0].plannedLocalDate, "2027-01-01");
+});
+
+test("successor commit materializes prescription replacement as a fresh execution", () => {
+  const f = completedFixture(true);
+  f.tables.paideuo_v2_download_authority = [];
+  f.tables.paideuo_session_templates = [
+    f.record("template-replacement", {
+      owner: "owner1",
+      name: "Replacement strength",
+      description: "A revised prescription",
+      session_type: "strength",
+      optional: false,
+      required_measurements: [],
+      planned_duration_min: 30,
+      planned_duration_max: 40,
+      planned_rpe_min: 5,
+      planned_rpe_max: 7,
+      planned_intensity: "moderate",
+      components: [
+        {
+          key: "template-component",
+          name: "Press",
+          instructions: "Controlled reps",
+          durationMin: 20,
+          classification: "strength",
+          targets: { sets: 3, reps: "8" },
+        },
+      ],
+      updated: "2027-01-01 00:00:00.000Z",
+    }),
+  ];
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const commands = [
+    {
+      commandId: "revision:replace",
+      scope: "occurrence",
+      kind: "replace-prescription",
+      targetIdentity: "strength-2",
+      prescriptionSourceId: "template-replacement",
+    },
+  ];
+  const assessed = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    {
+      commands,
+      expectedPublicationVersion: 1,
+      expectedAuthorityBasis: selection.basis.basisHash,
+    },
+    "2027-01-01",
+    () => [],
+  );
+  const previousRandom = global.$security.randomStringWithAlphabet;
+  global.$security.randomStringWithAlphabet = () => "replacementreceipt";
+  try {
+    const committed = commitSuccessorRevision(
+      f.event({
+        operationId: "publish-replacement-2",
+        previewId: assessed.previewId,
+        previewHash: assessed.previewHash,
+        expectedPublicationVersion: 1,
+        expectedAuthorityBasis: selection.basis.basisHash,
+        commands,
+      }),
+      "2027-01-01",
+      () => [],
+    );
+    assert.equal(committed.status, 201);
+    assert.equal(f.tables.paideuo_v2_execution_staging.length, 3);
+    assert.equal(f.tables.paideuo_v2_execution_reservations.length, 3);
+    assert.equal(f.tables.paideuo_v2_published_executions.length, 3);
+    const current = nativeRead.read(f.db, "program1", "owner1");
+    assert.equal(current.authorityVersion, 2);
+    assert.equal(current.plan.items.length, 2);
+    assert.equal(
+      current.plan.items.some((item) => item.executionId === "execution2"),
+      false,
+    );
+    const replacement = current.plan.items.find((item) =>
+      item.members.some((member) => member.prescriptionSnapshot.title === "Replacement strength"),
+    );
+    assert.ok(replacement);
+    assert.equal(
+      f.tables.paideuo_v2_published_executions.filter(
+        (row) => row.getString("reservation") === "execution2",
+      ).length,
+      1,
+    );
+  } finally {
+    global.$security.randomStringWithAlphabet = previousRandom;
+  }
+});
+
+test("successor commit atomically selects R2 and preserves R1 history", () => {
+  const f = completedFixture(true);
+  f.tables.paideuo_v2_download_authority = [];
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const commands = [
+    {
+      commandId: "revision:move",
+      scope: "contribution",
+      kind: "move",
+      contributionIdentity: "strength-2",
+      toLocalDate: "2027-01-05",
+    },
+  ];
+  const previewInput = {
+    commands,
+    expectedPublicationVersion: 1,
+    expectedAuthorityBasis: selection.basis.basisHash,
+  };
+  const assessed = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    previewInput,
+    "2027-01-01",
+    () => [],
+  );
+  const commitInput = {
+    operationId: "publish-revision-2",
+    previewId: assessed.previewId,
+    previewHash: assessed.previewHash,
+    expectedPublicationVersion: 1,
+    expectedAuthorityBasis: selection.basis.basisHash,
+    commands,
+  };
+  const random = global.$security.randomStringWithAlphabet;
+  let receiptNumber = 2;
+  global.$security.randomStringWithAlphabet = () => "revisionreceipt" + receiptNumber;
+  try {
+    const first = commitSuccessorRevision(f.event(commitInput), "2027-01-01", () => []);
+    assert.equal(first.status, 201);
+    assert.equal(first.value.publicationVersion, 2);
+    assert.deepEqual(
+      listSuccessorRevisions(f.event()).value.map((revision) => [
+        revision.publicationVersion,
+        revision.changeCount,
+        revision.kinds,
+      ]),
+      [[2, 1, ["move"]]],
+    );
+    assert.equal(f.tables[f.selections].length, 2);
+    assert.equal(f.tables.paideuo_v2_published_executions.length, 3);
+    const current = nativeRead.read(f.db, "program1", "owner1");
+    assert.equal(current.authorityVersion, 2);
+    assert.equal(current.completed.size, 1);
+    assert.equal(
+      current.plan.items.find((item) => item.executionId === "execution2").plannedLocalDate,
+      "2027-01-05",
+    );
+    assert.equal(
+      f.tables.paideuo_v2_published_executions
+        .find((row) => row.id === "publication2" && row.getInt("revision") === 1)
+        .getString("snapshot_hash").length,
+      64,
+    );
+    assert.equal(commitSuccessorRevision(f.event(commitInput), "2027-01-01", () => []).status, 200);
+    assert.equal(f.tables[f.selections].length, 2);
+    assert.equal(f.tables.paideuo_v2_published_executions.length, 3);
+    const r2 = nativeRead.read(f.db, "program1", "owner1");
+    const compensation = assessSuccessorRevision(
+      f.db,
+      "program1",
+      "owner1",
+      {
+        commands: [
+          {
+            commandId: "revision:compensate",
+            scope: "occurrence",
+            kind: "compensate",
+            revisionReceiptId: "revisionreceipt2",
+          },
+        ],
+        expectedPublicationVersion: 2,
+        expectedAuthorityBasis: r2.basis.basisHash,
+      },
+      "2027-01-01",
+      () => [],
+    );
+    assert.equal(compensation.ready, true, JSON.stringify(compensation.conflicts));
+    assert.equal(
+      compensation.candidateItems.find((item) => item.executionId === "execution2")
+        .plannedLocalDate,
+      "2027-01-02",
+    );
+    const r3Commands = [
+      {
+        commandId: "revision:move-again",
+        scope: "contribution",
+        kind: "postpone",
+        contributionIdentity: "strength-2",
+        postponeDays: 1,
+      },
+    ];
+    const r3Preview = assessSuccessorRevision(
+      f.db,
+      "program1",
+      "owner1",
+      {
+        commands: r3Commands,
+        expectedPublicationVersion: 2,
+        expectedAuthorityBasis: r2.basis.basisHash,
+      },
+      "2027-01-01",
+      () => [],
+    );
+    receiptNumber = 3;
+    const r3 = commitSuccessorRevision(
+      f.event({
+        operationId: "publish-revision-3",
+        previewId: r3Preview.previewId,
+        previewHash: r3Preview.previewHash,
+        expectedPublicationVersion: 2,
+        expectedAuthorityBasis: r2.basis.basisHash,
+        commands: r3Commands,
+      }),
+      "2027-01-01",
+      () => [],
+    );
+    assert.equal(r3.status, 201);
+    assert.equal(r3.value.publicationVersion, 3);
+    assert.equal(f.tables[f.selections].length, 3);
+    assert.equal(f.tables.paideuo_v2_published_executions.length, 4);
+    const r3Current = nativeRead.read(f.db, "program1", "owner1");
+    assert.equal(r3Current.authorityVersion, 3);
+    assert.equal(
+      r3Current.plan.items.find((item) => item.executionId === "execution2").plannedLocalDate,
+      "2027-01-06",
+    );
+  } finally {
+    global.$security.randomStringWithAlphabet = random;
+  }
+});
+
 const successorFixture = () => {
   const f = completedFixture(true),
     selection = nativeRead.read(f.db, "program1", "owner1");

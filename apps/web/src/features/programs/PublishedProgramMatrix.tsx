@@ -12,7 +12,7 @@ type Assignment = {
   trackName: string;
   date: string;
 };
-type Cycle = {
+export type PublishedCycle = {
   key: string;
   phaseKey: string | null;
   phaseName: string | null;
@@ -25,7 +25,7 @@ export type PublishedWorkspace = {
   kind: "published_program_workspace";
   programId: string;
   anchor: { startLocalDate: string; endLocalDate: string; timezone: string };
-  cycles: Cycle[];
+  cycles: PublishedCycle[];
 };
 const offsetDate = (date: string, n: number) =>
   new Date(Date.parse(date + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
@@ -416,7 +416,7 @@ const TrackRows = ({
 }: {
   name: string;
   titles: string[];
-  cycles: Cycle[];
+  cycles: PublishedCycle[];
   byContribution: Map<string, PublishedWorkout["members"][number]>;
   fill: { bg: string; _dark: { bg: string } };
   onCycle: (key: string) => void;

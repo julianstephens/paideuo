@@ -58,6 +58,9 @@ const access = (db, programId, owner, completionTarget) => {
       programId,
       enabled: true,
       completedExecutionIds: [...selection.completed.keys()],
+      authorityVersion: selection.authorityVersion,
+      basisHash: selection.basis.basisHash,
+      publicationReceiptId: selection.basis.receiptId,
       native: true,
     };
   }
@@ -92,12 +95,19 @@ const access = (db, programId, owner, completionTarget) => {
 const get = (event) => {
   let result;
   event.app.runInTransaction((tx) => {
-    const { programId, enabled, completedExecutionIds } = access(
-      tx,
-      event.request.pathValue("programId"),
-      event.auth.id,
-    );
-    result = { programId, enabled, completedExecutionIds };
+    const accessResult = access(tx, event.request.pathValue("programId"), event.auth.id);
+    result = {
+      programId: accessResult.programId,
+      enabled: accessResult.enabled,
+      completedExecutionIds: accessResult.completedExecutionIds,
+      ...(accessResult.authorityVersion != null
+        ? {
+            authorityVersion: accessResult.authorityVersion,
+            basisHash: accessResult.basisHash,
+            publicationReceiptId: accessResult.publicationReceiptId,
+          }
+        : {}),
+    };
   });
   return event.json(200, result);
 };

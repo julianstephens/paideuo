@@ -39,17 +39,23 @@ const publishedSnapshot = (row, reservation, stage, digest) => {
     throw Error("Published V2 snapshot identity or checksum mismatch");
   return snapshot;
 };
-const inventory = (db, programId, owner) => {
+const inventory = (db, programId, owner, selection = null) => {
   const query = (table, filter, params) =>
     db.findRecordsByFilter(table, filter, "id", 0, 0, params);
   const params = { programId, owner };
   if (!query("paideuo_programs", "id = {:programId} && owner = {:owner}", params).length)
     throw new NotFoundError("Program not found.");
-  const publications = query(
+  const allPublications = query(
     "paideuo_v2_published_executions",
     "program = {:programId} && owner = {:owner}",
     params,
   );
+  const selectedIds = selection?.publicationIds ? new Set(selection.publicationIds) : null;
+  const publications = selectedIds
+    ? allPublications.filter((row) => selectedIds.has(row.id))
+    : allPublications;
+  if (selectedIds && selectedIds.size !== publications.length)
+    throw new ApiError(409, "Published V2 selection membership requires reconciliation.");
   const reservations = query(
     "paideuo_v2_execution_reservations",
     "program = {:programId} && owner = {:owner}",
@@ -70,7 +76,11 @@ const inventory = (db, programId, owner) => {
   const unique = new Set(),
     logical = new Set(),
     contributions = new Set();
-  const publishReceipts = revisions.filter((r) => r.getString("kind") === "publish");
+  const publishReceipts = revisions.filter(
+    (r) =>
+      r.getString("kind") === "publish" &&
+      (!selection?.publicationReceiptId || r.id === selection.publicationReceiptId),
+  );
   if (publishReceipts.length > 1 || (!publishReceipts.length && publications.length))
     throw new ApiError(409, "Published V2 history requires reconciliation.");
   if (publishReceipts.length) {
@@ -183,7 +193,22 @@ const inventory = (db, programId, owner) => {
 const read = (event) => {
   let result;
   event.app.runInTransaction((tx) => {
-    result = inventory(tx, event.request.pathValue("programId"), event.auth.id);
+    let selected = null;
+    if (typeof tx.findCollectionByNameOrId === "function") {
+      try {
+        tx.findCollectionByNameOrId("paideuo_v2_native_authority");
+        selected = require("./program-model-v2-native-read.cjs").read(
+          tx,
+          event.request.pathValue("programId"),
+          event.auth.id,
+        );
+      } catch (error) {
+        if (!(error?.message || "").includes("not found")) throw error;
+      }
+    }
+    result = selected
+      ? selected.plan
+      : inventory(tx, event.request.pathValue("programId"), event.auth.id);
   });
   return event.json(200, result);
 };

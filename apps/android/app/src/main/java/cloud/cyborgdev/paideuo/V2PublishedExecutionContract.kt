@@ -73,7 +73,7 @@ internal fun reconcileV2Published(
             incoming.revision < previous.revision
         ) return V2ReconciliationDecision.REJECT
     }
-    val attempts = local.filter { it.sessionId == incoming.executionId }
+    val attempts = local.filter { it.sessionId == v2RuntimeSessionId(incoming.executionId) }
     // Preserve locally recorded attempts even if a remote change rearranges
     // components or dates. Their original prescriptionJson is evidence.
     if (attempts.any { it.state != ExecutionState.synced }) return V2ReconciliationDecision.PRESERVE_LOCAL

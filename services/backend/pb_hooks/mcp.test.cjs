@@ -472,6 +472,31 @@ test("activation MCP uses the reviewed runtime operation and separates read/writ
   );
 });
 
+test("successor revisions use reviewed exact-set contracts and matching scopes", () => {
+  const principal = {
+    ...credentials.servicePrincipalFromEvent(),
+    scopes: new Set(),
+  };
+  for (const [name, scope, readonly] of [
+    ["list_program_revisions", "programs:read", true],
+    ["preview_program_revision", "programs:read", true],
+    ["commit_program_revision", "programs:write", false],
+  ]) {
+    const tool = tools.find((candidate) => candidate.name === name);
+    assert.ok(tool);
+    assert.equal(tool.annotations.readOnlyHint, readonly);
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.throws(
+      () => callTool(event({}), principal, name, {}),
+      new RegExp("Missing required scope: " + scope),
+    );
+  }
+  const commit = tools.find((tool) => tool.name === "commit_program_revision");
+  assert.ok(commit.inputSchema.required.includes("commands"));
+  assert.ok(commit.inputSchema.required.includes("previewHash"));
+  assert.ok(commit.inputSchema.required.includes("operationId"));
+});
+
 test("native runtime MCP uses workout scopes and exposes the stable attempt contract", () => {
   const principal = {
     ...credentials.servicePrincipalFromEvent(),
@@ -481,6 +506,8 @@ test("native runtime MCP uses workout scopes and exposes the stable attempt cont
     ["get_v2_runtime_access", "workouts:read"],
     ["download_v2_workouts", "workouts:read"],
     ["submit_v2_workout_completion", "workouts:write"],
+    ["record_v2_download_authority", "workouts:write"],
+    ["release_v2_download_authority", "workouts:write"],
   ]) {
     assert.ok(tools.some((tool) => tool.name === name));
     assert.throws(
