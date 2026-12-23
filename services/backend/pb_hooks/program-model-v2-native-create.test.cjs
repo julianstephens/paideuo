@@ -2080,6 +2080,10 @@ test("portable native phase ledger replays onto fresh target and rolls back on i
   assert.equal(result.data.executionEnabled, false);
   assert.equal(importTransfer(request).data.replayed, true);
   const { model, state } = phased.owned(f.app, target.id, "owner1");
+  const review = require("./program-model-v2-revision-export.cjs").read(
+    hierarchyEvent(f, target.id, {}),
+  ).data;
+  assert.equal(review.receipts.length, review.revisionCount - 1);
   assert.deepEqual(model, { ...document.initialModel, programKey: target.id });
   assert.equal(state.phases.length, 2);
   assert.equal(state.patterns["phase-1"].days[1].protectedRest, true);

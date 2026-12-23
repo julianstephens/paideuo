@@ -643,6 +643,48 @@ pair(
   "tracks",
   "program-model-v2-track-authoring.cjs",
 );
+const transferDocument = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "schemaVersion",
+    "kind",
+    "sourceProgramKey",
+    "initialModel",
+    "anchor",
+    "receipts",
+    "finalPlacements",
+    "transferHash",
+  ],
+  properties: {
+    schemaVersion: { type: "integer", const: 2 },
+    kind: { type: "string", const: "v2_program_revision_transfer" },
+    sourceProgramKey: operationId,
+    initialModel: { type: "object", additionalProperties: true },
+    anchor: { type: ["object", "null"] },
+    receipts: { type: "array", items: { type: "object" } },
+    finalPlacements: { type: "array", items: { type: "object" } },
+    configuration: {
+      type: "object",
+      additionalProperties: false,
+      required: ["availability", "compositionBindings"],
+      properties: {
+        availability: { type: ["object", "null"] },
+        compositionBindings: { type: ["array", "null"], items: { type: "object" } },
+      },
+    },
+    phasePlan: {
+      type: "object",
+      additionalProperties: false,
+      required: ["details", "edits"],
+      properties: {
+        details: { type: "object" },
+        edits: { type: "array", items: { type: "object" } },
+      },
+    },
+    transferHash: previewHash,
+  },
+};
 const tools = [
   ...Array.from(authoring.values(), (entry) => entry.tool),
   contract(
@@ -662,7 +704,7 @@ const tools = [
   contract(
     "import_v2_program_revision_transfer",
     "Atomically import a V2 initial graph, schedule anchor, provenance-preserving moves, and optional draft availability and composition bindings or native phases into a new owned target draft. Does not enable execution.",
-    { programId: id, operationId, document: { type: "object", additionalProperties: true } },
+    { programId: id, operationId, document: transferDocument },
     ["programId", "operationId", "document"],
     false,
   ),

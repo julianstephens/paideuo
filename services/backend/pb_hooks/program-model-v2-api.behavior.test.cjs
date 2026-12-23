@@ -1507,6 +1507,10 @@ test("configured revision transfer retains mixed-rhythm availability and binding
   );
   const document = exportTransfer(makeEvent(app)).data;
   const principal = { ownerId: "owner123456789" };
+  const schema = v2Mcp.tools.find((tool) => tool.name === "import_v2_program_revision_transfer")
+    .inputSchema.properties.document;
+  assert.equal(schema.additionalProperties, false);
+  assert.ok(schema.properties.configuration && schema.properties.phasePlan);
   assert.deepEqual(
     v2Mcp.run(makeEvent(app), principal, "export_v2_program_revision_transfer", { programId })
       .value,
@@ -1543,6 +1547,9 @@ test("configured revision transfer retains mixed-rhythm availability and binding
   );
   const targetRead = { ...makeEvent(app), request: request.request };
   const targetDoc = exportTransfer(targetRead).data;
+  const reviewed = require("./program-model-v2-revision-export.cjs").read(targetRead).data;
+  assert.equal(reviewed.receipts.length, reviewed.revisionCount - 1);
+  assert.deepEqual(reviewed.configuration, targetDoc.configuration);
   assert.deepEqual(targetDoc.configuration, document.configuration);
   assert.deepEqual(targetDoc.finalPlacements, document.finalPlacements);
   const targetBinding = app.tables

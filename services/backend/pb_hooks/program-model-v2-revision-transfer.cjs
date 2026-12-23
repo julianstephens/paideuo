@@ -612,4 +612,4 @@ const importTransfer = (event) => {
   });
   return event.json(status, result);
 };
-module.exports = { placements, validate, exportTransfer, importTransfer };
+module.exports = { placements, validate, exportTransfer, importTransfer, readConfiguration };
