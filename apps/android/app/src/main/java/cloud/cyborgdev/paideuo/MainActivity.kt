@@ -474,7 +474,6 @@ private fun Train(
                             nativeRest = schedule.nativeRest.takeIf { schedule.date.toString() == date },
                             protectedRest = schedule.date.toString() == date && schedule.isPrescribedRestDay,
                             onTab = nav::selectTrainTab,
-                            onLogMeal = { nav.openMealForm(LocalDate.parse(date), MealFormAction.Add, MealKind.Logged) },
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
