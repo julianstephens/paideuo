@@ -1,17 +1,17 @@
+import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Notice, Panel } from "../../components/ui";
+import { apiRequest } from "../../lib/api/request";
+import { dateKey, localToday } from "../calendar/dates";
+import { ProgramWorkspaceTabs, type ProgramWorkspaceView } from "./ProgramWorkspaceChrome";
 import {
   PublishedProgramMatrix,
   inspectPublishedWorkspace,
   type PublishedWorkspace,
 } from "./PublishedProgramMatrix";
-import { ProgramWorkspaceTabs, type ProgramWorkspaceView } from "./ProgramWorkspaceChrome";
-import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Notice, Panel } from "../../components/ui";
-import { apiRequest } from "../../lib/api/request";
-import { inspectV2PublishedPlan, publishedPlanPage } from "./v2PublishedPlanModel";
 import type { PublishedPlanFilter, PublishedWorkout } from "./v2PublishedPlanModel";
-import { dateKey, localToday } from "../calendar/dates";
+import { inspectV2PublishedPlan, publishedPlanPage } from "./v2PublishedPlanModel";
 import { V2RevisionEditor } from "./V2RevisionEditor";
 
 export const useV2RuntimeAccess = (programId: string, ownerId: string) =>
@@ -49,7 +49,7 @@ export const useV2PublishedPlan = (programId: string, ownerId: string) =>
     retry: false,
   });
 
-const WorkoutDetails = ({ workout }: { workout: PublishedWorkout }) => (
+const WorkoutDetails = ({ workout }: { workout: PublishedWorkout; }) => (
   <Stack gap="2" p="3" bg="bg.subtle" borderRadius="md">
     {workout.members.map((member) => (
       <Stack key={member.componentKey} gap="1">

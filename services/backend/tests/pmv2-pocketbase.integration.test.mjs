@@ -1,12 +1,12 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, cpSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { createHash } from "node:crypto";
+import test from "node:test";
 import domain from "../pb_hooks/program-model-v2-domain.cjs";
 
 const root = resolve(import.meta.dirname, "../../..");

@@ -1,8 +1,8 @@
+import { createConfig, lintFromString } from "@redocly/openapi-core";
+import Ajv from "ajv/dist/2020.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createConfig, lintFromString } from "@redocly/openapi-core";
-import Ajv from "ajv/dist/2020.js";
 import catalog from "../../services/backend/pb_hooks/nutrition-contracts.cjs";
 import { openapi } from "./openapi.mjs";
 

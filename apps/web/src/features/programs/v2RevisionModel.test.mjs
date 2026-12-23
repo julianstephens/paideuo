@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  reduceRevisionCommands,
-  revisionCanCommit,
-  revisionCounts,
-  revisionHardConflicts,
+    reduceRevisionCommands,
+    revisionCanCommit,
+    revisionCounts,
+    revisionHardConflicts,
 } from "./v2RevisionModel.ts";
 
 const move = {

@@ -18,13 +18,13 @@ export type PublishedCycle = {
   phaseName: string | null;
   startLocalDate: string;
   endLocalDate: string;
-  days: { date: string; kind: string; protectedRest: boolean }[];
+  days: { date: string; kind: string; protectedRest: boolean; }[];
   assignments: Assignment[];
 };
 export type PublishedWorkspace = {
   kind: "published_program_workspace";
   programId: string;
-  anchor: { startLocalDate: string; endLocalDate: string; timezone: string };
+  anchor: { startLocalDate: string; endLocalDate: string; timezone: string; };
   cycles: PublishedCycle[];
 };
 const offsetDate = (date: string, n: number) =>
@@ -132,9 +132,9 @@ export const PublishedProgramMatrix = ({
   const { cycles } = workspace,
     window = timelineWindow(width, cycles.length, offset);
   const index = Math.max(
-      0,
-      cycles.findIndex((c) => c.key === cycleKey),
-    ),
+    0,
+    cycles.findIndex((c) => c.key === cycleKey),
+  ),
     cycle = cycles[index];
   const visible = cycles.slice(window.start, window.end);
   const [dayOffset, setDayOffset] = useState(0);
@@ -166,11 +166,11 @@ export const PublishedProgramMatrix = ({
             {mode === "Program"
               ? cycles.length + " microcycles · Published assignments"
               : cycle.startLocalDate +
-                " – " +
-                cycle.endLocalDate +
-                " · " +
-                cycle.days.length +
-                " days"}
+              " – " +
+              cycle.endLocalDate +
+              " · " +
+              cycle.days.length +
+              " days"}
           </Text>
         </Stack>
         <Badge colorPalette="gray">Read only</Badge>
@@ -418,7 +418,7 @@ const TrackRows = ({
   titles: string[];
   cycles: PublishedCycle[];
   byContribution: Map<string, PublishedWorkout["members"][number]>;
-  fill: { bg: string; _dark: { bg: string } };
+  fill: { bg: string; _dark: { bg: string; }; };
   onCycle: (key: string) => void;
 }) => (
   <>

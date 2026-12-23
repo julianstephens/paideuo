@@ -1,13 +1,13 @@
 import {
-  array,
-  boolean,
-  choice,
-  integer,
-  object,
-  operation,
-  parameter,
-  ref,
-  text,
+    array,
+    boolean,
+    choice,
+    integer,
+    object,
+    operation,
+    parameter,
+    ref,
+    text,
 } from "./shared.mjs";
 
 const hash = { ...text, pattern: "^[a-f0-9]{64}$" };
