@@ -113,6 +113,7 @@ export const V2PublishedPlan = ({
   const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>(initialView);
   const [summaryPage, setSummaryPage] = useState(0);
   const [revisionOpen, setRevisionOpen] = useState(false);
+  const [revisionHistory, setRevisionHistory] = useState(false);
   const [filter, setFilter] = useState<PublishedPlanFilter>();
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string>();
@@ -134,9 +135,28 @@ export const V2PublishedPlan = ({
       <Flex justify="space-between" align="center" gap="2" wrap="wrap">
         <ProgramWorkspaceTabs view={workspaceView} onChange={setWorkspaceView} />
         {enabled && runtime.data?.authorityVersion && runtime.data.basisHash && (
-          <Button size="sm" colorPalette="teal" onClick={() => setRevisionOpen(true)}>
-            Edit schedule
-          </Button>
+          <Flex gap="2" wrap="wrap">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setRevisionHistory(true);
+                setRevisionOpen(true);
+              }}
+            >
+              Publication history
+            </Button>
+            <Button
+              size="sm"
+              colorPalette="teal"
+              onClick={() => {
+                setRevisionHistory(false);
+                setRevisionOpen(true);
+              }}
+            >
+              Edit schedule
+            </Button>
+          </Flex>
         )}
       </Flex>
       {revisionOpen && runtime.data?.authorityVersion && runtime.data.basisHash && (
@@ -147,6 +167,8 @@ export const V2PublishedPlan = ({
           authorityBasis={runtime.data.basisHash}
           workouts={plan.data ?? []}
           cycles={matrix.data?.cycles ?? []}
+          completed={completed}
+          initialHistory={revisionHistory}
           onClose={() => setRevisionOpen(false)}
         />
       )}
