@@ -32,7 +32,7 @@ The main navigation contains four destinations:
 | **Check-in** | Record daily recovery and wellness observations.                                                         |
 | **Measure**  | Enter standalone performance measurements separately from a workout.                                     |
 
-On Today, the two quick actions are **Check-in** and **Log a meal**. **Measure** has its own navigation destination; it is not the Check-in action.
+On Today, the two quick actions are **Measure** and **Log a meal**. **Check-in** remains available from bottom navigation.
 
 Tap a workout to inspect its prescription, begin a workout, resume a previously started attempt, or review saved results. A rest day is identified as such and is not a strength workout to complete.
 

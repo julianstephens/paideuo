@@ -283,6 +283,41 @@ private fun Train(
                     onRecovery = { date, id -> nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(id)}") },
                     onTab = nav::selectTrainTab,
                     onLogMeal = { nav.openMealForm(schedule.date, MealFormAction.Add, MealKind.Logged) },
+                    onViewAllUpcoming = nav::openUpcoming,
+                )
+            }
+            composable(UPCOMING_ROUTE) { entry ->
+                val date = checkNotNull(entry.arguments?.getString("date"))
+                val selected = LocalDate.parse(date)
+                LaunchedEffect(date) { if (schedule.date != selected) planner.load(selected) }
+                val executions by remember(ownerId, selected) {
+                    planner.executionsForDay(ownerId, selected)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val state = schedule.takeIf { it.date == selected } ?: ScheduleState(date = selected, loading = true)
+                val summary = remember(state, unfinished, executions) { state.todaySummary(unfinished, executions) }
+                val nativeDay = state.workouts.any { it.sessionId.startsWith("v2-runtime:") } ||
+                    executions.any { it.isV2Runtime && it.scheduledDate == date }
+                val native = nativeTodayState(state, summary, executions, selected == LocalDate.now())
+                val menuFeatured = nativeDay && (summary.featured != null || summary.openWorkout?.scheduledDate == date ||
+                    native is NativeTodayState.Completion)
+                val futureRest = state.nativeContext?.restDays.orEmpty().filter { it.date > date &&
+                    state.upcoming.none { session -> session.date == it.date } }.map {
+                    ScheduleEntry(NATIVE_REST_MENU, it.date, "Rest day", "mobility", null, "Rest")
+                }
+                val planned = (if (menuFeatured) emptyList() else summary.upcoming) + (state.upcoming + futureRest).sortedBy { it.date }
+                val openEntry: (ScheduleEntry) -> Unit = { session ->
+                    if (session.status == "Rest") {
+                        nav.navigate("recovery/${Uri.encode(session.date)}/${Uri.encode(session.id)}")
+                    } else if (session.id.startsWith("v2-runtime:") || (nativeDay && session.date == date && session.status == "Planned")) {
+                        nav.openTrainingMenu(session.date)
+                    } else {
+                        nav.openTrainWorkout(session.date, session.id, false)
+                    }
+                }
+                UpcomingScheduleScreen(
+                    entries = planned,
+                    onBack = { nav.popBackStack() },
+                    onEntry = openEntry,
                 )
             }
             composable(TRAINING_MENU_ROUTE) { entry ->

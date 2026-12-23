@@ -37,6 +37,7 @@ internal enum class TrainTab(val route: String, val label: String, val glyph: St
 }
 
 internal const val TRAINING_MENU_ROUTE = "training-menu/{date}"
+internal const val UPCOMING_ROUTE = "upcoming/{date}"
 internal const val SESSION_DETAIL_ROUTE = "session-detail/{date}/{id}"
 internal const val DAY_PRESCRIPTIONS_ROUTE = "day-prescriptions/{date}"
 internal const val SETTINGS_ROUTE = "settings"
@@ -52,7 +53,8 @@ internal fun showsTrainNavigation(route: String?): Boolean =
 internal fun NavController.selectTrainTab(tab: TrainTab) {
     val route = currentDestination?.route
     if (route == tab.route) return
-    if (tab == TrainTab.Today && route in setOf(RECOVERY_ROUTE, TRAINING_MENU_ROUTE, SESSION_DETAIL_ROUTE, DAY_PRESCRIPTIONS_ROUTE) && popBackStack(tab.route, false)) return
+    if (tab == TrainTab.Today && route in setOf(RECOVERY_ROUTE, TRAINING_MENU_ROUTE, SESSION_DETAIL_ROUTE, DAY_PRESCRIPTIONS_ROUTE, UPCOMING_ROUTE) &&
+        popBackStack(tab.route, false)) return
     navigate(tab.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -62,6 +64,10 @@ internal fun NavController.selectTrainTab(tab: TrainTab) {
 
 internal fun NavController.openTrainingMenu(date: String) {
     navigate("training-menu/${Uri.encode(date)}") { launchSingleTop = true }
+}
+
+internal fun NavController.openUpcoming(date: String) {
+    navigate("upcoming/${Uri.encode(date)}") { launchSingleTop = true }
 }
 
 internal fun NavController.openSessionDetail(date: String, id: String) {
