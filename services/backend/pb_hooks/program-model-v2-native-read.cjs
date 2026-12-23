@@ -79,14 +79,22 @@ const read = (db, programId, owner) => {
 // schedule/session. A future consumer must still gate execution availability.
 const sessions = (selection, programName) => {
   const seals = new Map(selection.plan.seals.map((seal) => [seal.executionId, seal.snapshotHash]));
+  const initialDates = new Map(
+    (selection.initialPlan ?? selection.plan).items.map((item) => [
+      item.executionId,
+      item.plannedLocalDate,
+    ]),
+  );
   return selection.plan.items.map((item) => ({
     id: "v2-runtime:" + item.executionId,
     programId: item.programId,
     programName,
     scheduledDate: item.plannedLocalDate,
-    originalDate: item.plannedLocalDate,
+    originalDate: initialDates.get(item.executionId) ?? item.plannedLocalDate,
     timezone: item.timezone,
-    manuallyMoved: false,
+    manuallyMoved:
+      initialDates.has(item.executionId) &&
+      initialDates.get(item.executionId) !== item.plannedLocalDate,
     revision: "v2-runtime:" + item.programId + ":" + seals.get(item.executionId),
     ...require("./program-model-v2-native-projection.cjs").project(
       item,

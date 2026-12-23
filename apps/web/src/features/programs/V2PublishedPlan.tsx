@@ -1,6 +1,7 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { dateKey, localToday } from "../calendar/dates";
@@ -49,7 +50,7 @@ export const useV2PublishedPlan = (programId: string, ownerId: string) =>
     retry: false,
   });
 
-const WorkoutDetails = ({ workout }: { workout: PublishedWorkout; }) => (
+const WorkoutDetails = ({ workout }: { workout: PublishedWorkout }) => (
   <Stack gap="2" p="3" bg="bg.subtle" borderRadius="md">
     {workout.members.map((member) => (
       <Stack key={member.componentKey} gap="1">
@@ -109,8 +110,12 @@ export const V2PublishedPlan = ({
     enabled: plan.isSuccess && !!plan.data.length,
     retry: false,
   });
-  const [cycleKey, setCycleKey] = useState<string>();
-  const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>(initialView);
+  const [params] = useSearchParams();
+  const requestedCycle = params.get("cycle");
+  const [cycleKey, setCycleKey] = useState<string | undefined>(requestedCycle ?? undefined);
+  const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>(
+    requestedCycle ? "Microcycle" : initialView,
+  );
   const [summaryPage, setSummaryPage] = useState(0);
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionHistory, setRevisionHistory] = useState(false);

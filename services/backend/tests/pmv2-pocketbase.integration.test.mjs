@@ -4196,6 +4196,21 @@ test(
         const dayContext = trainingContext.data.workouts.find((w) => w.sessionId === reviewed.id);
         assert.ok(dayContext.day > 0 && dayContext.day <= dayContext.dayCount);
         assert.ok(dayContext.tracks.length > 0);
+        const annualUrl = "/api/paideuo/annual-plan?year=" + reviewDate.slice(0, 4) + "&hours=true";
+        const annual = await http("GET", annualUrl, undefined, ownerToken);
+        assert.equal(annual.status, 200, JSON.stringify(annual.data));
+        const annualNative = annual.data.v2Programs.find((p) => p.id === phasedId);
+        assert.ok(annualNative);
+        const annualCycle = annualNative.cycles.find(
+          (c) => c.start <= reviewDate && reviewDate <= c.end,
+        );
+        assert.equal(annualCycle.dayCount, dayContext.dayCount);
+        assert.ok(annualCycle.protectedRestDays > 0);
+        assert.ok(annualCycle.trackNames.length > 0);
+        assert.ok(!annual.data.programs.some((p) => p.id === phasedId));
+        const foreignAnnual = await http("GET", annualUrl, undefined, otherToken);
+        assert.equal(foreignAnnual.status, 200, JSON.stringify(foreignAnnual.data));
+        assert.ok(!foreignAnnual.data.v2Programs.some((p) => p.id === phasedId));
         assert.ok(Array.isArray(trainingContext.data.restDays));
         assert.ok(trainingContext.data.restDays.every((day) => day.date !== reviewDate));
         const restDay = trainingContext.data.restDays[0];

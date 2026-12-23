@@ -172,6 +172,7 @@ internal fun TodayScreen(
     onRecovery: (String, String) -> Unit,
     onTab: (TrainTab) -> Unit,
     onLogMeal: () -> Unit,
+    onViewAllUpcoming: (String) -> Unit,
 ) {
     val date = state.date.toString()
     val summary = remember(state, unfinished, executions) { state.todaySummary(unfinished, executions) }
@@ -181,7 +182,6 @@ internal fun TodayScreen(
     SideEffect { summary.dayLabel?.let { lastDayLabel = it } }
     val listState = rememberLazyListState()
     val refreshState = rememberPullToRefreshState()
-    var upNextExpanded by rememberSaveable(date) { mutableStateOf(false) }
     val selectDate: (LocalDate) -> Unit = { selectedDate ->
         if (selectedDate != state.date) listState.requestScrollToItem(0)
         onDate(selectedDate)
@@ -323,31 +323,23 @@ internal fun TodayScreen(
                 }
                 if (planned.isNotEmpty()) {
                     item(key = "today-upcoming") {
-                        val expandable = planned.size > UPCOMING_PREVIEW_COUNT
                         Row(
                             Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Up next", Modifier.weight(1f).semantics { heading() },
+                            Text("Coming up", Modifier.weight(1f).semantics { heading() },
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                            if (expandable) {
-                                TextButton(
-                                    onClick = { upNextExpanded = !upNextExpanded },
-                                    modifier = Modifier.semantics {
-                                        stateDescription = if (upNextExpanded) "Expanded" else "Collapsed"
-                                    },
-                                ) {
-                                    Text(if (upNextExpanded) "Show fewer" else "${planned.size} planned")
-                                    PaideuoGlyph(if (upNextExpanded) PaideuoIcon.Minus else PaideuoIcon.Forward)
-                                }
-                            } else {
-                                Text("${planned.size} planned", color = PaideuoMint,
-                                    style = MaterialTheme.typography.labelMedium)
+                            TextButton(onClick = { onViewAllUpcoming(date) }) {
+                                Text("View all")
+                                PaideuoGlyph(PaideuoIcon.Forward, tint = PaideuoMint)
                             }
                         }
+                        upcomingRangeLabel(planned)?.let {
+                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
-                    val upcoming = if (upNextExpanded) planned else planned.take(UPCOMING_PREVIEW_COUNT)
+                    val upcoming = planned.take(UPCOMING_PREVIEW_COUNT)
                     items(upcoming, key = { "workout-${it.date}-${it.id}" }) { entry ->
                         ScheduledWorkout(entry, showDate = entry.date != date) {
                             if (entry.date != date) selectDate(LocalDate.parse(entry.date))
@@ -401,6 +393,33 @@ private fun TodayShortcuts(onTab: (TrainTab) -> Unit, onLogMeal: () -> Unit) {
         ) {
             PaideuoGlyph(PaideuoIcon.Plus)
             Text("Log a meal", Modifier.padding(start = 6.dp))
+        }
+    }
+}
+
+@Composable
+internal fun UpcomingScheduleScreen(
+    entries: List<ScheduleEntry>,
+    onBack: () -> Unit,
+    onEntry: (ScheduleEntry) -> Unit,
+) {
+    val range = remember(entries) { upcomingRangeLabel(entries) }
+    PaideuoScreen(header = { PaideuoHeader("Back to schedule", onBack, showTrain = false) }, contentSpacing = 10.dp) {
+        PaideuoTitle(
+            title = "Coming up",
+            context = "Selected day",
+            subtitle = range,
+            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+            titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 38.sp),
+        )
+        if (entries.isEmpty()) {
+            PaideuoPanel {
+                Text("No upcoming workouts scheduled.", style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            entries.forEach { entry ->
+                ScheduledWorkout(entry, showDate = true) { onEntry(entry) }
+            }
         }
     }
 }
@@ -504,6 +523,7 @@ internal fun HighlightedWorkoutCard(
     duration: String?,
     status: String,
     icon: PaideuoIcon,
+    showMetadata: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     PaideuoPanel(highlighted = true, decoration = Modifier.scheduleWave()) {
@@ -520,14 +540,22 @@ internal fun HighlightedWorkoutCard(
             style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 34.sp),
             modifier = Modifier.semantics { heading() },
         )
-        WorkoutMetadata(type, duration, style = MaterialTheme.typography.bodyMedium)
+        if (showMetadata) WorkoutMetadata(type, duration, style = MaterialTheme.typography.bodyMedium)
         content()
     }
 }
 
 @Composable
 private fun FeaturedWorkoutCard(entry: ScheduleEntry, native: CachedWorkout?, context: V2TrainingDay?, isToday: Boolean, dayMenu: Boolean, onOpen: () -> Unit) {
-    HighlightedWorkoutCard(entry.title, entry.type, entry.duration, if (isToday) "Today's workout" else "Scheduled workout", PaideuoIcon.Clock) {
+    HighlightedWorkoutCard(
+        entry.title,
+        entry.type,
+        entry.duration,
+        if (isToday) "Today's workout" else "Scheduled workout",
+        if (isToday) PaideuoIcon.Play else PaideuoIcon.Clock,
+        showMetadata = false,
+    ) {
+        WorkoutSummary(entry.type, entry.duration)
         if (context != null || native != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(context?.compactCycleLabel().orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = PaideuoPale)
             native?.prescriptionOrNull()?.let { Text("${it.components.size} components", style = MaterialTheme.typography.bodySmall, color = PaideuoPale) }
@@ -556,10 +584,12 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, offline: Boolean, showD
         duration = workoutDuration(snapshot.plannedDurationMin, snapshot.plannedDurationMax),
         status = status,
         icon = if (execution.state == ExecutionState.paused) PaideuoIcon.Pause else PaideuoIcon.Play,
+        showMetadata = false,
     ) {
         if (showDate) {
             Text(LocalDate.parse(execution.scheduledDate).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
         }
+        WorkoutSummary(snapshot.sessionType.value, null, context?.compactCycleLabel())
         if (execution.isV2Runtime && offline) {
             Text("Offline mode · Your progress is saved on this device. Sync automatically when connected.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -592,8 +622,31 @@ private fun OpenWorkoutCard(execution: WorkoutExecution, offline: Boolean, showD
         }
         WorkoutPrimaryButton(if (progress.reviewing) "Review workout" else if (execution.isV2Runtime && offline) "Continue workout" else "Resume workout",
             true, icon = PaideuoIcon.Play, onClick = onResume)
-        onMenu?.let { WorkoutSecondaryButton("Training menu", onClick = it) }
+        onMenu?.let {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = it) {
+                    Text("Training menu", color = PaideuoMint)
+                    PaideuoGlyph(PaideuoIcon.Forward, tint = PaideuoMint)
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun WorkoutSummary(primary: String?, duration: String?, secondary: String? = null) {
+    val summary = listOfNotNull(primary?.titleLabel(), duration, secondary).filter { it.isNotBlank() }
+    if (summary.isEmpty()) return
+    Text(summary.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+}
+
+private fun upcomingRangeLabel(entries: List<ScheduleEntry>): String? {
+    val dates = entries.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+    if (dates.isEmpty()) return null
+    val first = dates.minOrNull() ?: return null
+    val last = dates.maxOrNull() ?: return null
+    val formatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+    return if (first == last) first.format(formatter) else "${first.format(formatter)} - ${last.format(formatter)}"
 }
 
 @Composable
