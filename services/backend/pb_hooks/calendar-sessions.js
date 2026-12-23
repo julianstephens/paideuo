@@ -119,8 +119,37 @@ const trainingWeeks = (db, { owner, start, end }, dates) => {
     { owner, end },
   );
   db.expandRecords(schedules, ["program"], null);
+  const migrated = require("./program-model-v2-calendar-read.cjs").reader(db, owner);
+  const workspaces = new Map(migrated.planning().map((entry) => [entry.programId, entry]));
   return schedules.flatMap((schedule) => {
     const program = schedule.expandedOne("program");
+    const entry = workspaces.get(program.id);
+    if (entry) {
+      // The existing calendar summary contract uses week labels; migrated
+      // microcycles are original legacy weeks, but their dates come from V2.
+      const phases = new Map();
+      for (const cycle of entry.workspace.cycles) {
+        const key = cycle.phaseKey ?? cycle.key;
+        if (!phases.has(key)) phases.set(key, []);
+        phases.get(key).push(cycle);
+      }
+      return [...phases.values()].flatMap((cycles) =>
+        cycles
+          .map((cycle, index) => ({
+            cycle,
+            context: {
+              programId: program.id,
+              programName: entry.name,
+              blockName: cycle.phaseName || cycle.cycleName,
+              week: index + 1,
+              durationWeeks: cycles.length,
+              startDate: cycle.startLocalDate,
+            },
+          }))
+          .filter(({ cycle }) => cycle.startLocalDate <= end && cycle.endLocalDate >= start)
+          .map(({ context }) => context),
+      );
+    }
     const blocks = db.findRecordsByFilter(
       "paideuo_blocks",
       "program = {:program}",

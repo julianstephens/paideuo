@@ -5493,6 +5493,34 @@ for (const restored of [false, true])
               "planned",
             );
             assert.equal(beforeSessions.length, 2);
+            const annual = await http(
+              "GET",
+              "/api/paideuo/annual-plan?year=2026&hours=true",
+              undefined,
+              token,
+            );
+            assert.equal(annual.status, 200, JSON.stringify(annual.data));
+            assert.ok(!annual.data.programs.some((p) => p.id === id(2)));
+            const lane = annual.data.v2Programs.find((p) => p.id === id(2));
+            assert.equal(lane.name, "Renamed migrated program");
+            assert.equal(lane.start, workspace.data.anchor.startLocalDate);
+            assert.equal(lane.end, workspace.data.anchor.endLocalDate);
+            assert.equal(lane.cycles[0].phaseName, "Block");
+            assert.equal(lane.cycles[0].executionCount, 1);
+            const context = await http(
+              "GET",
+              "/api/paideuo/v2/training-context?date=2026-12-01",
+              undefined,
+              token,
+            );
+            assert.equal(context.status, 200, JSON.stringify(context.data));
+            assert.equal(context.data.unactivated, false);
+            assert.deepEqual(
+              context.data.workouts.map((w) => w.sessionId),
+              ["v2-runtime:" + id(12)],
+            );
+            assert.equal(context.data.workouts[0].day, 2);
+            assert.equal(context.data.workouts[0].dayCount, 7);
             const item = published.data.items[0],
               seal = published.data.seals[0];
             const startedAt = Date.parse("2026-12-01T12:00:00Z"),
@@ -5548,6 +5576,16 @@ for (const restored of [false, true])
             assert.equal(actual.status, "completed");
             assert.equal(actual.completion.actualDurationMin, 10);
             assert.equal(actual.completion.notes, "Migrated workout");
+            const report = await http(
+              "GET",
+              "/api/paideuo/v1/metrics?view=block&program=" + id(2) + "&block=" + id(3),
+              undefined,
+              token,
+            );
+            assert.equal(report.status, 200, JSON.stringify(report.data));
+            assert.equal(report.data.blockId, id(3));
+            assert.equal(report.data.periods[0].id, id(4));
+            assert.equal(report.data.window.start, workspace.data.anchor.startLocalDate);
             const denied = await http(
               "PATCH",
               "/api/paideuo/calendar/sessions/" + id(12) + "/execution",

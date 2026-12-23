@@ -165,6 +165,40 @@ const sourceGroups = (tx, programId, start, sessions) => {
   return { blocks, window: offset ? windowFor(start, start + offset * week - day) : null };
 };
 
+// Migrated historical reviews keep their original block/week IDs and attribution.
+// For live executions, the audited cycle assignment determines the period.
+const migratedSourceGroups = (tx, programId, workspace, sessions) => {
+  const runtime = sessions.filter((s) => s.id.startsWith("v2-runtime:"));
+  const history = sessions.filter((s) => !s.id.startsWith("v2-runtime:"));
+  const source = sourceGroups(tx, programId, Date.parse(workspace.anchor.startLocalDate), history);
+  source.window = { start: workspace.anchor.startLocalDate, end: workspace.anchor.endLocalDate };
+  const assigned = new Set();
+  const phaseWindows = new Map();
+  for (const cycle of workspace.cycles) {
+    const blockId = cycle.phaseKey?.match(/^legacy-block-(.+)-instance$/)?.[1];
+    const weekId = cycle.key.match(/^legacy-week-(.+)-instance$/)?.[1];
+    const block = source.blocks.get(blockId);
+    const period = block?.weeks.get(weekId);
+    if (!block || !period) throw new ApiError(409, "Migrated analysis requires reconciliation.");
+    const window = { start: cycle.startLocalDate, end: cycle.endLocalDate };
+    period.window = window;
+    if (!phaseWindows.has(blockId)) phaseWindows.set(blockId, { ...window });
+    else phaseWindows.get(blockId).end = window.end;
+    const ids = new Set(cycle.assignments.map((a) => "v2-runtime:" + a.executionId));
+    for (const session of runtime.filter((s) => ids.has(s.id))) {
+      if (assigned.has(session.id))
+        throw new ApiError(409, "Migrated analysis requires reconciliation.");
+      assigned.add(session.id);
+      block.sessions.push(session);
+      period.sessions.push(session);
+    }
+  }
+  for (const [blockId, window] of phaseWindows) source.blocks.get(blockId).window = window;
+  if (assigned.size !== runtime.length)
+    throw new ApiError(409, "Migrated analysis requires reconciliation.");
+  return source;
+};
+
 const readSessions = (tx, sessionFilter, params, bySchedule) => {
   const {
     completionCollection,
@@ -365,6 +399,13 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       params,
     );
     const [schedule] = schedules;
+    const migrated =
+      programId && schedule
+        ? require(__hooks + "/program-model-v2-calendar-read.cjs")
+            .reader(tx, owner)
+            .planning()
+            .find((entry) => entry.programId === programId)
+        : null;
     const dated = view === "custom" || view === "weekly";
     const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
     const nativeSessions =
@@ -378,12 +419,16 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
     let start = parse(startDate)?.getTime();
     let end = parse(endDate)?.getTime();
     if (view === "weekly" && !startDate && schedule) {
-      const programStart = Date.parse(schedule.getString("start_date"));
+      const programStart = Date.parse(
+        migrated?.workspace.anchor.startLocalDate ?? schedule.getString("start_date"),
+      );
       const blocks = tx.findRecordsByFilter("paideuo_blocks", "program = {:programId}", "", 0, 0, {
         programId,
       });
       const duration = blocks.reduce((total, block) => total + block.getInt("duration_weeks"), 0);
-      const programEnd = Math.min(programStart + Math.max(0, duration * week - day), lastDate);
+      const programEnd = migrated
+        ? Date.parse(migrated.workspace.anchor.endLocalDate)
+        : Math.min(programStart + Math.max(0, duration * week - day), lastDate);
       const today = Date.parse(todayFor(schedule));
       start = Math.max(programStart, Math.min(today, programEnd));
     }
@@ -491,12 +536,9 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
         groups = block.cycles;
       }
     } else {
-      const source = sourceGroups(
-        tx,
-        programId,
-        Date.parse(schedule.getString("start_date")),
-        sessions,
-      );
+      const source = migrated
+        ? migratedSourceGroups(tx, programId, migrated.workspace, sessions)
+        : sourceGroups(tx, programId, Date.parse(schedule.getString("start_date")), sessions);
       blocks = [...source.blocks.values()];
       if (view === "program") {
         window = source.window;
@@ -576,6 +618,7 @@ module.exports = {
   readSessions,
   readCheckIns,
   sourceGroups,
+  migratedSourceGroups,
   summarize,
   dailyBreakdown,
   nutritionMetricKeys,

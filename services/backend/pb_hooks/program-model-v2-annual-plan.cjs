@@ -29,7 +29,7 @@ const project = (workspace, name, start, end) => {
     .filter((cycle) => intersects(cycle, start, end));
   return { id: workspace.programId, name, ...span, cycles };
 };
-const read = (db, owner, start, end) => {
+const read = (db, owner, start, end, migrated = []) => {
   const sessions = require("./program-model-v2-native-calendar.cjs").read(db, { owner });
   const grouped = new Map();
   for (const session of sessions) {
@@ -46,6 +46,12 @@ const read = (db, owner, start, end) => {
       selected.plan,
     );
     const program = project(workspace, entries[0].programName, start, end);
+    if (program) programs.push(program);
+  }
+  for (const entry of migrated) {
+    if (grouped.has(entry.programId))
+      throw new ApiError(409, "Planning authorities require reconciliation.");
+    const program = project(entry.workspace, entry.name, start, end);
     if (program) programs.push(program);
   }
   return {
