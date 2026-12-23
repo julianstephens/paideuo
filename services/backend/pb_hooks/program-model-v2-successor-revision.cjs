@@ -4,7 +4,7 @@ const {
   validatePublishedExecution,
 } = require("./program-model-v2-published-execution-contract.cjs");
 const nativeRead = require("./program-model-v2-native-read.cjs");
-const { hydrate, inspectExecution } = require("./program-model-v2-download-authority.cjs");
+const { ownerContext, inspectExecution } = require("./program-model-v2-download-authority.cjs");
 const {
   prescriptionFor,
   syntheticExecution,
@@ -137,12 +137,25 @@ const todayFor = (timezone) => {
   return date;
 };
 const downloadEvents = (db, programId, owner) => {
-  const records = rows(db, "paideuo_v2_download_authority", "program = {:programId}", {
+  const events = ownerContext(db, programId, owner);
+  if (!events.length) return events;
+  const publications = rows(db, "paideuo_v2_published_executions", "program = {:programId}", {
     programId,
   });
-  if (records.some((record) => record.getString("owner") !== owner))
-    throw new ApiError(409, "Downloaded V2 authority contains foreign ownership.");
-  return records.map(hydrate);
+  const byId = new Map(publications.map((record) => [record.id, record]));
+  for (const event of events) {
+    const record = byId.get(event.publicationId);
+    if (
+      !record ||
+      record.getString("owner") !== owner ||
+      record.getString("reservation") !== event.executionId ||
+      record.getString("snapshot_hash") !== event.snapshotHash ||
+      record.getInt("revision") !== event.publicationVersion
+    )
+      throw new ApiError(409, "Downloaded V2 publication provenance requires reconciliation.");
+  }
+  for (const id of new Set(events.map((event) => event.executionId))) inspectExecution(events, id);
+  return events;
 };
 const conflict = (command, code, execution, details = {}) => ({
   code,
@@ -212,7 +225,11 @@ const expandCommands = (db, programId, owner, selection, commands) => {
           continue;
         }
         const execution = executionFor(selection.plan, change.occurrenceId ?? change.identity);
-        if (!execution || execution.plannedLocalDate !== change.after?.plannedLocalDate) {
+        if (
+          !execution ||
+          !execution.members.some((member) => member.contributionIdentity === change.identity) ||
+          execution.plannedLocalDate !== change.after?.plannedLocalDate
+        ) {
           preConflicts.push({
             code: "compensation_target_changed",
             severity: "hard",
@@ -317,6 +334,7 @@ const validateScheduling = (db, programId, owner, command, targetDate, todayOver
         requestInfo: () => ({ body: { command: sourceCommand, expectedRevision } }),
       },
       todayOverride,
+      true,
     );
   try {
     const base = request(undefined);
@@ -389,7 +407,9 @@ const assess = (
   const changed = new Map();
   const additions = new Map();
   const removed = new Set();
-  const targeted = new Set();
+  const targeted = new Map();
+  const replacements = new Map();
+  const replacementOrigins = new Map();
   const changes = [],
     conflicts = [...expansion.preConflicts];
   for (const command of commands) {
@@ -399,11 +419,22 @@ const assess = (
       conflicts.push(conflict(command, "contribution_not_selected"));
       continue;
     }
-    if (command.kind !== "insert" && targeted.has(execution.executionId)) {
+    const priorTargets = targeted.get(execution.executionId);
+    if (
+      command.kind !== "insert" &&
+      priorTargets &&
+      (command.kind !== "replace-prescription" ||
+        priorTargets.kind !== command.kind ||
+        priorTargets.members.has(targetIdentity))
+    ) {
       conflicts.push(conflict(command, "execution_has_multiple_commands", execution));
       continue;
     }
-    if (command.kind !== "insert") targeted.add(execution.executionId);
+    if (command.kind !== "insert") {
+      const targets = priorTargets ?? { kind: command.kind, members: new Set() };
+      targets.members.add(targetIdentity);
+      targeted.set(execution.executionId, targets);
+    }
     if (!supported.has(command.kind)) {
       conflicts.push(conflict(command, "operation_not_yet_supported", execution));
       continue;
@@ -416,15 +447,34 @@ const assess = (
       conflicts.push(conflict(command, "contribution_not_selected", execution));
       continue;
     }
-    if (placement && execution.members.length > 1 && command.scope !== "occurrence") {
+    const partial = placement && execution.members.length > 1 && command.scope === "contribution";
+    if (
+      partial &&
+      (targetIdentity === execution.hostIdentity ||
+        !execution.members.some((member) => member.contributionIdentity === execution.hostIdentity))
+    ) {
       conflicts.push(
         conflict(command, "sealed_composition_requires_occurrence_scope", execution, {
           message:
-            "Select the entire composed workout to change its placement. Individual contribution recomposition is not yet supported.",
+            "The host must remain in the composed workout. Select the whole workout or a verified non-host member.",
         }),
       );
       continue;
     }
+    const placementMembers = partial
+      ? execution.members.filter((member) => member.contributionIdentity === targetIdentity)
+      : execution.members;
+    const retainHost = () => {
+      const retained = validatePublishedExecution({
+        ...clone(execution),
+        members: execution.members.filter(
+          (member) => member.contributionIdentity !== targetIdentity,
+        ),
+        revision: selection.authorityVersion + 1,
+      });
+      candidate.set(execution.executionId, retained);
+      changed.set(execution.executionId, retained);
+    };
     const completed = selection.completed.has(execution.executionId);
     const download = inspectExecution(events, execution.executionId);
     if (completed) conflicts.push(conflict(command, "completed", execution));
@@ -469,7 +519,11 @@ const assess = (
       conflicts.push(
         ...scheduling
           .filter(
-            (item) => command.kind !== "replace-prescription" || item.code !== "no_op_revision",
+            (item) =>
+              command.kind !== "replace-prescription" ||
+              !["no_op_revision", "co_dated_contributions_require_composition_review"].includes(
+                item.code,
+              ),
           )
           .map((item) => ({ ...item, commandId: item.commandId ?? command.commandId })),
       );
@@ -481,13 +535,39 @@ const assess = (
         prescription: source.prescription,
         plannedLocalDate: targetDate,
       });
-      const next = validatePublishedExecution(created.execution);
-      candidate.set(next.executionId, next);
-      additions.set(next.executionId, next);
+      let next = validatePublishedExecution(created.execution);
+      const successorMember = next.members.find(
+        (member) =>
+          member.contributionIdentity !== targetIdentity && member.order === sourceMember.order,
+      );
       if (command.kind === "replace-prescription") {
+        const prior = replacements.get(execution.executionId);
+        if (prior) {
+          // One fresh sealed workout for all explicit member replacements.
+          // Unselected members keep their exact snapshots and member keys.
+          next = validatePublishedExecution({
+            ...prior,
+            members: prior.members.map((member) =>
+              member.contributionIdentity === targetIdentity ? successorMember : member,
+            ),
+          });
+        }
+        // Retain a verifiable host across replacements, including when the host
+        // member itself receives a new contribution identity.
+        if (sourceMember.contributionIdentity === execution.hostIdentity)
+          next.hostIdentity = successorMember.contributionIdentity;
+        else if (
+          !prior &&
+          execution.members.some((m) => m.contributionIdentity === execution.hostIdentity)
+        )
+          next.hostIdentity = execution.hostIdentity;
+        replacements.set(execution.executionId, next);
+        replacementOrigins.set(next.executionId, execution.executionId);
         removed.add(execution.executionId);
         candidate.delete(execution.executionId);
       }
+      candidate.set(next.executionId, next);
+      additions.set(next.executionId, next);
       changes.push({
         commandId: command.commandId,
         identity: targetIdentity,
@@ -499,13 +579,13 @@ const assess = (
           plannedLocalDate: targetDate,
           state: "published",
           prescriptionSourceId: source.sourceId,
-          successorContributionIdentity: next.members[0].contributionIdentity,
+          successorContributionIdentity: successorMember.contributionIdentity,
         },
       });
       continue;
     }
     const placementConflicts = (targetDate) =>
-      execution.members.flatMap((member) =>
+      placementMembers.flatMap((member) =>
         validateSchedule(
           db,
           programId,
@@ -520,7 +600,7 @@ const assess = (
         ).map((item) => ({ ...item, commandId: item.commandId ?? command.commandId })),
       );
     const placementChanges = (targetDate, state) =>
-      execution.members.map((member) => ({
+      placementMembers.map((member) => ({
         commandId: command.commandId,
         identity: member.contributionIdentity,
         trackKey: member.trackKey,
@@ -533,7 +613,8 @@ const assess = (
       if (command.toLocalDate !== undefined || command.postponeDays !== undefined)
         conflicts.push(conflict(command, "skip_has_target_date", execution));
       conflicts.push(...placementConflicts(undefined));
-      removed.add(execution.executionId);
+      if (partial) retainHost();
+      else removed.add(execution.executionId);
       changes.push(...placementChanges(execution.plannedLocalDate, "skipped"));
       continue;
     }
@@ -564,13 +645,36 @@ const assess = (
     )
       conflicts.push(conflict(command, "composition_review_required", execution, { targetDate }));
     if (!targetDate) continue;
-    const next = validatePublishedExecution({
-      ...clone(execution),
-      plannedLocalDate: targetDate,
-      revision: selection.authorityVersion + 1,
-    });
-    candidate.set(execution.executionId, next);
-    changed.set(execution.executionId, next);
+    if (partial) {
+      retainHost();
+      // A detached member is an independent new execution, never an implicit
+      // attachment to another workout. Keep the member identity and snapshot.
+      const identity = hash({
+        selection: selection.selectionId,
+        command,
+        targetIdentity,
+      }).slice(0, 32);
+      const next = validatePublishedExecution({
+        ...clone(execution),
+        executionId: "revision-execution:" + identity,
+        stagingId: "revision-stage:" + identity,
+        logicalKey: "revision-logical:" + identity,
+        hostIdentity: targetIdentity,
+        members: clone(placementMembers),
+        plannedLocalDate: targetDate,
+        revision: selection.authorityVersion + 1,
+      });
+      candidate.set(next.executionId, next);
+      additions.set(next.executionId, next);
+    } else {
+      const next = validatePublishedExecution({
+        ...clone(execution),
+        plannedLocalDate: targetDate,
+        revision: selection.authorityVersion + 1,
+      });
+      candidate.set(execution.executionId, next);
+      changed.set(execution.executionId, next);
+    }
     changes.push(...placementChanges(targetDate, "published"));
   }
   const proposed = [...candidate.values()]
@@ -580,24 +684,37 @@ const assess = (
         left.plannedLocalDate.localeCompare(right.plannedLocalDate) ||
         left.logicalKey.localeCompare(right.logicalKey),
     );
+  // Existing independent same-day workouts are valid. Only a newly
+  // introduced collision requires a separate composition decision.
+  const baselineDates = new Map(
+    selection.plan.items.map((item) => [item.executionId, item.plannedLocalDate]),
+  );
+  const origin = (item) => replacementOrigins.get(item.executionId) ?? item.executionId;
   const targetDates = new Map();
   for (const item of proposed) {
-    if (targetDates.has(item.plannedLocalDate))
+    const peers = targetDates.get(item.plannedLocalDate) ?? [];
+    for (const peer of peers) {
+      if (
+        origin(peer) !== origin(item) &&
+        baselineDates.get(origin(peer)) === item.plannedLocalDate &&
+        baselineDates.get(origin(item)) === item.plannedLocalDate
+      )
+        continue;
       conflicts.push(
         conflict(
-          commands.find(
-            (command) =>
-              command.contributionIdentity &&
-              item.members.some(
-                (member) => member.contributionIdentity === command.contributionIdentity,
-              ),
+          commands.find((command) =>
+            item.members.some(
+              (member) => member.contributionIdentity === command.contributionIdentity,
+            ),
           ) ?? commands[0],
           "batch_date_collision",
           item,
           { targetDate: item.plannedLocalDate },
         ),
       );
-    else targetDates.set(item.plannedLocalDate, item.executionId);
+    }
+    peers.push(item);
+    targetDates.set(item.plannedLocalDate, peers);
   }
   if (!proposed.length) {
     conflicts.push({
@@ -606,6 +723,34 @@ const assess = (
       message:
         "At least one selected execution must remain; an empty publication is not supported.",
     });
+  }
+  if (!conflicts.length) {
+    let compatible = false;
+    try {
+      compatible = !!nativeRead.ready(
+        {
+          ...selection,
+          plan: {
+            ...selection.plan,
+            items: proposed,
+            seals: proposed.map((item) => ({
+              executionId: item.executionId,
+              snapshotHash: hash(item),
+            })),
+          },
+        },
+        null,
+      );
+    } catch {
+      // The existing selection is already audited. An incompatible proposed
+      // snapshot is a preview conflict, not a successful draft or a write.
+    }
+    if (!compatible)
+      conflicts.push({
+        code: "successor_execution_contract",
+        severity: "hard",
+        message: "The proposed workout cannot be represented by the ordinary execution consumers.",
+      });
   }
   const sortedConflicts = conflicts.sort((left, right) =>
     serialize(left).localeCompare(serialize(right)),

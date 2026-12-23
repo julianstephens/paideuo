@@ -119,6 +119,104 @@ const apply = (historical, publication) => {
     ],
   };
 };
+// Resolve the current selection against immutable authoring identities.
+// The stored graph is not rewritten by a successor: a later preview must
+// use the selected dates and prescriptions, not the initial publication.
+const effectiveProjection = (projection, historical, selection) => {
+  const byId = new Map(projection.prescriptionContributions.map((item) => [item.identity, item]));
+  const evidence = new Map(historical.evidence.map((item) => [item.identity, item]));
+  const lineage = new Map();
+  const entries = [];
+  for (const execution of selection.plan.items) {
+    for (const member of execution.members) {
+      let source = byId.get(member.contributionIdentity);
+      if (
+        !source &&
+        execution.revision > 1 &&
+        member.contributionIdentity.startsWith("revision-contribution:")
+      ) {
+        const matches = [...byId.values()].filter(
+          (item) =>
+            item.trackKey === member.trackKey &&
+            item.sourceRuleKey === member.sourceRuleKey &&
+            item.recurrenceOrdinal === member.recurrenceOrdinal &&
+            item.prescriptionVersion < member.prescriptionVersion,
+        );
+        if (matches.length === 1) source = matches[0];
+      }
+      if (
+        !source ||
+        !evidence.has(source.identity) ||
+        source.trackKey !== member.trackKey ||
+        source.sourceRuleKey !== member.sourceRuleKey ||
+        source.recurrenceOrdinal !== member.recurrenceOrdinal ||
+        (source.identity === member.contributionIdentity &&
+          source.prescriptionVersion !== member.prescriptionVersion)
+      )
+        fail();
+      if (!lineage.has(source.identity)) lineage.set(source.identity, []);
+      lineage.get(source.identity).push(member.contributionIdentity);
+      entries.push({ source, member, execution });
+    }
+  }
+  const remap = (dependency) => {
+    const ids = lineage.get(dependency.beforeContributionIdentity);
+    // A missing or ambiguous lineage must remain unresolved even if one
+    // of multiple selected occurrences happens to retain the original ID.
+    return ids?.length === 1
+      ? { ...dependency, beforeContributionIdentity: ids[0] }
+      : {
+          ...dependency,
+          beforeContributionIdentity:
+            "unresolved-revision:" + digest(dependency.beforeContributionIdentity),
+        };
+  };
+  const current = entries.map(({ source, member, execution }) => ({
+    ...source,
+    identity: member.contributionIdentity,
+    occurrenceId: execution.executionId,
+    plannedLocalDate: execution.plannedLocalDate,
+    prescriptionVersion: member.prescriptionVersion,
+    prescriptionSnapshot: member.prescriptionSnapshot,
+    dependencies: (source.dependencies ?? []).map(remap),
+    ...(source.constraints
+      ? {
+          constraints: {
+            ...source.constraints,
+            ...(source.constraints.dependencies
+              ? { dependencies: source.constraints.dependencies.map(remap) }
+              : {}),
+          },
+        }
+      : {}),
+  }));
+  return {
+    projection: { ...projection, prescriptionContributions: current },
+    historical: {
+      ...historical,
+      evidence: entries.map(({ source, member, execution }) => ({
+        ...evidence.get(source.identity),
+        identity: member.contributionIdentity,
+        state: selection.completed.has(execution.executionId) ? "completed" : "planned",
+      })),
+      hostBindings: entries.flatMap(({ source, member }) =>
+        historical.hostBindings
+          .filter((binding) => binding.contributionIdentity === source.identity)
+          .map((binding) => ({ ...binding, contributionIdentity: member.contributionIdentity })),
+      ),
+      versionRows: [
+        ...historical.versionRows,
+        [
+          "selection",
+          selection.basis.basisHash,
+          [...selection.completed]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([id, attempt]) => [id, digest(attempt)]),
+        ],
+      ],
+    },
+  };
+};
 const impact = (publication, identity) => {
   if (!publication) return null;
   const execution =
@@ -162,4 +260,4 @@ const impact = (publication, identity) => {
     conflicts,
   };
 };
-module.exports = { hasPublication, assertDraftOnly, inspect, apply, impact };
+module.exports = { hasPublication, assertDraftOnly, inspect, apply, impact, effectiveProjection };

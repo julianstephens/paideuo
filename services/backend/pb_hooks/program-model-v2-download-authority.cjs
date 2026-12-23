@@ -62,7 +62,24 @@ const state = (events, deviceKey, executionId) => {
   const ordered = [...matching].sort(
     (left, right) => left.sequence - right.sequence || left.recordId.localeCompare(right.recordId),
   );
-  if (ordered.some((event, index) => event.sequence !== index + 1))
+  if (
+    ordered.some((event, index) => {
+      if (
+        event.sequence !== index + 1 ||
+        event.event !== (index % 2 === 0 ? "downloaded" : "released")
+      )
+        return true;
+      if (index % 2 === 1) {
+        const previous = ordered[index - 1];
+        return (
+          event.publicationId !== previous.publicationId ||
+          event.snapshotHash !== previous.snapshotHash ||
+          event.publicationVersion !== previous.publicationVersion
+        );
+      }
+      return false;
+    })
+  )
     throw new ApiError(409, "V2 download authority sequence requires reconciliation.");
   const latest = current(ordered);
   return latest
@@ -117,8 +134,20 @@ const ownerContext = (db, programId, owner) => {
         !key(event.deviceKey) ||
         !key(event.executionId) ||
         !hashPattern.test(event.snapshotHash) ||
+        !operationKey(event.operationId) ||
+        !Number.isSafeInteger(event.publicationVersion) ||
+        event.publicationVersion < 1 ||
         !hashPattern.test(event.requestHash) ||
-        event.sequence < 1,
+        event.sequence < 1 ||
+        event.requestHash !==
+          hash({
+            operationId: event.operationId,
+            deviceKey: event.deviceKey,
+            executionId: event.executionId,
+            publicationVersion: event.publicationVersion,
+            snapshotHash: event.snapshotHash,
+            ...(event.event === "released" ? { downloadSequence: event.sequence - 1 } : {}),
+          }),
     ) ||
     new Set(events.map((event) => event.operationId)).size !== events.length
   )
@@ -303,4 +332,13 @@ const release = (event) => {
   });
   return event.json(replayed ? 200 : 201, result);
 };
-module.exports = { download, release, state, inspectExecution, validate, hydrate, nextTransition };
+module.exports = {
+  download,
+  release,
+  state,
+  inspectExecution,
+  validate,
+  hydrate,
+  nextTransition,
+  ownerContext,
+};

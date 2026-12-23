@@ -5,7 +5,7 @@ const { createHash } = require("node:crypto");
 const { serialize } = require("./program-model-v2-domain.cjs");
 const { inspect } = require("./program-model-v2-native-authority.cjs");
 
-const setup = (timerReady = false) => {
+const setup = (timerReady = false, options = {}) => {
   const digest = (value) => createHash("sha256").update(value).digest("hex");
   const hash = (value) => digest(serialize(value));
   const record = (id, fields) => ({
@@ -53,8 +53,8 @@ const setup = (timerReady = false) => {
     executionId: "execution" + n,
     stagingId: "stage" + n,
     logicalKey: "host:" + n,
-    hostIdentity: "host-" + n,
-    plannedLocalDate: "2027-01-0" + n,
+    hostIdentity: options.explicitHost ? "climb-" + n : "host-" + n,
+    plannedLocalDate: options.sameDate ? "2027-01-01" : "2027-01-0" + n,
     timezone: "America/New_York",
     revision: 1,
     executionEnabled: false,
@@ -276,8 +276,8 @@ const {
   selectionStatements,
 } = require("./program-model-v2-native-activation.cjs");
 const { access } = require("./program-model-v2-runtime.cjs");
-const activationSetup = (timerReady = false) => {
-  const f = setup(timerReady);
+const activationSetup = (timerReady = false, options) => {
+  const f = setup(timerReady, options);
   const table = "paideuo_v2_native_authority",
     receipts = "paideuo_v2_activation_receipts";
   const selections = "paideuo_v2_publication_selections";
@@ -421,8 +421,8 @@ test("native selection rejects incomplete persisted state and disposable runtime
 const nativeRead = require("./program-model-v2-native-read.cjs");
 const { project } = require("./program-model-v2-native-projection.cjs");
 const { acknowledgement } = require("./program-model-v2-result-integrity.cjs");
-const completedFixture = (timerReady = false) => {
-  const f = activationSetup(timerReady),
+const completedFixture = (timerReady = false, options) => {
+  const f = activationSetup(timerReady, options),
     input = f.input();
   assert.equal(confirm(f.event(input)).status, 201);
   const plan = nativeRead.read(f.db, "program1", "owner1").plan;
@@ -855,12 +855,36 @@ test("successor preview moves one eligible execution and protects completed or d
       snapshot_hash: selection.plan.seals.find((seal) => seal.executionId === "execution2")
         .snapshotHash,
       operation_id: "download:one",
-      request_hash: "a".repeat(64),
+      request_hash: f.digest({
+        operationId: "download:one",
+        deviceKey: "android:one",
+        executionId: "execution2",
+        publicationVersion: 1,
+        snapshotHash: selection.plan.seals.find((seal) => seal.executionId === "execution2")
+          .snapshotHash,
+      }),
       event: "downloaded",
       sequence: 1,
     }),
   );
   assert.ok(preview().conflicts.some((item) => item.code === "downloaded_unreconciled"));
+  const released = {
+    ...f.tables.paideuo_v2_download_authority[0].fields,
+    operation_id: "release:one",
+    event: "released",
+    sequence: 2,
+  };
+  f.tables.paideuo_v2_download_authority.push(f.record("release", released));
+  assert.throws(preview, /download authority requires reconciliation/);
+  released.request_hash = f.digest({
+    operationId: "release:one",
+    deviceKey: "android:one",
+    executionId: "execution2",
+    publicationVersion: 1,
+    snapshotHash: released.snapshot_hash,
+    downloadSequence: 1,
+  });
+  assert.equal(preview().ready, true);
   const completed = assessSuccessorRevision(
     f.db,
     "program1",
@@ -1670,4 +1694,213 @@ test("composed contribution placement requires explicit occurrence scope and pre
     ]);
     assert.deepEqual(checked.sort(), ["climb-2", "strength-2"]);
   }
+});
+
+test("explicit non-host contribution skip and move preserve the unrelated sealed host", () => {
+  for (const kind of ["skip", "move"]) {
+    const f = completedFixture(true, { explicitHost: true });
+    f.tables.paideuo_v2_download_authority = [];
+    const selection = nativeRead.read(f.db, "program1", "owner1");
+    const original = selection.plan.items.find((item) => item.executionId === "execution2");
+    const commands = [
+      {
+        commandId: "revision:member-" + kind,
+        kind,
+        scope: "contribution",
+        contributionIdentity: "strength-2",
+        ...(kind === "move" ? { toLocalDate: "2027-01-05" } : {}),
+      },
+    ];
+    const input = {
+      commands,
+      expectedPublicationVersion: 1,
+      expectedAuthorityBasis: selection.basis.basisHash,
+    };
+    const assess = () =>
+      assessSuccessorRevision(f.db, "program1", "owner1", input, "2027-01-01", () => []);
+    const preview = assess();
+    assert.equal(preview.ready, true, JSON.stringify(preview.conflicts));
+    assert.equal(preview.changes.length, 1);
+    assert.deepEqual(preview.changed.get("execution2").members, [original.members[0]]);
+    if (kind === "move") {
+      const detached = [...preview.additions.values()][0];
+      assert.deepEqual(detached.members, [original.members[1]]);
+      assert.equal(detached.hostIdentity, "strength-2");
+      assert.equal(detached.plannedLocalDate, "2027-01-05");
+    }
+    const previousRandom = global.$security.randomStringWithAlphabet;
+    global.$security.randomStringWithAlphabet = () => "memberreceipt";
+    try {
+      const committed = commitSuccessorRevision(
+        f.event({
+          ...input,
+          operationId: "commit-member-" + kind,
+          previewId: preview.previewId,
+          previewHash: preview.previewHash,
+        }),
+        "2027-01-01",
+        () => [],
+      );
+      assert.equal(committed.status, 201);
+      const current = nativeRead.read(f.db, "program1", "owner1");
+      assert.equal(current.completed.size, 1);
+      assert.deepEqual(current.plan.items.find((e) => e.executionId === "execution2").members, [
+        original.members[0],
+      ]);
+      assert.equal(
+        current.plan.items
+          .flatMap((e) => e.members)
+          .filter((m) => m.contributionIdentity === "strength-2").length,
+        kind === "move" ? 1 : 0,
+      );
+      assert.deepEqual(
+        current.initialPlan.items.find((e) => e.executionId === "execution2"),
+        original,
+      );
+    } finally {
+      global.$security.randomStringWithAlphabet = previousRandom;
+    }
+  }
+});
+
+test("existing independent same-day workouts do not block unrelated successor replacement", () => {
+  const f = completedFixture(true, { explicitHost: true, sameDate: true });
+  f.tables.paideuo_v2_download_authority = [];
+  f.tables.paideuo_session_templates = [
+    f.record("source", {
+      owner: "owner1",
+      name: "Revised",
+      session_type: "strength",
+      optional: false,
+      required_measurements: [],
+      components: [
+        {
+          key: "template-component",
+          name: "Press",
+          instructions: "",
+          classification: "strength",
+          durationMin: 15,
+          targets: { sets: 3, reps: "8" },
+        },
+      ],
+      updated: "2027-01-01",
+    }),
+  ];
+  const selection = nativeRead.read(f.db, "program1", "owner1");
+  const command = {
+    commandId: "revision:source-batch",
+    scope: "source-prescription",
+    kind: "edit-source",
+    sourcePrescriptionId: "source",
+    futureOccurrenceIds: ["climb-2", "strength-2"],
+  };
+  const preview = assessSuccessorRevision(
+    f.db,
+    "program1",
+    "owner1",
+    {
+      commands: [command],
+      expectedPublicationVersion: 1,
+      expectedAuthorityBasis: selection.basis.basisHash,
+    },
+    "2027-01-01",
+    () => [],
+  );
+  assert.equal(preview.ready, true, JSON.stringify(preview.conflicts));
+  assert.equal(preview.additions.size, 1);
+  assert.equal(preview.changes.length, 2);
+  const replacement = [...preview.additions.values()][0];
+  assert.equal(replacement.members.length, 2);
+  assert.equal(new Set(replacement.members.map((m) => m.contributionIdentity)).size, 2);
+  assert.deepEqual(
+    preview.changes.map((c) => c.after.successorContributionIdentity),
+    replacement.members.map((m) => m.contributionIdentity),
+  );
+  assert.equal(replacement.hostIdentity, replacement.members[0].contributionIdentity);
+  assert.equal(preview.candidateItems.filter((e) => e.plannedLocalDate === "2027-01-01").length, 2);
+  const previousRandom = global.$security.randomStringWithAlphabet;
+  global.$security.randomStringWithAlphabet = () => "batchreceipt";
+  try {
+    const committed = commitSuccessorRevision(
+      f.event({
+        commands: [command],
+        expectedPublicationVersion: 1,
+        expectedAuthorityBasis: selection.basis.basisHash,
+        operationId: "commit-source-batch",
+        previewId: preview.previewId,
+        previewHash: preview.previewHash,
+      }),
+      "2027-01-01",
+      () => [],
+    );
+    assert.equal(committed.status, 201);
+    const current = nativeRead.read(f.db, "program1", "owner1");
+    assert.equal(current.plan.items.length, 2);
+    assert.equal(current.completed.size, 1);
+    assert.deepEqual(
+      current.plan.items.find((item) => item.executionId !== "execution1").members,
+      replacement.members,
+    );
+    assert.deepEqual(current.initialPlan, selection.initialPlan);
+    assert.equal(listSuccessorRevisions(f.event()).value[0].changeCount, 2);
+  } finally {
+    global.$security.randomStringWithAlphabet = previousRandom;
+  }
+});
+
+test("successor scheduling projects current sealed dates and replacement lineage without mutating the original graph", () => {
+  const { effectiveProjection } = require("./program-model-v2-revision-publication.cjs");
+  const old = {
+    identity: "original",
+    trackKey: "track",
+    sourceRuleKey: "rule",
+    recurrenceOrdinal: 1,
+    prescriptionVersion: 1,
+    plannedLocalDate: "2027-01-01",
+    originalLocalDate: "2027-01-01",
+    prescriptionSnapshot: { title: "Old" },
+  };
+  const graph = { prescriptionContributions: [old] };
+  const selection = {
+    basis: { basisHash: "basis" },
+    completed: new Map(),
+    plan: {
+      items: [
+        {
+          executionId: "new-workout",
+          revision: 2,
+          plannedLocalDate: "2027-01-03",
+          members: [
+            {
+              ...old,
+              contributionIdentity: "revision-contribution:new",
+              prescriptionVersion: 2,
+              prescriptionSnapshot: { title: "New" },
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const historical = {
+    evidence: [{ identity: "original", state: "draft" }],
+    hostBindings: [],
+    versionRows: [],
+  };
+  const before = serialize(graph);
+  const current = effectiveProjection(graph, historical, selection);
+  assert.equal(serialize(graph), before);
+  assert.deepEqual(
+    current.projection.prescriptionContributions.map((c) => [
+      c.identity,
+      c.plannedLocalDate,
+      c.prescriptionSnapshot.title,
+    ]),
+    [["revision-contribution:new", "2027-01-03", "New"]],
+  );
+  assert.deepEqual(current.historical.evidence, [
+    { identity: "revision-contribution:new", state: "planned" },
+  ]);
+  selection.plan.items[0].members[0].sourceRuleKey = "foreign";
+  assert.throws(() => effectiveProjection(graph, historical, selection), /reconciliation/);
 });

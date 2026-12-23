@@ -135,3 +135,15 @@ test("release requests require exact durable download sequence", () => {
   assert.throws(() => validate({ ...input, downloadSequence: 0 }, true), /Invalid/);
   assert.doesNotThrow(() => validate({ ...input, downloadSequence: 1 }, true));
 });
+
+test("a release must follow and match the exact sealed download", () => {
+  const release = { ...downloaded, recordId: "release-record", event: "released", sequence: 2 };
+  for (const invalid of [
+    [{ ...release, sequence: 1 }],
+    [downloaded, { ...release, event: "downloaded" }],
+    [downloaded, { ...release, snapshotHash: "c".repeat(64) }],
+    [downloaded, { ...release, publicationId: "other" }],
+    [downloaded, { ...release, publicationVersion: 2 }],
+  ])
+    assert.throws(() => inspectExecution(invalid, input.executionId), /reconciliation/);
+});
