@@ -176,7 +176,7 @@ const protectedDatesFor = (model, anchor) => {
 };
 // todayOverride is an internal test seam. The registered route supplies only
 // event, never an untrusted date from an HTTP request body.
-const assessRevision = (event, todayOverride) => {
+const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   const program = ownerProgram(event.app, programId, owner);
@@ -236,10 +236,19 @@ const assessRevision = (event, todayOverride) => {
     });
   }
   const publication = revisionPublication.inspect(event.app, programId, owner);
-  const historical = revisionPublication.apply(
-    evidenceFor(event.app, source, programId, owner),
-    publication,
-  );
+  const baseEvidence = evidenceFor(event.app, source, programId, owner);
+  let historical,
+    effectivePlan = plan;
+  if (selectedSuccessor && publication?.kind === "native_selected") {
+    const selection = require("./program-model-v2-native-read.cjs").read(
+      event.app,
+      programId,
+      owner,
+    );
+    const effective = revisionPublication.effectiveProjection(plan, baseEvidence, selection);
+    effectivePlan = effective.projection;
+    historical = effective.historical;
+  } else historical = revisionPublication.apply(baseEvidence, publication);
   const today =
     todayOverride ?? require(__hooks + "/calendar-sessions.js").calendarTodayIn(anchor.timezone);
   if (!today || !/\d{4}-\d{2}-\d{2}/.test(today))
@@ -284,7 +293,7 @@ const assessRevision = (event, todayOverride) => {
   let assessment;
   try {
     assessment = previewRevision({
-      projection: plan,
+      projection: effectivePlan,
       command: body.command,
       evidence: historical.evidence,
       expectedRevision: body.expectedRevision,

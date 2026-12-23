@@ -47,12 +47,12 @@ type Props = {
 
 type Operation = V2RevisionCommand["kind"];
 const operations: { kind: Operation; label: string }[] = [
-  { kind: "move", label: "Move whole workout" },
-  { kind: "postpone", label: "Postpone whole workout" },
-  { kind: "skip", label: "Skip whole workout" },
+  { kind: "move", label: "Move" },
+  { kind: "postpone", label: "Postpone" },
+  { kind: "skip", label: "Skip" },
   { kind: "insert", label: "Insert session" },
   { kind: "replace-prescription", label: "Replace prescription" },
-  { kind: "edit-source", label: "Edit source prescription" },
+  { kind: "edit-source", label: "Apply source prescription" },
   { kind: "compensate", label: "Compensate revision" },
 ];
 
@@ -74,6 +74,8 @@ export const V2RevisionEditor = ({
 }: Props) => {
   const [operation, setOperation] = useState<Operation>("move");
   const [targetId, setTargetId] = useState("");
+  const [placementScope, setPlacementScope] = useState<"occurrence" | "contribution">("occurrence");
+  const [sourceTargets, setSourceTargets] = useState<string[]>([]);
   const [value, setValue] = useState("");
   const [sourceId, setSourceId] = useState("");
   const [receiptId, setReceiptId] = useState("");
@@ -101,7 +103,9 @@ export const V2RevisionEditor = ({
       workout.members.some((member) => member.contributionIdentity === targetId),
   );
   const member = target?.members.find((item) => item.contributionIdentity === targetId);
-  const wholeWorkout = ["move", "postpone", "skip"].includes(operation);
+  const placement = ["move", "postpone", "skip"].includes(operation);
+  const wholeWorkout = placement && placementScope === "occurrence";
+  const editableWorkouts = workouts.filter((workout) => !completed.has(workout.executionId));
   const resetPreview = () => setPreview(undefined);
   const addCommand = () => {
     const id = commandId();
@@ -110,7 +114,7 @@ export const V2RevisionEditor = ({
       if (!member || !dateValid(value)) return;
       command = {
         commandId: id,
-        scope: "occurrence",
+        scope: placementScope,
         kind: "move",
         contributionIdentity: member.contributionIdentity,
         toLocalDate: value,
@@ -120,7 +124,7 @@ export const V2RevisionEditor = ({
       if (!member || !Number.isInteger(Number(value)) || Number(value) < 1) return;
       command = {
         commandId: id,
-        scope: "occurrence",
+        scope: placementScope,
         kind: "postpone",
         contributionIdentity: member.contributionIdentity,
         postponeDays: Number(value),
@@ -130,7 +134,7 @@ export const V2RevisionEditor = ({
       if (!member) return;
       command = {
         commandId: id,
-        scope: "occurrence",
+        scope: placementScope,
         kind: "skip",
         contributionIdentity: member.contributionIdentity,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
@@ -157,13 +161,19 @@ export const V2RevisionEditor = ({
         ...(reason.trim() ? { reason: reason.trim() } : {}),
       };
     } else if (operation === "edit-source") {
-      if (!member || !sourceId.trim() || !sourceApproved) return;
+      if (
+        !sourceTargets.length ||
+        sourceTargets.length > 100 ||
+        !sourceId.trim() ||
+        !sourceApproved
+      )
+        return;
       command = {
         commandId: id,
         scope: "source-prescription",
         kind: "edit-source",
         sourcePrescriptionId: sourceId.trim(),
-        futureOccurrenceIds: [member.contributionIdentity],
+        futureOccurrenceIds: sourceTargets,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
       };
     } else if (operation === "resize-cycle") {
@@ -192,6 +202,7 @@ export const V2RevisionEditor = ({
     setValue("");
     setReason("");
     setSourceApproved(false);
+    setSourceTargets([]);
   };
   const previewMutation = useMutation({
     mutationFn: () =>
@@ -391,6 +402,8 @@ export const V2RevisionEditor = ({
                               setValue("");
                               setSourceId("");
                               setSourceApproved(false);
+                              setSourceTargets([]);
+                              setPlacementScope("occurrence");
                               resetPreview();
                             }}
                           >
@@ -403,42 +416,78 @@ export const V2RevisionEditor = ({
                           <NativeSelect.Indicator />
                         </NativeSelect.Root>
                       </Stack>
-                      {operation !== "resize-cycle" && operation !== "compensate" && (
+                      {placement && (
                         <NativeSelect.Root>
                           <NativeSelect.Field
-                            value={targetId}
-                            onChange={(event) => setTargetId(event.target.value)}
+                            aria-label="Revision scope"
+                            value={placementScope}
+                            onChange={(event) => {
+                              setPlacementScope(
+                                event.target.value as "occurrence" | "contribution",
+                              );
+                              setTargetId("");
+                            }}
                           >
-                            <option value="">
-                              {wholeWorkout ? "Select whole workout" : "Select session"}
-                            </option>
-                            {wholeWorkout
-                              ? workouts.flatMap((workout) =>
-                                  workout.members[0]
-                                    ? [
-                                        <option
-                                          key={workout.executionId}
-                                          value={workout.members[0].contributionIdentity}
-                                        >
-                                          {workout.plannedLocalDate} · {titleFor(workout)}
-                                        </option>,
-                                      ]
-                                    : [],
-                                )
-                              : workouts.flatMap((workout) =>
-                                  workout.members.map((item) => (
-                                    <option
-                                      key={item.contributionIdentity}
-                                      value={item.contributionIdentity}
-                                    >
-                                      {workout.plannedLocalDate} · {item.title}
-                                    </option>
-                                  )),
-                                )}
+                            <option value="occurrence">Whole workout</option>
+                            <option value="contribution">Individual contribution</option>
                           </NativeSelect.Field>
                           <NativeSelect.Indicator />
                         </NativeSelect.Root>
                       )}
+                      {placement && !wholeWorkout && (
+                        <Text fontSize="xs" color="fg.muted">
+                          A non-host member can be skipped or moved independently when scheduling
+                          constraints permit. The other members stay in the original workout.
+                        </Text>
+                      )}
+                      {operation !== "resize-cycle" &&
+                        operation !== "compensate" &&
+                        operation !== "edit-source" && (
+                          <NativeSelect.Root>
+                            <NativeSelect.Field
+                              value={targetId}
+                              onChange={(event) => setTargetId(event.target.value)}
+                            >
+                              <option value="">
+                                {wholeWorkout ? "Select whole workout" : "Select session"}
+                              </option>
+                              {wholeWorkout
+                                ? editableWorkouts.flatMap((workout) =>
+                                    workout.members[0]
+                                      ? [
+                                          <option
+                                            key={workout.executionId}
+                                            value={workout.members[0].contributionIdentity}
+                                          >
+                                            {workout.plannedLocalDate} · {titleFor(workout)}
+                                          </option>,
+                                        ]
+                                      : [],
+                                  )
+                                : editableWorkouts.flatMap((workout) =>
+                                    workout.members
+                                      .filter(
+                                        (item) =>
+                                          !placement ||
+                                          workout.members.length === 1 ||
+                                          (workout.members.some(
+                                            (m) => m.contributionIdentity === workout.hostIdentity,
+                                          ) &&
+                                            item.contributionIdentity !== workout.hostIdentity),
+                                      )
+                                      .map((item) => (
+                                        <option
+                                          key={item.contributionIdentity}
+                                          value={item.contributionIdentity}
+                                        >
+                                          {workout.plannedLocalDate} · {item.title}
+                                        </option>
+                                      )),
+                                  )}
+                            </NativeSelect.Field>
+                            <NativeSelect.Indicator />
+                          </NativeSelect.Root>
+                        )}
                       {operation === "move" || operation === "insert" ? (
                         <Input
                           type="date"
@@ -464,7 +513,10 @@ export const V2RevisionEditor = ({
                           <NativeSelect.Field
                             aria-label="Prescription source"
                             value={sourceId}
-                            onChange={(event) => setSourceId(event.target.value)}
+                            onChange={(event) => {
+                              setSourceId(event.target.value);
+                              setSourceApproved(false);
+                            }}
                           >
                             <option value="">
                               {templates.isPending
@@ -522,14 +574,56 @@ export const V2RevisionEditor = ({
                         </NativeSelect.Root>
                       )}
                       {operation === "edit-source" && (
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={sourceApproved}
-                            onChange={(event) => setSourceApproved(event.target.checked)}
-                          />{" "}
-                          Apply a reusable source change to the selected future occurrence
-                        </label>
+                        <Stack gap="2">
+                          <Text fontSize="sm" fontWeight="medium">
+                            Select occurrences to update
+                          </Text>
+                          <Box
+                            maxH="220px"
+                            overflowY="auto"
+                            borderWidth="1px"
+                            p="2"
+                            borderRadius="md"
+                          >
+                            <Stack gap="2">
+                              {editableWorkouts.flatMap((workout) =>
+                                workout.members.map((item) => (
+                                  <label key={item.contributionIdentity}>
+                                    <input
+                                      type="checkbox"
+                                      checked={sourceTargets.includes(item.contributionIdentity)}
+                                      disabled={
+                                        sourceTargets.length >= 100 &&
+                                        !sourceTargets.includes(item.contributionIdentity)
+                                      }
+                                      onChange={(event) => {
+                                        setSourceApproved(false);
+                                        setSourceTargets((current) =>
+                                          event.target.checked
+                                            ? [...current, item.contributionIdentity]
+                                            : current.filter(
+                                                (id) => id !== item.contributionIdentity,
+                                              ),
+                                        );
+                                      }}
+                                    />{" "}
+                                    {workout.plannedLocalDate} · {item.title}
+                                  </label>
+                                )),
+                              )}
+                            </Stack>
+                          </Box>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={sourceApproved}
+                              onChange={(event) => setSourceApproved(event.target.checked)}
+                            />{" "}
+                            Apply the selected library prescription to {sourceTargets.length}{" "}
+                            selected occurrences only. The library template and unselected workouts
+                            stay unchanged.
+                          </label>
+                        </Stack>
                       )}
                       <Textarea
                         aria-label="Revision reason"
@@ -543,7 +637,11 @@ export const V2RevisionEditor = ({
                         </Text>
                         <Button
                           size="sm"
-                          disabled={busy || (operation === "edit-source" && !sourceApproved)}
+                          disabled={
+                            busy ||
+                            (operation === "edit-source" &&
+                              (!sourceApproved || !sourceTargets.length || !sourceId))
+                          }
                           onClick={addCommand}
                         >
                           Add operation
@@ -696,10 +794,12 @@ const describeCommand = (
       " days";
   }
   if (command.kind === "compensate") detail = "Revision receipt " + command.revisionReceiptId;
+  if (command.kind === "edit-source")
+    detail = command.futureOccurrenceIds.length + " explicitly selected occurrences";
   return {
     title:
       label +
-      (member
+      (member && command.kind !== "edit-source"
         ? " · " +
           (command.scope === "occurrence" && ["move", "postpone", "skip"].includes(command.kind)
             ? titleFor(workout)
