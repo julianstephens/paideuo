@@ -2493,6 +2493,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export an audited portable V2 draft */
+        get: operations["exportV2RevisionTransfer"];
+        put?: never;
+        /** Import a portable draft into an empty owned program */
+        post: operations["importV2RevisionTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6295,6 +6313,115 @@ export interface components {
             sequence: number;
             receiptId: string;
             replayed: boolean;
+        };
+        V2TransferAnchor: {
+            /** Format: date */
+            startLocalDate: string;
+            /** Format: date */
+            endLocalDate: string;
+            timezone: string;
+        };
+        V2TransferMove: {
+            operationId: string;
+            requestHash: string;
+            /** @enum {string} */
+            kind: "reschedule";
+            contributionIdentity: string;
+            /** Format: date */
+            beforeLocalDate: string;
+            /** Format: date */
+            afterLocalDate: string;
+            undoOf?: string | null;
+        };
+        V2TransferPlacement: {
+            contributionIdentity: string;
+            /** Format: date */
+            plannedLocalDate: string | null;
+        };
+        V2AvailabilityWindow: {
+            key: string;
+            start: string;
+            end: string;
+            /** Format: int64 */
+            capacityMinutes?: number | null;
+            equipment?: string[];
+            location?: string;
+            /** @enum {string} */
+            hardness?: "hard" | "soft";
+        };
+        V2AvailabilityWeekday: {
+            /** Format: int64 */
+            weekday: number;
+            windows: components["schemas"]["V2AvailabilityWindow"][];
+        };
+        V2AvailabilityException: {
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            kind: "closed" | "replace";
+            windows?: components["schemas"]["V2AvailabilityWindow"][];
+        };
+        V2TransferAvailability: {
+            timezone: string;
+            weekly: components["schemas"]["V2AvailabilityWeekday"][];
+            exceptions: components["schemas"]["V2AvailabilityException"][];
+            /** Format: date */
+            effectiveStart?: string | null;
+            /** Format: date */
+            effectiveEnd?: string | null;
+        };
+        V2TransferCompositionBinding: {
+            contributionIdentity: string;
+            /** @enum {string} */
+            mode: "standalone" | "host" | "attach";
+            hostIdentity?: string;
+            windowKey?: string;
+            required?: boolean;
+            /** Format: int64 */
+            order?: number;
+            /** Format: int64 */
+            durationMinutes?: number | null;
+            equipment?: string[] | null;
+        };
+        V2TransferConfiguration: {
+            availability: components["schemas"]["V2TransferAvailability"] | null;
+            compositionBindings: components["schemas"]["V2TransferCompositionBinding"][] | null;
+        };
+        V2RevisionTransferDocument: {
+            /** @enum {integer} */
+            schemaVersion: 2;
+            /** @enum {string} */
+            kind: "v2_program_revision_transfer";
+            sourceProgramKey: string;
+            initialModel: {
+                [key: string]: unknown;
+            };
+            anchor: components["schemas"]["V2TransferAnchor"] | null;
+            receipts: components["schemas"]["V2TransferMove"][];
+            finalPlacements: components["schemas"]["V2TransferPlacement"][];
+            configuration?: components["schemas"]["V2TransferConfiguration"];
+            transferHash: string;
+        };
+        V2RevisionTransferImportRequest: {
+            operationId: string;
+            document: components["schemas"]["V2RevisionTransferDocument"];
+        };
+        V2RevisionTransferImportReceipt: {
+            programId: string;
+            /** Format: int64 */
+            revisionCount: number;
+            /** Format: int64 */
+            importedContributionCount: number;
+            transferHash: string;
+            /** @constant */
+            executionEnabled: false;
+            /** @constant */
+            completionEnabled: false;
+            /** @enum {string} */
+            offlineSyncAuthority: "unverified";
+            replayed: boolean;
+            /** @constant */
+            configurationImported?: true;
         };
     };
     responses: {
@@ -10584,6 +10711,78 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["404"];
             409: components["responses"]["409"];
+        };
+    };
+    exportV2RevisionTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionTransferDocument"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    importV2RevisionTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2RevisionTransferImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionTransferImportReceipt"];
+                };
+            };
+            /** @description New target draft created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2RevisionTransferImportReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            /** @description Transfer document exceeds size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

@@ -119,9 +119,20 @@ Target revision receipt chains and final placements remain inspectable.
 Operation-ID retries return the original target receipt; an existing draft,
 calendar schedule, or published execution inventory blocks import.
 
-This format deliberately excludes programs with availability overrides or
-explicit composition bindings; the server rejects export rather than losing
-that state. It also excludes all published/staged sessions, historic results,
+Configured initial-graph drafts may include optional `configuration` containing
+`availability` (the current availability spec, or null) and
+`compositionBindings` (the current explicit bindings, or null). This field is
+included in the transfer hash when present; older documents without it retain
+their original hash. The server checks persisted configuration against its
+source revision evidence. Import applies the current configuration through the
+normal authoring validators and creates fresh target configuration revisions
+in the same transaction. The source configuration history is not replayed;
+the source transfer hash is retained as provenance. Unknown or invalid
+configuration cannot confer publication authority. Graph-only export refuses
+anchored or configured drafts instead of silently omitting their configuration.
+
+Native phase-authoring ledgers and materialized compositions still require
+separate interchange support. This format excludes all published/staged sessions, historic results,
 device registrations, offline pending attempts, and execution authority.
 Interchange does **not** imply that the imported plan is ready to publish
 or execute. Both programs still require independent validation for their

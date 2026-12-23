@@ -215,11 +215,9 @@ const audit = (source, programId) => {
     offlineSyncAuthority: "unverified",
   };
 };
-const read = (event) => {
-  const programId = event.request.pathValue("programId"),
-    owner = event.auth.id;
+const draftSource = (db, programId, owner) => {
   if (
-    !event.app.findRecordsByFilter(
+    !db.findRecordsByFilter(
       "paideuo_programs",
       "id = {:programId} && owner = {:owner}",
       "id",
@@ -237,11 +235,15 @@ const read = (event) => {
     "paideuo_v2_execution_reservations",
     "paideuo_v2_published_executions",
   ]) {
-    if (rows(event.app, table, programId, owner).length)
+    if (rows(db, table, programId, owner).length)
       throw new ApiError(409, "Published or staged V2 evidence cannot be omitted from export.");
   }
-  const source = v2.snapshot(event.app, programId, owner);
+  const source = v2.snapshot(db, programId, owner);
   if (source.revisions.length === 0) throw new NotFoundError("V2 draft has not been created.");
-  return event.json(200, audit(source, programId));
+  return source;
 };
-module.exports = { audit, read };
+const read = (event) => {
+  const programId = event.request.pathValue("programId");
+  return event.json(200, audit(draftSource(event.app, programId, event.auth.id), programId));
+};
+module.exports = { audit, read, draftSource };

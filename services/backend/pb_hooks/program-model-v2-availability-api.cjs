@@ -33,7 +33,7 @@ const read = (event) => {
   if (!record) throw new NotFoundError("Program availability has not been configured.");
   return event.json(200, visible(record));
 };
-const save = (event) => {
+const save = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   const input = event.requestInfo().body;
@@ -56,7 +56,7 @@ const save = (event) => {
   const hash = $security.sha256(serialize(input));
   let result,
     replayed = false;
-  event.app.runInTransaction((tx) => {
+  transact((tx) => {
     const program = own(tx, programId, owner);
     if (!["draft", "active"].includes(program.getString("status")))
       throw new ApiError(409, "Program is not editable.");

@@ -103,3 +103,21 @@ test("nutrition layer writes preserve omitted values, null overrides and known z
   }
   assert.equal(validate({ ...required, data: { macros: { protein: "0" } } }), false);
 });
+
+test("V2 revision transfer advertises old envelopes and optional configuration", () => {
+  const endpoint =
+    openapi.paths["/api/paideuo/programs/{programId}/v2/interchange/revision-transfer"];
+  assert.ok(endpoint.get.responses[200]);
+  assert.ok(endpoint.post.responses[200]);
+  assert.ok(endpoint.post.responses[201]);
+  const schemas = openapi.components.schemas;
+  const document = schemas.V2RevisionTransferDocument;
+  assert.equal(document.additionalProperties, false);
+  assert.ok(!document.required.includes("configuration"));
+  assert.deepEqual(schemas.V2TransferConfiguration.required, [
+    "availability",
+    "compositionBindings",
+  ]);
+  assert.equal(schemas.V2TransferCompositionBinding.properties.mode.enum.includes("attach"), true);
+  assert.equal(schemas.V2RevisionTransferImportReceipt.properties.executionEnabled.const, false);
+});
