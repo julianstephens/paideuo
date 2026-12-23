@@ -60,7 +60,7 @@ const reader = (db, owner) => {
   try {
     db.findCollectionByNameOrId("paideuo_v2_cutover_authority");
   } catch {
-    return { project: (_row, base) => base, activated: () => false };
+    return { project: (_row, base) => base, activated: () => false, planning: () => [] };
   }
   const authorityRows = read(
     db,
@@ -68,7 +68,8 @@ const reader = (db, owner) => {
     "owner = {:owner} || program.owner = {:owner}",
     { owner },
   );
-  if (!authorityRows.length) return { project: (_row, base) => base, activated: () => false };
+  if (!authorityRows.length)
+    return { project: (_row, base) => base, activated: () => false, planning: () => [] };
   for (const authority of authorityRows) {
     const programId = authority.getString("program");
     if (programs.has(programId)) fail();
@@ -131,7 +132,7 @@ const reader = (db, owner) => {
       }
       completed.set(id, attempt);
     }
-    programs.set(programId, { published, seals, history, completed });
+    programs.set(programId, { plan, published, seals, history, completed });
     const ownedSchedules = read(db, "paideuo_program_schedules", "program = {:programId}", {
       programId,
     });
@@ -146,6 +147,16 @@ const reader = (db, owner) => {
       rows.some((r) => published.has(r.id) === history.has(r.id))
     )
       fail();
+    // Audit the retained dates and archived prescriptions before exposing the
+    // planning window, even for requests that don't include calendar rows.
+    for (const row of rows) {
+      const item = published.get(row.id);
+      const archived = history.get(row.id);
+      if ((item ?? archived).plannedLocalDate !== row.getString("scheduled_date")) fail();
+      if (archived && digest(json(row, "prescription_snapshot")) !== archived.archivedSnapshotHash)
+        fail();
+    }
+    programs.get(programId).rows = rows;
   }
   const project = (row, base) => {
     const programId = schedules.get(row.getString("schedule"));
@@ -176,6 +187,33 @@ const reader = (db, owner) => {
       measurementCompleteness: evaluateCompleteness(projected),
     };
   };
-  return { project, activated: (programId) => programs.has(programId) };
+  const planning = () =>
+    [...programs].map(([programId, { plan, rows }]) => {
+      const program = db.findRecordById("paideuo_programs", programId);
+      if (program.getString("owner") !== owner) fail();
+      const workspace = require("./program-model-v2-published-workspace.cjs").workspace(
+        db,
+        programId,
+        owner,
+        plan,
+      );
+      return {
+        programId,
+        name: require("./program-model-v2-lifecycle.cjs").metadata(db, program).name,
+        active: program.getString("status") === "active",
+        workspace,
+        plan,
+        // Retained completed workouts can coexist with a planned execution;
+        // retained explicit rest must not suppress the protected-rest context.
+        occupiedDates: rows
+          .filter(
+            (row) =>
+              !row.getBool("deleted") &&
+              require("./calendar-sessions.js").statusFor(row) !== "rest",
+          )
+          .map((row) => row.getString("scheduled_date")),
+      };
+    });
+  return { project, activated: (programId) => programs.has(programId), planning };
 };
 module.exports = { reader, projectResult };

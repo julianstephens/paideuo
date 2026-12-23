@@ -20,6 +20,7 @@ routerAdd(
     const workload = new Map();
     event.app.runInTransaction((tx) => {
       const owner = event.auth.id;
+      const migrated = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, owner);
       const schedules = tx.findRecordsByFilter(
         "paideuo_program_schedules",
         "program.owner = {:owner} && start_date <= {:end}",
@@ -59,6 +60,7 @@ routerAdd(
       }
       for (const schedule of schedules) {
         const program = schedule.expandedOne("program");
+        if (migrated.activated(program.id)) continue;
         const programStart = dates.parse(schedule.getString("start_date")).getTime();
         let cursor = programStart;
         const spans = [];
@@ -108,6 +110,7 @@ routerAdd(
         owner,
         start,
         end,
+        migrated.planning(),
       );
       v2Programs = native.programs;
       if (query.get("hours") !== "true") return;
@@ -129,8 +132,10 @@ routerAdd(
         { owner, start, end },
       );
       for (const session of sessions) {
-        const { plannedDurationMin } = JSON.parse(session.getString("prescription_snapshot"));
-        addWorkload(session.getString("scheduled_date"), plannedDurationMin);
+        const scheduledDate = session.getString("scheduled_date");
+        const prescription = JSON.parse(session.getString("prescription_snapshot"));
+        const projected = migrated.project(session, { scheduledDate, prescription });
+        addWorkload(scheduledDate, projected.prescription.plannedDurationMin);
       }
       // The native calendar returns one projection per execution, including
       // composed prescriptions. Never count its members as separate sessions.

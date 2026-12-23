@@ -15,6 +15,17 @@ const read = (event) => {
     const native = require("./program-model-v2-native-calendar.cjs");
     const sessions = native.read(db, { owner });
     const activeIds = new Set(sessions.map((s) => s.programId));
+    const migrated = require("./program-model-v2-calendar-read.cjs")
+      .reader(db, owner)
+      .planning()
+      .filter((entry) => entry.active);
+    const occupied = new Set(sessions.map((s) => s.scheduledDate));
+    for (const entry of migrated) {
+      if (activeIds.has(entry.programId))
+        throw new ApiError(409, "Training context requires reconciliation.");
+      activeIds.add(entry.programId);
+      for (const day of entry.occupiedDates) occupied.add(day);
+    }
     const schedules = db.findRecordsByFilter(
       "paideuo_program_schedules",
       "program.owner = {:owner} && status = 'active'",
@@ -36,20 +47,23 @@ const read = (event) => {
     const restDays = [];
     const end = require("./program-model-v2-projection.cjs").addCivilDays(date, 6);
     for (const id of activeIds) {
-      const selected = require("./program-model-v2-native-read.cjs").read(db, id, owner);
-      const ws = require("./program-model-v2-published-workspace.cjs").workspace(
-        db,
-        id,
-        owner,
-        selected.plan,
-      );
+      const entry = migrated.find((item) => item.programId === id);
+      const selected = entry ?? require("./program-model-v2-native-read.cjs").read(db, id, owner);
+      const ws =
+        entry?.workspace ??
+        require("./program-model-v2-published-workspace.cjs").workspace(
+          db,
+          id,
+          owner,
+          selected.plan,
+        );
       for (const c of ws.cycles) {
         c.days.forEach((day, index) => {
           if (
             day.date >= date &&
             day.date <= end &&
             day.kind === "rest" &&
-            !sessions.some((session) => session.scheduledDate === day.date)
+            !occupied.has(day.date)
           ) {
             restDays.push({
               date: day.date,
@@ -61,7 +75,7 @@ const read = (event) => {
           }
         });
       }
-      if (!sessions.some((s) => s.programId === id && s.scheduledDate === date)) continue;
+      if (!selected.plan.items.some((item) => item.plannedLocalDate === date)) continue;
       const cycle = ws.cycles.find((c) => c.startLocalDate <= date && c.endLocalDate >= date);
       if (!cycle) throw new ApiError(409, "Training context requires reconciliation.");
       for (const execution of selected.plan.items.filter((e) => e.plannedLocalDate === date)) {
