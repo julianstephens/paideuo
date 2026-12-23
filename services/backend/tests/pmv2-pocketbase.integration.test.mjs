@@ -4550,6 +4550,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000078_v2_successor_publication_storage.js"));
           rmSync(join(seedMigrations, "1760000079_v2_revision_publication_kind.js"));
           rmSync(join(seedMigrations, "1760000099_program_display_metadata.js"));
+          rmSync(join(seedMigrations, "1760000100_v2_health_connect_recordings.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
