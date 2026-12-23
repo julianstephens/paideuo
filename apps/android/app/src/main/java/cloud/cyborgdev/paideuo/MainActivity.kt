@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
                 val api = createPaideuoApi(origin)
                 val app = application as PaideuoApplication
                 PlannerViewModel(
-                    origin, api, TokenStore(app, origin), ScheduleRepository(api, app.database.workouts()),
+                    origin, api, TokenStore(app, origin), ScheduleRepository(
+                        api,
+                        app.database.workouts(),
+                        V2DownloadAuthorityRepository(app.database, api, V2InstallationIdentity(app)),
+                    ),
                     app.executions, app::setWorkoutAccount, createSavedStateHandle(), NutritionRepository(api, app.database),
                     LogWriteJournal(app.database.logWrites(), origin),
                     publishedDatabase = app.database,
@@ -310,7 +314,7 @@ private fun Train(
                         else nav.openSessionDetail(date, session.entry.id)
                     },
                     onStart = { session ->
-                        if (session.running || (session.canStart && unfinished == null)) {
+                        if (session.running || (session.canStart(state.offline) && unfinished == null)) {
                             if (!session.running) planner.changeExecution(session.entry.id, session.execution?.id, ExecutionState.active, date)
                             nav.openTrainWorkout(date, session.entry.id, true)
                         }
@@ -363,7 +367,7 @@ private fun Train(
                     onBack = { nav.popBackStack() },
                     onStart = {
                         if (current?.state in listOf(ExecutionState.active, ExecutionState.paused) ||
-                            (workout?.status == "planned" && workout.canStartFromCache() && unfinished == null)) {
+                            (workout?.status == "planned" && (workout.canStartFromCache() || (!schedule.offline && workout.canStartOnline())) && unfinished == null)) {
                             if (current == null || current.state == ExecutionState.ready) {
                                 planner.changeExecution(id, current?.id, ExecutionState.active, date)
                             }
@@ -373,6 +377,7 @@ private fun Train(
                     onReview = { nav.openTrainWorkout(date, id, current?.state in listOf(ExecutionState.finished, ExecutionState.synced)) },
                     onSync = { current?.let(planner::syncWorkout) },
                     onRefresh = { planner.load(selected) },
+                    onReleaseDownload = { workout?.let(planner::releaseV2Download) },
                     elapsedMs = elapsed,
                 )
             }
@@ -469,7 +474,6 @@ private fun Train(
                             nativeRest = schedule.nativeRest.takeIf { schedule.date.toString() == date },
                             protectedRest = schedule.date.toString() == date && schedule.isPrescribedRestDay,
                             onTab = nav::selectTrainTab,
-                            onLogMeal = { nav.openMealForm(LocalDate.parse(date), MealFormAction.Add, MealKind.Logged) },
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -773,5 +777,6 @@ internal fun CachedWorkout.prescriptionOrNull() = prescriptionJson?.let {
     runCatching { apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(it) }
         .getOrNull()
 }
+
 
 

@@ -44,6 +44,15 @@ abstract class WorkoutDao {
     @Query("SELECT * FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND date = :date ORDER BY position")
     abstract suspend fun readDay(origin: String, owner: String, date: String): List<CachedWorkout>
 
+    @Query("SELECT * FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND sessionId LIKE 'v2-runtime:%' ORDER BY date, position")
+    abstract suspend fun readV2Account(origin: String, owner: String): List<CachedWorkout>
+
+    @Query("DELETE FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND sessionId = :id")
+    abstract suspend fun deleteV2BySession(origin: String, owner: String, id: String)
+
+    @Query("UPDATE CachedWorkout SET v2BindingJson = NULL WHERE origin = :origin AND ownerId = :owner AND sessionId = :id")
+    abstract suspend fun clearV2BindingBySession(origin: String, owner: String, id: String)
+
     @Query("SELECT * FROM CachedWorkout WHERE origin = :origin AND ownerId = :owner AND date = :date AND sessionId = :id")
     abstract fun observeWorkout(origin: String, owner: String, date: String, id: String): kotlinx.coroutines.flow.Flow<CachedWorkout?>
 
@@ -128,9 +137,9 @@ val SCHEDULE_MIGRATION_9_10 = object : Migration(9, 10) {
     entities = [
         CachedWorkout::class, WorkoutExecution::class, TimerSection::class, PendingMeasurement::class,
         PendingNutritionWrite::class, RecentMealFood::class, PendingLogWrite::class,
-        V2OfflineAttempt::class, V2OfflineQueueReport::class,
+        V2OfflineAttempt::class, V2OfflineQueueReport::class, V2DownloadAuthorityRecord::class,
     ],
-    version = 10,
+    version = 11,
 )
 @TypeConverters(ExecutionConverters::class)
 abstract class ScheduleDatabase : RoomDatabase() {
@@ -139,10 +148,19 @@ abstract class ScheduleDatabase : RoomDatabase() {
     internal abstract fun nutrition(): NutritionDao
     internal abstract fun logWrites(): LogWriteDao
     abstract fun v2Offline(): V2OfflineDao
+    internal abstract fun v2DownloadAuthority(): V2DownloadAuthorityDao
 }
 
-class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDao) {
+internal class ScheduleRepository(
+    private val api: PaideuoApi,
+    private val dao: WorkoutDao,
+    private val downloadAuthority: V2DownloadAuthorityRepository? = null,
+) {
+    @Volatile private var lastConflicts = emptyList<V2CacheConflict>()
+
     suspend fun refresh(day: ScheduleDay, token: String): List<CachedWorkout> {
+        val account = ExecutionAccount(day.origin, day.ownerId)
+        downloadAuthority?.retryPendingReleases(account, token)
         val publications = mutableMapOf<String, Pair<V2RuntimeAccess, V2PublishedExecutionEnvelope>>()
         val workouts = api.schedule(token, day.date, day.date)
             .map { apiJson.decodeFromJsonElement<CalendarSession>(it) to it }
@@ -161,6 +179,9 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
                     }
                     authorizedV2Binding(access, envelope, programId, session.id.removePrefix("v2-runtime:"), day.date, revision[2])
                 } else null
+                val cachedBinding = binding?.takeIf {
+                    downloadAuthority?.acknowledgeForRefresh(account, token, it) ?: true
+                }
                 CachedWorkout(
                     day.origin, day.ownerId, day.date, session.id, position, prescription.title,
                     session.status.value, prescription.plannedDurationMin, prescription.plannedDurationMax,
@@ -169,11 +190,21 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
                     payload["componentResults"]?.toString()?.takeIf {
                         session.componentResults.any { result -> !result.strengthSets.isNullOrEmpty() }
                     },
-                    binding?.let { apiJson.encodeToString(it) },
+                    cachedBinding?.let { apiJson.encodeToString(it) },
                 )
             }
-        dao.replaceDay(day, workouts)
-        return workouts
+        val reconciled = if (downloadAuthority != null) {
+            val result = downloadAuthority.reconcileRefresh(
+                account, day, workouts, persist = true,
+            )
+            lastConflicts = result.conflicts
+            result.workouts
+        } else {
+            lastConflicts = emptyList()
+            workouts
+        }
+        if (downloadAuthority == null) dao.replaceDay(day, reconciled)
+        return reconciled
     }
 
     // Preview is intentionally read-only: a calendar row does not grant execution authority.
@@ -204,5 +235,28 @@ class ScheduleRepository(private val api: PaideuoApi, private val dao: WorkoutDa
 
     suspend fun cached(day: ScheduleDay) = dao.readDay(day.origin, day.ownerId, day.date)
 
-    suspend fun clearAccount(origin: String, ownerId: String) = dao.clearAccount(origin, ownerId)
+    fun revisionConflicts(): List<V2CacheConflict> = lastConflicts
+
+    suspend fun releaseV2Download(
+        account: ExecutionAccount,
+        token: String,
+        programId: String,
+        executionId: String,
+        expected: V2RuntimeBinding,
+    ): V2DownloadAuthorityRecord {
+        return checkNotNull(downloadAuthority).releaseUnused(account, token, programId, executionId, expected)
+    }
+
+    suspend fun <T> startV2WithAuthority(account: ExecutionAccount, token: String?, binding: V2RuntimeBinding, start: suspend () -> T): T {
+        val authority = checkNotNull(downloadAuthority) { "Download authority is unavailable." }
+        if (token != null) authority.acknowledgeDownload(account, token, binding)
+        return authority.withStartAuthority(account, binding, start)
+    }
+
+    suspend fun clearAccount(origin: String, ownerId: String) {
+        // Authority receipts are account-scoped recovery state. Deleting them on
+        // sign-out would orphan server-side protections and interrupt retries.
+        dao.clearAccount(origin, ownerId)
+    }
 }
+

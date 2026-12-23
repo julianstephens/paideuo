@@ -30,6 +30,7 @@ data class ScheduleState(
     val offline: Boolean = false,
     val nativeContext: V2TrainingContext? = null,
     val upcoming: List<ScheduleEntry> = emptyList(),
+    val revisionConflicts: List<V2CacheConflict> = emptyList(),
 ) {
     internal val unavailable: Boolean get() = error || offline
     internal val notice: String? get() = when {
@@ -186,7 +187,8 @@ internal class PlannerViewModel(
     suspend fun startV2(ownerId: String, programId: String, executionId: String, expectedDate: String? = null, expectedSeal: String? = null): WorkoutExecution {
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val account = ExecutionAccount(origin, ownerId)
-        val binding = if (isOffline()) {
+        val offline = isOffline()
+        val binding = if (offline) {
             val date = checkNotNull(expectedDate) { "Open the downloaded workout from your schedule." }
             repository.cached(ScheduleDay(origin, ownerId, date))
                 .single { it.sessionId == v2RuntimeSessionId(executionId) }.downloadedV2Binding()
@@ -200,10 +202,13 @@ internal class PlannerViewModel(
             authorizedV2Binding(access, envelope, programId, executionId, expectedDate, expectedSeal)
         }
         check(active == auth)
-        val execution = executions.openV2(account, binding)
-        return if (execution.state == ExecutionState.ready)
-            executions.transition(account, execution.id, ExecutionState.active, selectForExecution = true)
-        else execution
+        return repository.startV2WithAuthority(account, auth.token.takeUnless { offline }, binding) {
+            check(active == auth)
+            val execution = executions.openV2(account, binding)
+            if (execution.state == ExecutionState.ready)
+                executions.transition(account, execution.id, ExecutionState.active, selectForExecution = true)
+            else execution
+        }
     }
 
     fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
@@ -384,6 +389,17 @@ internal class PlannerViewModel(
         }
     }
 
+    internal fun releaseV2Download(workout: CachedWorkout) =
+        executeWorkoutAction(workout.sessionId) { account ->
+            if (isOffline()) error("Connect to release this downloaded workout.")
+            val binding = workout.downloadedV2Binding()
+            val auth = checkNotNull(active)
+            repository.releaseV2Download(
+                account, auth.token, binding.published.programId, binding.published.executionId, binding,
+            )
+            load(LocalDate.parse(workout.date))
+        }
+
     internal fun syncWorkout(execution: WorkoutExecution) =
         executeWorkoutAction(execution.sessionId) {
             if (execution.isV2Runtime && isOffline()) return@executeWorkoutAction
@@ -486,7 +502,11 @@ internal class PlannerViewModel(
                     mutableSchedule.value = ScheduleState(date, repository.cached(day), offline = true)
                 } else {
                     val workouts = repository.refresh(day, auth.token)
-                    mutableSchedule.value = ScheduleState(date, workouts)
+                    mutableSchedule.value = ScheduleState(
+                        date,
+                        workouts,
+                        revisionConflicts = repository.revisionConflicts(),
+                    )
                     // Context is presentation-only. Failure must not discard an authorized
                     // schedule or transform an unknown state into "not activated".
                     val context = try {
@@ -570,5 +590,6 @@ internal class PlannerViewModel(
 }
 
 private const val draftError = "Could not save the set draft. Try again."
+
 
 

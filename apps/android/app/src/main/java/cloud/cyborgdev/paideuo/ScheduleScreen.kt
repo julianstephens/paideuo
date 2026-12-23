@@ -247,6 +247,17 @@ internal fun TodayScreen(
                     else CircularProgressIndicator(progress = { pullProgress }, modifier = Modifier.size(28.dp))
                 }
             }
+            if (state.revisionConflicts.isNotEmpty()) item(key = "today-revision-conflicts") {
+                PaideuoPanel(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    Text("Schedule revision needs attention", color = MaterialTheme.colorScheme.error)
+                    state.revisionConflicts.forEach { conflict ->
+                        Text(conflict.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    WorkoutSecondaryButton("Review saved workout") {
+                        onWorkout(state.revisionConflicts.first().date, v2RuntimeSessionId(state.revisionConflicts.first().executionId), false)
+                    }
+                }
+            }
             if (state.unavailable) item(key = "today-schedule-notice") {
                 val message = checkNotNull(state.notice)
                 PaideuoPanel(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -449,46 +460,40 @@ internal fun RestDayScreen(
     nativeRest: V2RestDay? = null,
     protectedRest: Boolean = true,
     onTab: (TrainTab) -> Unit,
-    onLogMeal: () -> Unit,
 ) {
-    PaideuoScreen(header = header, footer = { WorkoutSecondaryButton("Back to schedule", onClick = onBack) }) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            PaideuoGlyph(PaideuoIcon.Back)
-            Text("SCHEDULE", Modifier.padding(start = 6.dp))
-        }
-        Text("Rest day", style = MaterialTheme.typography.headlineLarge)
-        Text(listOfNotNull(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
-            nativeRest?.let { "Day ${it.day} of ${it.dayCount}" }).joinToString(" · "),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        PaideuoPanel(highlighted = true) {
-            PaideuoStatus(if (protectedRest) {
+    PaideuoScreen(header = header, contentSpacing = 12.dp, footerDivider = false,
+        footer = { DayMenuButton("Back to schedule", modifier = Modifier.fillMaxWidth(), onClick = onBack) }) {
+        DayMenuHeading("Rest day", "SCHEDULE", date, nativeRest?.let { dayCycleLabel(it.day, it.dayCount) }, onBack)
+        DayMenuPanel(padding = 14, spacing = 4, accent = Color(0xFFC7B8FF)) {
+            Text(if (protectedRest) {
                 if (nativeRest?.protectedRest == false) "Scheduled rest" else "Protected rest"
-            } else "Scheduled recovery", PaideuoIcon.Check)
+            } else "Scheduled recovery", style = MaterialTheme.typography.titleMedium, color = Color(0xFFC7B8FF))
             Text(if (protectedRest) "No required training today. Keep the day free for recovery."
-                else "This scheduled entry is reserved for recovery.")
+                else "This scheduled entry is reserved for recovery.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TodaySectionHeading("Recovery")
         restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }.filter { it.isNotEmpty() }.distinct().forEach {
             PaideuoPanel { Text(it) }
         }
-        PaideuoPanel {
+        DayMenuPanel(padding = 10, spacing = 4) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WorkoutTile("mobility")
                 Column(Modifier.weight(1f)) {
                     Text("Gentle activity", style = MaterialTheme.typography.titleMedium)
                     Text("An easy walk or relaxed mobility", style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Optional", color = PaideuoPale, style = MaterialTheme.typography.labelSmall)
+                Text("Optional", color = Color(0xFFC7B8FF), style = MaterialTheme.typography.labelSmall)
             }
         }
         next?.let {
-            TodaySectionHeading("Next training")
-            PaideuoPanel {
-                Text(listOfNotNull(LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("EEEE")), it.title, it.duration).joinToString(" · "))
+            DayMenuPanel(padding = 12, spacing = 4) {
+                Text("Next training", style = MaterialTheme.typography.titleMedium)
+                Text(listOfNotNull(LocalDate.parse(it.date).format(DateTimeFormatter.ofPattern("EEEE")), it.title, it.duration).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        WorkoutSecondaryButton("Daily check-in") { onTab(TrainTab.CheckIn) }
-        TodayShortcuts(onTab, onLogMeal)
+        DayMenuButton("Daily check-in", modifier = Modifier.fillMaxWidth()) { onTab(TrainTab.CheckIn) }
     }
 }
 

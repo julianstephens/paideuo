@@ -2,6 +2,7 @@ import * as calendar from "./schemas/calendar.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
 import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
+import * as programRevisions from "./schemas/program-revisions.mjs";
 import * as recovery from "./schemas/recovery.mjs";
 import { integer, json, object, ref, text } from "./schemas/shared.mjs";
 
@@ -33,6 +34,10 @@ export const openapi = {
       name: "Health recording",
       description: "Google Health workout recordings and exercise links.",
     },
+    {
+      name: "Program revisions",
+      description: "Previewed, auditable changes to versioned program publications.",
+    },
   ],
   paths: {
     ...calendar.paths,
@@ -40,6 +45,7 @@ export const openapi = {
     ...recovery.paths,
     ...measurementsV1.paths,
     ...healthRecording.paths,
+    ...programRevisions.paths,
   },
   components: {
     securitySchemes: {
@@ -74,6 +80,7 @@ export const openapi = {
       ...recovery.schemas,
       ...measurementsV1.schemas,
       ...healthRecording.schemas,
+      ...programRevisions.schemas,
     },
   },
 };

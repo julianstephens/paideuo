@@ -46,6 +46,24 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-revision-confirm.cjs").confirmDraft(event),
   $apis.requireAuth("paideuo_users"),
 );
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/revisions",
+  (event) => require(__hooks + "/program-model-v2-successor-revision.cjs").list(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/revisions/preview-successor",
+  (event) => require(__hooks + "/program-model-v2-successor-revision.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/revisions/commit-successor",
+  (event) => require(__hooks + "/program-model-v2-successor-revision.cjs").commit(event),
+  $apis.requireAuth("paideuo_users"),
+);
 
 routerAdd(
   "GET",
@@ -131,6 +149,19 @@ routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/executions/{executionId}/completion",
   (event) => require(__hooks + "/program-model-v2-execution-results.cjs").submit(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/download-authority/download",
+  (event) => require(__hooks + "/program-model-v2-download-authority.cjs").download(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/download-authority/release",
+  (event) => require(__hooks + "/program-model-v2-download-authority.cjs").release(event),
   $apis.requireAuth("paideuo_users"),
 );
 

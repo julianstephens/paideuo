@@ -1,23 +1,30 @@
+import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Notice, Panel } from "../../components/ui";
+import { apiRequest } from "../../lib/api/request";
+import { dateKey, localToday } from "../calendar/dates";
+import { ProgramWorkspaceTabs, type ProgramWorkspaceView } from "./ProgramWorkspaceChrome";
 import {
   PublishedProgramMatrix,
   inspectPublishedWorkspace,
   type PublishedWorkspace,
 } from "./PublishedProgramMatrix";
-import { ProgramWorkspaceTabs, type ProgramWorkspaceView } from "./ProgramWorkspaceChrome";
-import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Notice, Panel } from "../../components/ui";
-import { apiRequest } from "../../lib/api/request";
-import { inspectV2PublishedPlan, publishedPlanPage } from "./v2PublishedPlanModel";
 import type { PublishedPlanFilter, PublishedWorkout } from "./v2PublishedPlanModel";
-import { dateKey, localToday } from "../calendar/dates";
+import { inspectV2PublishedPlan, publishedPlanPage } from "./v2PublishedPlanModel";
+import { V2RevisionEditor } from "./V2RevisionEditor";
 
 export const useV2RuntimeAccess = (programId: string, ownerId: string) =>
   useQuery({
     queryKey: ["programs", ownerId, "v2-runtime", programId],
     queryFn: ({ signal }) =>
-      apiRequest<{ programId: string; enabled: boolean; completedExecutionIds: string[] }>(
+      apiRequest<{
+        programId: string;
+        enabled: boolean;
+        completedExecutionIds: string[];
+        authorityVersion?: number;
+        basisHash?: string;
+      }>(
         `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/runtime`,
         "GET",
         undefined,
@@ -42,7 +49,7 @@ export const useV2PublishedPlan = (programId: string, ownerId: string) =>
     retry: false,
   });
 
-const WorkoutDetails = ({ workout }: { workout: PublishedWorkout }) => (
+const WorkoutDetails = ({ workout }: { workout: PublishedWorkout; }) => (
   <Stack gap="2" p="3" bg="bg.subtle" borderRadius="md">
     {workout.members.map((member) => (
       <Stack key={member.componentKey} gap="1">
@@ -105,6 +112,8 @@ export const V2PublishedPlan = ({
   const [cycleKey, setCycleKey] = useState<string>();
   const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>(initialView);
   const [summaryPage, setSummaryPage] = useState(0);
+  const [revisionOpen, setRevisionOpen] = useState(false);
+  const [revisionHistory, setRevisionHistory] = useState(false);
   const [filter, setFilter] = useState<PublishedPlanFilter>();
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string>();
@@ -123,7 +132,46 @@ export const V2PublishedPlan = ({
   const summaryIndex = Math.min(summaryPage, summaryPageCount - 1);
   return (
     <Stack gap="4" minW="0">
-      <ProgramWorkspaceTabs view={workspaceView} onChange={setWorkspaceView} />
+      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+        <ProgramWorkspaceTabs view={workspaceView} onChange={setWorkspaceView} />
+        {enabled && runtime.data?.authorityVersion && runtime.data.basisHash && (
+          <Flex gap="2" wrap="wrap">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setRevisionHistory(true);
+                setRevisionOpen(true);
+              }}
+            >
+              Publication history
+            </Button>
+            <Button
+              size="sm"
+              colorPalette="teal"
+              onClick={() => {
+                setRevisionHistory(false);
+                setRevisionOpen(true);
+              }}
+            >
+              Edit schedule
+            </Button>
+          </Flex>
+        )}
+      </Flex>
+      {revisionOpen && runtime.data?.authorityVersion && runtime.data.basisHash && (
+        <V2RevisionEditor
+          programId={programId}
+          ownerId={ownerId}
+          publicationVersion={runtime.data.authorityVersion}
+          authorityBasis={runtime.data.basisHash}
+          workouts={plan.data ?? []}
+          cycles={matrix.data?.cycles ?? []}
+          completed={completed}
+          initialHistory={revisionHistory}
+          onClose={() => setRevisionOpen(false)}
+        />
+      )}
       {workspaceView !== "Calendar" && matrix.data ? (
         <PublishedProgramMatrix
           workspace={matrix.data}

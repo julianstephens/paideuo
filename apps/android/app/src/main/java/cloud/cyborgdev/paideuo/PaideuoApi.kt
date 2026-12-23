@@ -1,6 +1,10 @@
 package cloud.cyborgdev.paideuo
 
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
+import cloud.cyborgdev.paideuo.contracts.models.V2DownloadReceipt
+import cloud.cyborgdev.paideuo.contracts.models.V2DownloadReleaseReceipt
+import cloud.cyborgdev.paideuo.contracts.models.V2DownloadReleaseRequest
+import cloud.cyborgdev.paideuo.contracts.models.V2DownloadRequest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -144,6 +148,20 @@ interface PaideuoApi {
         @Header("Authorization") token: String,
         @Path("programId") programId: String,
     ): V2RuntimeAccess
+
+    @POST("api/paideuo/programs/{programId}/v2/download-authority/download")
+    suspend fun v2RecordDownload(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body request: V2DownloadRequest,
+    ): V2DownloadReceipt
+
+    @POST("api/paideuo/programs/{programId}/v2/download-authority/release")
+    suspend fun v2ReleaseDownload(
+        @Header("Authorization") token: String,
+        @Path("programId") programId: String,
+        @Body request: V2DownloadReleaseRequest,
+    ): V2DownloadReleaseReceipt
 
     @POST("api/paideuo/programs/{programId}/v2/executions/{executionId}/completion")
     suspend fun v2SubmitCompletion(

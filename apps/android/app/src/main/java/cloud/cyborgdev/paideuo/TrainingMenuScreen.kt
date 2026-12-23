@@ -71,6 +71,7 @@ internal fun SessionDetailScreen(
     onReview: () -> Unit,
     onSync: () -> Unit,
     onRefresh: () -> Unit,
+    onReleaseDownload: () -> Unit,
     elapsedMs: Long? = null,
 ) {
     val prescription = remember(execution?.prescriptionJson, workout?.prescriptionJson) {
@@ -80,12 +81,14 @@ internal fun SessionDetailScreen(
     val synced = execution?.state == ExecutionState.synced
     val running = execution?.state in listOf(ExecutionState.active, ExecutionState.paused)
     val finished = pending || synced
-    val canStart = workout?.status == "planned" && workout.canStartFromCache() && !otherOpen
+    val cachedStart = workout?.canStartFromCache() == true
+    val canStart = workout?.status == "planned" && (cachedStart || (!offline && workout.canStartOnline())) && !otherOpen
     val progress = execution?.progress
     val binding = remember(workout?.v2BindingJson, execution?.progressJson) {
         progress?.v2Runtime ?: runCatching { workout?.downloadedV2Binding() }.getOrNull()
     }
     var showPrescription by rememberSaveable { mutableStateOf(false) }
+    var confirmRelease by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val day = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
     val subtitle = listOfNotNull(day, context?.let { "Day ${it.day} of ${it.dayCount}" }).joinToString(" · ")
@@ -93,6 +96,18 @@ internal fun SessionDetailScreen(
     val completed = prescription?.components?.indices?.count { progress?.component(it)?.status == ComponentStatus.Complete } ?: 0
     val count = prescription?.components?.size ?: 0
     val fraction = if (count > 0) completed.toFloat() / count else 0f
+    if (confirmRelease) AlertDialog(
+        onDismissRequest = { confirmRelease = false },
+        title = { Text("Release downloaded workout?") },
+        text = { Text("This removes the unused prescription from this device so the schedule can be revised. It does not complete or cancel a workout.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmRelease = false
+                onReleaseDownload()
+            }) { Text("Release download") }
+        },
+        dismissButton = { TextButton(onClick = { confirmRelease = false }) { Text("Keep download") } },
+    )
     if (showPrescription && prescription != null) AlertDialog(
         onDismissRequest = { showPrescription = false },
         title = { Text("Review prescription") },
@@ -119,7 +134,7 @@ internal fun SessionDetailScreen(
                     pending -> WorkoutPrimaryButton(if (busy) "Syncing…" else "Retry sync", !busy && !offline, onClick = onSync)
                     synced -> WorkoutPrimaryButton("View results", !busy, onClick = onReview)
                     running -> WorkoutPrimaryButton(if (progress?.reviewing == true) "Review workout" else "Resume workout", !busy, PaideuoIcon.Play, onClick = onStart)
-                    canStart -> WorkoutPrimaryButton("Start workout", !busy, PaideuoIcon.Play, onClick = onStart)
+                    canStart -> WorkoutPrimaryButton(if (cachedStart) "Start workout" else "Download & start", !busy, PaideuoIcon.Play, onClick = onStart)
                     else -> WorkoutSecondaryButton("Refresh schedule", !busy && !offline, onClick = onRefresh)
                 }
             },
@@ -159,6 +174,11 @@ internal fun SessionDetailScreen(
                         PaideuoProgress({ fraction })
                     } else if (finished) {
                         progress?.sessionRpe?.let { Text("Session RPE ${it.targetNumber()}") }
+                    }
+                }
+                if (cachedStart && binding != null && !busy && execution == null && !offline) {
+                    androidx.compose.material3.TextButton(onClick = { confirmRelease = true }) {
+                        Text("Release download for schedule changes")
                     }
                 }
                 if (pending) PaideuoPanel {
@@ -228,3 +248,4 @@ internal fun SessionDetailScreen(
         }
     }
 }
+

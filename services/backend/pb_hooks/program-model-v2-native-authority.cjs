@@ -43,33 +43,12 @@ const inspectPublication = (db, programId, owner, initial) => {
     return result;
   };
   const revisions = scoped("paideuo_v2_revisions");
-  const publications = scoped("paideuo_v2_published_executions");
-  const reservations = scoped("paideuo_v2_execution_reservations");
-  const stages = scoped("paideuo_v2_execution_staging");
+  const allPublications = scoped("paideuo_v2_published_executions");
+  const allReservations = scoped("paideuo_v2_execution_reservations");
+  const allStages = scoped("paideuo_v2_execution_staging");
   const receipts = revisions.filter((row) => row.getString("kind") === "publish");
-  if (
-    receipts.length !== 1 ||
-    !publications.length ||
-    publications.length !== reservations.length ||
-    publications.length !== stages.length ||
-    new Set(reservations.map((row) => row.id)).size !== reservations.length ||
-    new Set(stages.map((row) => row.id)).size !== stages.length ||
-    new Set(reservations.map((row) => row.getString("staging"))).size !== stages.length ||
-    publications.some((row) => row.getInt("revision") !== 1)
-  )
-    fail();
+  if (receipts.length !== 1) fail();
   const receipt = receipts[0];
-  const operationId = receipt.getString("operation_id");
-  if (
-    !receipt.id ||
-    !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(operationId) ||
-    operationId.startsWith("pmv2-seal-") ||
-    revisions.filter((row) => row.getString("operation_id") === operationId).length !== 1
-  )
-    fail();
-  // Reuse the production consumer, including its complete snapshot,
-  // reservation, staging and publication fingerprint checks.
-  const plan = inventory(db, programId, owner);
   let after, before, affected;
   try {
     after = JSON.parse(receipt.getString("after_state"));
@@ -78,6 +57,56 @@ const inspectPublication = (db, programId, owner, initial) => {
   } catch {
     fail();
   }
+  const selectedIds = after?.publicationResult?.published?.map((item) => item.publicationId);
+  if (
+    !Array.isArray(selectedIds) ||
+    !selectedIds.length ||
+    new Set(selectedIds).size !== selectedIds.length
+  )
+    fail();
+  const selected = new Set(selectedIds);
+  const allPublishedReservations = new Set(
+    allPublications.map((row) => row.getString("reservation")),
+  );
+  const allReservationStages = new Set(allReservations.map((row) => row.getString("staging")));
+  if (
+    allReservations.length !== allStages.length ||
+    allReservations.some(
+      (row) =>
+        !allPublishedReservations.has(row.id) ||
+        !allStages.some((stage) => stage.id === row.getString("staging")),
+    ) ||
+    allStages.some((stage) => !allReservationStages.has(stage.id))
+  )
+    fail();
+  const publications = allPublications.filter((row) => selected.has(row.id));
+  const reservationIds = new Set(publications.map((row) => row.getString("reservation")));
+  const reservations = allReservations.filter((row) => reservationIds.has(row.id));
+  const stagingIds = new Set(reservations.map((row) => row.getString("staging")));
+  const stages = allStages.filter((row) => stagingIds.has(row.id));
+  if (
+    publications.length !== selectedIds.length ||
+    publications.length !== reservations.length ||
+    publications.length !== stages.length ||
+    new Set(reservations.map((row) => row.id)).size !== reservations.length ||
+    new Set(stages.map((row) => row.id)).size !== stages.length ||
+    new Set(reservations.map((row) => row.getString("staging"))).size !== stages.length ||
+    publications.some((row) => row.getInt("revision") !== 1)
+  )
+    fail();
+  const operationId = receipt.getString("operation_id");
+  if (
+    !receipt.id ||
+    !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(operationId) ||
+    operationId.startsWith("pmv2-seal-") ||
+    revisions.filter((row) => row.getString("operation_id") === operationId).length !== 1
+  )
+    fail();
+  // Reuse the production consumer for the immutable initial publication only.
+  const plan = inventory(db, programId, owner, {
+    publicationIds: selectedIds,
+    publicationReceiptId: receipt.id,
+  });
   const result = after?.publicationResult;
   const fingerprint = result?.publicationFingerprint;
   if (

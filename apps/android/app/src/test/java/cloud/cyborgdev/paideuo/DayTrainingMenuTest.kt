@@ -34,6 +34,28 @@ class DayTrainingMenuTest {
         assertTrue(plan.copyText(date).contains("FLEXIBLE"))
     }
 
+    @Test fun mainWorkoutStaysExpandedBeforeAndAfterActivation() {
+        val activation = workout("Activation", "am")
+        val main = workout("Limit bouldering", "am", min = 75, max = 90)
+        val optional = workout("Mobility", "pm", optional = true, min = 120)
+        val before = ScheduleState(date = date, workouts = listOf(activation, main, optional)).dayTrainingPlan(null, emptyList())
+        assertEquals(listOf("Activation", "Limit bouldering"), before.groups.first().sessions.map { it.entry.id })
+        assertEquals("Limit bouldering", before.featured?.entry?.id)
+        assertEquals("Planned", before.featuredStatus(checkNotNull(before.featured)))
+        val after = ScheduleState(date = date, workouts = listOf(activation.copy(status = "completed"), main, optional))
+            .dayTrainingPlan(null, emptyList())
+        assertEquals("Limit bouldering", after.featured?.entry?.id)
+        assertEquals("Up next", after.featuredStatus(checkNotNull(after.featured)))
+    }
+
+    @Test fun expandedSessionDoesNotSkipEarlierRequiredPeriod() {
+        val morning = workout("Morning", "am", min = 15)
+        val evening = workout("Evening", "pm", min = 90)
+        val plan = ScheduleState(date = date, workouts = listOf(morning, evening)).dayTrainingPlan(null, emptyList())
+        assertEquals("Morning", plan.featured?.entry?.id)
+        assertEquals("Day 02 of 09", dayCycleLabel(2, 9))
+    }
+
     @Test fun aSinglePeriodNeverNeedsAMPMHeadingAndOffDateExecutionIsExcluded() {
         val first = workout("Activation", "am")
         val second = workout("Climbing", "am")

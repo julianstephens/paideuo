@@ -121,6 +121,8 @@ const executionOperations = new Set([
   "get_v2_runtime_access",
   "download_v2_workouts",
   "submit_v2_workout_completion",
+  "record_v2_download_authority",
+  "release_v2_download_authority",
 ]);
 add(
   "get_v2_runtime_access",
@@ -148,6 +150,116 @@ add(
   false,
   "program-model-v2-execution-results.cjs",
   "submit",
+);
+const revisionCommand = {
+  type: "object",
+  additionalProperties: true,
+  properties: {
+    commandId: operationId,
+    kind: {
+      type: "string",
+      enum: [
+        "move",
+        "postpone",
+        "skip",
+        "insert",
+        "replace-prescription",
+        "edit-source",
+        "resize-cycle",
+        "compensate",
+      ],
+    },
+    scope: {
+      type: "string",
+      enum: ["contribution", "occurrence", "source-prescription", "cycle"],
+    },
+  },
+  required: ["commandId", "kind", "scope"],
+};
+add(
+  "list_program_revisions",
+  "List authoritative successor publication revisions and receipt identities for review or compensation.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-successor-revision.cjs",
+  "list",
+);
+add(
+  "preview_program_revision",
+  "Preview an exact active-program command set without changing current authority. Hard conflicts require an explicitly revised command set and a fresh preview.",
+  {
+    programId: id,
+    commands: { type: "array", minItems: 1, maxItems: 100, items: revisionCommand },
+    expectedPublicationVersion: { type: "integer", minimum: 1 },
+    expectedAuthorityBasis: previewHash,
+  },
+  ["programId", "commands", "expectedPublicationVersion", "expectedAuthorityBasis"],
+  true,
+  "program-model-v2-successor-revision.cjs",
+  "preview",
+);
+add(
+  "commit_program_revision",
+  "Commit the complete exact reviewed command set atomically. Never removes blocked commands implicitly.",
+  {
+    programId: id,
+    operationId,
+    previewId: { type: "string", minLength: 1 },
+    previewHash,
+    expectedPublicationVersion: { type: "integer", minimum: 1 },
+    expectedAuthorityBasis: previewHash,
+    commands: { type: "array", minItems: 1, maxItems: 100, items: revisionCommand },
+  },
+  [
+    "programId",
+    "operationId",
+    "previewId",
+    "previewHash",
+    "expectedPublicationVersion",
+    "expectedAuthorityBasis",
+    "commands",
+  ],
+  false,
+  "program-model-v2-successor-revision.cjs",
+  "commit",
+);
+const downloadIdentity = {
+  operationId,
+  deviceKey: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+  executionId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$" },
+  publicationVersion: { type: "integer", minimum: 1 },
+  snapshotHash: previewHash,
+};
+add(
+  "record_v2_download_authority",
+  "Record that a device durably downloaded one exact selected execution seal. Replays are idempotent.",
+  { programId: id, ...downloadIdentity },
+  ["programId", "operationId", "deviceKey", "executionId", "publicationVersion", "snapshotHash"],
+  false,
+  "program-model-v2-download-authority.cjs",
+  "download",
+);
+add(
+  "release_v2_download_authority",
+  "Release one unused exact downloaded execution after the device durably proves no active or pending local attempt. A timeout is not accepted.",
+  {
+    programId: id,
+    ...downloadIdentity,
+    downloadSequence: { type: "integer", minimum: 1 },
+  },
+  [
+    "programId",
+    "operationId",
+    "deviceKey",
+    "executionId",
+    "publicationVersion",
+    "snapshotHash",
+    "downloadSequence",
+  ],
+  false,
+  "program-model-v2-download-authority.cjs",
+  "release",
 );
 const pair = (suffix, description, properties, required, prefix, hook) => {
   add(
