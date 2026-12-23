@@ -1,7 +1,18 @@
 /* oxlint-disable import/no-commonjs */
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { migratedSourceGroups } = require("./metrics.js");
+const fs = require("node:fs");
+const Module = require("node:module");
+const path = require("node:path");
+
+// PocketBase loads .js hooks as CommonJS, unlike Node in this ESM package.
+// Compile the actual hook using the same approach as the imports tests.
+const filename = path.join(__dirname, "metrics.js");
+const metricsModule = new Module(filename);
+metricsModule.filename = filename;
+metricsModule.paths = Module._nodeModulePaths(__dirname);
+metricsModule._compile(fs.readFileSync(filename, "utf8"), filename);
+const { migratedSourceGroups } = metricsModule.exports;
 const { reader } = require("./program-model-v2-calendar-read.cjs");
 const row = (id, fields) => ({
   id,
