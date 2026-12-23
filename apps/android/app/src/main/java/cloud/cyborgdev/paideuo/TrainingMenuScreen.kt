@@ -81,7 +81,8 @@ internal fun SessionDetailScreen(
     val synced = execution?.state == ExecutionState.synced
     val running = execution?.state in listOf(ExecutionState.active, ExecutionState.paused)
     val finished = pending || synced
-    val canStart = workout?.status == "planned" && workout.canStartFromCache() && !otherOpen
+    val cachedStart = workout?.canStartFromCache() == true
+    val canStart = workout?.status == "planned" && (cachedStart || (!offline && workout.canStartOnline())) && !otherOpen
     val progress = execution?.progress
     val binding = remember(workout?.v2BindingJson, execution?.progressJson) {
         progress?.v2Runtime ?: runCatching { workout?.downloadedV2Binding() }.getOrNull()
@@ -133,7 +134,7 @@ internal fun SessionDetailScreen(
                     pending -> WorkoutPrimaryButton(if (busy) "Syncing…" else "Retry sync", !busy && !offline, onClick = onSync)
                     synced -> WorkoutPrimaryButton("View results", !busy, onClick = onReview)
                     running -> WorkoutPrimaryButton(if (progress?.reviewing == true) "Review workout" else "Resume workout", !busy, PaideuoIcon.Play, onClick = onStart)
-                    canStart -> WorkoutPrimaryButton("Start workout", !busy, PaideuoIcon.Play, onClick = onStart)
+                    canStart -> WorkoutPrimaryButton(if (cachedStart) "Start workout" else "Download & start", !busy, PaideuoIcon.Play, onClick = onStart)
                     else -> WorkoutSecondaryButton("Refresh schedule", !busy && !offline, onClick = onRefresh)
                 }
             },
@@ -175,7 +176,7 @@ internal fun SessionDetailScreen(
                         progress?.sessionRpe?.let { Text("Session RPE ${it.targetNumber()}") }
                     }
                 }
-                if (canStart && binding != null && !busy) {
+                if (cachedStart && binding != null && !busy && execution == null && !offline) {
                     androidx.compose.material3.TextButton(onClick = { confirmRelease = true }) {
                         Text("Release download for schedule changes")
                     }
@@ -247,3 +248,4 @@ internal fun SessionDetailScreen(
         }
     }
 }
+

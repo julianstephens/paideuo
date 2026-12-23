@@ -2593,6 +2593,75 @@ test(
       assert.equal(runtimeAuthority.authorityVersion, 1);
       assert.match(runtimeAuthority.basisHash, /^[a-f0-9]{64}$/);
       assert.match(runtimeAuthority.publicationReceiptId, /^[a-z0-9]{15}$/);
+      // Exercise successor validation and device receipts through the actual PocketBase routes.
+      const successorUrl = stageEndpoint + "/revisions/preview-successor";
+      const successorBase = {
+        expectedPublicationVersion: 1,
+        expectedAuthorityBasis: runtimeAuthority.basisHash,
+      };
+      const resize = await http(
+        "POST",
+        successorUrl,
+        {
+          ...successorBase,
+          commands: [
+            {
+              commandId: "resize-review",
+              kind: "resize-cycle",
+              scope: "cycle",
+              cycleId: "micro-9",
+              newDayCount: 10,
+            },
+          ],
+        },
+        ownerToken,
+      );
+      assert.equal(resize.status, 200, JSON.stringify(resize.data));
+      assert.equal(resize.data.commitEnabled, false);
+      assert.ok(resize.data.conflicts.some((c) => c.code === "cycle_revision_not_supported"));
+      const downloadUrl = stageEndpoint + "/download-authority/download";
+      const releaseUrl = stageEndpoint + "/download-authority/release";
+      const downloadInput = {
+        operationId: "native-review-download",
+        deviceKey: "android:review",
+        executionId: submission.executionId,
+        publicationVersion: 1,
+        snapshotHash: submission.snapshotHash,
+      };
+      assert.equal((await http("POST", downloadUrl, downloadInput, otherToken)).status, 404);
+      const download = await http("POST", downloadUrl, downloadInput, ownerToken);
+      assert.equal(download.status, 201, JSON.stringify(download.data));
+      const downloadReplay = await http("POST", downloadUrl, downloadInput, ownerToken);
+      assert.equal(downloadReplay.status, 200);
+      assert.equal(downloadReplay.data.receiptId, download.data.receiptId);
+      const skipInput = {
+        ...successorBase,
+        commands: [
+          {
+            commandId: "skip-review",
+            kind: "skip",
+            scope: "occurrence",
+            contributionIdentity: submission.componentResults[0].contributionIdentity,
+          },
+        ],
+      };
+      const protectedSkip = await http("POST", successorUrl, skipInput, ownerToken);
+      assert.equal(protectedSkip.status, 200, JSON.stringify(protectedSkip.data));
+      assert.equal(protectedSkip.data.commitEnabled, false);
+      assert.ok(protectedSkip.data.conflicts.some((c) => c.code === "downloaded_unreconciled"));
+      const releaseInput = {
+        ...downloadInput,
+        operationId: "native-review-release",
+        downloadSequence: download.data.sequence,
+      };
+      const release = await http("POST", releaseUrl, releaseInput, ownerToken);
+      assert.equal(release.status, 201, JSON.stringify(release.data));
+      const releaseReplay = await http("POST", releaseUrl, releaseInput, ownerToken);
+      assert.equal(releaseReplay.status, 200);
+      assert.equal(releaseReplay.data.receiptId, release.data.receiptId);
+      const releasedSkip = await http("POST", successorUrl, skipInput, ownerToken);
+      assert.equal(releasedSkip.status, 200, JSON.stringify(releasedSkip.data));
+      assert.ok(!releasedSkip.data.conflicts.some((c) => c.code === "downloaded_unreconciled"));
       // A sealed native source must never be reclassified as an editable draft.
       const nativeRevisionUrl = stageEndpoint + "/revisions/preview";
       const nativeCommand = {

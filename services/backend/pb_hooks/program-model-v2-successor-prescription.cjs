@@ -95,7 +95,7 @@ const syntheticExecution = ({
       ? sourceExecution.members.map((existing) =>
           existing.contributionIdentity === sourceMember.contributionIdentity
             ? member
-            : structuredClone(existing),
+            : JSON.parse(JSON.stringify(existing)),
         )
       : [member];
   return {

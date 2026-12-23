@@ -66,6 +66,11 @@ internal fun CachedWorkout.canStartFromCache(): Boolean =
     if (sessionId.startsWith("v2-runtime:")) runCatching { downloadedV2Binding() }.isSuccess
     else prescriptionJson != null && revision != null
 
+// Online start is an explicit acquisition of current authority, not a cached start.
+internal fun CachedWorkout.canStartOnline(): Boolean =
+    status == "planned" && sessionId.startsWith("v2-runtime:") &&
+        revision?.split(":")?.let { it.size == 3 && it[0] == "v2-runtime" } == true
+
 internal fun v2RuntimeSessionId(executionId: String) = "v2-runtime:$executionId"
 internal val WorkoutExecution.isV2Runtime get() = sessionId.startsWith("v2-runtime:")
 
@@ -277,3 +282,4 @@ internal class V2RuntimeSync(private val api: PaideuoApi, private val executions
         executions.acknowledgeV2(account, id, ack)
     }
 }
+

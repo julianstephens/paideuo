@@ -187,7 +187,8 @@ internal class PlannerViewModel(
     suspend fun startV2(ownerId: String, programId: String, executionId: String, expectedDate: String? = null, expectedSeal: String? = null): WorkoutExecution {
         val auth = checkNotNull(active?.takeIf { it.ownerId == ownerId })
         val account = ExecutionAccount(origin, ownerId)
-        val binding = if (isOffline()) {
+        val offline = isOffline()
+        val binding = if (offline) {
             val date = checkNotNull(expectedDate) { "Open the downloaded workout from your schedule." }
             repository.cached(ScheduleDay(origin, ownerId, date))
                 .single { it.sessionId == v2RuntimeSessionId(executionId) }.downloadedV2Binding()
@@ -201,10 +202,13 @@ internal class PlannerViewModel(
             authorizedV2Binding(access, envelope, programId, executionId, expectedDate, expectedSeal)
         }
         check(active == auth)
-        val execution = executions.openV2(account, binding)
-        return if (execution.state == ExecutionState.ready)
-            executions.transition(account, execution.id, ExecutionState.active, selectForExecution = true)
-        else execution
+        return repository.startV2WithAuthority(account, auth.token.takeUnless { offline }, binding) {
+            check(active == auth)
+            val execution = executions.openV2(account, binding)
+            if (execution.state == ExecutionState.ready)
+                executions.transition(account, execution.id, ExecutionState.active, selectForExecution = true)
+            else execution
+        }
     }
 
     fun unfinished(ownerId: String) = executions.unfinished(ExecutionAccount(origin, ownerId))
@@ -391,7 +395,7 @@ internal class PlannerViewModel(
             val binding = workout.downloadedV2Binding()
             val auth = checkNotNull(active)
             repository.releaseV2Download(
-                account, auth.token, binding.published.programId, binding.published.executionId,
+                account, auth.token, binding.published.programId, binding.published.executionId, binding,
             )
             load(LocalDate.parse(workout.date))
         }
@@ -586,5 +590,6 @@ internal class PlannerViewModel(
 }
 
 private const val draftError = "Could not save the set draft. Try again."
+
 
 

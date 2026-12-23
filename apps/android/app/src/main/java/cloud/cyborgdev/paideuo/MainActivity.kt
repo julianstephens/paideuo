@@ -314,7 +314,7 @@ private fun Train(
                         else nav.openSessionDetail(date, session.entry.id)
                     },
                     onStart = { session ->
-                        if (session.running || (session.canStart && unfinished == null)) {
+                        if (session.running || (session.canStart(state.offline) && unfinished == null)) {
                             if (!session.running) planner.changeExecution(session.entry.id, session.execution?.id, ExecutionState.active, date)
                             nav.openTrainWorkout(date, session.entry.id, true)
                         }
@@ -367,7 +367,7 @@ private fun Train(
                     onBack = { nav.popBackStack() },
                     onStart = {
                         if (current?.state in listOf(ExecutionState.active, ExecutionState.paused) ||
-                            (workout?.status == "planned" && workout.canStartFromCache() && unfinished == null)) {
+                            (workout?.status == "planned" && (workout.canStartFromCache() || (!schedule.offline && workout.canStartOnline())) && unfinished == null)) {
                             if (current == null || current.state == ExecutionState.ready) {
                                 planner.changeExecution(id, current?.id, ExecutionState.active, date)
                             }
@@ -777,5 +777,6 @@ internal fun CachedWorkout.prescriptionOrNull() = prescriptionJson?.let {
     runCatching { apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(it) }
         .getOrNull()
 }
+
 
 

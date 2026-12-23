@@ -48,6 +48,7 @@ internal data class DayTrainingSession(
     val done get() = pending || execution?.state == ExecutionState.synced || workout?.status == "completed"
     val planned get() = !done && !running && workout?.status == "planned"
     val canStart get() = planned && workout?.canStartFromCache() == true
+    fun canStart(offline: Boolean) = canStart || (planned && !offline && workout?.canStartOnline() == true)
     val duration get() = prescription?.let { workoutDuration(it.plannedDurationMin, it.plannedDurationMax) } ?: entry.duration
     val plannedMinutes get() = prescription?.let { it.plannedDurationMax ?: it.plannedDurationMin } ?: 0L
     val displayMode get() = prescription?.let { if (it.sessionType.value == "climbing") "Climbing" else "Guided" }
@@ -339,12 +340,13 @@ private fun FeaturedDaySession(session: DayTrainingSession, featuredStatus: Stri
             session.pending -> "Retry sync"
             session.running -> "Resume workout"
             session.canStart -> "Start workout"
+            session.canStart(offline) -> "Download & start"
             else -> "Refresh"
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DayMenuButton(label, enabled = !action.busy && when { session.pending -> !offline; session.running -> true; session.canStart -> !blocked; else -> !offline },
+            DayMenuButton(label, enabled = !action.busy && when { session.pending -> !offline; session.running -> true; session.canStart(offline) -> !blocked; else -> !offline },
                 primary = true, modifier = Modifier.weight(1.1f),
-                onClick = when { session.pending -> onSync; session.running || session.canStart -> onStart; else -> onRefresh })
+                onClick = when { session.pending -> onSync; session.running || session.canStart(offline) -> onStart; else -> onRefresh })
             DayMenuButton(if (session.pending) "Review results ›" else "Prescription ›", modifier = Modifier.weight(0.9f), onClick = onDetail)
         }
         action.error?.takeIf { action.sessionId == session.entry.id }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -417,3 +419,4 @@ internal fun DayPrescriptionsScreen(date: LocalDate, plan: DayTrainingPlan, onBa
         }
     }
 }
+

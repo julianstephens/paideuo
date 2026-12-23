@@ -14,6 +14,9 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +71,8 @@ class V2DownloadAuthorityTest {
                 assertEquals("released", release.state)
                 assertEquals(2L, release.downloadSequence)
                 assertEquals("release-receipt", release.releaseReceiptId)
+                assertFalse(authority.acknowledgeForRefresh(account, "token", binding))
+                assertEquals(2, server.requestCount)
                 val redownloaded = authority.acknowledgeDownload(account, "token", binding)
                 assertEquals("downloaded", redownloaded.state)
                 assertEquals(3L, redownloaded.downloadSequence)
@@ -113,6 +118,10 @@ class V2DownloadAuthorityTest {
                     revision = "v2-runtime:program:${revisedBinding.seal.snapshotHash}",
                     v2BindingJson = apiJson.encodeToString(revisedBinding),
                 )
+                db.v2DownloadAuthority().insert(V2DownloadAuthorityRecord(
+                    account.origin, account.ownerId, "program", deviceKey, "execution", 2,
+                    revisedBinding.seal.snapshotHash, "download:new", "downloaded", 3, "new-receipt",
+                ))
                 val released = authority.reconcileRefresh(
                     account,
                     ScheduleDay(account.origin, account.ownerId, next.date),
@@ -175,4 +184,59 @@ class V2DownloadAuthorityTest {
             db.close()
         }
     }
+    @Test fun uncertainReleaseRevokesOfflineStartAndRetriesTheSameOperation() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val identity = V2InstallationIdentity(File(context.cacheDir, "v2-release-recovery").apply { mkdirs() })
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            MockWebServer().use { server ->
+                val releaseIds = mutableListOf<String>()
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        val body = apiJson.parseToJsonElement(request.body.readUtf8()).jsonObject
+                        val op = body["operationId"]!!.jsonPrimitive.content
+                        val release = request.path!!.endsWith("/release")
+                        if (release) {
+                            releaseIds += op
+                            if (releaseIds.size == 1) return MockResponse().setResponseCode(503)
+                        }
+                        return MockResponse().setHeader("Content-Type", "application/json").setBody(
+                            """{"status":"${if (release) "released" else "downloaded"}","operationId":"$op","deviceKey":"${identity.deviceKey()}","executionId":"execution","publicationVersion":1,"snapshotHash":"${binding.seal.snapshotHash}","sequence":${if (release) 2 else 1},"receiptId":"${if (release) "release" else "download"}-receipt","replayed":${releaseIds.size > 1}}""",
+                        )
+                    }
+                }
+                val authority = V2DownloadAuthorityRepository(db, createPaideuoApi(server.url("/").toString()), identity)
+                assertThrows(IllegalStateException::class.java) {
+                    runBlocking { authority.withStartAuthority(account, binding) { throw AssertionError("must not start") } }
+                }
+                authority.acknowledgeDownload(account, "token", binding)
+                assertTrue(authority.withStartAuthority(account, binding) { true })
+                val day = ScheduleDay(account.origin, account.ownerId, published.plannedLocalDate)
+                val workout = CachedWorkout(account.origin, account.ownerId, day.date,
+                    v2RuntimeSessionId("execution"), 0, "Strength", "planned", 20, 20, "", "",
+                    binding.prescriptionJson(), "v2-runtime:program:${binding.seal.snapshotHash}", "UTC",
+                    v2BindingJson = apiJson.encodeToString(binding))
+                db.workouts().replaceDay(day, listOf(workout))
+                assertThrows(retrofit2.HttpException::class.java) {
+                    runBlocking { authority.releaseUnused(account, "token", "program", "execution") }
+                }
+                assertEquals("release-pending", authority.accountRecords(account).single().state)
+                assertNull(db.workouts().readDay(account.origin, account.ownerId, day.date).single().v2BindingJson)
+                assertThrows(IllegalStateException::class.java) {
+                    runBlocking { authority.withStartAuthority(account, binding) { throw AssertionError("must not start") } }
+                }
+                assertFalse(authority.acknowledgeForRefresh(account, "token", binding))
+                authority.retryPendingReleases(account, "token")
+                assertEquals("released", authority.accountRecords(account).single().state)
+                assertEquals(2, releaseIds.size)
+                assertEquals(releaseIds.first(), releaseIds.last())
+                assertFalse(authority.acknowledgeForRefresh(account, "token", binding))
+                assertEquals(3, server.requestCount)
+            }
+        } finally {
+            db.close()
+        }
+    }
+
 }
+

@@ -12,6 +12,7 @@ const {
 const rows = (db, table, filter, params) =>
   db.findRecordsByFilter(table, filter, "id", 0, 0, params);
 const hash = (value) => $security.sha256(serialize(value));
+const clone = (value) => JSON.parse(JSON.stringify(value));
 const digest = /^[a-f0-9]{64}$/;
 const operationPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,7 +57,7 @@ const validatePreviewInput = (input) => {
       !commandIds.has(command.commandId);
     const placement =
       ["move", "postpone", "skip"].includes(command?.kind) &&
-      command.scope === "contribution" &&
+      ["contribution", "occurrence"].includes(command.scope) &&
       operationPattern.test(command.contributionIdentity ?? "") &&
       Object.keys(command).every((key) =>
         [
@@ -197,6 +198,7 @@ const expandCommands = (db, programId, owner, selection, commands) => {
         });
         continue;
       }
+      const compensated = new Set();
       for (const change of saved.changes) {
         if (!["move", "postpone"].includes(change.kind)) {
           preConflicts.push({
@@ -221,9 +223,11 @@ const expandCommands = (db, programId, owner, selection, commands) => {
           });
           continue;
         }
+        if (compensated.has(execution.executionId)) continue;
+        compensated.add(execution.executionId);
         expanded.push({
           commandId: command.commandId,
-          scope: "contribution",
+          scope: "occurrence",
           kind: "move",
           contributionIdentity:
             execution.members.find((member) => member.contributionIdentity === change.identity)
@@ -235,89 +239,12 @@ const expandCommands = (db, programId, owner, selection, commands) => {
       continue;
     }
     if (command.kind === "resize-cycle") {
-      const cycles = rows(db, "paideuo_v2_cycles", "program = {:programId}", { programId });
-      const cycle = cycles.find(
-        (row) => row.id === command.cycleId || row.getString("key") === command.cycleId,
-      );
-      if (!cycle || cycle.getString("owner") !== owner) {
-        preConflicts.push({
-          code: "cycle_not_selected",
-          severity: "hard",
-          commandId: command.commandId,
-          message: "Cycle was not found in the owned source graph.",
-        });
-        continue;
-      }
-      const oldDayCount = cycle.getInt("duration_days");
-      const delta = command.newDayCount - oldDayCount;
-      if (!delta) {
-        preConflicts.push({
-          code: "no_op_revision",
-          severity: "hard",
-          commandId: command.commandId,
-          message: "Cycle boundary is unchanged.",
-        });
-        continue;
-      }
-      const instances = rows(db, "paideuo_v2_cycle_instances", "program = {:programId}", {
-        programId,
-      })
-        .filter((row) => row.getString("definition") === cycle.id)
-        .sort((left, right) => left.getInt("ordinal") - right.getInt("ordinal"));
-      const contributions = rows(db, "paideuo_v2_contributions", "program = {:programId}", {
-        programId,
+      preConflicts.push({
+        code: "cycle_revision_not_supported",
+        severity: "hard",
+        commandId: command.commandId,
+        message: "Cycle resizing requires versioned cycle boundaries and is not yet available.",
       });
-      const resizeExecutions = new Set();
-      const tracks = new Map(
-        rows(db, "paideuo_v2_tracks", "program = {:programId}", { programId }).map((row) => [
-          row.id,
-          row.getString("track_key"),
-        ]),
-      );
-      for (const [index, instance] of instances.entries()) {
-        const shift = index * delta;
-        for (const contribution of contributions.filter(
-          (row) => row.getString("cycle_instance") === instance.id,
-        )) {
-          const sourceRuleKey = contribution.getString("source_rule_key");
-          const identity =
-            tracks.get(contribution.getString("track")) +
-            ":" +
-            sourceRuleKey +
-            ":" +
-            contribution.getInt("recurrence_ordinal");
-          const execution =
-            executionFor(selection.plan, identity) ?? executionFor(selection.plan, sourceRuleKey);
-          if (!execution || resizeExecutions.has(execution.executionId)) continue;
-          resizeExecutions.add(execution.executionId);
-          const targetIdentity =
-            execution.members.find((member) => member.contributionIdentity === identity)
-              ?.contributionIdentity ??
-            execution.members.find((member) => member.contributionIdentity === sourceRuleKey)
-              ?.contributionIdentity;
-          if (!targetIdentity) continue;
-          if (command.newDayCount < contribution.getInt("relative_day_index")) {
-            preConflicts.push({
-              code: "cycle_resize_removes_occurrence",
-              severity: "hard",
-              commandId: command.commandId,
-              contributionIdentity: targetIdentity,
-              executionId: execution.executionId,
-              message: "Remove or move this future occurrence before shortening the cycle.",
-            });
-            continue;
-          }
-          if (!shift) continue;
-          expanded.push({
-            commandId: command.commandId,
-            scope: "contribution",
-            kind: "move",
-            contributionIdentity: targetIdentity,
-            toLocalDate: plusDays(execution.plannedLocalDate, shift),
-            ...(command.reason ? { reason: command.reason } : {}),
-          });
-        }
-      }
       continue;
     }
     if (command.kind !== "edit-source") {
@@ -458,9 +385,7 @@ const assess = (
   const events = downloadEvents(db, programId, owner);
   const expansion = expandCommands(db, programId, owner, selection, input.commands);
   const commands = expansion.commands;
-  const candidate = new Map(
-    selection.plan.items.map((item) => [item.executionId, structuredClone(item)]),
-  );
+  const candidate = new Map(selection.plan.items.map((item) => [item.executionId, clone(item)]));
   const changed = new Map();
   const additions = new Map();
   const removed = new Set();
@@ -481,6 +406,23 @@ const assess = (
     if (command.kind !== "insert") targeted.add(execution.executionId);
     if (!supported.has(command.kind)) {
       conflicts.push(conflict(command, "operation_not_yet_supported", execution));
+      continue;
+    }
+    const placement = ["move", "postpone", "skip"].includes(command.kind);
+    if (
+      placement &&
+      !execution.members.some((member) => member.contributionIdentity === targetIdentity)
+    ) {
+      conflicts.push(conflict(command, "contribution_not_selected", execution));
+      continue;
+    }
+    if (placement && execution.members.length > 1 && command.scope !== "occurrence") {
+      conflicts.push(
+        conflict(command, "sealed_composition_requires_occurrence_scope", execution, {
+          message:
+            "Select the entire composed workout to change its placement. Individual contribution recomposition is not yet supported.",
+        }),
+      );
       continue;
     }
     const completed = selection.completed.has(execution.executionId);
@@ -562,21 +504,37 @@ const assess = (
       });
       continue;
     }
+    const placementConflicts = (targetDate) =>
+      execution.members.flatMap((member) =>
+        validateSchedule(
+          db,
+          programId,
+          owner,
+          {
+            ...command,
+            contributionIdentity: member.contributionIdentity,
+            scope: "contribution",
+          },
+          targetDate,
+          todayOverride,
+        ).map((item) => ({ ...item, commandId: item.commandId ?? command.commandId })),
+      );
+    const placementChanges = (targetDate, state) =>
+      execution.members.map((member) => ({
+        commandId: command.commandId,
+        identity: member.contributionIdentity,
+        trackKey: member.trackKey,
+        occurrenceId: execution.executionId,
+        kind: command.kind,
+        before: { plannedLocalDate: execution.plannedLocalDate, state: "published" },
+        after: { plannedLocalDate: targetDate, state },
+      }));
     if (command.kind === "skip") {
       if (command.toLocalDate !== undefined || command.postponeDays !== undefined)
         conflicts.push(conflict(command, "skip_has_target_date", execution));
+      conflicts.push(...placementConflicts(undefined));
       removed.add(execution.executionId);
-      changes.push({
-        commandId: command.commandId,
-        identity: command.contributionIdentity,
-        trackKey: execution.members.find(
-          (member) => member.contributionIdentity === command.contributionIdentity,
-        ).trackKey,
-        occurrenceId: execution.executionId,
-        kind: "skip",
-        before: { plannedLocalDate: execution.plannedLocalDate, state: "published" },
-        after: { plannedLocalDate: execution.plannedLocalDate, state: "skipped" },
-      });
+      changes.push(...placementChanges(execution.plannedLocalDate, "skipped"));
       continue;
     }
     let targetDate;
@@ -596,12 +554,7 @@ const assess = (
       conflicts.push(conflict(command, "no_op_revision", execution));
     if (targetDate && targetDate < today)
       conflicts.push(conflict(command, "target_date_in_past", execution));
-    conflicts.push(
-      ...validateSchedule(db, programId, owner, command, targetDate, todayOverride).map((item) => ({
-        ...item,
-        commandId: item.commandId ?? command.commandId,
-      })),
-    );
+    conflicts.push(...placementConflicts(targetDate));
     if (
       targetDate &&
       selection.plan.items.some(
@@ -612,23 +565,13 @@ const assess = (
       conflicts.push(conflict(command, "composition_review_required", execution, { targetDate }));
     if (!targetDate) continue;
     const next = validatePublishedExecution({
-      ...structuredClone(execution),
+      ...clone(execution),
       plannedLocalDate: targetDate,
       revision: selection.authorityVersion + 1,
     });
     candidate.set(execution.executionId, next);
     changed.set(execution.executionId, next);
-    changes.push({
-      commandId: command.commandId,
-      identity: command.contributionIdentity,
-      trackKey: execution.members.find(
-        (member) => member.contributionIdentity === command.contributionIdentity,
-      ).trackKey,
-      occurrenceId: execution.executionId,
-      kind: command.kind,
-      before: { plannedLocalDate: execution.plannedLocalDate, state: "published" },
-      after: { plannedLocalDate: targetDate, state: "published" },
-    });
+    changes.push(...placementChanges(targetDate, "published"));
   }
   const proposed = [...candidate.values()]
     .filter((item) => !removed.has(item.executionId))
@@ -655,6 +598,14 @@ const assess = (
         ),
       );
     else targetDates.set(item.plannedLocalDate, item.executionId);
+  }
+  if (!proposed.length) {
+    conflicts.push({
+      code: "empty_successor_publication",
+      severity: "hard",
+      message:
+        "At least one selected execution must remain; an empty publication is not supported.",
+    });
   }
   const sortedConflicts = conflicts.sort((left, right) =>
     serialize(left).localeCompare(serialize(right)),
@@ -873,14 +824,15 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
         logicalKey: snapshot.logicalKey,
       });
     }
-    const selectedPublicationIds = assessment.selection.basis.executions
-      .filter((item) => !assessment.removed.has(item.executionId))
-      .map((item) => created.get(item.executionId) ?? item.publicationId)
-      .concat(
-        [...assessment.additions.keys()]
-          .map((syntheticId) => created.get(syntheticId))
-          .filter(Boolean),
-      );
+    const previousPublicationIds = new Map(
+      assessment.selection.basis.executions.map((item) => [item.executionId, item.publicationId]),
+    );
+    // The receipt membership and fingerprint must describe the exact same ordered list.
+    const selectedPublicationIds = assessment.candidateItems.map(
+      (item) => created.get(item.executionId) ?? previousPublicationIds.get(item.executionId),
+    );
+    if (selectedPublicationIds.some((id) => !id))
+      throw new ApiError(409, "Successor publication membership could not be materialized.");
     const selectedItems = assessment.candidateItems.map(
       (item) => materialized.get(item.executionId) ?? item,
     );
@@ -952,6 +904,15 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
       basis_hash: basisHash,
     });
     tx.save(selection);
+    // A successful write must be immediately readable through the production authority path.
+    const verified = nativeRead.read(tx, programId, owner);
+    if (
+      !verified ||
+      verified.authorityVersion !== version ||
+      verified.basis.basisHash !== basisHash ||
+      !nativeRead.ready(verified, null)
+    )
+      throw new ApiError(409, "Successor publication readback failed.");
   });
   return event.json(replayed ? 200 : 201, {
     status: "committed",
