@@ -581,7 +581,7 @@ private fun Train(
                     } else if (showHeartAnalysis) {
                         HeartRateAnalysisScreen(planner.trainingLog, ownerId, id,
                             onBack = { showHeartAnalysis = false },
-                            onSync = { showHeartSync = true; showHeartAnalysis = false })
+                            onSync = { if (id.startsWith("v2-runtime:")) showHeartImport = true else showHeartSync = true; showHeartAnalysis = false })
                     } else if (showHeartSync) {
                         HeartRateSyncScreen(planner.trainingLog, ownerId, id,
                             onBack = { showHeartSync = false },
@@ -773,9 +773,9 @@ private fun Workout(
             messages = messages,
             error = action?.error,
             recordedProgress = recordedProgress,
-            onImportHeartRate = onImportHeartRate.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onImportHeartRate = onImportHeartRate.takeIf { workout?.sessionId?.startsWith("v2-history:") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
             onHeartRateSync = onHeartRateSync.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
-            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { execution?.isV2Runtime != true && workout?.sessionId?.startsWith("v2-") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
+            onHeartRateAnalysis = onHeartRateAnalysis.takeIf { workout?.sessionId?.startsWith("v2-history:") != true && (workout?.status == "completed" || execution?.state == ExecutionState.synced) },
         )
         return
     }

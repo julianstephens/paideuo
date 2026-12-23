@@ -238,7 +238,7 @@ const tools = [
     name: heartRateTool,
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
-      "Get the saved heart-rate recording and raw samples for an owned scheduled workout.",
+      "Get the saved heart-rate recording and raw samples for an owned scheduled workout or completed V2 execution.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string", minLength: 1 } },
@@ -765,7 +765,11 @@ const callTool = (event, principal, name, args = {}) => {
       throw rpcError(400, "Provide a scheduled workout id.");
     }
     const { readWorkoutRecording } = require(__hooks + "/google-health-workout-check.js");
-    return readWorkoutRecording(event.app, principal.ownerId, args.id);
+    let result;
+    event.app.runInTransaction((tx) => {
+      result = readWorkoutRecording(tx, principal.ownerId, args.id);
+    });
+    return result;
   }
   const nutrition = publishedMcpOperations.get(name);
   if (nutrition) return nutrition.invoke(event.app, principal, args);

@@ -265,9 +265,13 @@ const readExerciseHistory = (
       });
     }
   };
+  const verified = filters.block
+    ? []
+    : require(__hooks + "/program-model-v2-completed-consumer.cjs").sessions(app, owner, before);
+  const replaced = new Set(verified.map((session) => session.id.replace(/^v2-runtime:/, "")));
   for (const record of records) {
     const session = record.expandedOne("session");
-    if (!session) continue;
+    if (!session || replaced.has(session.id)) continue;
     const snapshot = JSON.parse(session.getString("prescription_snapshot") || "{}");
     const component = snapshot.components?.find(
       (item) => item.key === record.getString("component_key"),
@@ -288,26 +292,15 @@ const readExerciseHistory = (
     }
     append(date, session.id, component, resultData(record));
   }
-  // Native executions never write V1 component-result rows. Read the same
-  // verified calendar projection used by ordinary review, with its canonical
-  // execution/component identities. V1 block attribution has no native meaning.
-  if (!filters.block) {
-    const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
-    const sessions = native.read(app, {
-      owner,
-      programId: filters.program,
-      start: filters.start,
-      end: before,
-    });
-    for (const session of sessions) {
-      if (session.status !== "completed") continue;
-      for (const result of session.componentResults) {
-        const component = session.prescription.components.find(
-          (c) => c.key === result.componentKey,
-        );
-        if (component?.exerciseId !== exerciseId) continue;
+  // Completed V2 projections use sealed component identities, including
+  // migrated execution results which do not update the legacy result table.
+  for (const session of verified) {
+    if (filters.program && session.programId !== filters.program) continue;
+    if (filters.start && session.scheduledDate < filters.start) continue;
+    for (const result of session.componentResults) {
+      const component = session.prescription.components.find((c) => c.key === result.componentKey);
+      if (component?.exerciseId === exerciseId)
         append(session.scheduledDate, session.id, component, result);
-      }
     }
   }
   occurrences.sort(

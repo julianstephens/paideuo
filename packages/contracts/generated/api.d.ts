@@ -6387,6 +6387,27 @@ export interface components {
             availability: components["schemas"]["V2TransferAvailability"] | null;
             compositionBindings: components["schemas"]["V2TransferCompositionBinding"][] | null;
         };
+        V2TransferPhaseDetails: {
+            name: string;
+            objective: string;
+            /** Format: date */
+            startLocalDate: string;
+            timezone: string;
+            operationId: string;
+        };
+        V2TransferPhaseEdit: {
+            /** @enum {string} */
+            kind: "native_phase_append" | "native_phase_pattern";
+            operationId: string;
+            requestHash: string;
+            command: {
+                [key: string]: unknown;
+            };
+        };
+        V2TransferPhasePlan: {
+            details: components["schemas"]["V2TransferPhaseDetails"];
+            edits: components["schemas"]["V2TransferPhaseEdit"][];
+        };
         V2RevisionTransferDocument: {
             /** @enum {integer} */
             schemaVersion: 2;
@@ -6400,6 +6421,7 @@ export interface components {
             receipts: components["schemas"]["V2TransferMove"][];
             finalPlacements: components["schemas"]["V2TransferPlacement"][];
             configuration?: components["schemas"]["V2TransferConfiguration"];
+            phasePlan?: components["schemas"]["V2TransferPhasePlan"];
             transferHash: string;
         };
         V2RevisionTransferImportRequest: {

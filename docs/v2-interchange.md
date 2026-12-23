@@ -131,8 +131,14 @@ the source transfer hash is retained as provenance. Unknown or invalid
 configuration cannot confer publication authority. Graph-only export refuses
 anchored or configured drafts instead of silently omitting their configuration.
 
-Native phase-authoring ledgers and materialized compositions still require
-separate interchange support. This format excludes all published/staged sessions, historic results,
+Native phase-authoring drafts use the optional `phasePlan` extension rather
+than a flattened graph. The digest binds the details, original commands and
+final graph. The importer re-previews and confirms each command on the empty
+target, creates its own receipt and record identities, and verifies that the
+replayed graph matches. Destination name is retained; objective and civil dates
+come from the source. Materialized compositions remain nonportable.
+
+This format excludes all published/staged sessions, historic results,
 device registrations, offline pending attempts, and execution authority.
 Interchange does **not** imply that the imported plan is ready to publish
 or execute. Both programs still require independent validation for their
@@ -215,3 +221,14 @@ semantics, and operation identity. Add tests for tool discovery, scope denial,
 foreign ownership, invalid and stale requests, REST/MCP cross-channel
 confirmation and replay, and absence of unauthorized runtime/publication
 changes. A UI-only authoring operation is not complete.
+
+## Post-completion consumers
+
+Native and migrated completed execution projections supplement legacy performed
+load history. Health Connect can import to a completed V2 execution using its
+verified timing and exact publication seal. The separate recording store does
+not change the immutable result. Repeating an upload is idempotent; a partial
+upload cannot discard saved samples. Native Google Health cloud sync and
+custom HR component-range editing are not enabled by this import contract.
+Android treats cached completed rows and acknowledged offline attempts as
+protected evidence during successor refresh, including a move or omission.

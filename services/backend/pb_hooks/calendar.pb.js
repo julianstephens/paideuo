@@ -20,7 +20,7 @@ routerAdd(
       (!exerciseId && (typeof name !== "string" || !name.trim() || name.length > 160)) ||
       (exerciseId && !/^[a-z0-9]{15}$/.test(exerciseId)) ||
       !parse(before) ||
-      (excludeSession && !/^[a-z0-9]{15}$/.test(excludeSession))
+      (excludeSession && !/^(?:v2-(?:runtime|history):)?[a-z0-9]{15}$/.test(excludeSession))
     ) {
       throw new BadRequestError("Choose a valid exercise and scheduled date.");
     }
@@ -62,7 +62,18 @@ routerAdd(
           };
         })
         .filter(Boolean);
-      match = latestLoggedLoad(history, name, excludeSession, exerciseId);
+      const completed = require(__hooks + "/program-model-v2-completed-consumer.cjs").sessions(
+        tx,
+        event.auth.id,
+        before,
+      );
+      const { mergeCompletedHistory } = require(__hooks + "/strength-load-history.js");
+      match = latestLoggedLoad(
+        mergeCompletedHistory(history, completed),
+        name,
+        excludeSession?.replace(/^v2-history:/, ""),
+        exerciseId,
+      );
     });
     return event.json(200, { latest: match });
   },

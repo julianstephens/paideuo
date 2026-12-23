@@ -2833,6 +2833,71 @@ test(
       assert.equal(reviews[0].completion.timing.sections[0].label, "Pull up");
       assert.equal(reviews[0].componentResults[0].componentKey, "v2-component:0");
       assert.equal(reviews[0].componentResults[0].strengthSets[0].reps, "5");
+      // The same accepted completion is the sole authority for post-workout
+      // HR attachment and performed load history. No V1 shadow session.
+      const hrPath = "/api/paideuo/v1/health-connect/workouts/" + nativeSessionId;
+      const hrRead = "/api/paideuo/v1/google-health/workouts/" + nativeSessionId + "/recording";
+      const hrWindow = await http("GET", hrPath + "/window", undefined, ownerToken);
+      assert.equal(hrWindow.status, 200, JSON.stringify(hrWindow.data));
+      assert.deepEqual(hrWindow.data, { startedAt: nativeStart, stoppedAt: nativeStop });
+      assert.equal((await http("GET", hrPath + "/window", undefined, otherToken)).status, 404);
+      const hrPayload = {
+        ...hrWindow.data,
+        sources: [
+          {
+            packageName: "com.test.health",
+            samples: [
+              [nativeStart, 100],
+              [nativeStart + 1000, 110],
+            ],
+          },
+        ],
+      };
+      const hrImport = await http("POST", hrPath + "/recording", hrPayload, ownerToken);
+      assert.equal(hrImport.status, 200, JSON.stringify(hrImport.data));
+      assert.equal(hrImport.data.status, "created");
+      assert.equal(
+        (await http("POST", hrPath + "/recording", hrPayload, ownerToken)).data.status,
+        "unchanged",
+      );
+      const hrSaved = await http("GET", hrRead, undefined, ownerToken);
+      assert.equal(hrSaved.status, 200, JSON.stringify(hrSaved.data));
+      assert.equal(hrSaved.data.sampleCount, 2);
+      assert.equal((await http("GET", hrRead, undefined, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            hrPath + "/recording",
+            {
+              ...hrPayload,
+              sources: [{ packageName: "com.test.health", samples: [[nativeStart, 100]] }],
+            },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const loadHistory = await http(
+        "GET",
+        "/api/paideuo/calendar/strength-load-history?exercise=Pull%20up&before=2027-01-06",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(loadHistory.status, 200, JSON.stringify(loadHistory.data));
+      assert.equal(loadHistory.data.latest.load.value, 15);
+      assert.equal(
+        (
+          await http(
+            "GET",
+            "/api/paideuo/calendar/strength-load-history?exercise=Pull%20up&before=2027-01-06&excludeSession=" +
+              nativeSessionId,
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        200,
+      );
       const nativeMetrics = await http(
         "GET",
         "/api/paideuo/v1/metrics?view=custom&start=2027-01-06&end=2027-01-06&analysis=true&program=" +

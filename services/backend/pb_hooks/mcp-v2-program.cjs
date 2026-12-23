@@ -654,14 +654,14 @@ const tools = [
   ),
   contract(
     "export_v2_program_revision_transfer",
-    "Export a portable audited initial V2 graph, server anchor, confirmed reschedule history and validated draft availability and composition bindings. Rejects published or composed execution evidence.",
+    "Export a portable audited initial V2 graph, server anchor, confirmed reschedule history and validated draft availability and composition bindings, or a native phase authoring ledger. Rejects published or composed execution evidence.",
     { programId: id },
     ["programId"],
     true,
   ),
   contract(
     "import_v2_program_revision_transfer",
-    "Atomically import a V2 initial graph, schedule anchor, provenance-preserving moves, and optional draft availability and composition bindings into a new owned target draft. Does not enable execution.",
+    "Atomically import a V2 initial graph, schedule anchor, provenance-preserving moves, and optional draft availability and composition bindings or native phases into a new owned target draft. Does not enable execution.",
     { programId: id, operationId, document: { type: "object", additionalProperties: true } },
     ["programId", "operationId", "document"],
     false,

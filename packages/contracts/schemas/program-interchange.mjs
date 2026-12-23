@@ -90,6 +90,23 @@ export const schemas = {
     availability: nullable(ref("V2TransferAvailability")),
     compositionBindings: nullable(array(ref("V2TransferCompositionBinding"))),
   }),
+  V2TransferPhaseDetails: strict({
+    name: text,
+    objective: text,
+    startLocalDate: date,
+    timezone: text,
+    operationId,
+  }),
+  V2TransferPhaseEdit: strict({
+    kind: choice("native_phase_append", "native_phase_pattern"),
+    operationId,
+    requestHash: hash,
+    command: graph,
+  }),
+  V2TransferPhasePlan: strict({
+    details: ref("V2TransferPhaseDetails"),
+    edits: array(ref("V2TransferPhaseEdit")),
+  }),
   V2RevisionTransferDocument: strict(
     {
       schemaVersion: choice(2),
@@ -100,6 +117,7 @@ export const schemas = {
       receipts: array(ref("V2TransferMove")),
       finalPlacements: array(ref("V2TransferPlacement")),
       configuration: ref("V2TransferConfiguration"),
+      phasePlan: ref("V2TransferPhasePlan"),
       transferHash: hash,
     },
     [

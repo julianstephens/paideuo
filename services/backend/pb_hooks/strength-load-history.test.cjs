@@ -74,3 +74,29 @@ test("legacy name lookup never borrows load from a linked exercise variant", () 
   assert.equal(latestLoggedLoad([linked], "Pull-up", null, "unweighted"), null);
   assert.equal(latestLoggedLoad([linked], "Pull-up", null, "weighted").load.value, 20);
 });
+
+test("verified V2 sets supersede migrated rows and share chronological history with V1", () => {
+  const { mergeCompletedHistory } = hook.exports;
+  const old = history("old", "2027-01-01", "Squat", [
+    { setNumber: 1, load: { value: 40, unit: "kg" } },
+  ]);
+  const stale = history("new", "2027-01-02", "Squat", [
+    { setNumber: 1, load: { value: 99, unit: "kg" } },
+  ]);
+  const completed = {
+    id: "v2-runtime:new",
+    scheduledDate: "2027-01-02",
+    prescription: stale.session.prescription,
+    completion: { completedDate: "2027-01-02" },
+    componentResults: [
+      {
+        componentKey: "session-key",
+        strengthSets: [{ setNumber: 2, load: { value: 50, unit: "kg" } }],
+      },
+    ],
+  };
+  const rows = mergeCompletedHistory([old, stale], [completed]);
+  assert.equal(rows.length, 2);
+  assert.equal(latestLoggedLoad(rows, "Squat").load.value, 50);
+  assert.equal(latestLoggedLoad(rows, "Squat", "v2-runtime:new").load.value, 40);
+});
