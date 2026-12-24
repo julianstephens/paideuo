@@ -1,3 +1,5 @@
+import type { PhaseComponent } from "./PhasePatternEditor";
+
 // Read and retain the canonical graph verbatim. Only explicit edits may change
 // it; never rebuild prescriptions from presentation summaries or execution rows.
 export type StructuralAnchor = {
@@ -12,25 +14,46 @@ export type CycleDefinition = {
   kind: "macro" | "meso" | "micro";
   durationDays: number;
   objectives?: unknown[];
+  parentKey?: string | null;
+  position?: number;
+  startOffsetDays?: number;
+  revision?: number;
 };
 export type CycleInstance = {
   key: string;
   cycleKey: string;
   parentKey?: string | null;
   ordinal: number;
+  definitionRevision?: number;
   startRelativeDay: number;
   endRelativeDayExclusive: number;
 };
+export type SourceComponent = Omit<
+  PhaseComponent,
+  "title" | "durationMinutes" | "durationMaxMinutes" | "classification"
+> & {
+  name: string;
+  title?: string;
+  durationMin?: number | null;
+  durationMax?: number | null;
+  classification?: PhaseComponent["classification"] | null;
+};
 export type SourcePrescription = {
   title: string;
+  sessionType?: "climbing" | "strength" | "conditioning" | "mobility" | "other" | "rest";
   plannedDurationMin?: number | null;
   plannedDurationMax?: number | null;
+  plannedIntensity?: "easy" | "moderate" | "hard" | "maximal" | null;
+  plannedRpeMin?: number | null;
+  plannedRpeMax?: number | null;
+  requiredMeasurements?: ("duration" | "rpe")[];
+  optional?: boolean;
   trainingPeriod?: string;
   description?: string;
   notes?: string;
-  components?: { name?: string; title?: string; instructions?: string }[];
+  components?: SourceComponent[];
 };
-type Assignment = {
+export type Assignment = {
   key: string;
   type: string;
   prescription?: SourcePrescription;
@@ -41,27 +64,58 @@ type Assignment = {
     variants?: { ordinals: number[]; ruleKey: string }[];
   };
 };
+export type StructuralDay = {
+  cycleKey: string;
+  dayIndex: number;
+  kind: string;
+  protectedRest?: boolean;
+  recoveryAssignment?: unknown;
+  prescriptions?: Assignment[];
+};
+export type StructuralRule = {
+  key: string;
+  version: number;
+  when: { dayIndex: number; ordinals?: number[] };
+  snapshot: SourcePrescription;
+  schedulingPolicy?: string;
+};
+export type StructuralTrack = {
+  key: string;
+  scopeCycleKey: string;
+  name?: string;
+  temporalBasis?: string;
+  range?: { mode: string };
+  recurrence?: { kind: string; dayIndices: number[] };
+  exceptions?: { kind: string; date: string }[];
+  prescriptionRules?: StructuralRule[];
+};
+export type PlanningReference = {
+  cycleKey?: string;
+  dayIndex?: number;
+  assignmentKey?: string;
+  trackKey?: string;
+  ruleKey?: string;
+  phaseKey?: string;
+  trackKeys?: string[];
+  [key: string]: unknown;
+};
 export type StructuralModel = {
   modelVersion: 2;
   programKey: string;
   timezone: string;
   cycles: CycleDefinition[];
   instances: CycleInstance[];
-  relativeDays: {
-    cycleKey: string;
-    dayIndex: number;
-    kind: string;
-    protectedRest?: boolean;
-    prescriptions?: Assignment[];
-  }[];
-  tracks: {
-    key: string;
-    scopeCycleKey: string;
-    name?: string;
-    prescriptionRules?: { key: string; snapshot: SourcePrescription }[];
-  }[];
+  relativeDays: StructuralDay[];
+  tracks: StructuralTrack[];
   contributions: unknown[];
-  planning?: unknown;
+  planning?: {
+    trainingTracks?: PlanningReference[];
+    trackPhaseBindings?: PlanningReference[];
+    goalBindings?: PlanningReference[];
+    dayPolicies?: PlanningReference[];
+    placements?: PlanningReference[];
+    prescriptionLinks?: PlanningReference[];
+  };
 };
 export type SavedStructuralDraft = {
   draftId: string;
@@ -257,6 +311,8 @@ export const sourceDays = (model: StructuralModel, instance: CycleInstance) =>
         {
           key: p.key,
           track: track?.name || track?.key || "Unassigned",
+          trackKey: track?.key,
+          ruleKey,
           prescription: prescription!,
         },
       ];

@@ -2271,3 +2271,189 @@ for (const width of [1440, 390]) {
     assert.equal(writes.length, 1);
   });
 }
+
+test("canonical editor saves a scoped microcycle override and confirms the exact unpublished draft", async (t) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    timezoneId: "UTC",
+    locale: "en-US",
+    colorScheme: "dark",
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(15000);
+  await page.clock.setFixedTime(new Date(now));
+  await page.addInitScript(
+    (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+    auth,
+  );
+  const id = "canonical-edit-draft",
+    root = "/api/paideuo/programs",
+    path = root + "/" + id;
+  const program = {
+    id,
+    name: "Canonical season",
+    description: "",
+    objective: "",
+    status: "draft",
+    weekCount: 0,
+    blockCount: 0,
+    scheduled: false,
+  };
+  const digest = "a".repeat(64),
+    previewHash = "b".repeat(64),
+    successor = "c".repeat(64);
+  let workspace = {
+    model: {
+      modelVersion: 2,
+      programKey: id,
+      timezone: "UTC",
+      cycles: [],
+      instances: [],
+      relativeDays: [],
+      tracks: [],
+      contributions: [],
+    },
+    anchor: {
+      programId: id,
+      startLocalDate: "2027-01-01",
+      endLocalDate: null,
+      timezone: "UTC",
+      revision: 1,
+    },
+    authorityBasis: digest,
+    publicationVersion: 0,
+    draftRevision: 1,
+    drafts: [],
+  };
+  let saved = null,
+    commits = 0,
+    previewed = false;
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (pathname === root) return route.fulfill({ json: [program] });
+      if (pathname === path)
+        return route.fulfill({
+          json: { ...program, blocks: [], schedule: null, pendingScheduleChanges: false },
+        });
+      if (pathname === path + "/v2/runtime")
+        return route.fulfill({
+          json: { programId: id, enabled: false, completedExecutionIds: [] },
+        });
+      if (pathname === path + "/v2/published-executions")
+        return route.fulfill({
+          json: {
+            executionEnabled: false,
+            completionEnabled: false,
+            offlineSyncAuthority: "unverified",
+            schemaVersion: 2,
+            kind: "v2_published_execution_collection",
+            programId: id,
+            items: [],
+            seals: [],
+          },
+        });
+      if (pathname === path + "/v2/structural-revision") return route.fulfill({ json: workspace });
+      if (pathname === path + "/v2/structural-revision/save") {
+        const body = route.request().postDataJSON();
+        assert.equal(body.expectedAuthorityBasis, digest);
+        assert.equal(body.expectedPublicationVersion, 0);
+        assert.match(body.operationId, /^structure-save:/);
+        assert.deepEqual(body.model.contributions, []);
+        saved = { ...body, draftId: "saved-copy", draftHash: "d".repeat(64) };
+        workspace = { ...workspace, drafts: [saved] };
+        return route.fulfill({ json: { draftId: saved.draftId, draftHash: saved.draftHash } });
+      }
+      if (pathname === path + "/v2/structural-revision/preview") {
+        assert.equal(route.request().postDataJSON().draftId, saved.draftId);
+        previewed = true;
+        return route.fulfill({
+          json: {
+            draftId: saved.draftId,
+            ready: true,
+            commitEnabled: true,
+            requiresExplicitConfirmation: true,
+            publicationVersion: 0,
+            proposedPublicationVersion: 0,
+            draftRevision: 1,
+            proposedDraftRevision: 2,
+            previewId: "structure-preview:" + previewHash,
+            previewHash,
+            changes: [],
+            conflicts: [],
+            publicationBlockers: [{ code: "missing_components", message: "Add a component" }],
+            anchor: workspace.anchor,
+          },
+        });
+      }
+      if (pathname === path + "/v2/structural-revision/commit") {
+        const body = route.request().postDataJSON();
+        assert.equal(previewed, true);
+        assert.equal(body.draftId, saved.draftId);
+        assert.equal(body.previewHash, previewHash);
+        assert.equal(body.previewId, "structure-preview:" + previewHash);
+        commits++;
+        workspace = {
+          ...workspace,
+          model: saved.model,
+          authorityBasis: successor,
+          draftRevision: 2,
+          anchor: { ...workspace.anchor, endLocalDate: "2027-01-18" },
+        };
+        return route.fulfill({
+          json: {
+            draftId: saved.draftId,
+            publicationVersion: 0,
+            draftRevision: 2,
+            authorityBasis: successor,
+          },
+        });
+      }
+      return route.fulfill({ status: 404, json: {} });
+    },
+  );
+  await page.goto(origin + "/programs/" + id + "?view=copy");
+  await page.getByRole("button", { name: "+ Add mesocycle", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Mesocycle name").fill("Foundation");
+  await dialog.getByLabel("Microcycle length (days)").fill("9");
+  await dialog.getByLabel("Number of repeats").fill("2");
+  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "+ Add training track" }).click();
+  await dialog.getByLabel("Track name").fill("Climbing");
+  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "+ Add session", exact: true }).click();
+  await dialog.getByLabel("Session name").fill("Volume");
+  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /Cycle 2 · 9 days/ }).click();
+  await page.getByRole("button", { name: "This microcycle only", exact: true }).click();
+  await page.getByRole("button", { name: "Edit session", exact: true }).click();
+  await dialog.getByLabel("Session name").fill("Limit");
+  assert.equal(await dialog.getByLabel("Apply to").inputValue(), "instance");
+  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Cycle 1 · 9 days", exact: false }).click();
+  await page.getByText("Volume", { exact: true }).first().waitFor();
+  assert.equal(await page.getByText("Limit", { exact: true }).count(), 0);
+  assert.equal(saved, null);
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+    "canonical editor must not overflow a narrow viewport",
+  );
+  await page.getByRole("button", { name: "Save draft copy" }).click();
+  await page.getByRole("link", { name: "Review proposed changes" }).waitFor();
+  assert.equal(saved.model.tracks[0].prescriptionRules.length, 2);
+  assert.equal(commits, 0);
+  await page.getByRole("link", { name: "Review proposed changes" }).click();
+  await page.getByRole("button", { name: "Preview changes" }).click();
+  await page.getByRole("button", { name: "Apply to draft" }).click();
+  assert.equal(commits, 0);
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
+  await page.getByText("Unpublished · Draft revision 2", { exact: true }).waitFor();
+  assert.equal(commits, 1);
+});

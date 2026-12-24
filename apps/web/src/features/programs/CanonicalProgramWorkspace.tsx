@@ -64,8 +64,11 @@ export const CanonicalProgramWorkspace = ({
   const draft = workspace.drafts.find((d) => d.draftId === selectedId);
   const requestedPhase = params.get("phase"),
     requestedCycle = params.get("cycle");
-  const view =
+  const requestedView =
     params.get("view") ?? (requestedCycle ? "microcycle" : requestedPhase ? "phase" : "home");
+  // Old workspace links now land in the canonical editor whenever this
+  // authority is available; the compatibility path is only a fallback.
+  const view = requestedView === "builder" ? "copy" : requestedView;
   const path: Path = (selection = {}) =>
     workspacePath(program.id, { ...(draft ? { draft: draft.draftId } : {}), ...selection });
   const basePath: Path = (selection = {}) => workspacePath(program.id, selection);
@@ -121,13 +124,6 @@ export const CanonicalProgramWorkspace = ({
     endLocalDate: workspace.anchor.endLocalDate,
     cycleCount: microcycles(workspace.model).length,
   };
-  if (view === "builder" && !draft && !isPublished && compatibilityBuilder && !closed)
-    return (
-      <Stack gap="3">
-        <Action to={basePath()}>Back to program overview</Action>
-        {compatibilityBuilder}
-      </Stack>
-    );
   return (
     <Stack gap="4" minW="0">
       <Flex
@@ -227,6 +223,21 @@ export const CanonicalProgramWorkspace = ({
           </Flex>
         </Panel>
       )}
+      {!missing && writable && ["phase", "matrix", "microcycle"].includes(view) && (
+        <Flex gap="2" wrap="wrap">
+          <Action
+            primary
+            to={path({
+              view: "copy",
+              phase: requestedPhase ?? undefined,
+              cycle: requestedCycle ?? undefined,
+              day: params.get("day") ?? undefined,
+            })}
+          >
+            {draft ? "Edit this working draft" : "Edit structural working copy"}
+          </Action>
+        </Flex>
+      )}
       {missing ? (
         <Panel>
           <Notice role="alert">
@@ -283,6 +294,8 @@ export const CanonicalProgramWorkspace = ({
           workspace={workspace}
           draft={draft}
           today={today}
+          initialCycle={cycle?.key ?? cycles.find((c) => c.parentKey === phase?.key)?.key}
+          initialDay={params.get("day")}
           onSaved={async (id) => {
             await onRefresh();
             void navigate(basePath({ draft: id }));
@@ -421,14 +434,9 @@ export const CanonicalProgramWorkspace = ({
             <Action to={path({ view: "matrix" })} primary>
               {isPublished ? "Open published plan" : "Open draft matrix"}
             </Action>
-            {writable && !draft && compatibilityBuilder && !isPublished && (
-              <Action to={basePath({ view: "builder" })} primary>
-                Edit structure / sessions
-              </Action>
-            )}
             {writable && !draft && (
               <Action to={basePath({ view: "copy" })}>
-                {isPublished ? "Edit draft copy" : "Create structural draft"}
+                {isPublished ? "Edit structural working copy" : "Edit canonical structure"}
               </Action>
             )}
           </Flex>
@@ -436,10 +444,7 @@ export const CanonicalProgramWorkspace = ({
             <Heading size="md">Training phases</Heading>
             {!phases.length && !cycles.length && (
               <Notice>
-                No training cycles yet.{" "}
-                {compatibilityBuilder
-                  ? "Open the builder to add your first mesocycle."
-                  : "The plan is empty."}
+                No training cycles yet. Create a structural working copy to add a mesocycle.
               </Notice>
             )}
             {phases.map((p) => (
