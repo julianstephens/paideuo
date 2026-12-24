@@ -4303,6 +4303,43 @@ test(
           assert.equal(nativeReport.status, 200, JSON.stringify(nativeReport.data));
           assert.equal(nativeReport.data.total.measuredRpe, 1);
           assert.equal(nativeReport.data.analysis.measuredSets, 1);
+          assert.ok(nativeReport.data.total.normalization.calendarDays > 0);
+          assert.ok(nativeReport.data.trackEvidence.tracks.length > 0);
+          assert.ok(nativeReport.data.protectedRestDays > 0);
+          assert.equal(nativeReport.data.trackEvidence.measuredSessions, 1);
+          if (view === "block") {
+            const period = nativeReport.data.periods.find(
+              (p) => p.window.start <= reviewDate && reviewDate <= p.window.end,
+            );
+            assert.ok(period.reviewId.startsWith("v2-cycle:"));
+            const reviewList = "/api/paideuo/programs/" + phasedId + "/weekly-reviews";
+            const reviewPath = reviewList + "/" + encodeURIComponent(period.reviewId);
+            const cycleReview = await http("GET", reviewPath, undefined, ownerToken);
+            assert.equal(cycleReview.status, 200, JSON.stringify(cycleReview.data));
+            assert.equal(cycleReview.data.periodKind, "cycle");
+            assert.equal(cycleReview.data.protectedRestDays, period.protectedRestDays);
+            assert.deepEqual(cycleReview.data.window, period.window);
+            assert.deepEqual(cycleReview.data.total.normalization, period.normalization);
+            assert.equal(cycleReview.data.analysis.measuredSets, 1);
+            const savedReview = await http(
+              "PUT",
+              reviewPath,
+              { worked: "Cycle evidence retained" },
+              ownerToken,
+            );
+            assert.equal(savedReview.status, 200, JSON.stringify(savedReview.data));
+            assert.equal(savedReview.data.notes.worked, "Cycle evidence retained");
+            const readback = await http("GET", reviewPath, undefined, ownerToken);
+            assert.equal(readback.data.notes.worked, "Cycle evidence retained");
+            const listed = await http("GET", reviewList, undefined, ownerToken);
+            assert.equal(listed.status, 200, JSON.stringify(listed.data));
+            assert.equal(listed.data.find((r) => r.weekId === period.reviewId).periodKind, "cycle");
+            assert.equal((await http("GET", reviewPath, undefined, otherToken)).status, 404);
+            assert.equal(
+              (await http("PUT", reviewPath, { worked: "Foreign" }, otherToken)).status,
+              404,
+            );
+          }
         }
         const historyPath = "/api/paideuo/exercises/" + exerciseCreated.data.id + "/history";
         const history = await http(
@@ -5652,6 +5689,16 @@ for (const restored of [false, true])
             assert.equal(report.data.blockId, id(3));
             assert.equal(report.data.periods[0].id, id(4));
             assert.equal(report.data.window.start, workspace.data.anchor.startLocalDate);
+            const legacyReviewPath = "/api/paideuo/programs/" + id(2) + "/weekly-reviews/" + id(4);
+            const legacyReview = await http("GET", legacyReviewPath, undefined, token);
+            assert.equal(legacyReview.status, 200, JSON.stringify(legacyReview.data));
+            assert.equal(legacyReview.data.weekId, id(4));
+            assert.deepEqual(legacyReview.data.total.compliance, report.data.periods[0].compliance);
+            assert.deepEqual(
+              legacyReview.data.total.normalization,
+              report.data.periods[0].normalization,
+            );
+
             const denied = await http(
               "PATCH",
               "/api/paideuo/calendar/sessions/" + id(12) + "/execution",

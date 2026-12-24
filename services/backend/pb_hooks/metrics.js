@@ -76,7 +76,7 @@ const summarize = (sessions, entries, window) => {
   for (const { nutritionAdequacy } of checkIns) {
     if (Object.hasOwn(nutrition, nutritionAdequacy)) nutrition[nutritionAdequacy]++;
   }
-  return {
+  const total = {
     compliance: calculate(sessions),
     load,
     measuredLoad,
@@ -85,6 +85,13 @@ const summarize = (sessions, entries, window) => {
     nutritionMeasurements,
     averageRpe: measuredRpe ? rpeSum / measuredRpe : null,
     measuredRpe,
+  };
+  return {
+    ...total,
+    normalization: require(__hooks + "/program-model-v2-review-evidence.cjs").normalize(
+      total,
+      window,
+    ),
   };
 };
 
@@ -484,6 +491,9 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       : allSessions;
 
     let groups;
+    let trackBasis = migrated
+      ? { plan: migrated.plan, workspace: migrated.workspace, native: false }
+      : null;
     let totalSessions = sessions;
     let window;
     let blocks = [];
@@ -514,6 +524,7 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
         owner,
         selection.plan,
       );
+      trackBasis = { plan: selection.plan, workspace, native: true };
       const source = require(__hooks + "/program-model-v2-analysis-periods.cjs").group(
         workspace,
         sessions,
@@ -583,8 +594,20 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
               : null,
           }
         : {};
+    const evidence = require(__hooks + "/program-model-v2-review-evidence.cjs");
     result = {
       days,
+      ...(trackBasis
+        ? {
+            protectedRestDays: evidence.protectedRestDays(trackBasis.workspace, window),
+            trackEvidence: evidence.trackEvidence(
+              trackBasis.plan,
+              trackBasis.workspace,
+              totalSessions,
+              { native: trackBasis.native },
+            ),
+          }
+        : {}),
       ...(includeFoodNutrition && {
         nutritionDays: nutritionDays.map((day) => ({
           ...day,
@@ -602,6 +625,18 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
         : {}),
       periods: groups.map(({ id, label, window: period, sessions }) => ({
         id,
+        ...(view === "block" && !schedule ? { reviewId: evidence.reviewId(id, period) } : {}),
+        ...(trackBasis
+          ? {
+              protectedRestDays: evidence.protectedRestDays(trackBasis.workspace, period),
+              trackEvidence: evidence.trackEvidence(
+                trackBasis.plan,
+                trackBasis.workspace,
+                sessions,
+                { native: trackBasis.native },
+              ),
+            }
+          : {}),
         label,
         window: period,
         ...summarize(sessions, entries, period),

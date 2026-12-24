@@ -112,7 +112,9 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
     ? (programs.data?.filter((p) => p.scheduled || p.nativeRuntime) ?? [])
     : rangeView
       ? analysisPrograms
-      : scheduled;
+      : requestedView === "reviews"
+        ? executable
+        : scheduled;
   const selectedProgram = availablePrograms.find(({ id }) => id === requestedProgram);
   const program =
     selectedProgram ??
@@ -249,8 +251,8 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         <Tabs.Content value="reviews">
           <Stack gap="3">
             {programs.isPending && <Notice role="status">Loading programs…</Notice>}
-            {programs.isSuccess && !scheduled.length && <Notice>No scheduled programs.</Notice>}
-            {scheduled.length > 0 && (
+            {programs.isSuccess && !executable.length && <Notice>No scheduled programs.</Notice>}
+            {executable.length > 0 && (
               <>
                 {programPicker}
                 {program && (
@@ -261,7 +263,9 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                           "/analysis?" + new URLSearchParams({ view: "block", program: program.id })
                         }
                       >
-                        Open block analysis to review a week
+                        {program.nativeRuntime
+                          ? "Open cycle analysis to review a cycle"
+                          : "Open block analysis to review a week"}
                       </RouterLink>
                     </Link>
                     <SavedReviews ownerId={ownerId} programId={program.id} />
@@ -535,7 +539,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                         report={report.data}
                         preferences={preferences.data}
                         reviewUrl={
-                          view === "block" && program && !program.nativeRuntime
+                          view === "block" && program
                             ? (weekId) => weeklyReviewUrl(program.id, weekId)
                             : undefined
                         }
