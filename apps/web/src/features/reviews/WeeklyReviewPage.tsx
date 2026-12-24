@@ -1,4 +1,8 @@
-import { MeasurementEvidence } from "../analysis/AnalysisOverview";
+import {
+  MeasurementEvidence,
+  PeriodComparison,
+  TrackBreakdown,
+} from "../analysis/AnalysisOverview";
 import { WeeklyAerobicMeasurements } from "./WeeklyAerobicMeasurements";
 import { Box, Button, Flex, Grid, Heading, Link, Stack, Text, Textarea } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -75,7 +79,13 @@ const Review = ({
 
   return (
     <Stack gap="4">
-      <PageHeader title="Weekly review" />
+      <PageHeader
+        title={
+          data?.periodKind === "cycle" || weekId.startsWith("v2-cycle:")
+            ? "Cycle review"
+            : "Weekly review"
+        }
+      />
       <Flex gap="3" wrap="wrap">
         <Link asChild variant="underline">
           <RouterLink
@@ -168,6 +178,20 @@ const Review = ({
                 ))}
               </Stack>
             </Panel>
+          )}
+          {!data.trainingAvailable && (
+            <Notice>
+              Original training attribution is unavailable. Saved review notes remain accessible.
+            </Notice>
+          )}
+          {data.periodKind === "cycle" && preferences.data && data.trainingAvailable && (
+            <PeriodComparison
+              periods={[{ ...data.total, id: data.weekId, label: data.label, window: data.window }]}
+              unit={preferences.data.durationUnit}
+            />
+          )}
+          {data.trackEvidence && preferences.data && (
+            <TrackBreakdown evidence={data.trackEvidence} unit={preferences.data.durationUnit} />
           )}
           {data.trainingAvailable && <MeasurementEvidence evidence={data.analysis} />}
           <GppProgression review={data} unit={preferences.data?.durationUnit ?? "hours"} />
@@ -386,10 +410,10 @@ const GppProgression = ({ review, unit }: { review: WeeklyReview; unit: Duration
           <Text mt="3" fontSize="sm">
             {dataCoverage.scheduledSessions > 0
               ? `${dataCoverage.completedSessions}/${dataCoverage.scheduledSessions} required sessions completed`
-              : "No required sessions this week."}
+              : "No required sessions in this period."}
           </Text>
           <Text fontSize="sm">
-            {dataCoverage.recoveryDays} recovery check-in entries in this week
+            {dataCoverage.recoveryDays} recovery check-in entries in this period
           </Text>
           <Text fontSize="xs" color="fg.muted">
             Recorded outcomes only; no fitness prediction.
@@ -449,7 +473,7 @@ const ReviewMetrics = ({ review, unit }: { review: WeeklyReview; unit: DurationU
     <Stack gap="4">
       <Grid
         as="section"
-        aria-label="Weekly training metrics"
+        aria-label="Training period metrics"
         gap="3"
         templateColumns={{ base: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }}
       >

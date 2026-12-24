@@ -597,8 +597,57 @@ const foodNutrition = object(
   },
   ["days", "loggedDays", "plannedDays", "activePlanDays", "macros"],
 );
+const normalizedMetric = nullable({ type: "number", minimum: 0 });
+const normalization = object(
+  {
+    calendarDays: nullable({ type: "integer", minimum: 1 }),
+    plannedMinutesPerDay: normalizedMetric,
+    actualMinutesPerDay: normalizedMetric,
+    sessionLoadPerDay: normalizedMetric,
+  },
+  ["calendarDays", "plannedMinutesPerDay", "actualMinutesPerDay", "sessionLoadPerDay"],
+);
+const trackSource = object({ sessionId: { type: "string" }, date }, ["sessionId", "date"]);
+const track = object(
+  {
+    trackKey: { type: "string" },
+    name: { type: "string" },
+    contributions: count,
+    completedContributions: count,
+    recordedComponents: count,
+    timedActiveMs: nullable({ type: "integer", minimum: 0 }),
+    sources: array(trackSource),
+  },
+  [
+    "trackKey",
+    "name",
+    "contributions",
+    "completedContributions",
+    "recordedComponents",
+    "timedActiveMs",
+    "sources",
+  ],
+);
+const trackEvidence = object(
+  {
+    tracks: array(track),
+    measuredSessions: count,
+    unknownSessions: count,
+    sessionActiveMs: nullable({ type: "integer", minimum: 0 }),
+    attributedActiveMs: nullable({ type: "integer", minimum: 0 }),
+    unattributedActiveMs: nullable({ type: "integer", minimum: 0 }),
+  },
+  [
+    "tracks",
+    "measuredSessions",
+    "unknownSessions",
+    "sessionActiveMs",
+    "attributedActiveMs",
+    "unattributedActiveMs",
+  ],
+);
 const metricsPeriod = {
-  ...object({ foodNutrition: nullable(foodNutrition) }),
+  ...object({ foodNutrition: nullable(foodNutrition), normalization, trackEvidence }),
   additionalProperties: true,
 };
 const metricsOutput = {
@@ -606,6 +655,7 @@ const metricsOutput = {
     {
       total: metricsPeriod,
       periods: array(metricsPeriod),
+      trackEvidence,
       nutritionDays: array(
         object({ ...daySummary.properties, foodNutrition }, [
           ...daySummary.required,

@@ -2,8 +2,15 @@ import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@cha
 import { Link as RouterLink } from "react-router";
 import { Disclosure, Notice, Panel } from "../../components/ui";
 import { sessionCalendarUrl } from "../calendar/session-links";
+import { weeklyReviewUrl } from "../reviews/reviews";
 import { blockEditorPath } from "../programs/programs";
-import type { AnalysisCounts, AnalysisEvidence, MetricsReport } from "../compliance/metrics";
+import type {
+  AnalysisCounts,
+  AnalysisEvidence,
+  MetricsReport,
+  MetricsPeriod,
+  TrackEvidence,
+} from "../compliance/metrics";
 import type { DurationUnit } from "../recovery/recovery";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -257,9 +264,13 @@ export const AnalysisOverview = ({
         <PlannedActualChart report={report} unit={unit} />
         <CategoryAdherence evidence={analysis} />
       </Grid>
+      {report.periods.some((period) => period.reviewId) && (
+        <PeriodComparison periods={report.periods} programId={programId} unit={unit} />
+      )}
+      {report.trackEvidence && <TrackBreakdown evidence={report.trackEvidence} unit={unit} />}
       <Panel as="section" p="4" gap="3">
         <Heading as="h2" size="xs" textTransform="uppercase" color="teal.fg">
-          Insights for next week
+          {nativeProgram ? "Insights for next cycle" : "Insights for next week"}
         </Heading>
         {analysis?.adherenceGroups
           ?.filter((g) => g.due > 0)
@@ -318,12 +329,12 @@ export const AnalysisOverview = ({
               Review schedule
             </RouterLink>
           </Button>
-          {programId && !nativeProgram && (
+          {programId && (
             <Button asChild size="sm" variant="outline">
               <RouterLink
                 to={"/analysis?" + new URLSearchParams({ view: "reviews", program: programId })}
               >
-                Weekly reviews
+                {nativeProgram ? "Cycle reviews" : "Weekly reviews"}
               </RouterLink>
             </Button>
           )}
@@ -443,3 +454,110 @@ export const MeasurementEvidence = ({ evidence }: { evidence?: AnalysisEvidence 
     </Panel>
   );
 };
+
+export const PeriodComparison = ({
+  periods,
+  programId,
+  unit,
+}: {
+  periods: MetricsPeriod[];
+  programId?: string;
+  unit: DurationUnit;
+}) => (
+  <Panel as="section" p="4" gap="3">
+    <Heading as="h2" size="md">
+      Cycle comparison
+    </Heading>
+    <Text fontSize="sm" color="fg.muted">
+      Totals and averages per calendar day include rest days. Actuals are recorded totals, not
+      estimates of missing work.
+    </Text>
+    {periods.map((period) => {
+      const n = period.normalization;
+      if (!n) return null;
+      return (
+        <Stack key={period.id} borderBottomWidth="1px" pb="3" gap="1">
+          <Flex justify="space-between" wrap="wrap">
+            <Heading as="h3" size="sm">
+              {period.label} · {n.calendarDays ?? "Unknown"} days
+            </Heading>
+            {programId && period.reviewId && (
+              <Link asChild variant="underline">
+                <RouterLink to={weeklyReviewUrl(programId, period.reviewId)}>
+                  Open cycle review
+                </RouterLink>
+              </Link>
+            )}
+          </Flex>
+          <Text fontSize="sm">
+            Planned: {duration(period.compliance.plannedMinutes, unit)} ·{" "}
+            {duration(n.plannedMinutesPerDay, unit)}/day
+          </Text>
+          <Text fontSize="sm">
+            Completed: {duration(period.compliance.actualMinutes, unit)} ·{" "}
+            {duration(n.actualMinutesPerDay, unit)}/day
+          </Text>
+          <Text fontSize="sm" color="fg.muted">
+            Session load: {period.load == null ? "Not measured" : number.format(period.load)} ·{" "}
+            {n.sessionLoadPerDay == null ? "Not measured" : number.format(n.sessionLoadPerDay)}/day
+          </Text>
+          <Text fontSize="xs" color="fg.muted">
+            {period.compliance.measuredCompletions} of {period.compliance.completed} completed
+            workouts have measured duration
+          </Text>
+        </Stack>
+      );
+    })}
+  </Panel>
+);
+export const TrackBreakdown = ({
+  evidence,
+  unit,
+}: {
+  evidence: TrackEvidence;
+  unit: DurationUnit;
+}) => (
+  <Panel as="section" p="4" gap="3">
+    <Heading as="h2" size="md">
+      Programming track evidence
+    </Heading>
+    <Text fontSize="sm" color="fg.muted">
+      Only recorded active timer sections are attributed. Shared session duration and load are
+      counted once above, never divided by planned proportions.
+    </Text>
+    {evidence.tracks.map((track) => (
+      <Stack key={track.trackKey} gap="1" borderBottomWidth="1px" pb="2">
+        <Heading as="h3" size="sm">
+          {track.name}
+        </Heading>
+        <Text fontSize="sm">
+          {track.contributions} contributions · {track.recordedComponents} recorded components
+        </Text>
+        <Text fontSize="sm">
+          Attributed active time:{" "}
+          {duration(track.timedActiveMs == null ? null : track.timedActiveMs / 60000, unit)}
+        </Text>
+        <Disclosure label="Source workouts">
+          {track.sources.map((source) => (
+            <Link key={source.sessionId} asChild variant="underline" display="block">
+              <RouterLink to={sessionCalendarUrl(source.date, source.sessionId)}>
+                {source.date}
+              </RouterLink>
+            </Link>
+          ))}
+        </Disclosure>
+      </Stack>
+    ))}
+    <Text fontSize="sm">
+      Unattributed active time:{" "}
+      {duration(
+        evidence.unattributedActiveMs == null ? null : evidence.unattributedActiveMs / 60000,
+        unit,
+      )}
+    </Text>
+    <Text fontSize="xs" color="fg.muted">
+      {evidence.measuredSessions} workouts with active timer totals; {evidence.unknownSessions}{" "}
+      without.
+    </Text>
+  </Panel>
+);

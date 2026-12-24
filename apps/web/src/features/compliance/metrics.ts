@@ -57,7 +57,30 @@ export type FoodNutrition = {
     }
   >;
 };
+export type PeriodNormalization = {
+  calendarDays: number | null;
+  plannedMinutesPerDay: number | null;
+  actualMinutesPerDay: number | null;
+  sessionLoadPerDay: number | null;
+};
+export type TrackEvidence = {
+  tracks: {
+    trackKey: string;
+    name: string;
+    contributions: number;
+    completedContributions: number;
+    recordedComponents: number;
+    timedActiveMs: number | null;
+    sources: { sessionId: string; date: string }[];
+  }[];
+  measuredSessions: number;
+  unknownSessions: number;
+  sessionActiveMs: number | null;
+  attributedActiveMs: number | null;
+  unattributedActiveMs: number | null;
+};
 export type MetricsTotal = {
+  normalization?: PeriodNormalization;
   foodNutrition?: FoodNutrition | null;
   compliance: ComplianceTotals;
   load: number | null;
@@ -68,7 +91,13 @@ export type MetricsTotal = {
   nutritionMeasurements: Record<NutritionMetric, { value: number | null; count: number }>;
   nutrition: Record<"adequate" | "likely_insufficient" | "unsure", number>;
 };
-export type MetricsPeriod = MetricsTotal & { id: string; label: string; window: Window | null };
+export type MetricsPeriod = MetricsTotal & {
+  id: string;
+  label: string;
+  window: Window | null;
+  reviewId?: string;
+  trackEvidence?: TrackEvidence;
+};
 export type AnalysisCounts = components["schemas"]["MeasurementCompleteness"]["counts"];
 export type AnalysisEvidence = {
   adherenceGroups?: {
@@ -94,6 +123,7 @@ export type AnalysisEvidence = {
   measuredSets: number;
 };
 export type MetricsReport = {
+  trackEvidence?: TrackEvidence;
   analysis?: AnalysisEvidence;
   analysisFocus?: "strength" | "aerobic" | null;
   window: Window | null;

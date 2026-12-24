@@ -1,7 +1,12 @@
 import type { AerobicReview } from "../calendar/aerobicMeasurements";
 import type { ComponentObservation } from "../calendar/scheduling";
 import { apiRequest } from "../../lib/api/request";
-import type { AnalysisEvidence, MetricsPeriod, MetricsTotal } from "../compliance/metrics";
+import type {
+  AnalysisEvidence,
+  MetricsPeriod,
+  MetricsTotal,
+  TrackEvidence,
+} from "../compliance/metrics";
 
 export type ReviewNotes = {
   worked: string;
@@ -12,6 +17,7 @@ export type ReviewNotes = {
 
 export type ReviewSummary = {
   weekId: string;
+  periodKind?: "cycle";
   blockId: string;
   label: string;
   blockLabel: string;
@@ -22,6 +28,7 @@ export type ReviewSummary = {
 export type WeeklyReview = ReviewSummary & {
   programName: string;
   analysis?: AnalysisEvidence;
+  trackEvidence?: TrackEvidence;
   editorAvailable: boolean;
   trainingAvailable: boolean;
   movementObservations: MovementObservation[];

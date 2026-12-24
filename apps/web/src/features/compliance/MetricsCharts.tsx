@@ -615,12 +615,16 @@ export const MetricsCharts = ({
       )}
       {reviewUrl && report.periods.length > 0 && (
         <Panel as="section">
-          <Disclosure label="Weekly reviews">
+          <Disclosure
+            label={report.periods.some((p) => p.reviewId) ? "Cycle reviews" : "Weekly reviews"}
+          >
             <Stack as="ul" listStyleType="none" gap="2">
               {report.periods.map((period) => (
                 <li key={period.id}>
                   <Link asChild variant="underline">
-                    <RouterLink to={reviewUrl(period.id)}>{period.label}</RouterLink>
+                    <RouterLink to={reviewUrl(period.reviewId ?? period.id)}>
+                      {period.label}
+                    </RouterLink>
                   </Link>
                 </li>
               ))}
