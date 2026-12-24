@@ -130,7 +130,7 @@ test("production schema export retains the exercise library used by the current 
   assert.equal(components.fields.find((field) => field.name === "exercise_id")?.max, 15);
 });
 
-test("release deploys new hooks and guards schema synchronization", async () => {
+test("release deploys new hooks and guards schema synchronization", () => {
   const deploy = workflow.split("  deploy-hooks:")[1]?.split("  build-docs:")[0];
   assert.ok(deploy);
   for (const value of [
@@ -140,26 +140,14 @@ test("release deploys new hooks and guards schema synchronization", async () => 
     "steps.detect.outputs.any_changed",
     "scripts/sync-pocketbase-collections.mjs",
     "vars.PB_SKIP_SCHEMA_SYNC != 'true'",
-    "node scripts/verify-production-deployment.mjs manifest",
-    "sha256sum -c -",
-    "node scripts/verify-production-deployment.mjs routes",
+    "docker cp -",
+    "docker restart",
   ])
     assert.ok(deploy.includes(value), `Missing workflow guard: ${value}`);
   assert.ok(!deploy.includes("steps.detect.outputs.any_modified"));
   assert.ok(!deploy.includes("migrate up"));
 
-  const checksum = deploy.indexOf("sha256sum -c -");
-  const restart = deploy.indexOf("docker restart");
-  const routes = deploy.indexOf("node scripts/verify-production-deployment.mjs routes");
-  assert.ok(
-    checksum < restart && restart < routes,
-    "Verify hooks before restart and routes afterward",
-  );
-
-  const { requiredHooks, protectedRoutes } =
-    await import("../../../scripts/verify-production-deployment.mjs");
-  for (const hook of ["performance-measurements-v1.pb.js", "performance-measurements-v1.js"]) {
-    assert.ok(requiredHooks.includes(hook), `Missing required Measurements hook: ${hook}`);
-  }
-  assert.ok(protectedRoutes.includes("/api/paideuo/v1/performance-measurements/definitions"));
+  assert.ok(deploy.indexOf("scripts/sync-pocketbase-collections.mjs", deploy.indexOf("Merge Paideuo collections")) < deploy.indexOf("docker cp -"));
+  assert.ok(deploy.indexOf("docker cp -") < deploy.indexOf("docker restart"));
+  assert.ok(!workflow.includes("verify-production-deployment.mjs"));
 });

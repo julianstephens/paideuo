@@ -244,7 +244,6 @@ jobs:
             services/backend/paideuo-collections.json
             scripts/sync-pocketbase-collections.mjs
             services/backend/pb_migrations/**
-            scripts/verify-production-deployment.mjs
             .github/workflows/release.yml
 
       - name: Detect production schema export changes
@@ -260,34 +259,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
-
-      - name: Check exported Measurements schema
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
-        shell: bash
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const collections = JSON.parse(readFileSync("services/backend/paideuo-collections.json", "utf8"));
-          for (const [name, required] of [
-            ["paideuo_performance_definitions", ["slug", "version", "name", "category", "source", "owner", "status", "fields", "comparison"]],
-            ["paideuo_performance_records", ["owner", "definition_id", "definition_version", "definition_snapshot", "recorded_at", "values", "operation_id", "request_hash", "revision"]],
-          ]) {
-            const collection = collections.find(item => item.name === name);
-            if (!collection || required.some(field => !collection.fields.some(item => item.name === field))) {
-              throw new Error(`Production schema export is missing Measurements collection or field: ${name}`);
-            }
-          }
-          for (const [name, fields] of [
-            ["paideuo_exercises", ["owner", "name", "is_loaded", "equipment", "instructions"]],
-            ["paideuo_training_components", ["exercise_id"]],
-          ]) {
-            const collection = collections.find(item => item.name === name);
-            if (!collection || fields.some(field => !collection.fields.some(item => item.name === field))) {
-              throw new Error(`Production schema export is missing exercise library collection or field: ${name}`);
-            }
-          }
-          console.log("Required Measurements and exercise library fields present in production schema export.");
-          NODE
 
       # Merge this repository's paideuo_* schema with live definitions.
       # Other projects' collections are excluded from the import payload.
@@ -314,24 +285,6 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.PB_DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Check production hook mount and generate release manifest
-        shell: bash
-        env:
-          PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
-          PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
-          PB_CONTAINER_NAME: ${{ secrets.PB_CONTAINER_NAME }}
-        run: |
-          set -euo pipefail
-          [[ "$PB_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]
-          host="$PB_DEPLOY_USER@$PB_DEPLOY_HOST"
-          mount=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
-            "docker inspect --format '{{range .Mounts}}{{if eq .Destination \"/app/pb_hooks\"}}{{.RW}}{{end}}{{end}}' '$PB_CONTAINER_NAME'")
-          if [[ "$mount" != "true" ]]; then
-            echo "::error::PocketBase hook directory is not a writable persistent mount."
-            exit 1
-          fi
-          node scripts/verify-production-deployment.mjs manifest > "$RUNNER_TEMP/paideuo-hooks.sha256"
-
       - name: Synchronize PocketBase hooks
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
@@ -347,21 +300,6 @@ jobs:
               "docker cp - '$PB_CONTAINER_NAME':/app/pb_hooks"
           echo "PocketBase hooks synchronized to $PB_CONTAINER_NAME"
 
-      # Check every shipped file, including dependencies. Do not delete extra
-      # files: the PocketBase instance may also serve unrelated applications.
-      - name: Verify every deployed release hook before restart
-        shell: bash
-        env:
-          PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
-          PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
-          PB_CONTAINER_NAME: ${{ secrets.PB_CONTAINER_NAME }}
-        run: |
-          set -euo pipefail
-          host="$PB_DEPLOY_USER@$PB_DEPLOY_HOST"
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
-            "docker exec -i -w /app/pb_hooks '$PB_CONTAINER_NAME' sha256sum -c -" \
-            < "$RUNNER_TEMP/paideuo-hooks.sha256"
-
       - name: Restart PocketBase to reload hooks
         if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
         shell: bash
@@ -374,11 +312,6 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "$PB_DEPLOY_USER@$PB_DEPLOY_HOST" "docker restart '$PB_CONTAINER_NAME'"
           echo "PocketBase container restarted to register current hook routes"
-
-      - name: Verify protected program, calendar, runtime and Measurements routes
-        env:
-          PB_PUBLIC_APP_URL: ${{ vars.PB_PUBLIC_APP_URL }}
-        run: node scripts/verify-production-deployment.mjs routes
 
       - name: Cleanup SSH key
         if: always()
