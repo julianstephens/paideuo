@@ -30,6 +30,7 @@ import {
   clockMinutes,
   clockText,
 } from "./programPlanningModel";
+import { pinForSession, sameRef, type SessionVersion } from "./sessionReuseModel";
 import { StructuralSessionDrawer } from "./StructuralSessionDrawer";
 import {
   blankPrescription,
@@ -47,6 +48,7 @@ import {
   sourceDays,
   trackDisplayName,
   type SourcePrescription,
+  type PlanningVersionRef,
   type StructuralModel,
 } from "./structuralWorkspaceModel";
 
@@ -259,6 +261,7 @@ export const StructuralGraphEditor = ({
           assignment: modal.key!,
           toDay: Number(destination),
           scope,
+          preserveReuse: true,
         };
       case "assignSession":
         return {
@@ -268,15 +271,23 @@ export const StructuralGraphEditor = ({
           assignment: modal.key!,
           track: destination,
           scope,
+          preserveReuse: true,
         };
       case "removeSession":
-        return { kind: modal.kind, instance, day, assignment: modal.key!, scope };
+        return {
+          kind: modal.kind,
+          instance,
+          day,
+          assignment: modal.key!,
+          scope,
+          preserveReuse: true,
+        };
       case "removeTrack":
         return { kind: modal.kind, instance, track: modal.key! };
       case "removeCycle":
         return { kind: modal.kind, instance: modal.key! };
       case "clearDays":
-        return { kind: modal.kind, instance, days: multi, scope };
+        return { kind: modal.kind, instance, days: multi, scope, preserveReuse: true };
     }
   };
   const caption = (i: (typeof cycles)[number]) =>
@@ -353,6 +364,34 @@ export const StructuralGraphEditor = ({
   const editSession = (index: number, s: (typeof days)[number]["sessions"][number]) => {
     setSelectedDay(index);
     setSession({ key: s.key, track: s.trackKey ?? "", snapshot: s.prescription });
+  };
+  const sessionEdit = (
+    snapshot: SourcePrescription,
+    track: string,
+    editScope: EditScope,
+    reuse?: PlanningVersionRef | null,
+  ) => {
+    if (locked || !cycle || !detail || !session) throw Error("This working copy is locked.");
+    const command: StructuralEdit = session.key
+      ? {
+          kind: "editSession",
+          instance: cycle.key,
+          day: detail.index,
+          assignment: session.key,
+          snapshot,
+          scope: editScope,
+          reuse,
+        }
+      : {
+          kind: "addSession",
+          instance: cycle.key,
+          day: detail.index,
+          track,
+          snapshot,
+          scope: editScope,
+          reuse,
+        };
+    return editStructuralModel(model, basis, command);
   };
   const policy = cycle && detail ? dayPolicy(model, cycle.cycleKey, detail.index) : undefined;
   const currentIssues =
@@ -995,6 +1034,7 @@ export const StructuralGraphEditor = ({
                       onClick={() =>
                         run({
                           kind: "copyDays",
+                          preserveReuse: true,
                           instance: cycle.key,
                           from: detail.index,
                           to: multi,
@@ -1682,6 +1722,17 @@ export const StructuralGraphEditor = ({
         <StructuralSessionDrawer
           programId={model.programKey}
           initial={session.snapshot}
+          usage={(version: SessionVersion) =>
+            cycles.filter((c) =>
+              sourceDays(model, c).some((d) =>
+                d.sessions.some((s) => sameRef(pinForSession(model, c, d.index, s.key), version)),
+              ),
+            ).length
+          }
+          pin={session.key ? pinForSession(model, cycle, detail.index, session.key) : undefined}
+          onValidate={(snapshot, track, scope, reuse) => {
+            sessionEdit(snapshot, track, scope, reuse);
+          }}
           selectedTrack={session.track}
           tracks={tracks.map((t) => ({ ...t, name: trackDisplayName(model, t.key) }))}
           scope={scope}
@@ -1738,26 +1789,8 @@ export const StructuralGraphEditor = ({
                 }
               : undefined
           }
-          onApply={(snapshot, track, editScope) => {
-            if (locked) throw Error("This working copy is locked.");
-            const command: StructuralEdit = session.key
-              ? {
-                  kind: "editSession",
-                  instance: cycle.key,
-                  day: detail.index,
-                  assignment: session.key,
-                  snapshot,
-                  scope: editScope,
-                }
-              : {
-                  kind: "addSession",
-                  instance: cycle.key,
-                  day: detail.index,
-                  track,
-                  snapshot,
-                  scope: editScope,
-                };
-            const next = editStructuralModel(model, basis, command);
+          onApply={(snapshot, track, editScope, reuse) => {
+            const next = sessionEdit(snapshot, track, editScope, reuse);
             onChange(next);
             setMessage("Change applied to working copy. Save and review to update the plan.");
             setError("");

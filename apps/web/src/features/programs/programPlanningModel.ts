@@ -1,5 +1,6 @@
 // Client working-copy commands for the existing canonical planning graph.
 // Persistence and sealing remain the structural save/preview/commit service.
+import { pinForSession } from "./sessionReuseModel.ts";
 import {
   editStructuralModel,
   instanceEditable,
@@ -304,8 +305,8 @@ export const planSessionPlacement = (
   );
   let targetKey = cmd.assignment;
   if (split || cmd.destination !== cmd.day) {
-    // The structural editor rejects pinned or explicitly linked prescriptions
-    // before any mutation; this tool never rewrites library content.
+    // Move/split the assignment while retaining its exact library version.
+    // The old placement is restored to surviving occurrences below.
     const oldTargetKeys = new Set(to!.sessions.map((s) => s.key));
     check(
       cmd.destination === cmd.day || !oldTargetKeys.has(cmd.assignment),
@@ -317,6 +318,7 @@ export const planSessionPlacement = (
       cmd.destination !== cmd.day
         ? {
             kind: "moveSession",
+            preserveReuse: true,
             instance: i.key,
             day: cmd.day,
             assignment: cmd.assignment,
@@ -330,6 +332,7 @@ export const planSessionPlacement = (
             assignment: cmd.assignment,
             scope: "instance",
             snapshot: session.prescription,
+            reuse: pinForSession(model, i, cmd.day, cmd.assignment),
           },
       keys,
     );

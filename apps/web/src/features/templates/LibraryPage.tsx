@@ -14,6 +14,7 @@ import { routineKey, routinesApi } from "../prescriptions/routines";
 import { programKeys } from "../programs/programs";
 import { TemplateForm } from "./TemplateForm";
 import { LibraryWorkspace } from "./LibraryWorkspace";
+import { VersionedSessionLibrary } from "./VersionedSessionLibrary";
 import { ExerciseLibrary } from "./ExerciseLibrary";
 import { templateKey, templatesApi } from "./templates";
 import type { SessionTemplate, TemplateFields } from "./templates";
@@ -87,6 +88,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
           ["exercises", "Exercises"],
           ["routines", "Routines"],
           ["templates", "Workout templates"],
+          ["sessions", "Sessions"],
         ] as const
       ).map(([value, label]) => (
         <Button
@@ -123,6 +125,13 @@ const Library = ({ ownerId }: { ownerId: string }) => {
       {tab === "routines" && (
         <RoutineLibrary
           ownerId={ownerId}
+          search={search}
+          onSearch={setSearch}
+          resourceFilters={resourceFilters}
+        />
+      )}
+      {tab === "sessions" && (
+        <VersionedSessionLibrary
           search={search}
           onSearch={setSearch}
           resourceFilters={resourceFilters}

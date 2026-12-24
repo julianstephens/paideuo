@@ -224,6 +224,76 @@ export const PhaseComponentFields = ({
           {input("rest_seconds", "Rest (sec)", 0, 86400)}
         </Box>
       </Flex>
+      {(c.classification === "movement" || t.climbing) && (
+        <Stack gap="3">
+          <Text fontWeight="medium">Climbing prescription</Text>
+          {(
+            [
+              ["problemCount", "Problem target", 1, 1000],
+              ["maxAttemptsPerProblem", "Attempt cap per problem", 1, 1000],
+              ["maxTotalAttempts", "Total attempt cap", 1, 10000],
+              ["restSeconds", "Rest between attempts (sec)", 0, 86400],
+            ] as const
+          ).map(([key, label, min, max]) => (
+            <FormField key={key} htmlFor={id(key)}>
+              {label}
+              <Input
+                id={id(key)}
+                type="number"
+                min={min}
+                max={max}
+                value={t.climbing?.[key] ?? ""}
+                disabled={locked}
+                onChange={(e) => {
+                  const next = { ...t.climbing, [key]: numberValue(e.target.value) };
+                  patchTargets({
+                    climbing: Object.values(next).some((v) => v !== undefined) ? next : undefined,
+                  });
+                }}
+              />
+            </FormField>
+          ))}
+          <FormField htmlFor={id("selectionCriteria")}>
+            Difficulty / selection criteria
+            <Textarea
+              id={id("selectionCriteria")}
+              maxLength={2000}
+              value={t.climbing?.selectionCriteria ?? ""}
+              disabled={locked}
+              onChange={(e) => {
+                const next = { ...t.climbing, selectionCriteria: e.target.value || undefined };
+                patchTargets({
+                  climbing: Object.values(next).some((v) => v !== undefined) ? next : undefined,
+                });
+              }}
+            />
+          </FormField>
+          <FormField htmlFor={id("stoppingConditions")}>
+            Stop criterion
+            <Textarea
+              id={id("stoppingConditions")}
+              key={id("stoppingConditions")}
+              maxLength={15000}
+              defaultValue={t.climbing?.stoppingConditions?.join("\n") ?? ""}
+              disabled={locked}
+              onChange={(e) => {
+                const next = {
+                  ...t.climbing,
+                  stoppingConditions: e.target.value.trim()
+                    ? e.target.value
+                        .split("\n")
+                        .map((v) => v.trim())
+                        .filter(Boolean)
+                    : undefined,
+                };
+                patchTargets({
+                  climbing: Object.values(next).some((v) => v !== undefined) ? next : undefined,
+                });
+              }}
+            />
+          </FormField>
+        </Stack>
+      )}
       <PhaseAdvancedTargets component={c} locked={locked} patchTargets={patchTargets} />
       {(c.classification === "aerobic" || c.samplingProtocol) && (
         <Stack gap="2">

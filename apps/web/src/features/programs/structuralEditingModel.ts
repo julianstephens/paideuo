@@ -6,6 +6,7 @@ import {
   type Assignment,
   type CycleInstance,
   type SourcePrescription,
+  type PlanningVersionRef,
   type StructuralDay,
   type StructuralModel,
   type StructuralRule,
@@ -81,6 +82,36 @@ const rule = (t: StructuralTrack, key: string) => {
 };
 const pinned = (m: StructuralModel, t: string, r: string) =>
   m.planning?.prescriptionLinks?.some((l) => l.trackKey === t && l.ruleKey === r);
+const assignPin = (
+  m: StructuralModel,
+  identity:
+    | { trackKey: string; ruleKey: string }
+    | { cycleKey: string; dayIndex: number; assignmentKey: string },
+  ref: PlanningVersionRef | null,
+) => {
+  if (!ref && !m.planning?.prescriptionLinks) return;
+  m.planning ??= {};
+  m.planning.prescriptionLinks = (m.planning.prescriptionLinks ?? []).filter(
+    (link) =>
+      !("trackKey" in identity
+        ? link.trackKey === identity.trackKey && link.ruleKey === identity.ruleKey
+        : link.cycleKey === identity.cycleKey &&
+          link.dayIndex === identity.dayIndex &&
+          link.assignmentKey === identity.assignmentKey),
+  );
+  if (ref) m.planning.prescriptionLinks.push({ ...identity, prescription: structuredClone(ref) });
+};
+const rulePin = (m: StructuralModel, trackKey: string, ruleKey: string) =>
+  m.planning?.prescriptionLinks?.find((l) => l.trackKey === trackKey && l.ruleKey === ruleKey)
+    ?.prescription as PlanningVersionRef | undefined;
+const unboundPin = (m: StructuralModel, d: StructuralDay, a: Assignment) =>
+  m.planning?.prescriptionLinks?.find(
+    (l) => l.cycleKey === d.cycleKey && l.dayIndex === d.dayIndex && l.assignmentKey === a.key,
+  )?.prescription as PlanningVersionRef | undefined;
+const explicitPlacement = (m: StructuralModel, d: StructuralDay, a: Assignment) =>
+  m.planning?.placements?.some(
+    (p) => p.cycleKey === d.cycleKey && p.dayIndex === d.dayIndex && p.assignmentKey === a.key,
+  );
 const placed = (m: StructuralModel, d: StructuralDay, a: Assignment) =>
   m.planning?.placements?.some(
     (p) => p.cycleKey === d.cycleKey && p.dayIndex === d.dayIndex && p.assignmentKey === a.key,
@@ -120,6 +151,7 @@ const makeAssignment = (
   snapshot: SourcePrescription,
   selected: number[],
   keys: KeyFactory,
+  reuse?: PlanningVersionRef | null,
 ) => {
   const key = keys("session"),
     r: StructuralRule = {
@@ -132,6 +164,7 @@ const makeAssignment = (
   const all = ordinals(m, d.cycleKey);
   setSelector(r, d.dayIndex, selected, all);
   t.prescriptionRules = [...(t.prescriptionRules ?? []), r];
+  if (reuse) assignPin(m, { trackKey: t.key, ruleKey: r.key }, reuse);
   appendDay(d, {
     key,
     type: "workout",
@@ -287,6 +320,7 @@ type Edit =
       track: string;
       snapshot: SourcePrescription;
       scope: EditScope;
+      reuse?: PlanningVersionRef | null;
     }
   | {
       kind: "editSession";
@@ -295,6 +329,7 @@ type Edit =
       assignment: string;
       snapshot: SourcePrescription;
       scope: EditScope;
+      reuse?: PlanningVersionRef | null;
     }
   | {
       kind: "moveSession";
@@ -303,8 +338,16 @@ type Edit =
       assignment: string;
       toDay: number;
       scope: EditScope;
+      preserveReuse?: boolean;
     }
-  | { kind: "removeSession"; instance: string; day: number; assignment: string; scope: EditScope }
+  | {
+      kind: "removeSession";
+      instance: string;
+      day: number;
+      assignment: string;
+      scope: EditScope;
+      preserveReuse?: boolean;
+    }
   | {
       kind: "assignSession";
       instance: string;
@@ -312,9 +355,23 @@ type Edit =
       assignment: string;
       track: string;
       scope: EditScope;
+      preserveReuse?: boolean;
     }
-  | { kind: "copyDays"; instance: string; from: number; to: number[]; scope: EditScope }
-  | { kind: "clearDays"; instance: string; days: number[]; scope: EditScope }
+  | {
+      kind: "copyDays";
+      instance: string;
+      from: number;
+      to: number[];
+      scope: EditScope;
+      preserveReuse?: boolean;
+    }
+  | {
+      kind: "clearDays";
+      instance: string;
+      days: number[];
+      scope: EditScope;
+      preserveReuse?: boolean;
+    }
   | {
       kind: "copySession";
       instance: string;
@@ -323,6 +380,7 @@ type Edit =
       assignment: string;
       track: string;
       scope: EditScope;
+      preserveReuse?: boolean;
     };
 export type StructuralEdit = Edit;
 const startPattern = (
@@ -427,7 +485,13 @@ const editAssignment = (
   key: string,
   scope: EditScope,
   b: EditBasis,
-  change: { snapshot?: SourcePrescription; toDay?: number; remove?: boolean },
+  change: {
+    snapshot?: SourcePrescription;
+    toDay?: number;
+    remove?: boolean;
+    reuse?: PlanningVersionRef | null;
+    preserveReuse?: boolean;
+  },
   keys: KeyFactory,
 ) => {
   editable(m, i, b, scope);
@@ -441,10 +505,30 @@ const editAssignment = (
       "Unassigned sessions can only be edited on the unpublished pattern.",
     );
     requireEdit(
-      !placed(m, d, a),
+      !placed(m, d, a) ||
+        (change.reuse !== undefined && !change.remove && target === d) ||
+        (change.preserveReuse && !explicitPlacement(m, d, a)),
       "This session has a pinned prescription or placement. Edit that binding separately.",
     );
     if (change.snapshot) a.prescription = change.snapshot;
+    if (change.reuse !== undefined)
+      assignPin(
+        m,
+        { cycleKey: d.cycleKey, dayIndex: d.dayIndex, assignmentKey: a.key },
+        change.reuse,
+      );
+    if (change.preserveReuse && (change.remove || target !== d)) {
+      const prior = unboundPin(m, d, a);
+      if (prior) {
+        assignPin(m, { cycleKey: d.cycleKey, dayIndex: d.dayIndex, assignmentKey: a.key }, null);
+        if (!change.remove)
+          assignPin(
+            m,
+            { cycleKey: target.cycleKey, dayIndex: target.dayIndex, assignmentKey: a.key },
+            prior,
+          );
+      }
+    }
     if (change.remove || target !== d) d.prescriptions = d.prescriptions!.filter((x) => x !== a);
     if (!change.remove && target !== d) appendDay(target, a);
     return;
@@ -452,7 +536,7 @@ const editAssignment = (
   const { t, all, entries } = groups(m, d, a);
   const affected = entries.filter(({ ns }) => scope === "pattern" || ns.includes(i.ordinal));
   requireEdit(affected.length, "This session is not assigned to the selected microcycle.");
-  if (change.snapshot)
+  if (change.snapshot && change.reuse === undefined)
     requireEdit(
       affected.every(({ r }) => !pinned(m, t.key, r.key)),
       "This prescription is pinned to a library version. Use the reuse editor to change its content.",
@@ -464,7 +548,9 @@ const editAssignment = (
       "This assignment has an explicit placement or link. Edit that binding separately.",
     );
     requireEdit(
-      affected.every(({ r }) => !pinned(m, t.key, r.key)),
+      change.preserveReuse ||
+        (change.reuse !== undefined && !!change.snapshot && !change.remove && target === d) ||
+        affected.every(({ r }) => !pinned(m, t.key, r.key)),
       "This assignment is pinned to a library version. Edit the reuse binding separately.",
     );
   }
@@ -473,6 +559,8 @@ const editAssignment = (
       if (change.snapshot) {
         r.snapshot = structuredClone(change.snapshot);
         r.version++;
+        if (change.reuse !== undefined)
+          assignPin(m, { trackKey: t.key, ruleKey: r.key }, change.reuse);
       }
     return;
   }
@@ -502,7 +590,10 @@ const editAssignment = (
     }
     if (!chosen.length) continue;
     if (change.remove) {
-      if (!keep.length) t.prescriptionRules = t.prescriptionRules!.filter((x) => x !== r);
+      if (!keep.length) {
+        t.prescriptionRules = t.prescriptionRules!.filter((x) => x !== r);
+        if (change.preserveReuse) assignPin(m, { trackKey: t.key, ruleKey: r.key }, null);
+      }
       continue;
     }
     const next = keep.length ? { ...r, key: keys("rule"), version: 1 } : r;
@@ -510,6 +601,12 @@ const editAssignment = (
     if (change.snapshot) {
       next.snapshot = structuredClone(change.snapshot);
       if (!keep.length) next.version++;
+    }
+    if (change.reuse !== undefined)
+      assignPin(m, { trackKey: t.key, ruleKey: next.key }, change.reuse);
+    else if (change.preserveReuse && next !== r) {
+      const prior = rulePin(m, t.key, r.key);
+      if (prior) assignPin(m, { trackKey: t.key, ruleKey: next.key }, prior);
     }
     setSelector(next, target.dayIndex, chosen, all);
     appendDay(target, {
@@ -902,7 +999,7 @@ export const editStructuralModel = (
         editable(m, i, basis, edit.scope);
         const { d, a } = assignment(m, i, edit.day, edit.assignment);
         requireEdit(
-          !placed(m, d, a),
+          !placed(m, d, a) || (edit.preserveReuse && !explicitPlacement(m, d, a)),
           "This session has a pinned prescription or placement; edit that binding separately.",
         );
         const t = track(m, edit.track);
@@ -917,11 +1014,22 @@ export const editStructuralModel = (
             }))
             .filter(({ ns }) => ns.length);
           requireEdit(
-            parts.every(({ r }) => !pinned(m, previous.key, r.key)),
+            edit.preserveReuse || parts.every(({ r }) => !pinned(m, previous.key, r.key)),
             "This prescription is pinned to a library version.",
           );
-          editAssignment(m, i, edit.day, a.key, edit.scope, basis, { remove: true }, keys);
-          for (const { r, ns } of parts) makeAssignment(m, d, t, r.snapshot, ns, keys);
+          const pins = parts.map(({ r }) => rulePin(m, previous.key, r.key));
+          editAssignment(
+            m,
+            i,
+            edit.day,
+            a.key,
+            edit.scope,
+            basis,
+            { remove: true, preserveReuse: edit.preserveReuse },
+            keys,
+          );
+          for (const [n, { r, ns }] of parts.entries())
+            makeAssignment(m, d, t, r.snapshot, ns, keys, pins[n]);
         } else {
           requireEdit(
             edit.scope === "pattern" && a.prescription,
@@ -935,6 +1043,16 @@ export const editStructuralModel = (
             schedulingPolicy: "fixed",
           };
           t.prescriptionRules = [...(t.prescriptionRules ?? []), r];
+          const prior = unboundPin(m, d, a);
+          if (prior) {
+            requireEdit(edit.preserveReuse, "This prescription is pinned to a library version.");
+            assignPin(
+              m,
+              { cycleKey: d.cycleKey, dayIndex: d.dayIndex, assignmentKey: a.key },
+              null,
+            );
+            assignPin(m, { trackKey: t.key, ruleKey: r.key }, prior);
+          }
           delete a.prescription;
           a.binding = { trackKey: t.key, ruleKey: r.key };
         }
@@ -952,6 +1070,7 @@ export const editStructuralModel = (
           edit.snapshot,
           edit.scope === "pattern" ? ordinals(m, c.key) : [i.ordinal],
           keys,
+          edit.reuse,
         );
         break;
       }
@@ -964,7 +1083,7 @@ export const editStructuralModel = (
           edit.assignment,
           edit.scope,
           basis,
-          { snapshot: edit.snapshot },
+          { snapshot: edit.snapshot, reuse: edit.reuse },
           keys,
         );
         break;
@@ -976,12 +1095,21 @@ export const editStructuralModel = (
           edit.assignment,
           edit.scope,
           basis,
-          { toDay: edit.toDay },
+          { toDay: edit.toDay, preserveReuse: edit.preserveReuse },
           keys,
         );
         break;
       case "removeSession":
-        editAssignment(m, i, edit.day, edit.assignment, edit.scope, basis, { remove: true }, keys);
+        editAssignment(
+          m,
+          i,
+          edit.day,
+          edit.assignment,
+          edit.scope,
+          basis,
+          { remove: true, preserveReuse: edit.preserveReuse },
+          keys,
+        );
         break;
       case "copySession": {
         editable(m, i, basis, edit.scope);
@@ -993,7 +1121,7 @@ export const editStructuralModel = (
         requireEdit(
           session?.trackKey &&
             session.ruleKey &&
-            !pinned(m, session.trackKey, session.ruleKey) &&
+            (edit.preserveReuse || !pinned(m, session.trackKey, session.ruleKey)) &&
             !placed(m, d, a),
           "Assign unbound sessions and handle linked prescriptions or placements in the reuse editor.",
         );
@@ -1006,6 +1134,7 @@ export const editStructuralModel = (
           session!.prescription,
           edit.scope === "pattern" ? ordinals(m, c.key) : [i.ordinal],
           keys,
+          edit.preserveReuse ? rulePin(m, session!.trackKey!, session!.ruleKey!) : undefined,
         );
         break;
       }
@@ -1020,7 +1149,7 @@ export const editStructuralModel = (
         for (const n of new Set(edit.to))
           for (const s of src!.sessions) {
             requireEdit(
-              s.trackKey && s.ruleKey && !pinned(m, s.trackKey, s.ruleKey),
+              s.trackKey && s.ruleKey && (edit.preserveReuse || !pinned(m, s.trackKey, s.ruleKey)),
               "Assign unbound sessions and handle pinned library copies in the reuse editor.",
             );
             const { d, a } = assignment(m, i, edit.from, s.key);
@@ -1035,6 +1164,7 @@ export const editStructuralModel = (
               s.prescription,
               edit.scope === "pattern" ? ordinals(m, c.key) : [i.ordinal],
               keys,
+              edit.preserveReuse ? rulePin(m, s.trackKey!, s.ruleKey!) : undefined,
             );
           }
         break;
@@ -1050,7 +1180,16 @@ export const editStructuralModel = (
                   .find((x) => x.index === n)
                   ?.sessions.map((s) => s.key) ?? []);
           for (const key of selected)
-            editAssignment(m, i, n, key, edit.scope, basis, { remove: true }, keys);
+            editAssignment(
+              m,
+              i,
+              n,
+              key,
+              edit.scope,
+              basis,
+              { remove: true, preserveReuse: edit.preserveReuse },
+              keys,
+            );
         }
         break;
     }
