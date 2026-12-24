@@ -44,22 +44,9 @@ const normalizeDetails = (input) => {
   const objective = text(input.objective ?? "", "training objective", 10000);
   civil(input.startLocalDate);
   const { timezone, operationId } = input;
-  if (
-    typeof timezone !== "string" ||
-    timezone.length > 100 ||
-    !(timezone === "UTC" || /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(timezone))
-  )
+  const decision = require("./program-model-v2-migration-context.cjs").timezoneDecision(timezone);
+  if (decision === false || !require("./program-model-v2-timezones.cjs").validTimezone(timezone))
     fail("Choose a valid named IANA timezone.");
-  try {
-    const decision = require("./program-model-v2-migration-context.cjs").timezoneDecision(timezone);
-    if (decision !== undefined) {
-      if (!decision) fail("Choose a valid named IANA timezone.");
-    } else if (typeof Timezone !== "undefined") {
-      if (new Timezone(timezone).string() !== timezone) fail("Choose a valid named IANA timezone.");
-    } else new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
-  } catch {
-    fail("Choose a valid named IANA timezone.");
-  }
   if (
     typeof operationId !== "string" ||
     !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operationId)

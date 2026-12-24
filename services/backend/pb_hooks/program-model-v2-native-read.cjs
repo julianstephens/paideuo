@@ -124,9 +124,8 @@ const ready = (selection, programName) => {
         item.timezone,
       );
       return (
-        (decision ??
-          (typeof Timezone === "undefined" ||
-            new Timezone(item.timezone).string() === item.timezone)) &&
+        decision !== false &&
+        require("./program-model-v2-timezones.cjs").validTimezone(item.timezone) &&
         members.every(
           (member) =>
             member.prescriptionSnapshot.rest !== true &&

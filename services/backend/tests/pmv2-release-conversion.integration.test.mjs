@@ -241,6 +241,34 @@ test(
       return record;
     };
     const records = read();
+    // In a separate VM, no migration timezone decision survives. Emulate a
+    // host whose Go timezone resolver returns UTC instead of the persisted
+    // IANA name. Assert actual post-migration reads, not just stored row counts.
+    const verifyDir = join(home, "verify-runtime");
+    mkdirSync(verifyDir);
+    writeFileSync(
+      join(verifyDir, "1999999997_verify_runtime.js"),
+      `migrate((app)=>{
+      globalThis.Timezone = class { string(){return "UTC";} };
+      globalThis.Intl = undefined;
+      const ctx = require(__hooks + "/program-model-v2-migration-context.cjs");
+      if(ctx.timezoneDecision("America/New_York")!==undefined) throw Error("Unexpected timezone pin");
+      ctx.run(undefined,()=>{
+        const programId="${programId}",owner="${owner}";
+        const reader=require(__hooks+"/program-model-v2-native-read.cjs");
+        const selection=reader.read(app,programId,owner);
+        if(!reader.ready(selection,"GPP")) throw Error("Selected native workout unreadable after migration");
+        const workspace=require(__hooks+"/program-model-v2-published-workspace.cjs").workspace(app,programId,owner,selection.plan);
+        if(workspace.cycles.flatMap(c=>c.days).filter(d=>d.date>="2026-12-21"&&d.date<="2026-12-27"&&d.protectedRest).length!==7) throw Error("Rest week unavailable after migration");
+        const sessions=require(__hooks+"/program-model-v2-native-calendar.cjs").read(app,{programId,owner});
+        const completed=sessions.filter(s=>s.status==="completed");
+        if(completed.length!==1||completed[0].id!=="v2-runtime:${id(40)}"||completed[0].completion.actualDurationMin!==35)throw Error("Recorded history unreadable after migration");
+        if(!require(__hooks+"/program-model-v2-runtime.cjs").access(app,programId,owner).enabled) throw Error("Native runtime unavailable after migration");
+      });
+    });`,
+    );
+    requireSuccess(pb(source, verifyDir, libraryHooks));
+    assert.deepEqual(read(), records);
     requireSuccess(pb(source, pending, libraryHooks));
     assert.deepEqual(read(), records);
     assert.equal(plan(source, true).stdout.trim(), "native");
