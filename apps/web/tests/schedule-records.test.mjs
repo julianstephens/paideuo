@@ -319,6 +319,10 @@ for (const width of [1440, 390]) {
       }),
     };
     const requests = [];
+    const workspacePath = root + "/" + id + "/v2/published-workspace";
+    const planPath = root + "/" + id + "/v2/published-executions";
+    let workspaceGate;
+
     await page.route(
       (url) => url.pathname.startsWith("/api/"),
       async (route) => {
@@ -336,8 +340,10 @@ for (const width of [1440, 390]) {
           Object.assign(program, route.request().postDataJSON());
           return route.fulfill({ json: { id } });
         }
-        if (pathname === root + "/" + id + "/v2/published-workspace")
+        if (pathname === workspacePath) {
+          if (workspaceGate) await workspaceGate;
           return route.fulfill({ json: matrix });
+        }
         if (pathname === root + "/" + id)
           return route.fulfill({
             json: {
@@ -355,8 +361,7 @@ for (const width of [1440, 390]) {
               completedExecutionIds: items.slice(0, 13).map((w) => w.executionId),
             },
           });
-        if (pathname === root + "/" + id + "/v2/published-executions")
-          return route.fulfill({ json: published });
+        if (pathname === planPath) return route.fulfill({ json: published });
         return route.fulfill({ status: 404, json: {} });
       },
     );
@@ -391,6 +396,66 @@ for (const width of [1440, 390]) {
       await verifyPublishedMatrixHeader(programMatrix);
       await page.getByRole("button", { name: "Previous cycles", exact: true }).click();
       await phaseLabel.waitFor();
+    }
+    // A real background refetch must not replace the table with the fallback
+    // summary, even while the workspace response is delayed.
+    const sameTable = programMatrix.and(page.locator('[data-refresh-test="original"]'));
+    await programMatrix.evaluate((table) => table.setAttribute("data-refresh-test", "original"));
+    const refresh = async (time, verify) => {
+      let release;
+      workspaceGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      try {
+        const planRefetched = page.waitForResponse((r) => new URL(r.url()).pathname === planPath);
+        const workspaceRequested = page.waitForRequest(
+          (r) => new URL(r.url()).pathname === workspacePath,
+        );
+        await page.clock.setFixedTime(new Date(time));
+        await page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            value: "hidden",
+          });
+          window.dispatchEvent(new Event("visibilitychange"));
+        });
+        await page.evaluate(() => {
+          delete document.visibilityState;
+          window.dispatchEvent(new Event("visibilitychange"));
+        });
+        await planRefetched;
+        await workspaceRequested;
+        // Allow the query observers and React to commit the refetched plan.
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        await verify();
+      } finally {
+        const workspaceRefetched = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === workspacePath && r.ok(),
+        );
+        release();
+        workspaceGate = undefined;
+        await workspaceRefetched;
+      }
+      await programMatrix.waitFor();
+    };
+    await refresh(now + 1000, async () => {
+      assert.equal(await sameTable.count(), 1);
+      assert.equal(await page.getByText(/Loading verified cycle boundaries/).count(), 0);
+      await verifyPublishedMatrixHeader(programMatrix);
+    });
+    assert.equal(await sameTable.count(), 1);
+    // Genuine publication changes still require verification instead of
+    // reusing a workspace from a different sealed snapshot.
+    if (width === 1440) {
+      published.seals[0].snapshotHash = "b".repeat(64);
+      await refresh(now + 2000, async () => {
+        await page.getByText(/Loading verified cycle boundaries/).waitFor();
+        assert.equal(await sameTable.count(), 0);
+      });
+      assert.equal(await sameTable.count(), 0);
     }
     await programMatrix.getByRole("button", { name: "Cycle 1", exact: true }).click();
     await page.getByRole("table", { name: "Published microcycle day grid" }).waitFor();

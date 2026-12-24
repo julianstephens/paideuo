@@ -156,6 +156,28 @@ export const inspectV2PublishedPlan = (value: unknown, programId: string): Publi
   );
 };
 
+// The workspace is verified against the selected publication, not the time of
+// its latest fetch. Include the authority version for structural-only revisions
+// and the exact identity fields used to validate assignment coverage.
+export const publishedWorkspaceIdentity = (
+  workouts: readonly PublishedWorkout[],
+  authorityVersion?: number,
+) => [
+  authorityVersion ?? null,
+  [...workouts]
+    .sort((a, b) => a.executionId.localeCompare(b.executionId))
+    .map((w) => [
+      w.executionId,
+      w.revision,
+      w.snapshotHash,
+      w.plannedLocalDate,
+      w.timezone,
+      [...w.members]
+        .sort((a, b) => a.contributionIdentity.localeCompare(b.contributionIdentity))
+        .map((m) => [m.contributionIdentity, m.trackKey]),
+    ]),
+];
+
 export type PublishedPlanFilter = "upcoming" | "history" | "all";
 export const PUBLISHED_PAGE_SIZE = 8;
 

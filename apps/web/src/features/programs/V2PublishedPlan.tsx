@@ -13,7 +13,11 @@ import {
   type PublishedWorkspace,
 } from "./PublishedProgramMatrix";
 import type { PublishedPlanFilter, PublishedWorkout } from "./v2PublishedPlanModel";
-import { inspectV2PublishedPlan, publishedPlanPage } from "./v2PublishedPlanModel";
+import {
+  inspectV2PublishedPlan,
+  publishedPlanPage,
+  publishedWorkspaceIdentity,
+} from "./v2PublishedPlanModel";
 import { V2RevisionEditor } from "./V2RevisionEditor";
 
 export const useV2RuntimeAccess = (programId: string, ownerId: string) =>
@@ -102,7 +106,13 @@ export const V2PublishedPlan = ({
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
   const matrix = useQuery({
-    queryKey: ["programs", ownerId, "published-workspace", programId, plan.dataUpdatedAt],
+    queryKey: [
+      "programs",
+      ownerId,
+      "published-workspace",
+      programId,
+      publishedWorkspaceIdentity(plan.data ?? [], runtime.data?.authorityVersion),
+    ],
     queryFn: async ({ signal }) =>
       inspectPublishedWorkspace(
         await apiRequest<PublishedWorkspace>(
@@ -200,6 +210,16 @@ export const V2PublishedPlan = ({
             if (navigationPath && initialHistory) void navigate(navigationPath({ view: "matrix" }));
           }}
         />
+      )}
+      {workspaceView !== "Calendar" && matrix.isRefetchError && (
+        <Flex gap="2" align="center" wrap="wrap">
+          <Notice role="status">
+            Could not refresh cycle boundaries. Showing the last verified matrix.
+          </Notice>
+          <Button size="xs" variant="outline" onClick={() => void matrix.refetch()}>
+            Retry
+          </Button>
+        </Flex>
       )}
       {workspaceView !== "Calendar" && matrix.data ? (
         <PublishedProgramMatrix

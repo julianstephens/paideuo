@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   inspectV2PublishedPlan,
   publishedPlanPage,
+  publishedWorkspaceIdentity,
   PUBLISHED_PAGE_SIZE,
 } from "./v2PublishedPlanModel.ts";
 
@@ -94,6 +95,38 @@ test("published plans reject missing seals, forged authority and duplicate ident
       "p",
     ),
   );
+});
+
+test("workspace identity survives identical reads but changes with publication evidence", () => {
+  const [first] = inspectV2PublishedPlan(sample(), "p");
+  const second = {
+    ...first,
+    executionId: "other",
+    members: first.members.map((m) => ({
+      ...m,
+      contributionIdentity: m.contributionIdentity + "-other",
+    })),
+  };
+  const workouts = [first, second];
+  const identity = publishedWorkspaceIdentity(workouts, 1);
+  const refreshed = structuredClone(workouts).reverse();
+  refreshed[0].members.reverse();
+  assert.deepEqual(publishedWorkspaceIdentity(refreshed, 1), identity);
+  assert.notDeepEqual(publishedWorkspaceIdentity(workouts, 2), identity);
+  assert.notDeepEqual(publishedWorkspaceIdentity([first], 1), identity);
+  assert.notDeepEqual(publishedWorkspaceIdentity(workouts, undefined), identity);
+  for (const change of [
+    { executionId: "different-execution" },
+    { revision: 2 },
+    { snapshotHash: "b".repeat(64) },
+    { plannedLocalDate: "2027-01-10" },
+    { timezone: "UTC" },
+    { members: first.members.slice(1) },
+    { members: [{ ...first.members[0], trackKey: "different-track" }, first.members[1]] },
+    { members: [{ ...first.members[0], contributionIdentity: "changed" }, first.members[1]] },
+  ]) {
+    assert.notDeepEqual(publishedWorkspaceIdentity([{ ...first, ...change }, second], 1), identity);
+  }
 });
 
 test("migrated sessionType is explicit activity evidence without changing the sealed snapshot", () => {
