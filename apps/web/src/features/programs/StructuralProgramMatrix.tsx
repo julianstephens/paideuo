@@ -243,6 +243,7 @@ export const StructuralProgramMatrix = ({
                       size="sm"
                       w="full"
                       bg={{ base: color.light, _dark: color.dark }}
+                      color="fg.onTrack"
                       variant="ghost"
                       onClick={() => (phase ? onPhase(phase.key) : onCycle(c.key))}
                     >
@@ -361,6 +362,7 @@ export const StructuralProgramMatrix = ({
                                   ? { base: color.light, _dark: color.dark }
                                   : "bg.emptyCell"
                               }
+                              color={ss.length ? "fg.onTrack" : "fg"}
                               borderColor={checked ? "focusRing" : "border"}
                               borderWidth={checked ? "2px" : "1px"}
                               aria-label={

@@ -282,7 +282,7 @@ export const PlanningTrackDialog = ({
                             h="9"
                             bg={{ base: c.light, _dark: c.dark }}
                             borderColor={selectedColor === c.id ? "focusRing" : "border"}
-                            color={{ base: c.accent, _dark: c.darkAccent }}
+                            color="fg.onTrack"
                             onClick={() => setColor(c.id)}
                           >
                             {selectedColor === c.id ? "✓" : ""}

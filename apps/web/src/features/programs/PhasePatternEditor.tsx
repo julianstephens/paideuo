@@ -1092,7 +1092,7 @@ export const PhasePatternEditor = ({
                               borderRadius="md"
                               bg={color.light}
                               _dark={{ bg: color.dark }}
-                              color="fg"
+                              color="fg.onTrack"
                               borderWidth="1px"
                               borderColor="transparent"
                               _hover={{
@@ -1122,7 +1122,7 @@ export const PhasePatternEditor = ({
                                   {w.title}
                                 </Text>
                                 {durationLabel(w) && (
-                                  <Text as="span" fontSize="2xs" color="fg.muted">
+                                  <Text as="span" fontSize="2xs">
                                     {durationLabel(w)}
                                   </Text>
                                 )}

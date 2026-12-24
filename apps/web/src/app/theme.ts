@@ -69,6 +69,9 @@ export const theme = createSystem(
           },
           fg: {
             DEFAULT: color("#161b23", dark.text.primary),
+            // Categorical fills are not primary action surfaces. Preserve contrast
+            // when switching between dark track colors and light pastel tracks.
+            onTrack: color("#161b23", "#ffffff"),
             muted: color("#4e5967", dark.text.secondary),
             subtle: color("{colors.gray.400}", dark.text.muted),
             disabled: color("#64748b", dark.text.disabled),

@@ -897,6 +897,7 @@ export const StructuralGraphEditor = ({
                                       justifyContent="start"
                                       textAlign="start"
                                       bg={{ base: color.light, _dark: color.dark }}
+                                      color="fg.onTrack"
                                       variant="ghost"
                                       disabled={!canInstance}
                                       onClick={() => editSession(d.index, s)}
@@ -1074,10 +1075,11 @@ export const StructuralGraphEditor = ({
                       borderStartColor={{ base: color.accent, _dark: color.darkAccent }}
                       borderRadius="md"
                       bg={{ base: color.light, _dark: color.dark }}
+                      color="fg.onTrack"
                     >
                       <Flex gap="2" justify="space-between" align="start" wrap="wrap">
                         <Stack gap="1">
-                          <Text fontSize="xs" color="fg.muted">
+                          <Text fontSize="xs">
                             {placement
                               ? (clockMinutes(placement.startLocalTime) < 720 ? "AM" : "PM") +
                                 ((placement.location ?? window?.location)
@@ -1108,9 +1110,7 @@ export const StructuralGraphEditor = ({
                               Placement required
                             </Text>
                           ) : (
-                            <Text fontSize="xs" color="fg.muted">
-                              No explicit placement
-                            </Text>
+                            <Text fontSize="xs">No explicit placement</Text>
                           )}
                         </Stack>
                         <Button

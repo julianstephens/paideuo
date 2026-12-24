@@ -410,6 +410,7 @@ export const PublishedProgramMatrix = ({
                               <Box
                                 key={a.contributionIdentity}
                                 {...fill(track)}
+                                color="fg.onTrack"
                                 p="2"
                                 borderRadius="md"
                                 minH="16"
@@ -486,7 +487,7 @@ const TrackRows = ({
                 w="full"
                 variant="plain"
                 {...(count ? fill : { bg: "bg.emptyCell" })}
-                color={count ? "fg" : { base: "fg.muted", _dark: "fg.subtle" }}
+                color={count ? "fg.onTrack" : { base: "fg.muted", _dark: "fg.subtle" }}
                 aria-label={title + ", " + count + " assignments, open " + c.startLocalDate}
                 onClick={() => onCycle(c.key)}
               >

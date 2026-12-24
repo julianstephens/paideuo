@@ -192,7 +192,7 @@ export const ProgramMatrix = ({
                       colSpan={b.count}
                       textAlign="center"
                       bg="teal.subtle"
-                      color="fg"
+                      color="fg.onTrack"
                       whiteSpace="normal"
                       overflowWrap="anywhere"
                     >
@@ -363,6 +363,7 @@ const GroupRows = ({
                 width="100%"
                 variant={included ? "subtle" : "ghost"}
                 colorPalette={included ? tone : "gray"}
+                color={included ? "fg.onTrack" : undefined}
                 aria-label={
                   row.title +
                   ", day " +

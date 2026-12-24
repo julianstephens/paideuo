@@ -565,6 +565,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
                                 palettes[allPrograms.indexOf(program) % palettes.length]
                               }
                               variant="subtle"
+                              color="fg.onTrack"
                               className="annual-block"
                               gridColumn={place(block)}
                               title={`${block.name} · ${dateRange(block)}`}
@@ -688,7 +689,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
                             gridColumn={place(cycle)}
                             className="annual-block"
                             bg="teal.muted"
-                            color="teal.fg"
+                            color="fg.onTrack"
                             fontSize="xs"
                             aria-current={
                               cycle.start <= dateKey(today) && cycle.end >= dateKey(today)

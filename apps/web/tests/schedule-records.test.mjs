@@ -2481,7 +2481,17 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
     .locator('[data-track-color="violet"]')
     .waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Foundation ▾" }).click();
+  const phaseHeader = page.getByRole("button", { name: "Foundation ▾" });
+  assert.equal(
+    await phaseHeader.evaluate((el) => getComputedStyle(el).color),
+    "rgb(255, 255, 255)",
+  );
+  await phaseHeader.hover();
+  assert.equal(
+    await phaseHeader.evaluate((el) => getComputedStyle(el).color),
+    "rgb(255, 255, 255)",
+  );
+  await phaseHeader.click();
   await page.getByRole("button", { name: "Edit phase", exact: true }).click();
   await dialog.getByLabel("Training objective").fill("Build repeatable climbing volume");
   await dialog.getByRole("button", { name: "Preview changes" }).click();
@@ -2518,7 +2528,13 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("button", { name: "Program", exact: true }).click();
   await page.getByRole("region", { name: "Draft program matrix" }).waitFor();
   await page.getByRole("button", { name: "Select cells", exact: true }).click();
-  await page.getByRole("button", { name: "Limit, Cycle 2, 1 assignments", exact: true }).click();
+  const filledCell = page.getByRole("button", {
+    name: "Limit, Cycle 2, 1 assignments",
+    exact: true,
+  });
+  assert.equal(await filledCell.evaluate((el) => getComputedStyle(el).color), "rgb(255, 255, 255)");
+  await filledCell.click();
+  assert.equal(await filledCell.evaluate((el) => getComputedStyle(el).color), "rgb(255, 255, 255)");
   await page.getByRole("button", { name: "Edit 1 selected cells" }).click();
   await dialog.getByLabel("Destination").selectOption({ label: "Cycle 1 · 2027-01-01" });
   await dialog.getByRole("button", { name: "Preview copy" }).click();

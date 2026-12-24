@@ -399,6 +399,7 @@ export const MicrocycleCanvas = ({
             size="sm"
             variant="subtle"
             colorPalette={w.omitted ? "gray" : tone(row.key)}
+            color={w.omitted ? undefined : "fg.onTrack"}
             width="100%"
             minH="72px"
             height="auto"

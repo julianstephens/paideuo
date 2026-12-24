@@ -21,6 +21,7 @@ test("web theme follows the true-black Figma surface, control, text and accent t
     border: "#30343a",
     "border.control": "#8b9eb5",
     fg: "#f2f5f7",
+    "fg.onTrack": "#ffffff",
     "fg.muted": "#aebaca",
     "fg.subtle": "#8c98a7",
     "fg.disabled": "#77828e",
@@ -44,6 +45,7 @@ test("web theme follows the true-black Figma surface, control, text and accent t
   assert.equal(light("bg.input"), "transparent");
   assert.equal(light("teal.solid"), "#08665e");
   assert.equal(light("teal.contrast"), "#ffffff");
+  assert.equal(light("fg.onTrack"), "#161b23");
 });
 
 test("shared form and modal recipes consume the same semantic tokens", () => {
@@ -79,7 +81,8 @@ test("canonical track IDs retain their revised Figma colors with readable text",
   };
   for (const c of trainingTrackColors) {
     assert.equal(colorById(c.id).dark, webDarkPalette.track[c.id]);
-    assert.ok(contrast(webDarkPalette.text.primary, c.dark) >= 4.5, c.id);
+    assert.ok(contrast(dark("fg.onTrack"), c.dark) >= 4.5, c.id);
+    assert.ok(contrast(light("fg.onTrack"), c.light) >= 4.5, c.id);
   }
   assert.ok(contrast(webDarkPalette.text.onAccent, webDarkPalette.accent.solid) >= 4.5);
   assert.ok(contrast(webDarkPalette.text.secondary, webDarkPalette.surface.panel) >= 4.5);
