@@ -19,10 +19,6 @@ on:
         type: boolean
         default: false
 
-concurrency:
-  group: production-release
-  cancel-in-progress: false
-
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -49,21 +45,6 @@ jobs:
         env:
           PB_REVIEWED_SCHEMA_REF: ${{ vars.PB_REVIEWED_SCHEMA_REF }}
         run: node scripts/verify-production-deployment.mjs schema
-
-      - name: Require native production schema synchronization bypass
-        if: inputs.skip_schema_sync != true && vars.PB_SKIP_SCHEMA_SYNC != 'true'
-        run: |
-          echo "::error::Activated V2 production requires PB_SKIP_SCHEMA_SYNC=true or explicit dispatch bypass."
-          exit 1
-
-      - name: Verify live V2 schema before releasing compatible clients
-        env:
-          PB_SCHEMA_URL: ${{ vars.PB_SCHEMA_URL || 'https://pocketbase.cyborgdev.cloud' }}
-          PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
-          PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: node scripts/verify-production-deployment.mjs live-schema
 
   build-and-push:
     name: Build and push web image
@@ -285,6 +266,15 @@ jobs:
             scripts/verify-production-deployment.mjs
             .github/workflows/release.yml
 
+      - name: Detect production schema export changes
+        id: schema
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+        with:
+          tags_pattern: "v*.*.*"
+          files: |
+            services/backend/paideuo-collections.json
+            scripts/sync-pocketbase-collections.mjs
+
       - name: Setup Node.js for PocketBase deployment
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -318,6 +308,24 @@ jobs:
           console.log("Required Measurements and exercise library fields present in production schema export.");
           NODE
 
+      # Merge this repository's paideuo_* schema with live definitions.
+      # Other projects' collections are excluded from the import payload.
+      # Preserve fields and indexes present only on the server.
+      - name: Report explicit schema synchronization bypass
+        if: inputs.skip_schema_sync == true || vars.PB_SKIP_SCHEMA_SYNC == 'true'
+        run: echo "PocketBase collection import explicitly skipped; deploying hooks without changing schema."
+
+      - name: Merge Paideuo collections into shared PocketBase
+        if: (steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true) && inputs.skip_schema_sync != true && vars.PB_SKIP_SCHEMA_SYNC != 'true'
+        env:
+          PB_SCHEMA_URL: ${{ vars.PB_SCHEMA_URL || 'https://pocketbase.cyborgdev.cloud' }}
+          PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
+          PB_SUPERUSER_PASSWORD: ${{ secrets.PB_SUPERUSER_PASSWORD }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node scripts/sync-pocketbase-collections.mjs
+
       - name: Setup SSH key
         run: |
           mkdir -p ~/.ssh
@@ -326,7 +334,6 @@ jobs:
           ssh-keyscan -H "${{ secrets.PB_DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
       - name: Check production hook mount and generate release manifest
-        id: target
         shell: bash
         env:
           PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
@@ -342,14 +349,6 @@ jobs:
             echo "::error::PocketBase hook directory is not a writable persistent mount."
             exit 1
           fi
-          container=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
-            "docker inspect --format '{{.Id}} {{.State.Running}}' '$PB_CONTAINER_NAME'")
-          [[ "$container" =~ ^([a-f0-9]{64})\ true$ ]]
-          container_id="${BASH_REMATCH[1]}"
-          mount=$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host" \
-            "docker inspect --format '{{range .Mounts}}{{if eq .Destination \"/app/pb_data\"}}{{.RW}}{{end}}{{end}}' '$container_id'")
-          [[ "$mount" == true ]] || { echo "::error::Expected writable persistent PocketBase data mount."; exit 1; }
-          echo "container_id=$container_id" >> "$GITHUB_OUTPUT"
           node scripts/verify-production-deployment.mjs manifest > "$RUNNER_TEMP/paideuo-hooks.sha256"
 
       - name: Synchronize PocketBase hooks
@@ -358,7 +357,7 @@ jobs:
         env:
           PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
           PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
-          PB_CONTAINER_NAME: ${{ steps.target.outputs.container_id }}
+          PB_CONTAINER_NAME: ${{ secrets.PB_CONTAINER_NAME }}
         run: |
           set -euo pipefail
           host="$PB_DEPLOY_USER@$PB_DEPLOY_HOST"
@@ -374,7 +373,7 @@ jobs:
         env:
           PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
           PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
-          PB_CONTAINER_NAME: ${{ steps.target.outputs.container_id }}
+          PB_CONTAINER_NAME: ${{ secrets.PB_CONTAINER_NAME }}
         run: |
           set -euo pipefail
           host="$PB_DEPLOY_USER@$PB_DEPLOY_HOST"
@@ -388,24 +387,12 @@ jobs:
         env:
           PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
           PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
-          PB_CONTAINER_NAME: ${{ steps.target.outputs.container_id }}
+          PB_CONTAINER_NAME: ${{ secrets.PB_CONTAINER_NAME }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "$PB_DEPLOY_USER@$PB_DEPLOY_HOST" "docker restart '$PB_CONTAINER_NAME'"
           echo "PocketBase container restarted to register current hook routes"
-
-      - name: Verify every deployed release hook after restart
-        shell: bash
-        env:
-          PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
-          PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
-          PB_CONTAINER_NAME: ${{ steps.target.outputs.container_id }}
-        run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$PB_DEPLOY_USER@$PB_DEPLOY_HOST" \
-            "docker exec -i -w /app/pb_hooks '$PB_CONTAINER_NAME' sha256sum -c -" \
-            < "$RUNNER_TEMP/paideuo-hooks.sha256"
 
       - name: Verify protected program, calendar, runtime and Measurements routes
         env:

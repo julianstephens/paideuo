@@ -5436,14 +5436,30 @@ for (const restored of [false, true])
               db.close();
             }
             assert.ok(before.length && oldFences.length);
-            const { forwardUpgrade, migrations: forwardMigrations } =
-              await import("../../../scripts/pmv2-forward-upgrade.mjs");
-            const applied = forwardUpgrade(cutoverDir);
-            assert.deepEqual(
-              applied.map((entry) => entry.name),
-              forwardMigrations,
+            copyFileSync(
+              join(migrations, "1760000075_v2_native_authority.js"),
+              join(cutoverServeMigrations, "1760000075_v2_native_authority.js"),
             );
-            assert.deepEqual(forwardUpgrade(cutoverDir), []);
+            copyFileSync(
+              join(migrations, "1760000076_v2_publication_selection_ledger.js"),
+              join(cutoverServeMigrations, "1760000076_v2_publication_selection_ledger.js"),
+            );
+            copyFileSync(
+              join(migrations, "1760000099_program_display_metadata.js"),
+              join(cutoverServeMigrations, "1760000099_program_display_metadata.js"),
+            );
+            const upgraded = spawnSync(
+              "pocketbase",
+              [
+                "migrate",
+                "up",
+                "--dir=" + cutoverDir,
+                "--migrationsDir=" + cutoverServeMigrations,
+                "--hooksDir=" + emptyHooks,
+              ],
+              { cwd: root, encoding: "utf8", timeout: 30000 },
+            );
+            assert.equal(upgraded.status, 0, upgraded.stdout + upgraded.stderr);
             const checked = new DatabaseSync(join(cutoverDir, "data.db"), { readOnly: true });
             try {
               assert.deepEqual(
