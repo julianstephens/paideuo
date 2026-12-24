@@ -14,15 +14,17 @@ import {
 } from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { FormField, Notice, Panel } from "../../components/ui";
+import { useBeforeUnload, useBlocker } from "react-router";
+import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
+import { StructuralGraphEditor } from "./StructuralGraphEditor";
 import {
   futureBoundaries,
   inspectStructuralPreview,
-  instanceDates,
   mesocycles,
   microcycles,
+  sourceDays,
   type SavedStructuralDraft,
   type StructuralAnchor,
   type StructuralModel,
@@ -35,36 +37,47 @@ export const DraftCopy = ({
   workspace,
   draft,
   today,
+  initialCycle,
+  initialDay,
+  initialPhase,
   onSaved,
   onCancel,
 }: {
   workspace: StructuralWorkspace;
   draft?: SavedStructuralDraft;
   today: string;
-  onSaved: (id: string) => Promise<void>;
+  initialCycle?: string | null;
+  initialDay?: string | null;
+  initialPhase?: boolean;
+  onSaved: (id: string, review: boolean) => Promise<void>;
   onCancel: () => void;
 }) => {
-  const model = draft?.model ?? workspace.model;
+  const original = draft?.model ?? workspace.model;
+  const [model, setModel] = useState(original);
+  const [resetKey, setResetKey] = useState(0);
   const published = workspace.publicationVersion > 0;
   const bounds = futureBoundaries(workspace, today);
   const [effectiveDate, setEffectiveDate] = useState(
     draft?.effectiveLocalDate ?? (published ? (bounds[0] ?? "") : workspace.anchor.startLocalDate),
   );
   const [timezone, setTimezone] = useState(model.timezone);
-  const [phaseKey, setPhaseKey] = useState("");
-  const [phaseLabel, setPhaseLabel] = useState("");
-  const editablePhases = model.cycles.filter(
-    (c) =>
-      c.kind === "meso" &&
-      model.instances
-        .filter((i) => i.cycleKey === c.key)
-        .every((i) => !published || instanceDates(workspace.anchor, i).start >= effectiveDate),
-  );
-  const labelValid =
-    !phaseKey ||
-    (editablePhases.some((c) => c.key === phaseKey) &&
-      !!phaseLabel.trim() &&
-      phaseLabel.trim().length <= 100);
+  const changedGraph = model !== original;
+  const dirty =
+    changedGraph ||
+    timezone !== original.timezone ||
+    effectiveDate !==
+      (draft?.effectiveLocalDate ??
+        (published ? (bounds[0] ?? "") : workspace.anchor.startLocalDate));
+  const savedNavigation = useRef(false);
+  const reviewAfterSave = useRef(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const blocker = useBlocker(() => dirty && !savedNavigation.current);
+  useBeforeUnload((event) => {
+    if (dirty && !savedNavigation.current) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
   const request = useRef<
     | {
         model: StructuralModel;
@@ -78,15 +91,7 @@ export const DraftCopy = ({
   const save = useMutation({
     retry: false,
     mutationFn: async () => {
-      const next = {
-        ...model,
-        timezone,
-        cycles: model.cycles.map((c) =>
-          c.key === phaseKey
-            ? { ...c, objectives: [phaseLabel.trim(), ...(c.objectives ?? []).slice(1)] }
-            : c,
-        ),
-      };
+      const next = { ...model, timezone };
       const input = {
         model: next,
         effectiveLocalDate: effectiveDate,
@@ -107,102 +112,132 @@ export const DraftCopy = ({
         throw Error("Invalid saved draft receipt.");
       return result.draftId;
     },
-    onSuccess: onSaved,
+    onSuccess: async (id) => {
+      savedNavigation.current = true;
+      await onSaved(id, reviewAfterSave.current);
+    },
   });
   return (
     <Panel gap="3">
-      <Heading size="md">
-        {draft ? "Save a new draft snapshot" : "Create a working draft copy"}
-      </Heading>
-      <Notice>
-        {published
-          ? "Only future microcycle boundaries are eligible. Saving a copy never changes the selected publication."
-          : "Adjust the unpublished program dates or timezone, or save the structure as a separate working copy."}
-      </Notice>
-      <FormField htmlFor="structural-effective">
-        {" "}
-        {published ? "Effective from" : "Proposed start date"}
-        {published ? (
-          <NativeSelect.Root disabled={save.isPending}>
-            <NativeSelect.Field
-              id="structural-effective"
-              value={effectiveDate}
-              onChange={(e) => {
-                setEffectiveDate(e.target.value);
-                setPhaseKey("");
-                setPhaseLabel("");
-              }}
-            >
-              {!bounds.length && <option value="">No future boundary</option>}
-              {bounds.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        ) : (
-          <Input
-            id="structural-effective"
-            type="date"
-            value={effectiveDate}
-            disabled={save.isPending}
-            onChange={(e) => setEffectiveDate(e.target.value)}
-          />
-        )}
-      </FormField>
-      {!published && (
-        <FormField htmlFor="structural-timezone">
-          Timezone
-          <Input
-            id="structural-timezone"
-            value={timezone}
-            disabled={save.isPending}
-            onChange={(e) => setTimezone(e.target.value)}
-          />
-        </FormField>
+      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+        <Stack gap="0">
+          <Heading size="md">Working draft</Heading>
+          <Text fontSize="sm" color="fg.muted">
+            {effectiveDate} ·{" "}
+            {Math.max(0, ...model.instances.map((i) => i.endRelativeDayExclusive - 1))} days ·{" "}
+            {timezone}
+          </Text>
+        </Stack>
+        <Button size="sm" variant="outline" onClick={() => setShowSettings(true)}>
+          Draft settings
+        </Button>
+      </Flex>
+      {published && (
+        <Notice>
+          Only future microcycle boundaries are eligible. Saving a copy never changes the selected
+          publication.
+        </Notice>
       )}
-      {editablePhases.length > 0 && (
-        <FormField htmlFor="structural-phase">
-          Rename a future mesocycle (optional)
-          <NativeSelect.Root disabled={save.isPending}>
-            <NativeSelect.Field
-              id="structural-phase"
-              value={phaseKey}
-              onChange={(e) => {
-                const key = e.target.value;
-                setPhaseKey(key);
-                const objective = editablePhases.find((c) => c.key === key)?.objectives?.[0];
-                setPhaseLabel(typeof objective === "string" ? objective : "");
-              }}
-            >
-              <option value="">Keep existing names</option>
-              {editablePhases.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {typeof c.objectives?.[0] === "string" ? c.objectives[0] : c.key}
-                </option>
-              ))}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        </FormField>
-      )}
-      {phaseKey && (
-        <FormField htmlFor="structural-phase-label">
-          Mesocycle name
-          <Input
-            id="structural-phase-label"
-            maxLength={100}
-            value={phaseLabel}
-            disabled={save.isPending}
-            onChange={(e) => setPhaseLabel(e.target.value)}
-          />
-        </FormField>
+      <Dialog.Root open={showSettings} onOpenChange={(e) => setShowSettings(e.open)}>
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Draft settings</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="3">
+                  <FormField htmlFor="structural-effective">
+                    {" "}
+                    {published ? "Effective from" : "Proposed start date"}
+                    {published ? (
+                      <NativeSelect.Root disabled={save.isPending || changedGraph}>
+                        <NativeSelect.Field
+                          id="structural-effective"
+                          value={effectiveDate}
+                          onChange={(e) => setEffectiveDate(e.target.value)}
+                        >
+                          {!bounds.length && <option value="">No future boundary</option>}
+                          {bounds.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                    ) : (
+                      <Input
+                        id="structural-effective"
+                        type="date"
+                        value={effectiveDate}
+                        disabled={save.isPending}
+                        onChange={(e) => setEffectiveDate(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  {!published && (
+                    <FormField htmlFor="structural-timezone">
+                      Timezone
+                      <Input
+                        id="structural-timezone"
+                        value={timezone}
+                        disabled={save.isPending}
+                        onChange={(e) => setTimezone(e.target.value)}
+                      />
+                    </FormField>
+                  )}
+                  {changedGraph && published && (
+                    <Text fontSize="xs" color="fg.muted">
+                      The effective boundary is locked while structural edits are unsaved. Reset the
+                      working copy to choose a different boundary.
+                    </Text>
+                  )}
+                </Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button colorPalette="teal" onClick={() => setShowSettings(false)}>
+                  Done
+                </Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+      <StructuralGraphEditor
+        key={resetKey}
+        model={model}
+        basis={{
+          startLocalDate: published
+            ? workspace.anchor.startLocalDate
+            : effectiveDate || workspace.anchor.startLocalDate,
+          effectiveLocalDate: effectiveDate,
+          published,
+        }}
+        locked={save.isPending || !effectiveDate || (published && !bounds.includes(effectiveDate))}
+        initialCycle={initialCycle}
+        initialDay={initialDay}
+        initialPhase={initialPhase}
+        onChange={setModel}
+      />
+      {changedGraph && (
+        <Button
+          size="sm"
+          variant="outline"
+          alignSelf="start"
+          disabled={save.isPending}
+          onClick={() => {
+            setModel(original);
+            setResetKey((n) => n + 1);
+          }}
+        >
+          Reset unsaved structural edits
+        </Button>
       )}
       <Text fontSize="sm" color="fg.muted">
-        All source identities, assignments and prescriptions are retained. An unchanged copy cannot
-        be applied.
+        Save and Preview schedule create an immutable proposal. Review and explicitly confirm it
+        before applying it to the current plan.
       </Text>
       {save.isError && (
         <Notice role="alert">
@@ -212,24 +247,93 @@ export const DraftCopy = ({
           )}
         </Notice>
       )}
-      <Flex gap="2">
+      <Flex
+        gap="2"
+        wrap="wrap"
+        align="center"
+        justify="end"
+        position="sticky"
+        bottom="0"
+        zIndex="2"
+        bg="bg.panel"
+        borderTopWidth="1px"
+        py="3"
+      >
+        <Text fontSize="sm" color="fg.muted" mr="auto">
+          {dirty ? "Unsaved working-copy edits" : "No unsaved edits"}
+        </Text>
         <Button variant="outline" disabled={save.isPending} onClick={onCancel}>
           Cancel
+        </Button>
+        <Button
+          variant="outline"
+          disabled={
+            save.isPending ||
+            !effectiveDate ||
+            !timezone ||
+            !dirty ||
+            (published && !bounds.includes(effectiveDate))
+          }
+          onClick={() => {
+            reviewAfterSave.current = true;
+            save.mutate();
+          }}
+        >
+          Preview schedule
         </Button>
         <Button
           colorPalette="teal"
           loading={save.isPending}
           disabled={
-            !effectiveDate ||
-            !timezone ||
-            !labelValid ||
-            (published && !bounds.includes(effectiveDate))
+            !effectiveDate || !timezone || !dirty || (published && !bounds.includes(effectiveDate))
           }
-          onClick={() => save.mutate()}
+          onClick={() => {
+            reviewAfterSave.current = false;
+            save.mutate();
+          }}
         >
           Save draft copy
         </Button>
       </Flex>
+      <Dialog.Root
+        open={blocker.state === "blocked"}
+        onOpenChange={(e) => {
+          if (!e.open && blocker.state === "blocked") blocker.reset();
+        }}
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Discard unsaved edits?</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                The saved plan and any previous working draft remain unchanged. Edits in this
+                working copy will be lost.
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    if (blocker.state === "blocked") blocker.reset();
+                  }}
+                >
+                  Keep editing
+                </Button>
+                <Button
+                  colorPalette="red"
+                  onClick={() => {
+                    if (blocker.state === "blocked") blocker.proceed();
+                  }}
+                >
+                  Discard edits
+                </Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
     </Panel>
   );
 };
@@ -256,6 +360,74 @@ const summarizeChange = (value: unknown): string => {
   return lines.join("\n") || "Structure changed";
 };
 
+// For unpublished commits the server returns a structural receipt rather
+// than occurrence-level changes. Show the actual proposed source differences
+// before confirmation, without interpreting them as execution evidence.
+const compareSource = (before: StructuralModel, after: StructuralModel) => {
+  const old = microcycles(before);
+  const next = microcycles(after);
+  const lines: string[] = [];
+  for (const [index, i] of next.entries()) {
+    const prior = old.find((c) => c.key === i.key);
+    if (!prior)
+      lines.push(
+        "Cycle " +
+          (index + 1) +
+          ": added (" +
+          (i.endRelativeDayExclusive - i.startRelativeDay) +
+          " days)",
+      );
+    else if (
+      prior.startRelativeDay !== i.startRelativeDay ||
+      prior.endRelativeDayExclusive !== i.endRelativeDayExclusive
+    )
+      lines.push("Cycle " + (index + 1) + ": dates or length changed");
+    const oldDays = prior ? sourceDays(before, prior) : [];
+    for (const day of sourceDays(after, i)) {
+      const previous = oldDays.find((d) => d.index === day.index);
+      const labels = (d: typeof day) =>
+        d.sessions.map((s) => s.track + " · " + s.prescription.title).join(", ") || "No sessions";
+      if (
+        previous
+          ? JSON.stringify(previous) !== JSON.stringify(day)
+          : day.sessions.length || day.kind !== "unplanned"
+      ) {
+        lines.push(
+          "Cycle " +
+            (index + 1) +
+            " / Day " +
+            day.index +
+            ": " +
+            (previous
+              ? (previous.protectedRest ? "Protected rest" : previous.kind) +
+                " · " +
+                labels(previous)
+              : "New day") +
+            " → " +
+            (day.protectedRest ? "Protected rest" : day.kind) +
+            " · " +
+            labels(day) +
+            (previous &&
+            labels(previous) === labels(day) &&
+            JSON.stringify(previous.sessions) !== JSON.stringify(day.sessions)
+              ? " (prescription or assignment changed)"
+              : ""),
+        );
+      }
+    }
+  }
+  for (const [index, i] of old.entries())
+    if (!next.some((x) => x.key === i.key)) lines.push("Cycle " + (index + 1) + ": removed");
+  for (const t of after.tracks) {
+    const prior = before.tracks.find((x) => x.key === t.key);
+    if (!prior || prior.name !== t.name)
+      lines.push("Track: " + (prior?.name ?? "New") + " → " + (t.name ?? t.key));
+  }
+  for (const t of before.tracks)
+    if (!after.tracks.some((x) => x.key === t.key))
+      lines.push("Track: " + (t.name ?? t.key) + " removed");
+  return lines;
+};
 export const DraftReview = ({
   workspace,
   draft,
@@ -317,6 +489,7 @@ export const DraftReview = ({
     onSuccess: onCommitted,
   });
   const reviewed = preview.data;
+  const sourceChanges = compareSource(workspace.model, draft.model);
   return (
     <Panel gap="3">
       <Heading size="md">Review proposed revision</Heading>
@@ -328,8 +501,7 @@ export const DraftReview = ({
       {retiresCompatibilityBuilder && (
         <Notice>
           Applying this first canonical change freezes the original builder. You will still be able
-          to inspect and publish the saved plan, but the previous pattern editor can no longer edit
-          it.
+          to inspect, edit and publish the saved plan through the canonical workspace.
         </Notice>
       )}
       <Stack gap="2">
@@ -339,18 +511,30 @@ export const DraftReview = ({
           Mesocycles: {mesocycles(workspace.model).length} → {mesocycles(draft.model).length}
         </Text>
         {draft.model.cycles
-          .filter((c) => c.kind === "meso")
+          .filter((c) => c.kind === "meso" || c.kind === "macro")
           .map((c) => {
             const before = workspace.model.cycles.find((x) => x.key === c.key);
             const old = before?.objectives?.[0],
               next = c.objectives?.[0];
             return old !== next && typeof next === "string" ? (
               <Text key={c.key} fontSize="sm">
-                Mesocycle: {typeof old === "string" ? old : "New"} → {next}
+                {c.kind === "macro" ? "Macrocycle" : "Mesocycle"}:{" "}
+                {typeof old === "string" ? old : "New"} → {next}
               </Text>
             ) : null;
           })}
       </Stack>
+      {!!sourceChanges.length && (
+        <Disclosure label={"Source changes (" + sourceChanges.length + ")"}>
+          <Stack gap="2" maxH="420px" overflowY="auto">
+            {sourceChanges.map((line, n) => (
+              <Text key={n} fontSize="sm" overflowWrap="anywhere">
+                {line}
+              </Text>
+            ))}
+          </Stack>
+        </Disclosure>
+      )}
       <Button
         alignSelf="start"
         variant="outline"
