@@ -47,3 +47,30 @@ test("ordinary API validation still rejects unknown IANA timezones", () => {
     delete globalThis.BadRequestError;
   }
 });
+
+test("valid IANA names do not depend on the serving VM returning a matching Go location string", () => {
+  const { validTimezone } = require("./program-model-v2-timezones.cjs");
+  const previous = globalThis.Timezone;
+  globalThis.Timezone = class {
+    string() {
+      return "UTC";
+    }
+  };
+  globalThis.BadRequestError = class extends Error {};
+  try {
+    assert.equal(validTimezone("America/New_York"), true);
+    assert.equal(validTimezone("US/Eastern"), true);
+    assert.equal(validTimezone("Etc/GMT+5"), true);
+    assert.equal(validTimezone("Local"), false);
+    assert.equal(validTimezone("Invalid/Timezone"), false);
+    assert.deepEqual(normalizeDetails(details), details);
+    assert.throws(
+      () => normalizeDetails({ ...details, timezone: "Invalid/Timezone" }),
+      /valid named IANA timezone/,
+    );
+  } finally {
+    if (previous === undefined) delete globalThis.Timezone;
+    else globalThis.Timezone = previous;
+    delete globalThis.BadRequestError;
+  }
+});

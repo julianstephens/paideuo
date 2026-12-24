@@ -67,6 +67,33 @@ test("native recording retains observed completion and does not invent timing or
     () => evidence.read(db, "program", "owner", "GPP", new Set(["workout"])),
     /reconciliation/,
   );
+  // Independent historical observations remain visible when the selected
+  // plan is valid but its future execution contract is unsupported.
+  const reader = require("./program-model-v2-native-read.cjs");
+  const calendar = require("./program-model-v2-native-calendar.cjs");
+  const priorRead = reader.read;
+  const priorReady = reader.ready;
+  const program = {
+    id: "program",
+    getString: (k) => ({ name: "GPP", owner: "owner" })[k] ?? "",
+  };
+  const authority = { getString: (k) => (k === "program" ? "program" : "") };
+  const calendarDb = {
+    hasTable: (table) => table === evidence.table,
+    findCollectionByNameOrId: (name) => ({ name }),
+    findRecordsByFilter: (table) =>
+      table === evidence.table ? [row] : table === "paideuo_programs" ? [program] : [authority],
+  };
+  try {
+    reader.read = () => ({ plan: { items: [{ executionId: "future" }] } });
+    reader.ready = () => null;
+    assert.deepEqual(calendar.read(calendarDb, { owner: "owner" }), [result]);
+    fields.record_hash = "tampered";
+    assert.throws(() => calendar.read(calendarDb, { owner: "owner" }), /reconciliation/);
+  } finally {
+    reader.read = priorRead;
+    reader.ready = priorReady;
+  }
   fields.record_hash = "tampered";
   assert.throws(() => evidence.read(db, "program", "owner", "GPP"), /reconciliation/);
 });
