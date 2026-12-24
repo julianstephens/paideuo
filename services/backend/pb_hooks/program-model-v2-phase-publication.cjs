@@ -324,4 +324,4 @@ const confirm = (event) => {
   });
   return event.json(response.replayed ? 200 : 201, response);
 };
-module.exports = { evaluate, checkFresh, confirm };
+module.exports = { evaluate, checkFresh, confirm, prescription };

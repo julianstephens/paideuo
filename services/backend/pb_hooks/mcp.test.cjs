@@ -521,6 +521,10 @@ test("successor revisions use reviewed exact-set contracts and matching scopes",
     ["list_program_revisions", "programs:read", true],
     ["preview_program_revision", "programs:read", true],
     ["commit_program_revision", "programs:write", false],
+    ["get_program_structural_revision", "programs:read", true],
+    ["save_program_structural_draft", "programs:write", false],
+    ["preview_program_structural_revision", "programs:read", true],
+    ["commit_program_structural_revision", "programs:write", false],
   ]) {
     const tool = tools.find((candidate) => candidate.name === name);
     assert.ok(tool);

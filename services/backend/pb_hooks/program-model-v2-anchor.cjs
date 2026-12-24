@@ -66,7 +66,15 @@ const read = (event) => {
   own(event.app, programId, owner);
   const row = active(event.app, programId, owner);
   if (!row) throw new NotFoundError("V2 schedule anchor has not been established.");
-  return event.json(200, publicAnchor(row));
+  let anchor = publicAnchor(row);
+  // A structural successor owns its versioned horizon; keep the genesis row intact.
+  const publication = require("./program-model-v2-revision-publication.cjs");
+  if (publication.hasSelection?.(event.app, programId)) {
+    const selection = require("./program-model-v2-native-read.cjs").read(event.app, programId, owner);
+    const structure = selection && require("./program-model-v2-selected-publication.cjs").selectedStructure(event.app, programId, owner, selection.selectionId);
+    if (structure) anchor = structure.anchor;
+  }
+  return event.json(200, anchor);
 };
 const establish = (tx, programId, owner, raw) => {
   const input = validate(raw);

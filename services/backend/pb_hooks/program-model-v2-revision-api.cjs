@@ -193,10 +193,19 @@ const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
   const anchorRecord = active(event.app, programId, owner);
   if (!anchorRecord)
     throw new ApiError(409, "Establish a server-owned V2 anchor before previewing revisions.");
-  const anchor = publicAnchor(anchorRecord);
+  let anchor = publicAnchor(anchorRecord);
   const source = require(__hooks + "/program-model-v2.cjs").snapshot(event.app, programId, owner);
   if (source.revisions.length === 0) throw new ApiError(409, "A versioned V2 draft is required.");
-  const model = hydrateV2Graph(source, programId);
+  let model = hydrateV2Graph(source, programId);
+  let structural;
+  if (revisionPublication.hasSelection(event.app, programId)) {
+    const selected = require("./program-model-v2-native-read.cjs").read(event.app, programId, owner);
+    if (selected) structural = require("./program-model-v2-selected-publication.cjs").selectedStructure(event.app, programId, owner, selected.selectionId);
+  }
+  if (structural) {
+    model = structural.model;
+    anchor = structural.anchor;
+  }
   const plan = projectSchedule({ program: { key: programId, ...anchor }, model });
   // A confirmed move overlays the immutable source recurrence. Only ledger
   // entries matching owned persisted draft rows can modify effective placement.
@@ -237,6 +246,10 @@ const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
   }
   const publication = revisionPublication.inspect(event.app, programId, owner);
   const baseEvidence = evidenceFor(event.app, source, programId, owner);
+  if (structural) {
+    baseEvidence.evidence = plan.prescriptionContributions.map((c) => ({ identity: c.identity, state: "unverified" }));
+    baseEvidence.versionRows.push(["structural_graph", $security.sha256(serialize(structural))]);
+  }
   let historical,
     effectivePlan = plan;
   if (selectedSuccessor && publication?.kind === "native_selected") {

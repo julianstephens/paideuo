@@ -260,4 +260,4 @@ const impact = (publication, identity) => {
     conflicts,
   };
 };
-module.exports = { hasPublication, assertDraftOnly, inspect, apply, impact, effectiveProjection };
+module.exports = { hasSelection, hasPublication, assertDraftOnly, inspect, apply, impact, effectiveProjection };

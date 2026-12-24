@@ -1006,7 +1006,7 @@ test("successor preview inserts and replaces with new prescription identities", 
   assert.equal(sourceEdit.changes[0].kind, "replace-prescription");
 });
 
-test("cycle resize is blocked until cycle boundaries can be versioned", () => {
+test("cycle resize requires an explicit versioned structural draft", () => {
   const f = completedFixture(true);
   f.tables.paideuo_v2_download_authority = [];
   f.tables.paideuo_v2_cycles = [

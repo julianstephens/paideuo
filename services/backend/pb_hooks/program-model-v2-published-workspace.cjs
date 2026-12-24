@@ -180,9 +180,10 @@ const workspace = (db, programId, owner, published) => {
         fail();
       phaseNames = new Map(audited.state.phases.map((p) => [p.key, p.name]));
     }
+    const structure = selected && require("./program-model-v2-selected-publication.cjs").selectedStructure(db, programId, owner, selected.selectionId);
     const result = build(
-      hydrateV2Graph(snapshot, programId),
-      anchor,
+      structure?.model ?? hydrateV2Graph(snapshot, programId),
+      structure?.anchor ?? anchor,
       published,
       selected?.authorityVersion ?? 0,
     );
@@ -224,7 +225,18 @@ const workspace = (db, programId, owner, published) => {
         if (week) cycle.cycleName = week.label || "Week " + week.position;
       }
     }
-    if (phaseNames)
+    if (structure) {
+      const definitions = new Map(structure.model.cycles.map((c) => [c.key, c]));
+      const instances = new Map(structure.model.instances.map((i) => [i.key, i]));
+      for (const c of result.cycles) {
+        const phase = instances.get(c.phaseKey);
+        const definition = phase && definitions.get(phase.cycleKey);
+        if (definition && typeof definition.objectives?.[0] === "string") {
+          c.phaseName = definition.objectives[0];
+          c.cycleName = c.phaseName;
+        }
+      }
+    } else if (phaseNames)
       for (const c of result.cycles)
         if (c.phaseName && phaseNames.has(c.phaseName)) {
           c.phaseName = phaseNames.get(c.phaseName);

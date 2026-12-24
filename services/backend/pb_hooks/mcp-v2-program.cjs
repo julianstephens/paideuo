@@ -685,11 +685,38 @@ const transferDocument = {
     transferHash: previewHash,
   },
 };
+// Typed canonical graph root; nested records use the same logical graph validator
+// and prescription contract as the REST handler.
+const structuralGraph = {
+  type: "object", additionalProperties: false,
+  required: ["modelVersion", "programKey", "timezone", "cycles", "instances", "relativeDays", "tracks", "contributions"],
+  properties: {
+    modelVersion: { type: "integer", const: 2 },
+    programKey: id, timezone: { type: "string" },
+    cycles: { type: "array", items: { type: "object" } },
+    instances: { type: "array", items: { type: "object" } },
+    relativeDays: { type: "array", items: { type: "object" } },
+    tracks: { type: "array", items: { type: "object" } },
+    contributions: { type: "array", maxItems: 0 },
+  },
+};
+add("get_program_structural_revision", "Read the selected canonical authoring graph, versioned anchor and saved structural drafts.",
+  { programId: id }, ["programId"], true, "program-model-v2-structural-revision.cjs", "get");
+add("save_program_structural_draft", "Save an immutable successor draft from a complete canonical fixed-day graph. Does not change selected authority.",
+  { programId: id, operationId, expectedPublicationVersion: { type: "integer", minimum: 1 },
+    expectedAuthorityBasis: previewHash, effectiveLocalDate: { type: "string", format: "date" }, model: structuralGraph },
+  ["programId", "operationId", "expectedPublicationVersion", "expectedAuthorityBasis", "effectiveLocalDate", "model"],
+  false, "program-model-v2-structural-revision.cjs", "save");
+add("preview_program_structural_revision", "Preview a saved successor draft, including cycle boundaries, execution changes and hard conflicts.",
+  { programId: id, draftId: id }, ["programId", "draftId"], true, "program-model-v2-structural-revision.cjs", "preview");
+add("commit_program_structural_revision", "Atomically select an exact preview of a structural draft. Preserves historical and protected execution evidence.",
+  { programId: id, draftId: id, operationId, previewId: { type: "string" }, previewHash },
+  ["programId", "draftId", "operationId", "previewId", "previewHash"], false, "program-model-v2-structural-revision.cjs", "commit");
 const tools = [
   ...Array.from(authoring.values(), (entry) => entry.tool),
   contract(
     "get_v2_program_graph",
-    "Read the canonical V2 model graph for an owned program. Does not flatten cycles or tracks into V1 weeks.",
+    "Read the persisted V2 genesis/draft graph. For a selected native structural successor use get_program_structural_revision; this graph is not rewritten by publication.",
     { programId: id },
     ["programId"],
     true,

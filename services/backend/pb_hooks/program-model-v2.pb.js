@@ -514,3 +514,32 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-phase-publication.cjs").confirm(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/structural-revision",
+  (event) => require(__hooks + "/program-model-v2-structural-revision.cjs").get(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/structural-revision/save",
+  (event) => require(__hooks + "/program-model-v2-structural-revision.cjs").save(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/structural-revision/preview",
+  (event) => require(__hooks + "/program-model-v2-structural-revision.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/structural-revision/commit",
+  (event) => require(__hooks + "/program-model-v2-structural-revision.cjs").commit(event),
+  $apis.requireAuth("paideuo_users"),
+);

@@ -4590,6 +4590,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000100_v2_health_connect_recordings.js"));
           rmSync(join(seedMigrations, "1760000101_v2_recorded_workouts.js"));
           rmSync(join(seedMigrations, "1760000102_gpp_native_record_conversion.js"));
+          rmSync(join(seedMigrations, "1760000103_v2_structural_revision_drafts.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -5456,6 +5457,7 @@ for (const restored of [false, true])
             assert.ok(pending.includes("1760000075_v2_native_authority.js"));
             assert.ok(pending.includes("1760000076_v2_publication_selection_ledger.js"));
             assert.ok(pending.includes("1760000100_v2_health_connect_recordings.js"));
+            assert.ok(pending.includes("1760000103_v2_structural_revision_drafts.js"));
             assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
             for (const name of pending)
               copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));
