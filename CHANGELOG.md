@@ -1,3 +1,7 @@
+## v2.0.3
+
+- Add full v2 program upgrade
+
 ## v2.0.2
 
 - Fix issue with pocketbase auth middleware
