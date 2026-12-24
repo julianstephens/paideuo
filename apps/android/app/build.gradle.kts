@@ -74,7 +74,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "2.0.0"
+        versionName = "2.0.1"
         buildConfigField("String", "BACKEND_ORIGIN", "\"$hostedOrigin\"")
     }
     signingConfigs {

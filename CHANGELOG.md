@@ -1,3 +1,7 @@
+## v2.0.1
+
+- Update release workflow
+
 ## v2.0.0
 
 - Adjust UX/MCP for v2 parity
