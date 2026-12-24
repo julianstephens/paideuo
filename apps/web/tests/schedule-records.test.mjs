@@ -2889,11 +2889,22 @@ test("annual season goals, intentions and unpublished program dates use canonica
   assert.equal(writes[2].expectedVersion, 1);
   assert.equal(writes[2].key, writes[0].key);
   assert.equal(library.seasonPlanEntry[0].latest.payload.goalReferences[0].version, 1);
+  const winterProgram = season.getByRole("button", { name: /Winter foundation/ });
+  await winterProgram.first().waitFor();
   await page.getByLabel("Timeline zoom").selectOption("quarter-4");
+  // Search-parameter navigation commits asynchronously. The November objective
+  // is already visible in the full-year view, so waiting for it alone does not
+  // establish that the new timeline has rendered.
+  await page.waitForURL((url) => url.searchParams.get("quarter") === "4");
+  await page.getByRole("button", { name: "Quarter", exact: true, pressed: true }).waitFor();
+  await winterProgram.first().waitFor({ state: "detached" });
+  assert.equal(await winterProgram.count(), 0);
   await season
     .getByRole("button", { name: /Four V7 benchmarks/ })
     .first()
     .waitFor();
-  assert.equal(await season.getByRole("button", { name: /Winter foundation/ }).count(), 0);
+  await page.getByRole("button", { name: "Back to full year" }).click();
+  await page.waitForURL((url) => !url.searchParams.has("quarter"));
+  await winterProgram.first().waitFor();
   assert.equal(writes.length, 3);
 });
