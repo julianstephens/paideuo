@@ -139,7 +139,6 @@ test("release deploys new hooks and guards schema synchronization", async () => 
     "services/backend/pb_migrations/**",
     "steps.detect.outputs.any_changed",
     "scripts/sync-pocketbase-collections.mjs",
-    "vars.PB_SKIP_SCHEMA_SYNC != 'true'",
     "node scripts/verify-production-deployment.mjs manifest",
     "sha256sum -c -",
     "node scripts/verify-production-deployment.mjs routes",
@@ -147,6 +146,11 @@ test("release deploys new hooks and guards schema synchronization", async () => 
     assert.ok(deploy.includes(value), `Missing workflow guard: ${value}`);
   assert.ok(!deploy.includes("steps.detect.outputs.any_modified"));
   assert.ok(!deploy.includes("migrate up"));
+  assert.ok(!deploy.includes("node scripts/sync-pocketbase-collections.mjs"));
+  const preflight = workflow.split("  schema-preflight:")[1]?.split("  build-and-push:")[0];
+  assert.ok(preflight.includes("vars.PB_SKIP_SCHEMA_SYNC != 'true'"));
+  assert.ok(preflight.includes("node scripts/verify-production-deployment.mjs live-schema"));
+  assert.ok(deploy.includes("steps.target.outputs.container_id"));
 
   const checksum = deploy.indexOf("sha256sum -c -");
   const restart = deploy.indexOf("docker restart");

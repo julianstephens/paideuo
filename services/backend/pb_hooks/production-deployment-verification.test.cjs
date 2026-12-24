@@ -120,3 +120,49 @@ test("persistent readiness failure does not pass", async () => {
     /did not become ready/,
   );
 });
+
+test("live schema gate uses read-only schema requests and rejects drift", async () => {
+  const { requiredLiveCollections, verifyLiveCollections, verifyLiveSchema } = await loaded;
+  const ownerRule = '@request.auth.id != "" && owner = @request.auth.id';
+  const collections = Object.entries(requiredLiveCollections).map(([name, fields]) => ({
+    name,
+    fields: fields.map((field) => ({
+      name: field,
+      values: field === "kind" ? ["publish_revision"] : undefined,
+    })),
+    listRule: ["paideuo_v2_revisions", "paideuo_v2_published_executions"].includes(name)
+      ? ownerRule
+      : null,
+    viewRule: ["paideuo_v2_revisions", "paideuo_v2_published_executions"].includes(name)
+      ? ownerRule
+      : null,
+    createRule: null,
+    updateRule: null,
+    deleteRule: null,
+  }));
+  const seen = [];
+  await verifyLiveSchema({
+    baseUrl: "https://example.invalid",
+    email: "test@example.invalid",
+    password: "test-only",
+    fetchImpl: async (url, options) => {
+      seen.push([url.pathname, options.method || "GET"]);
+      assert.equal(options.redirect, "manual");
+      if (options.method === "POST") return response(200, { token: "test" });
+      assert.equal(options.headers.Authorization, "test");
+      return response(200, { items: collections, totalPages: 1 });
+    },
+  });
+  assert.deepEqual(seen, [
+    ["/api/collections/_superusers/auth-with-password", "POST"],
+    ["/api/collections", "GET"],
+  ]);
+  assert.throws(() => verifyLiveCollections(collections.slice(0, -1)), /missing required/);
+  assert.throws(
+    () => verifyLiveCollections([...collections, { name: "paideuo_v2_device_credentials" }]),
+    /Retired/,
+  );
+  const broken = structuredClone(collections);
+  broken[0].createRule = "";
+  assert.throws(() => verifyLiveCollections(broken), /access rule/);
+});
