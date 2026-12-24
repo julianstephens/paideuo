@@ -44,6 +44,11 @@ KNOWN = {
     "1760000100_v2_health_connect_recordings.js": (
         "paideuo_v2_health_connect_recordings", "idx_v2_health_recording",
     ),
+    "1760000104_v2_athlete_planning.js": tuple(
+        name for kind in ("session_prescriptions", "training_goals", "season_plan_entries", "recovery_protocols")
+        for name in ("paideuo_v2_" + kind, "idx_v2_" + kind + "_version",
+                     "idx_v2_" + kind + "_operation", "pmv2_" + kind + "_update", "pmv2_" + kind + "_delete")
+    ),
     "1760000103_v2_structural_revision_drafts.js": (
         "paideuo_v2_structural_revision_drafts", "idx_v2_structural_draft_operation",
         "pmv2_structural_draft_update", "pmv2_structural_draft_delete",
@@ -167,3 +172,4 @@ if __name__ == "__main__":
         print(str(error) if isinstance(error, ValueError) else
               "Could not inspect PocketBase migration state", file=sys.stderr)
         sys.exit(1)
+

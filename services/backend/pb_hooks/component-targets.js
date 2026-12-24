@@ -41,6 +41,7 @@ module.exports = (targets, position) => {
       Object.keys(value).length > 0 &&
       Object.values(value).every((grade) => nonempty(grade, 64)),
     angle_degrees: nonnegative,
+    climbing: require("./program-model-v2-climbing-prescription.cjs").valid,
     work_seconds: whole,
     rest_seconds: whole,
     repetitions: whole,
@@ -67,3 +68,4 @@ module.exports = (targets, position) => {
   }
   return Object.keys(targets).length ? targets : null;
 };
+

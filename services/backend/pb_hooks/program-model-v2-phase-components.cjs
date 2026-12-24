@@ -24,6 +24,7 @@ const normalizeTargets = (t) => {
       "intensity",
       "grade",
       "angle_degrees",
+      "climbing",
     ])
   )
     invalid();
@@ -104,6 +105,10 @@ const normalizeTargets = (t) => {
   if (t.angle_degrees !== undefined) {
     if (!number(t.angle_degrees, 0, 180)) invalid();
     out.angle_degrees = t.angle_degrees;
+  }
+  if (t.climbing !== undefined) {
+    if (!require("./program-model-v2-climbing-prescription.cjs").valid(t.climbing)) invalid();
+    out.climbing = t.climbing;
   }
   if (t.requiredMeasurements !== undefined) {
     if (
@@ -320,3 +325,4 @@ module.exports = {
   normalizeSessionDetails,
   sessionPrescriptionDetails,
 };
+

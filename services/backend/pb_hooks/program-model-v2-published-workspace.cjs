@@ -14,6 +14,8 @@ const same = (a, b) => serialize(a) === serialize(b);
 // infer protected rest from a missing workout.
 const build = (model, anchor, published, verifiedVersion = 0) => {
   validateModelGraph(model);
+  const planning = require("./program-model-v2-athlete-planning.cjs");
+  planning.validate(model);
   const definitions = new Map(model.cycles.map((c) => [c.key, c]));
   const instances = new Map(model.instances.map((i) => [i.key, i]));
   const tracks = new Map(model.tracks.map((t) => [t.key, t]));
@@ -41,6 +43,7 @@ const build = (model, anchor, published, verifiedVersion = 0) => {
           date: addCivilDays(start, offset),
           kind: saved?.kind ?? "unspecified",
           protectedRest: saved?.protectedRest === true,
+          ...(model.planning ? { dayPolicy: planning.dayMetadata(model, c.key, offset + 1).policy } : {}),
         };
       });
       return {
@@ -108,16 +111,24 @@ const build = (model, anchor, published, verifiedVersion = 0) => {
         source.cycleInstanceKey !== cycle.key
       )
         fail();
+      const binding = projection.relativeDayBindings.find((b) => b.contributionIdentity === source.identity);
+      const metadata = model.planning && binding ? planning.dayMetadata(model, binding.cycleKey, binding.dayIndex) : null;
+      const placement = metadata?.placements.find((p) => p.assignmentKey === binding.relativePrescriptionKey);
+      const prescription = metadata?.links.find((r) => r.trackKey === source.trackKey && r.ruleKey === source.sourceRuleKey);
       cycle.assignments.push({
         executionId: workout.executionId,
         contributionIdentity: member.contributionIdentity,
         trackKey: member.trackKey,
         trackName: track.name || track.key,
         date: workout.plannedLocalDate,
+        ...(metadata ? { sourceAssignmentKey: binding.relativePrescriptionKey,
+          sourceDate: binding.date, sourcePlacement: placement ?? null,
+          sourcePrescription: prescription?.prescription ?? null,
+          trainingTrackKey: metadata.trackPhaseBindings.find((b) => b.trackKeys.includes(member.trackKey))?.trainingTrackKey ?? null } : {}),
       });
     }
   }
-  return { kind: "published_program_workspace", programId: model.programKey, anchor, cycles };
+  return { kind: "published_program_workspace", programId: model.programKey, anchor, cycles, ...(model.planning ? { planning: model.planning } : {}) };
 };
 // Shared transaction-bound read for publication, runtime context and analysis.
 const selectedPublication = (db, programId, owner) => {

@@ -2343,3 +2343,143 @@ test("single-cycle native drafts can enter canonical structural authoring and be
   assert.equal(f.table("paideuo_v2_structural_revision_drafts").length, 0);
   assert.equal(f.table("paideuo_programs").length, 0);
 });
+
+test("athlete planning versions pin shared sessions, protect owner boundaries, and gate publication on placement", () => {
+  const f = setup(), programId = phaseCreate(f).data.id;
+  const mcp = require("./mcp-v2-program.cjs"), library = require("./program-model-v2-planning-library.cjs");
+  const principal = { ownerId: "owner1" };
+  const invoke = (name, args, owner = principal) => mcp.run({ app: f.app }, owner, name, args).value;
+  const write = (kind, key, expectedVersion, payload, operationId = key + ":" + expectedVersion) =>
+    invoke("save_athlete_planning_entity", { kind, key, expectedVersion, payload, operationId });
+  const reference = ({ key, version, contentHash }) => ({ key, version, contentHash });
+  const read = () => invoke("get_athlete_planning_workspace", {});
+  const empty = read();
+  assert.deepEqual(empty.sessionPrescription, []);
+  const goal = write("trainingGoal", "send-v8", 0, { title: "Send V8", category: "climbing",
+    targetDate: "2027-12-31", target: { kind: "milestone", description: "One V8 send" }, status: "active", evidenceReferences: [] });
+  const definition = new Record(f.app.findCollectionByNameOrId("paideuo_performance_definitions"), {
+    owner: "owner1", source: "athlete", fields: [{ key: "addedLoad", type: "number", unit: "kg" }],
+  });
+  f.app.save(definition);
+  const evidence = new Record(f.app.findCollectionByNameOrId("paideuo_performance_records"), {
+    owner: "owner1", definition_id: definition.id,
+  });
+  f.app.save(evidence);
+  const metricGoal = { title: "Add load", category: "strength", targetDate: null, status: "active",
+    metricDefinitionId: definition.id, target: { kind: "numeric", comparison: "at_least", value: 25, unit: "kg", fieldKey: "addedLoad" },
+    evidenceReferences: [evidence.id] };
+  assert.equal(write("trainingGoal", "metric", 0, metricGoal).payload.metricDefinitionId, definition.id);
+  assert.throws(() => write("trainingGoal", "wrong-unit", 0, { ...metricGoal, target: { ...metricGoal.target, unit: "lb" } }), { status: 400 });
+  const season = write("seasonPlanEntry", "winter-camp", 0, { title: "Camp", kind: "camp", startLocalDate: "2027-02-01",
+    endLocalDate: "2027-02-05", status: "tentative", programId, goalReferences: [reference(goal)] });
+  assert.equal(season.payload.status, "tentative");
+  assert.equal(f.table("paideuo_v2_published_executions").length, 0);
+  const recovery = write("recoveryProtocol", "rest", 0, { title: "Rest", purpose: "Recovery", status: "active",
+    activities: [{ title: "Gentle walk", durationMinutes: 20 }], assessments: ["Readiness"] });
+  append(f, programId, { ...phaseCommand, microcycleDays: 3, repeatCount: 2 }, 1);
+  const program = (name, args = {}) => invoke(name, { programId, ...args });
+  const base = program("get_program_structural_revision");
+  const model = structuredClone(base.model);
+  const cycleKey = model.cycles.find((c) => c.kind === "micro").key;
+  const phaseKey = model.cycles.find((c) => c.kind === "meso").key;
+  const prescription = { title: "Board session", sessionType: "climbing", description: "", notes: "",
+    plannedDurationMin: 30, plannedDurationMax: 45, plannedIntensity: null, optional: false,
+    components: [{ key: "board", name: "Board", instructions: "", durationMin: 30, durationMax: 45, classification: "movement",
+      targets: { climbing: { problemCount: 5, maxAttemptsPerProblem: 4, maxTotalAttempts: 15, restSeconds: 180,
+        selectionCriteria: "Hard problems", stoppingConditions: ["Technique deterioration"] } } }] };
+  const payload = { title: prescription.title, status: "active", prescription };
+  const first = write("sessionPrescription", "board-session", 0, payload);
+  assert.equal(write("sessionPrescription", "board-session", 0, payload).replayed, true);
+  const secondPayload = { ...payload, prescription: { ...prescription, notes: "Different emphasis" } };
+  const second = write("sessionPrescription", "board-session", 1, secondPayload);
+  assert.equal(second.version, 2);
+  assert.throws(() => write("sessionPrescription", "board-session", 1, secondPayload, "stale"), { status: 409 });
+  assert.throws(() => write("sessionPrescription", "board-session", 0, secondPayload), { status: 409 });
+  assert.equal(read().sessionPrescription[0].versions.length, 2);
+  assert.deepEqual(invoke("get_athlete_planning_workspace", {}, { ownerId: "owner2" }), empty);
+  assert.throws(() => invoke("save_athlete_planning_entity", { kind: "seasonPlanEntry", key: "bad",
+    operationId: "foreign-goal", expectedVersion: 0, payload: { ...season.payload, programId: undefined, goalReferences: [reference(goal)] } },
+    { ownerId: "owner2" }), { status: 400 });
+  assert.deepEqual(library.get(hierarchyEvent(f, programId, {})).data, read());
+  const malformed = structuredClone(payload);
+  malformed.prescription.components[0].targets.climbing.maxTotalAttempts = 2;
+  assert.throws(() => write("sessionPrescription", "malformed", 0, malformed), { status: 400 });
+  model.relativeDays = [{ cycleKey, dayIndex: 1, kind: "training", protectedRest: false,
+    prescriptions: ["a", "b"].map((key) => ({ key, type: "workout", binding: { trackKey: key, ruleKey: key } })) },
+    { cycleKey, dayIndex: 2, kind: "rest", protectedRest: true, prescriptions: [] }];
+  model.tracks = ["a", "b"].map((key) => ({ key, name: key, scopeCycleKey: cycleKey,
+    temporalBasis: "cycle_relative", range: { mode: "inherit" }, recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
+    prescriptionRules: [{ key, version: 1, when: { dayIndex: 1 }, snapshot: structuredClone(prescription) }] }));
+  model.planning = {
+    trainingTracks: [{ key: "climbing", name: "Climbing" }],
+    trackPhaseBindings: [{ trainingTrackKey: "climbing", phaseKey, trackKeys: ["a", "b"] }],
+    goalBindings: [{ goal: reference(goal), cycleKey: phaseKey }],
+    dayPolicies: [{ cycleKey, dayIndex: 1, flexibility: "movable", maxDurationMinutes: 100,
+      windows: [{ key: "am", startLocalTime: "07:00", endLocalTime: "10:00", location: "Gym", equipment: ["Board"] }] },
+      { cycleKey, dayIndex: 2, flexibility: "fixed", windows: [], recoveryProtocol: reference(recovery) }],
+    placements: ["a", "b"].map((assignmentKey, i) => ({ cycleKey, dayIndex: 1, assignmentKey, windowKey: "am",
+      startLocalTime: i ? "07:30" : "07:00", order: i + 1, durationMinutes: 45, flexibility: "fixed",
+      location: "Gym", equipment: ["Board"], minSpacingMinutes: 5 })),
+    prescriptionLinks: ["a", "b"].map((trackKey) => ({ trackKey, ruleKey: trackKey, prescription: reference(first) })),
+  };
+  const save = (model, operationId) => {
+    const b = program("get_program_structural_revision");
+    return program("save_program_structural_draft", { model, operationId, expectedPublicationVersion: 0,
+      expectedAuthorityBasis: b.authorityBasis, effectiveLocalDate: "2027-02-01" });
+  };
+  const commit = (draft, operationId) => {
+    const p = program("preview_program_structural_revision", { draftId: draft.draftId });
+    program("commit_program_structural_revision", { draftId: draft.draftId, operationId, previewId: p.previewId, previewHash: p.previewHash });
+    return p;
+  };
+  const forged = structuredClone(model);
+  forged.planning.prescriptionLinks[0].prescription = reference(second);
+  assert.throws(() => save(forged, "forged"), /snapshot differs/);
+  const badPlacement = save(model, "planning-invalid-placement");
+  const preview = commit(badPlacement, "planning-commit-invalid");
+  assert.ok(preview.publicationBlockers.some((b) => b.code === "session_spacing"));
+  assert.equal(program("preview_program_phase_schedule", { cycleIndex: 1 }).publicationReady, false);
+  const fixed = program("get_program_structural_revision").model;
+  fixed.planning.placements[1].startLocalTime = "08:00";
+  // Update exactly one assignment, preserving the other pin.
+  fixed.planning.prescriptionLinks[1].prescription = reference(second);
+  fixed.tracks[1].prescriptionRules[0].snapshot = secondPayload.prescription;
+  assert.throws(() => save(fixed, "missing-version-increment"), /new rule version/);
+  fixed.tracks[1].prescriptionRules[0].version = 2;
+  const ready = commit(save(fixed, "planning-valid-placement"), "planning-commit-valid");
+  assert.deepEqual(ready.publicationBlockers, []);
+  const schedule = program("preview_program_phase_schedule", { cycleIndex: 1 });
+  assert.equal(schedule.cycle.days[0].sessions[0].prescriptionReference.version, 1);
+  assert.equal(schedule.cycle.days[0].sessions[1].prescriptionReference.version, 2);
+  assert.equal(schedule.cycle.days[1].dayPolicy.recoveryProtocol.key, "rest");
+  // New library revisions neither change the selected draft basis nor rewrite seals.
+  const archive = write("sessionPrescription", "board-session", 2, { ...secondPayload, status: "archived" });
+  assert.equal(archive.version, 3);
+  const updated = program("preview_program_phase_schedule", { cycleIndex: 1 });
+  assert.equal(updated.publicationPreviewHash, schedule.publicationPreviewHash);
+  const publication = program("confirm_program_phase_publication", { expectedPreviewHash: updated.publicationPreviewHash,
+    operationId: "phase-publish:12345678-0000-4000-8000-000000000009" });
+  assert.equal(publication.publishedCount, 4);
+  const workspace = program("get_published_program_workspace");
+  assert.equal(workspace.cycles[0].assignments.find((a) => a.sourceAssignmentKey === "a").sourcePrescription.version, 1);
+  assert.equal(workspace.cycles[0].assignments.find((a) => a.sourceAssignmentKey === "b").sourcePrescription.version, 2);
+  assert.equal(workspace.cycles[0].assignments[0].trainingTrackKey, "climbing");
+  assert.equal(workspace.cycles[0].assignments[0].sourcePlacement.durationMinutes, 45);
+  assert.equal(workspace.cycles[0].days[1].dayPolicy.recoveryProtocol.key, "rest");
+  assert.equal(f.table("paideuo_v2_session_prescriptions").length, 3);
+  // Once selected, a shared pattern edit cannot change its earlier instance.
+  const activation = require("./program-model-v2-native-activation.cjs");
+  const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
+  global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
+  global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
+  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => { row.sql = triggerSql.get(name); } }) }) });
+  const activated = activation.preview(hierarchyEvent(f, programId, {})).data;
+  activation.confirm(hierarchyEvent(f, programId, { operationId: "planning-selection", expectedBasisHash: activated.basisHash, expectedAuthorityVersion: 0 }));
+  const selected = program("get_program_structural_revision");
+  const affected = structuredClone(selected.model);
+  affected.planning.placements[0].startLocalTime = "07:10";
+  const draft = program("save_program_structural_draft", { model: affected, operationId: "change-shared-placement",
+    expectedPublicationVersion: selected.publicationVersion, expectedAuthorityBasis: selected.authorityBasis, effectiveLocalDate: "2027-02-04" });
+  assert.throws(() => require("./program-model-v2-structural-revision.cjs").preview(
+    hierarchyEvent(f, programId, { draftId: draft.draftId }), "2027-02-01"), /historical microcycle/);
+});

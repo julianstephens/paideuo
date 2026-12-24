@@ -44,7 +44,7 @@ const prescription = {
         durationMax: { type: ["integer", "null"], minimum: 0 },
         classification: { enum: ["aerobic", "strength", "movement", "mobility", "other", null] },
         optional: { type: "boolean" },
-        targets: { type: ["object", "null"] },
+        targets: { type: ["object", "null"], properties: { climbing: require("./program-model-v2-climbing-prescription.cjs").schema } },
         samplingProtocol: protocolSchema,
         routine: {
           description:

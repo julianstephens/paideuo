@@ -468,6 +468,7 @@ const phaseWorkout = {
                 },
               },
               angle_degrees: { type: "number", minimum: 0, maximum: 180 },
+              climbing: require("./program-model-v2-climbing-prescription.cjs").schema,
               work_seconds: { type: "integer", minimum: 1, maximum: 86400 },
               rest_seconds: { type: "integer", minimum: 0, maximum: 86400 },
               requiredMeasurements: {
@@ -698,8 +699,21 @@ const structuralGraph = {
     relativeDays: { type: "array", items: { type: "object" } },
     tracks: { type: "array", items: { type: "object" } },
     contributions: { type: "array", maxItems: 0 },
+    planning: {
+      type: "object", additionalProperties: false,
+      description: "Optional planning graph. Track phase bindings map stable program tracks to mesocycle-local tracks. Prescription links pin exact reusable versions; placements reserve civil-day availability.",
+      properties: Object.fromEntries(["trainingTracks", "trackPhaseBindings", "goalBindings", "dayPolicies", "placements", "prescriptionLinks"].map((key) =>
+        [key, { type: "array", items: { type: "object" } }])),
+    },
   },
 };
+add("get_athlete_planning_workspace", "Read all owned reusable session prescription, training goal, tentative season plan and recovery protocol versions. Latest versions never rewrite pinned program references.",
+  {}, [], true, "program-model-v2-planning-library.cjs", "get");
+add("save_athlete_planning_entity", "Append an owned planning entity version. Supply expectedVersion 0 to create; use the latest version to edit. Session payload contains title, status and full canonical prescription. Goal payload contains title, category, targetDate, target, status and evidenceReferences. Season entries contain title, kind, startLocalDate, endLocalDate and status. Recovery protocols contain title, purpose, status, activities and assessments. Use key/version/contentHash from the result to pin exact references. Archive by appending a version with archived status.",
+  { kind: { type: "string", enum: ["sessionPrescription", "trainingGoal", "seasonPlanEntry", "recoveryProtocol"] },
+    key: operationId, expectedVersion: { type: "integer", minimum: 0, maximum: 2147483646 }, operationId,
+    payload: { type: "object" } },
+  ["kind", "key", "expectedVersion", "operationId", "payload"], false, "program-model-v2-planning-library.cjs", "save");
 add("get_program_structural_revision", "Read the canonical unpublished or selected authoring graph, versioned anchor and saved structural drafts. Publication version 0 is unpublished.",
   { programId: id }, ["programId"], true, "program-model-v2-structural-revision.cjs", "get");
 add("save_program_structural_draft", "Save an immutable draft from a complete canonical fixed-day graph. For publication version 0, effectiveLocalDate is the proposed program start; otherwise it is a future microcycle boundary. Does not change authority.",

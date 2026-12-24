@@ -543,3 +543,17 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-structural-revision.cjs").commit(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd(
+  "GET",
+  "/api/paideuo/v2/planning-workspace",
+  (event) => require(__hooks + "/program-model-v2-planning-library.cjs").get(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/v2/planning-workspace/save",
+  (event) => require(__hooks + "/program-model-v2-planning-library.cjs").save(event),
+  $apis.requireAuth("paideuo_users"),
+);

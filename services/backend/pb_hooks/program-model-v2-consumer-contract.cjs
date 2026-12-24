@@ -274,6 +274,17 @@ const schemas = {
       angle_degrees: {
         type: "number",
       },
+      climbing: {
+        type: "object",
+        properties: {
+          problemCount: { type: "integer", format: "int64", minimum: 1, maximum: 1000 },
+          maxAttemptsPerProblem: { type: "integer", format: "int64", minimum: 1, maximum: 1000 },
+          maxTotalAttempts: { type: "integer", format: "int64", minimum: 1, maximum: 10000 },
+          restSeconds: { type: "integer", format: "int64", minimum: 0, maximum: 86400 },
+          selectionCriteria: { type: "string", minLength: 1, maxLength: 2000 },
+          stoppingConditions: { type: "array", maxItems: 30, items: { type: "string", minLength: 1, maxLength: 500 } },
+        },
+      },
       work_seconds: {
         type: "number",
       },
@@ -831,7 +842,10 @@ const matches = (value, schema) => {
 };
 const validProjection = ({ prescription, completion, componentResults }) =>
   matches(prescription, schemas.PrescriptionSnapshot) &&
+  prescription.components.every((c) => c.targets?.climbing === undefined ||
+    require("./program-model-v2-climbing-prescription.cjs").valid(c.targets.climbing)) &&
   (completion === null || matches(completion, schemas.SessionCompletion)) &&
   Array.isArray(componentResults) &&
   componentResults.every((result) => matches(result, schemas.ComponentResult));
 module.exports = { schemas, validProjection };
+
