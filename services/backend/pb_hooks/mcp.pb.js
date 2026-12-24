@@ -1,4 +1,17 @@
-routerAdd("POST", "/api/paideuo/v1/mcp", (event) => require(__hooks + "/mcp-oauth.js").mcp(event));
+// Let these OAuth handlers validate their own credentials on PocketBase 0.41+.
+// A route middleware with the same ID replaces the global unknown-token check on that route.
+const validateOAuthInHandler = new Middleware(
+  (event) => event.next(),
+  9999,
+  "pbRejectUnknownToken",
+);
+
+routerAdd(
+  "POST",
+  "/api/paideuo/v1/mcp",
+  (event) => require(__hooks + "/mcp-oauth.js").mcp(event),
+  validateOAuthInHandler,
+);
 
 routerAdd("GET", "/api/paideuo/v1/mcp", (event) => {
   event.response.header().set("Allow", "POST");
@@ -28,12 +41,18 @@ routerAdd(
   $apis.requireAuth("paideuo_users"),
 );
 
-routerAdd("POST", "/api/paideuo/v1/mcp-oauth/token", (event) =>
-  require(__hooks + "/mcp-oauth.js").token(event),
+routerAdd(
+  "POST",
+  "/api/paideuo/v1/mcp-oauth/token",
+  (event) => require(__hooks + "/mcp-oauth.js").token(event),
+  validateOAuthInHandler,
 );
 
-routerAdd("POST", "/api/paideuo/v1/mcp-oauth/revoke", (event) =>
-  require(__hooks + "/mcp-oauth.js").revoke(event),
+routerAdd(
+  "POST",
+  "/api/paideuo/v1/mcp-oauth/revoke",
+  (event) => require(__hooks + "/mcp-oauth.js").revoke(event),
+  validateOAuthInHandler,
 );
 
 cronAdd("paideuo_mcp_oauth_prune", "17 * * * *", () =>
