@@ -2,7 +2,7 @@ import { Badge, Box, Button, Flex, Heading, Stack, Table, Text } from "@chakra-u
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "../../components/ui";
 import { timelineDate, timelineWindow } from "./phaseTimelineWindow";
-import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { colorById, colorForTrack, trackColorMap } from "./phaseTrackColors";
 import type { PublishedWorkout } from "./v2PublishedPlanModel";
 
 type Assignment = {
@@ -10,6 +10,8 @@ type Assignment = {
   contributionIdentity: string;
   trackKey: string;
   trackName: string;
+  trainingTrackKey?: string | null;
+  trackColor?: string;
   date: string;
 };
 export type PublishedCycle = {
@@ -25,8 +27,11 @@ export type PublishedWorkspace = {
   kind: "published_program_workspace";
   programId: string;
   anchor: { startLocalDate: string; endLocalDate: string; timezone: string };
+  planning?: { trainingTracks?: { key: string; name: string; color?: string }[] };
   cycles: PublishedCycle[];
 };
+const groupKey = (a: Assignment) =>
+  a.trainingTrackKey ? "program:" + a.trainingTrackKey : "legacy:" + a.trackName;
 const offsetDate = (date: string, n: number) =>
   new Date(Date.parse(date + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const dateValid = (v: unknown): v is string =>
@@ -93,6 +98,10 @@ export const inspectPublishedWorkspace = (
         item.w.timezone !== value.anchor.timezone ||
         item.m.trackKey !== a.trackKey ||
         !a.trackName ||
+        (a.trainingTrackKey != null &&
+          (typeof a.trainingTrackKey !== "string" ||
+            !a.trainingTrackKey ||
+            !value.planning?.trainingTracks?.some((t) => t.key === a.trainingTrackKey))) ||
         !c.days.some((d) => d.date === a.date)
       )
         fail();
@@ -147,10 +156,15 @@ export const PublishedProgramMatrix = ({
   const byContribution = new Map(
     workouts.flatMap((w) => w.members.map((m) => [m.contributionIdentity, m] as const)),
   );
-  const trackNames = [...new Set(cycles.flatMap((c) => c.assignments.map((a) => a.trackName)))];
-  const palette = trackColorMap(trackNames);
-  const fill = (name: string) => {
-    const c = colorForTrack(palette, name);
+  const trackGroups = [
+    ...new Map(cycles.flatMap((c) => c.assignments.map((a) => [groupKey(a), a] as const))).values(),
+  ].map((a) => {
+    const track = workspace.planning?.trainingTracks?.find((t) => t.key === a.trainingTrackKey);
+    return { ...a, trackName: track?.name ?? a.trackName, trackColor: track?.color };
+  });
+  const palette = trackColorMap(trackGroups.map((a) => a.trackName));
+  const fill = (track: Assignment) => {
+    const c = colorById(track.trackColor) ?? colorForTrack(palette, track.trackName);
     return { bg: c.light, _dark: { bg: c.dark } };
   };
   const choose = (key: string) => {
@@ -277,24 +291,24 @@ export const PublishedProgramMatrix = ({
                 </Table.Row>
               </Table.Header>
               <Table.Body>
-                {trackNames.map((name) => {
+                {trackGroups.map((track) => {
                   const titles = [
                     ...new Set(
                       cycles.flatMap((c) =>
                         c.assignments
-                          .filter((a) => a.trackName === name)
+                          .filter((a) => groupKey(a) === groupKey(track))
                           .map((a) => byContribution.get(a.contributionIdentity)!.title),
                       ),
                     ),
                   ];
                   return (
                     <TrackRows
-                      key={name}
-                      name={name}
+                      key={groupKey(track)}
+                      track={track}
                       titles={titles}
                       cycles={visible}
                       byContribution={byContribution}
-                      fill={fill(name)}
+                      fill={fill(track)}
                       onCycle={choose}
                     />
                   );
@@ -382,20 +396,20 @@ export const PublishedProgramMatrix = ({
                 </Table.Row>
               </Table.Header>
               <Table.Body>
-                {trackNames.map((name) => (
-                  <Table.Row key={name}>
+                {trackGroups.map((track) => (
+                  <Table.Row key={groupKey(track)}>
                     <Table.Cell fontWeight="semibold" overflowWrap="anywhere" whiteSpace="normal">
-                      {name}
+                      {track.trackName}
                     </Table.Cell>
                     {days.map((d) => (
                       <Table.Cell key={d.date} px="1" verticalAlign="top">
                         <Stack gap="1">
                           {cycle.assignments
-                            .filter((a) => a.trackName === name && a.date === d.date)
+                            .filter((a) => groupKey(a) === groupKey(track) && a.date === d.date)
                             .map((a) => (
                               <Box
                                 key={a.contributionIdentity}
-                                {...fill(name)}
+                                {...fill(track)}
                                 p="2"
                                 borderRadius="md"
                                 minH="16"
@@ -428,14 +442,14 @@ export const PublishedProgramMatrix = ({
   );
 };
 const TrackRows = ({
-  name,
+  track,
   titles,
   cycles,
   byContribution,
   fill,
   onCycle,
 }: {
-  name: string;
+  track: Assignment;
   titles: string[];
   cycles: PublishedCycle[];
   byContribution: Map<string, PublishedWorkout["members"][number]>;
@@ -451,7 +465,7 @@ const TrackRows = ({
         overflowWrap="anywhere"
         whiteSpace="normal"
       >
-        {name}
+        {track.trackName}
       </Table.Cell>
     </Table.Row>
     {titles.map((title) => (
@@ -462,7 +476,8 @@ const TrackRows = ({
         {cycles.map((c) => {
           const count = c.assignments.filter(
             (a) =>
-              a.trackName === name && byContribution.get(a.contributionIdentity)?.title === title,
+              groupKey(a) === groupKey(track) &&
+              byContribution.get(a.contributionIdentity)?.title === title,
           ).length;
           return (
             <Table.Cell key={c.key} px="1" py="1">

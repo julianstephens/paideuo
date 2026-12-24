@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 import { Notice, Panel } from "../../components/ui";
 import { clockMinutes, clockText, dayPolicy, sessionPlacement } from "./programPlanningModel";
+import { canonicalTrackColor, trackColorMap } from "./phaseTrackColors";
 import {
   instanceDates,
   instanceName,
@@ -120,6 +121,9 @@ export const SourceMatrix = ({
   const name = (key: string) =>
     model.planning?.trainingTracks?.find((t) => t.key === key)?.name ??
     (key === "unassigned" ? "Unassigned" : trackDisplayName(model, key));
+  const palette = trackColorMap(tracks.map(name));
+  const color = (key: string) => canonicalTrackColor(model, palette, key, name(key));
+
   return (
     <Panel gap="3" minW="0">
       <Heading size="md">Program timeline</Heading>
@@ -174,7 +178,14 @@ export const SourceMatrix = ({
                 {tracks.flatMap((track) => [
                   <Table.Row key={track}>
                     <Table.Cell colSpan={visible.length + 1} bg="bg.subtle" fontWeight="semibold">
-                      {name(track)}
+                      <Flex gap="2" align="center">
+                        <Box
+                          boxSize="2"
+                          borderRadius="sm"
+                          bg={{ base: color(track).accent, _dark: color(track).darkAccent }}
+                        />
+                        {name(track)}
+                      </Flex>
                     </Table.Cell>
                   </Table.Row>,
                   ...[
@@ -250,6 +261,9 @@ export const CycleGrid = ({
   const name = (key: string) =>
     model.planning?.trainingTracks?.find((t) => t.key === key)?.name ??
     (key === "unassigned" ? "Unassigned" : trackDisplayName(model, key));
+  const palette = trackColorMap(tracks.map(name));
+  const color = (key: string) => canonicalTrackColor(model, palette, key, name(key));
+
   const selected = days.find((d) => String(d.index) === day);
   const selectedSession = selected?.sessions.find((s) => s.key === session);
   const policy = selected && dayPolicy(model, cycle.cycleKey, selected.index);
@@ -311,7 +325,16 @@ export const CycleGrid = ({
           <Table.Body>
             {tracks.map((track) => (
               <Table.Row key={track}>
-                <Table.Cell fontWeight="medium">{name(track)}</Table.Cell>
+                <Table.Cell fontWeight="medium">
+                  <Flex gap="2" align="center">
+                    <Box
+                      boxSize="2"
+                      borderRadius="sm"
+                      bg={{ base: color(track).accent, _dark: color(track).darkAccent }}
+                    />
+                    {name(track)}
+                  </Flex>
+                </Table.Cell>
                 {visible.map((d) => (
                   <Table.Cell key={d.index}>
                     <Stack gap="1">

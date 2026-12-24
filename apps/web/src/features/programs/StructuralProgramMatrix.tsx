@@ -11,7 +11,7 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 import { FormField, Notice } from "../../components/ui";
-import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { canonicalTrackColor, colorForTrack, trackColorMap } from "./phaseTrackColors";
 import { editStructuralModel, instanceEditable, type EditBasis } from "./structuralEditingModel";
 import {
   civilOffset,
@@ -285,7 +285,7 @@ export const StructuralProgramMatrix = ({
           </Table.Header>
           <Table.Body>
             {trackNames.flatMap((track) => {
-              const color = colorForTrack(palette, name(track));
+              const color = canonicalTrackColor(model, palette, track, name(track));
               const matching = cycles.filter((c) =>
                 model.tracks.some(
                   (t) => t.scopeCycleKey === c.cycleKey && trackIdentity(model, t.key) === track,
@@ -297,7 +297,7 @@ export const StructuralProgramMatrix = ({
                   t.scopeCycleKey === target?.cycleKey && trackIdentity(model, t.key) === track,
               );
               return [
-                <Table.Row key={track}>
+                <Table.Row key={track} data-track-color={color.id}>
                   <Table.Cell colSpan={visible.length + 1} bg="bg.subtle" p="1">
                     <Flex align="center" gap="3">
                       <Box

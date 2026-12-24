@@ -506,6 +506,10 @@ const compareSource = (before: StructuralModel, after: StructuralModel) => {
         "Program track: " +
           t.name +
           (t.objective ? " · " + t.objective : "") +
+          (t.color ? " · " + t.color : "") +
+          " · " +
+          (t.defaultPriority ?? "required") +
+          " by default" +
           " · " +
           bindings(after).reduce((n, b) => n + b.trackKeys.length, 0) +
           " local pattern bindings",

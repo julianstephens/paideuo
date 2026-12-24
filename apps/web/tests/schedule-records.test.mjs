@@ -2422,10 +2422,37 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByLabel("Number of repeats").fill("2");
   await dialog.getByRole("button", { name: "Apply to working copy" }).click();
   await dialog.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "+ Add training track" }).click();
   await dialog.getByLabel("Track name").fill("Climbing");
-  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  const drawer = page.locator("[data-track-drawer]");
+  await drawer.waitFor();
+  await page.waitForFunction(() => {
+    const bounds = document.querySelector("[data-track-drawer]")?.getBoundingClientRect();
+    return (
+      bounds &&
+      Math.abs(bounds.right - innerWidth) <= 2 &&
+      bounds.width <= 522 &&
+      bounds.width >= 500 &&
+      bounds.top >= 60
+    );
+  });
+  assert.equal(
+    await dialog.getByLabel("Track scope").count(),
+    0,
+    "phase internals are collapsed by default",
+  );
+  assert.equal(await dialog.getByLabel("Placement rhythm").inputValue(), "cycle_relative");
+  assert.equal(await dialog.getByLabel("Default session placement").inputValue(), "standalone");
+  await dialog.getByRole("button", { name: "Violet track color" }).click();
+  await dialog.getByLabel("Default priority").selectOption("optional");
+  await dialog.getByRole("button", { name: "Save track" }).click();
   await dialog.waitFor({ state: "hidden" });
+  await page
+    .getByRole("region", { name: "Draft program matrix" })
+    .locator('[data-track-color="violet"]')
+    .waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Foundation ▾" }).click();
   await page.getByRole("button", { name: "Edit phase", exact: true }).click();
   await dialog.getByLabel("Training objective").fill("Build repeatable climbing volume");
@@ -2437,6 +2464,8 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("region", { name: "Draft microcycle matrix" }).waitFor();
   await page.getByRole("button", { name: "Add session to Climbing, Day 1", exact: true }).click();
   await dialog.getByLabel("Session name").fill("Volume");
+  assert.equal(await dialog.getByLabel("Priority", { exact: true }).inputValue(), "optional");
+  await dialog.getByLabel("Priority", { exact: true }).selectOption("required");
   await dialog.getByLabel("Duration target (min)").fill("30");
   await dialog.getByLabel("Maximum duration (min)").fill("30");
   await dialog.getByRole("button", { name: "Continue to placement" }).click();
@@ -2476,7 +2505,18 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("button", { name: "Limit, Cycle 1, 0 assignments", exact: true }).waitFor();
   await page.getByRole("button", { name: "Climbing", exact: true }).click();
   await dialog.getByLabel("Track focus").fill("Build climbing capacity");
-  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  assert.equal(
+    await dialog.getByRole("button", { name: "Violet track color" }).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(await dialog.getByLabel("Default priority").inputValue(), "optional");
+  const saveTrack = dialog.getByRole("button", { name: "Save track" });
+  const saveBounds = await saveTrack.boundingBox();
+  assert.ok(
+    saveBounds && saveBounds.y + saveBounds.height <= 845,
+    "mobile drawer footer stays visible",
+  );
+  await saveTrack.click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Cycle 1 · 9 days", exact: true }).click();
   await page.getByRole("button", { name: "Open Day 1 planner" }).click();
@@ -2516,6 +2556,12 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("link", { name: "Review proposed changes" }).waitFor();
   assert.equal(saved.model.tracks[0].prescriptionRules.length, 2);
   assert.equal(saved.model.planning.trainingTracks[0].objective, "Build climbing capacity");
+  assert.equal(saved.model.planning.trainingTracks[0].color, "violet");
+  assert.equal(saved.model.planning.trainingTracks[0].defaultPriority, "optional");
+  assert.ok(
+    saved.model.tracks[0].prescriptionRules.every((r) => r.snapshot.optional === false),
+    "the explicit session priority overrides the track default",
+  );
   assert.equal(saved.model.planning.trackPhaseBindings[0].trackKeys[0], saved.model.tracks[0].key);
   assert.equal(saved.model.planning.dayPolicies[0].maxDurationMinutes, 90);
   assert.equal(saved.model.planning.dayPolicies[0].windows[0].location, "Gym");

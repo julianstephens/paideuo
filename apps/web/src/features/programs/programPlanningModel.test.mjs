@@ -4,9 +4,11 @@ import domain from "../../../../../services/backend/pb_hooks/program-model-v2-do
 import scheduler from "../../../../../services/backend/pb_hooks/program-model-v2-projection.cjs";
 import planning from "../../../../../services/backend/pb_hooks/program-model-v2-athlete-planning.cjs";
 import { blankPrescription, editStructuralModel } from "./structuralEditingModel.ts";
+import { canonicalTrackColor, trackColorMap } from "./phaseTrackColors.ts";
 import { microcycles, sourceDays, trackDisplayName } from "./structuralWorkspaceModel.ts";
 import {
   saveProgramTrack,
+  defaultTrackPriority,
   saveDayPolicy,
   planSessionPlacement,
   placementIssues,
@@ -381,4 +383,44 @@ test("availability, duration, equipment, capacity and spacing conflicts agree wi
     new Set(assess(next, first.cycleKey, 1)),
     new Set(["placement_resources", "placement_duration", "day_capacity", "session_spacing"]),
   );
+});
+
+test("track appearance and default priority persist without rewriting appointments or protected history", () => {
+  const { m, first, track } = fixture();
+  const key = m.planning.trainingTracks[0].key;
+  const settings = {
+    key,
+    name: "Climbing",
+    objective: "Volume",
+    color: "violet",
+    defaultPriority: "optional",
+    bind: [],
+    createPatterns: [],
+  };
+  const next = saveProgramTrack(m, basis, settings, keys);
+  validate(next);
+  assert.equal(defaultTrackPriority(next, track), "optional");
+  assert.equal(
+    canonicalTrackColor(next, trackColorMap(["Climbing"]), track, "Climbing").id,
+    "violet",
+  );
+  assert.deepEqual(sourceDays(next, first), sourceDays(m, first));
+  assert.equal(next.planning.trainingTracks[0].color, "violet");
+  assert.throws(
+    () =>
+      saveProgramTrack(
+        next,
+        { ...basis, published: true, effectiveLocalDate: "2027-01-10" },
+        { ...settings, color: "green" },
+        keys,
+      ),
+    /protected/,
+  );
+  assert.throws(
+    () => saveProgramTrack(next, basis, { ...settings, color: "invalid" }, keys),
+    /color/,
+  );
+  const invalid = structuredClone(next);
+  invalid.planning.trainingTracks[0].defaultPriority = "mandatory";
+  assert.throws(() => planning.validate(invalid));
 });

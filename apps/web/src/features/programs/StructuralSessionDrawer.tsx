@@ -25,6 +25,7 @@ type Props = {
   programId: string;
   initial: SourcePrescription;
   selectedTrack: string;
+  defaultPriorityForTrack?: (key: string) => "required" | "optional";
   tracks: StructuralTrack[];
   scope: EditScope;
   canPattern: boolean;
@@ -79,6 +80,7 @@ export const StructuralSessionDrawer = ({
   programId,
   initial,
   selectedTrack,
+  defaultPriorityForTrack,
   tracks,
   scope: initialScope,
   canPattern,
@@ -94,6 +96,7 @@ export const StructuralSessionDrawer = ({
 }: Props) => {
   const [value, setValue] = useState(() => structuredClone(initial));
   const [track, setTrack] = useState(selectedTrack || tracks[0]?.key || "");
+  const [priorityEdited, setPriorityEdited] = useState(false);
   const [scope, setScope] = useState<EditScope>(canPattern ? initialScope : "instance");
   const [active, setActive] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -315,7 +318,11 @@ export const StructuralSessionDrawer = ({
                         { value: "", label: "Choose a track" },
                         ...tracks.map((t) => ({ value: t.key, label: t.name ?? t.key })),
                       ],
-                      setTrack,
+                      (key) => {
+                        setTrack(key);
+                        if (!priorityEdited && defaultPriorityForTrack)
+                          patch({ optional: defaultPriorityForTrack(key) === "optional" });
+                      },
                     )}
                   {select(
                     value.optional ? "optional" : "required",
@@ -324,7 +331,10 @@ export const StructuralSessionDrawer = ({
                       { value: "required", label: "Required" },
                       { value: "optional", label: "Optional" },
                     ],
-                    (v) => patch({ optional: v === "optional" }),
+                    (v) => {
+                      setPriorityEdited(true);
+                      patch({ optional: v === "optional" });
+                    },
                   )}
                   {select(
                     value.sessionType ?? "other",

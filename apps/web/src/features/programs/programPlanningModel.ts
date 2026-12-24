@@ -16,6 +16,8 @@ import {
   type DayPolicy,
   type PlanningWindow,
   type ProgramTrainingTrack,
+  type TrackColorId,
+  type TrackPriority,
   type SessionPlacement,
   type StructuralModel,
 } from "./structuralWorkspaceModel.ts";
@@ -404,6 +406,8 @@ export type TrackEdit = {
   key?: string;
   name: string;
   objective: string;
+  color?: TrackColorId;
+  defaultPriority?: TrackPriority;
   bind: string[];
   createPatterns: string[];
   unbind?: string[];
@@ -441,12 +445,35 @@ export const saveProgramTrack = (
     "A program training track already has that name.",
   );
   const key = prior?.key ?? keys("training-track");
-  if (prior && (prior.name !== name || (prior.objective ?? "") !== objective))
+  const color = edit.color ?? prior?.color;
+  const defaultPriority = edit.defaultPriority ?? prior?.defaultPriority;
+  check(
+    color === undefined ||
+      ["teal", "indigo", "amber", "violet", "green", "neutral"].includes(color),
+    "Choose a supported track color.",
+  );
+  check(
+    defaultPriority === undefined || ["required", "optional"].includes(defaultPriority),
+    "Choose a supported default priority.",
+  );
+  if (
+    prior &&
+    (prior.name !== name ||
+      (prior.objective ?? "") !== objective ||
+      color !== prior.color ||
+      defaultPriority !== prior.defaultPriority)
+  )
     check(
       programTrackEditable(next, b, key),
       "Training track metadata is referenced by protected earlier cycles.",
     );
-  const track: ProgramTrainingTrack = { key, name, ...(objective ? { objective } : {}) };
+  const track: ProgramTrainingTrack = {
+    key,
+    name,
+    ...(objective ? { objective } : {}),
+    ...(color ? { color } : {}),
+    ...(defaultPriority ? { defaultPriority } : {}),
+  };
   next.planning.trainingTracks = next.planning.trainingTracks.map((t) =>
     t.key === key ? track : t,
   );
@@ -523,3 +550,8 @@ export const saveProgramTrack = (
   }
   return next;
 };
+
+// Defaults are applied only when creating a new session; changing a track never
+// rewrites a saved assignment, pinned prescription, or execution record.
+export const defaultTrackPriority = (model: StructuralModel, localKey?: string) =>
+  programTrackForLocal(model, localKey)?.defaultPriority ?? "required";

@@ -1,5 +1,9 @@
-// Presentation-only palette shared by the timeline and microcycle matrix.
-// Track identities and names remain unchanged in the authoring model.
+// Shared timeline and microcycle palette. Explicit canonical track colors take precedence.
+import {
+  programTrackForLocal,
+  type StructuralModel,
+  type TrackColorId,
+} from "./structuralWorkspaceModel.ts";
 type TrackColor = { id: string; light: string; dark: string; accent: string; darkAccent: string };
 const colors = [
   { id: "teal", light: "#D5EEE8", dark: "#204843", accent: "#176F65", darkAccent: "#77D9CA" },
@@ -55,3 +59,24 @@ export const trackColorMap = (names: string[]): Map<string, TrackColor> => {
 };
 export const colorForTrack = (palette: Map<string, TrackColor>, name: string) =>
   palette.get(normalize(name)) ?? unassignedColor;
+
+export const trainingTrackColors = [
+  ...colors.slice(0, 5),
+  unassignedColor,
+] as readonly (TrackColor & { id: TrackColorId })[];
+export const colorById = (id?: string) => trainingTrackColors.find((c) => c.id === id);
+export const canonicalTrackColor = (
+  model: StructuralModel,
+  palette: Map<string, TrackColor>,
+  identity: string,
+  name: string,
+) => {
+  const track =
+    model.planning?.trainingTracks?.find((t) => t.key === identity) ??
+    programTrackForLocal(model, identity);
+  return colorById(track?.color) ?? colorForTrack(palette, name);
+};
+export const suggestedTrackColor = (name: string): TrackColorId => {
+  const id = colorForTrack(trackColorMap([name]), name).id;
+  return (colorById(id)?.id ?? "neutral") as TrackColorId;
+};

@@ -17,13 +17,14 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
-import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { canonicalTrackColor, trackColorMap } from "./phaseTrackColors";
 import { StructuralProgramMatrix } from "./StructuralProgramMatrix";
 import { PlanningTrackDialog } from "./PlanningTrackDialog";
 import { DayPlanningDialog } from "./DayPlanningDialog";
 import { SessionPlacementDialog } from "./SessionPlacementDialog";
 import {
   dayPolicy,
+  defaultTrackPriority,
   sessionPlacement,
   placementIssues,
   clockMinutes,
@@ -341,7 +342,13 @@ export const StructuralGraphEditor = ({
   };
   const addSession = (index: number, track: string) => {
     setSelectedDay(index);
-    setSession({ track, snapshot: blankPrescription() });
+    setSession({
+      track,
+      snapshot: {
+        ...blankPrescription(),
+        optional: defaultTrackPriority(model, track) === "optional",
+      },
+    });
   };
   const editSession = (index: number, s: (typeof days)[number]["sessions"][number]) => {
     setSelectedDay(index);
@@ -833,9 +840,14 @@ export const StructuralGraphEditor = ({
                         ? [{ key: "", name: "Unassigned" }]
                         : []),
                     ].map((t) => {
-                      const color = colorForTrack(palette, trackDisplayName(model, t.key));
+                      const color = canonicalTrackColor(
+                        model,
+                        palette,
+                        t.key,
+                        trackDisplayName(model, t.key),
+                      );
                       return (
-                        <Table.Row key={t.key}>
+                        <Table.Row key={t.key} data-track-color={color.id}>
                           <Table.Cell p="2">
                             <Stack align="start" gap="1">
                               <Button
@@ -1046,7 +1058,12 @@ export const StructuralGraphEditor = ({
                   </Text>
                 )}
                 {orderedSessions.map((s) => {
-                  const color = colorForTrack(palette, s.track);
+                  const color = canonicalTrackColor(
+                    model,
+                    palette,
+                    s.trackKey ?? "unassigned",
+                    s.track,
+                  );
                   const placement = sessionPlacement(model, cycle.cycleKey, detail.index, s.key);
                   const window = policy?.windows.find((w) => w.key === placement?.windowKey);
                   return (
@@ -1671,6 +1688,7 @@ export const StructuralGraphEditor = ({
           canPattern={canPattern}
           canInstance={canInstance && (!session.key || !!session.track)}
           editing={!!session.key}
+          defaultPriorityForTrack={(key) => defaultTrackPriority(model, key)}
           context={
             (session.track ? trackDisplayName(model, session.track) : "Session") +
             " · Day " +

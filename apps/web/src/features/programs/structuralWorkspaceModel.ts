@@ -100,10 +100,14 @@ export type PlanningReference = {
   [key: string]: unknown;
 };
 export type PlanningVersionRef = { key: string; version: number; contentHash: string };
+export type TrackColorId = "teal" | "indigo" | "amber" | "violet" | "green" | "neutral";
+export type TrackPriority = "required" | "optional";
 export type ProgramTrainingTrack = PlanningReference & {
   key: string;
   name: string;
   objective?: string;
+  color?: TrackColorId;
+  defaultPriority?: TrackPriority;
 };
 export type TrackPhaseBinding = PlanningReference & {
   trainingTrackKey: string;
