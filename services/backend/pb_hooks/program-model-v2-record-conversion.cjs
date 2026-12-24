@@ -388,7 +388,7 @@ const clearSource = (db, programId, schedule, sessions) => {
     db.delete(block);
   }
 };
-const convert = (db, { programId, restStart, restEnd }) => {
+const convertProgram = (db, { programId, restStart, restEnd, expectedTimezone }) => {
   const program = db.findRecordById("paideuo_programs", programId),
     owner = program.getString("owner");
   assert(program.getString("status") === "active", "expected active program");
@@ -399,6 +399,12 @@ const convert = (db, { programId, restStart, restEnd }) => {
   assert(schedules.length === 1, "expected one schedule");
   const schedule = schedules[0],
     timezone = entry.workspace.anchor.timezone;
+  assert(
+    (expectedTimezone === undefined || timezone === expectedTimezone) &&
+      schedule.getString("timezone") === timezone &&
+      entry.plan.items.every((item) => item.timezone === timezone),
+    "source timezone mismatch",
+  );
   const sessions = rows(db, "paideuo_scheduled_sessions", "schedule = {:id}", { id: schedule.id });
   // No fabricated reconciliation: release operators must sync devices before
   // deployment; persisted download authority or unconverted
@@ -651,6 +657,10 @@ const convert = (db, { programId, restStart, restEnd }) => {
       calendar.length === planned.length + history.filter((h) => h.status !== "deleted").length,
     "native record count",
   );
+  assert(
+    expectedTimezone === undefined || workspace.anchor.timezone === expectedTimezone,
+    "source timezone mismatch",
+  );
   const rest = workspace.cycles
     .flatMap((c) => c.days)
     .filter((d) => d.date >= restStart && d.date <= restEnd);
@@ -670,10 +680,10 @@ const convert = (db, { programId, restStart, restEnd }) => {
 // The release migration is journaled by PocketBase. Handle a previously
 // converted stopped-copy candidate without trying to republish its workouts.
 // A partially converted target is not a fresh program: fail before mutation.
-const convertRelease = (db, spec) => {
-  const { programId, restStart, restEnd } = spec;
+const convertReleaseProgram = (db, spec) => {
+  const { programId, restStart, restEnd, expectedTimezone } = spec;
   const cutover = programRows(db, "cutover_authority", programId);
-  if (cutover.length === 1) return convert(db, spec);
+  if (cutover.length === 1) return convertProgram(db, spec);
   assert(!cutover.length, "multiple cutover authorities");
   const owner = db.findRecordById("paideuo_programs", programId).getString("owner");
   assert(programRows(db, "native_authority", programId).length === 1, "missing native authority");
@@ -702,6 +712,10 @@ const convertRelease = (db, spec) => {
     owner,
     selection.plan,
   );
+  assert(
+    expectedTimezone === undefined || workspace.anchor.timezone === expectedTimezone,
+    "source timezone mismatch",
+  );
   const rest = workspace.cycles
     .flatMap((c) => c.days)
     .filter((d) => d.date >= restStart && d.date <= restEnd);
@@ -713,4 +727,8 @@ const convertRelease = (db, spec) => {
   );
   return { programId, alreadyNative: true };
 };
+const { run } = require("./program-model-v2-migration-context.cjs");
+const convert = (db, spec) => run(spec.expectedTimezone, () => convertProgram(db, spec));
+const convertRelease = (db, spec) =>
+  run(spec.expectedTimezone, () => convertReleaseProgram(db, spec));
 module.exports = { convert, convertRelease, makePatterns, workout, parity };

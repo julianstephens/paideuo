@@ -176,3 +176,37 @@ os._exit(0)
     before,
   );
 });
+
+test("migration diagnostics expose known failures without leaking record values", (t) => {
+  const f = fixture(t);
+  const log = join(f.home, "migrate.log");
+  const report = (message) => {
+    writeFileSync(
+      log,
+      "SQL INSERT INTO data VALUES ('private-data')\n2026/12/24 03:55:36 failed to apply migration 1760000102_gpp_native_record_conversion.js: " +
+        message +
+        "\n",
+    );
+    const result = spawnSync(
+      "bash",
+      [join(root, "scripts/pocketbase-migration-diagnostic.sh"), log],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /private-data/);
+    return result.stdout;
+  };
+  assert.match(
+    report("ReferenceError: BadRequestError is not defined at fail (private-data)"),
+    /Unavailable migration runtime binding: BadRequestError/,
+  );
+  assert.match(
+    report("Error: Native conversion blocked: source timezone mismatch private-data"),
+    /Conversion validation: source timezone mismatch/,
+  );
+  assert.match(
+    report("Error: Choose a valid named IANA timezone. private-data"),
+    /Authoring validation: Choose a valid named IANA timezone/,
+  );
+  assert.match(report("Error: SQL failure private-data"), /Unclassified migration error/);
+});

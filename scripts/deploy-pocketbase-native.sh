@@ -145,12 +145,19 @@ with tempfile.TemporaryDirectory(dir=root) as temporary:
 }
 # Use the existing volumes and the staged release; use the original
 # PocketBase image and user, not a new PocketBase version or a candidate DB.
+migration_failed=false
 if ! docker run --rm --name "$migration_container" --network none --volumes-from "$container" "${user_args[@]}" \
     --mount "type=bind,src=$stage,dst=/release,readonly" \
     --entrypoint "$binary" "$image" migrate up \
     --dir="$data" --migrationsDir=/release/pending \
-    --hooksDir=/release/migration-hooks --automigrate=false > "$backup/migrate.log" 2>&1 ||
-    ! after=$(docker_plan stopped verify) || [[ "$after" != native ]]; then
+    --hooksDir=/release/migration-hooks --automigrate=false > "$backup/migrate.log" 2>&1; then
+  bash "$stage/pocketbase-migration-diagnostic.sh" "$backup/migrate.log" >&2 || true
+  migration_failed=true
+elif ! after=$(docker_plan stopped verify) || [[ "$after" != native ]]; then
+  echo "Post-migration stopped database verification failed" >&2
+  migration_failed=true
+fi
+if [[ "$migration_failed" == true ]]; then
   echo "Native migration failed; restoring stopped database backup" >&2
   restore_database
   [[ $(docker_plan stopped) == "$plan" ]]

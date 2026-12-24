@@ -2,7 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -155,10 +163,27 @@ test(
     const initial = plan(source);
     requireSuccess(initial);
     assert.deepEqual(initial.stdout.trim().split("\n"), ["native", schema, conversion]);
-    for (const f of [schema, conversion]) cpSync(join(migrations, f), join(pending, f));
+    cpSync(join(migrations, schema), join(pending, schema));
+    const sourceMigration = readFileSync(join(migrations, conversion), "utf8");
+    writeFileSync(
+      join(pending, conversion),
+      sourceMigration.replace(
+        "(app) => {",
+        `(app) => {
+      // Simulate the production JSVM without server-only globals.
+      for (const name of ["Timezone", "Intl", "BadRequestError", "ApiError", "NotFoundError"])
+        globalThis[name] = undefined;
+    `,
+      ),
+    );
     // No cutover marker: fail instead of treating an incompletely migrated target as a native program.
     const blocked = pb(before, pending, libraryHooks);
     assert.notEqual(blocked.status, 0);
+    assert.match(
+      blocked.stderr + blocked.stdout,
+      /Native conversion blocked: missing native authority/,
+    );
+    assert.doesNotMatch(blocked.stderr + blocked.stdout, /ReferenceError/);
     {
       using db = new DatabaseSync(join(before, "data.db"), { readOnly: true });
       assert.equal(

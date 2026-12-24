@@ -51,7 +51,10 @@ const normalizeDetails = (input) => {
   )
     fail("Choose a valid named IANA timezone.");
   try {
-    if (typeof Timezone !== "undefined") {
+    const decision = require("./program-model-v2-migration-context.cjs").timezoneDecision(timezone);
+    if (decision !== undefined) {
+      if (!decision) fail("Choose a valid named IANA timezone.");
+    } else if (typeof Timezone !== "undefined") {
       if (new Timezone(timezone).string() !== timezone) fail("Choose a valid named IANA timezone.");
     } else new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
   } catch {

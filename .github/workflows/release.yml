@@ -249,6 +249,7 @@ jobs:
             scripts/sync-pocketbase-collections.mjs
             scripts/deploy-pocketbase-native.sh
             scripts/pocketbase-deployment-plan.py
+            scripts/pocketbase-migration-diagnostic.sh
             services/backend/pb_migrations/**
             .github/workflows/release.yml
 
@@ -290,7 +291,7 @@ jobs:
           host="$PB_DEPLOY_USER@$PB_DEPLOY_HOST"
           stage=$(mktemp -d)
           trap 'rm -rf "$stage"' EXIT
-          cp scripts/deploy-pocketbase-native.sh scripts/pocketbase-deployment-plan.py "$stage/"
+          cp scripts/deploy-pocketbase-native.sh scripts/pocketbase-deployment-plan.py scripts/pocketbase-migration-diagnostic.sh "$stage/"
           cp -R services/backend/pb_migrations "$stage/migrations"
           cp -R services/backend/pb_hooks "$stage/hooks"
           mode=$(tar -cf - -C "$stage" . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host"             "set -eu; stage=\$(mktemp -d); trap 'rm -rf \"\$stage\"' EXIT; tar -xf - -C \"\$stage\"; bash \"\$stage/deploy-pocketbase-native.sh\" '$PB_CONTAINER_NAME' \"\$stage\"")
