@@ -301,7 +301,10 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       </Stack>
     );
   }
-  if (!activationReview && structural.fetchStatus === "fetching" && !structural.data)
+  // The first authority check must settle before choosing a builder. Later
+  // compatibility refetches (including an unsupported structural endpoint)
+  // must not unmount the selected microcycle while a save is being confirmed.
+  if (!activationReview && structural.fetchStatus === "fetching" && !structural.isFetched)
     return (
       <Panel>
         <Notice role="status">Checking current program structure…</Notice>
