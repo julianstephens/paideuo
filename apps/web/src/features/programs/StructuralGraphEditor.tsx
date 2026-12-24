@@ -46,6 +46,8 @@ type Props = {
 type Modal = {
   kind:
     | "appendPhase"
+    | "appendMacro"
+    | "renameMacro"
     | "renamePhase"
     | "resizePattern"
     | "appendIndependent"
@@ -79,6 +81,10 @@ export const StructuralGraphEditor = ({
     cycles.find((i) => instanceEditable(i, basis)) ??
     cycles[0];
   const phase = model.instances.find((i) => i.key === cycle?.parentKey);
+  const macro = model.instances.find((i) => i.key === phase?.parentKey);
+  const macros = model.instances.filter(
+    (i) => model.cycles.find((c) => c.key === i.cycleKey)?.kind === "macro",
+  );
   const [selectedDay, setSelectedDay] = useState(Number(initialDay) || 1);
   const [multi, setMulti] = useState<number[]>([]);
   const [scopeWanted, setScope] = useState<EditScope>("pattern");
@@ -86,6 +92,7 @@ export const StructuralGraphEditor = ({
   const [modal, setModal] = useState<Modal>();
   const [session, setSession] = useState<SelectedSession>();
   const [name, setName] = useState("");
+  const [phaseName, setPhaseName] = useState("");
   const [length, setLength] = useState("7");
   const [repeat, setRepeat] = useState("1");
   const [preset, setPreset] = useState<StartingPatternId>("empty");
@@ -127,10 +134,11 @@ export const StructuralGraphEditor = ({
   const open = (value: Modal) => {
     setModal(value);
     setName(value.name ?? "");
+    setPhaseName("");
     setLength(String(value.days ?? 7));
     setRepeat("1");
     setPreset("empty");
-    setDestination("");
+    setDestination(value.kind === "appendPhase" ? (macro?.key ?? "") : "");
     setError("");
   };
   const close = () => {
@@ -140,16 +148,38 @@ export const StructuralGraphEditor = ({
   const modalEdit = (): StructuralEdit | undefined => {
     if (!modal) return;
     if (modal.kind === "appendPhase")
-      return { kind: modal.kind, name, days: Number(length), repeats: Number(repeat), preset };
+      return {
+        kind: modal.kind,
+        name,
+        days: Number(length),
+        repeats: Number(repeat),
+        preset,
+        macro: destination || undefined,
+      };
+    if (modal.kind === "appendMacro")
+      return {
+        kind: modal.kind,
+        name,
+        phaseName,
+        days: Number(length),
+        repeats: Number(repeat),
+        preset,
+      };
     if (!cycle) return;
     const instance = cycle.key,
       day = detail?.index ?? 1;
     switch (modal.kind) {
+      case "renameMacro":
       case "renamePhase":
       case "addTrack":
         return {
           kind: modal.kind,
-          instance: modal.kind === "renamePhase" ? phase!.key : instance,
+          instance:
+            modal.kind === "renamePhase"
+              ? phase!.key
+              : modal.kind === "renameMacro"
+                ? macro!.key
+                : instance,
           name,
         };
       case "renameTrack":
@@ -192,6 +222,8 @@ export const StructuralGraphEditor = ({
     civilOffset(basis.startLocalDate, i.endRelativeDayExclusive - 2);
   const title = {
     appendPhase: "Add mesocycle",
+    appendMacro: "Add macrocycle",
+    renameMacro: "Rename macrocycle",
     renamePhase: "Rename mesocycle",
     resizePattern: "Change microcycle length",
     appendIndependent: "Add independent microcycle",
@@ -213,14 +245,24 @@ export const StructuralGraphEditor = ({
     <Stack gap="4" minW="0">
       <Flex gap="2" wrap="wrap" align="center" justify="space-between">
         <Heading size="md">Program structure</Heading>
-        <Button
-          size="sm"
-          colorPalette="teal"
-          disabled={locked}
-          onClick={() => open({ kind: "appendPhase" })}
-        >
-          + Add mesocycle
-        </Button>
+        <Flex gap="2" wrap="wrap">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={locked}
+            onClick={() => open({ kind: "appendMacro" })}
+          >
+            + Add macrocycle
+          </Button>
+          <Button
+            size="sm"
+            colorPalette="teal"
+            disabled={locked}
+            onClick={() => open({ kind: "appendPhase" })}
+          >
+            + Add mesocycle
+          </Button>
+        </Flex>
       </Flex>
       <Grid
         gap="3"
@@ -232,18 +274,21 @@ export const StructuralGraphEditor = ({
           {!cycles.length && <Notice>Add a mesocycle to start planning.</Notice>}
           <Box maxH={{ base: "260px", xl: "540px" }} overflowY="auto">
             <Stack gap="2">
-              {model.instances
-                .filter((i) => model.cycles.find((c) => c.key === i.cycleKey)?.kind === "macro")
-                .map((p) => (
-                  <Text key={p.key} fontSize="sm" fontWeight="semibold">
-                    {instanceName(model, p)}
-                  </Text>
-                ))}
               {cycles.map((i, n) => {
                 const p = model.instances.find((p) => p.key === i.parentKey);
                 const startsPhase = p && cycles[n - 1]?.parentKey !== p.key;
+                const group = model.instances.find((x) => x.key === p?.parentKey);
+                const previousParent = model.instances.find(
+                  (x) => x.key === cycles[n - 1]?.parentKey,
+                );
+                const startsMacro = group && group.key !== previousParent?.parentKey;
                 return (
                   <Box key={i.key}>
+                    {startsMacro && (
+                      <Text fontSize="sm" fontWeight="bold" color="teal.500" mt="2">
+                        {instanceName(model, group)}
+                      </Text>
+                    )}
                     {startsPhase && (
                       <Text fontSize="sm" fontWeight="semibold" mt="2" mb="1">
                         {instanceName(model, p)}
@@ -294,6 +339,41 @@ export const StructuralGraphEditor = ({
                 {canInstance ? "Editing" : "Read only"}
               </Badge>
             </Flex>
+            {macro && (
+              <Flex gap="2" wrap="wrap" align="center">
+                <Text fontSize="sm" fontWeight="semibold">
+                  {instanceName(model, macro)}
+                </Text>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={locked || !patternEditable(model, macro.cycleKey, basis)}
+                  onClick={() => open({ kind: "renameMacro", name: instanceName(model, macro) })}
+                >
+                  Rename macrocycle
+                </Button>
+                {([-1, 1] as const).map((direction) => (
+                  <Button
+                    key={direction}
+                    size="xs"
+                    variant="outline"
+                    disabled={locked || !instanceEditable(macro, basis)}
+                    onClick={() => run({ kind: "moveCycle", instance: macro.key, direction })}
+                  >
+                    Move macrocycle {direction < 0 ? "earlier" : "later"}
+                  </Button>
+                ))}
+                <Button
+                  size="xs"
+                  colorPalette="red"
+                  variant="outline"
+                  disabled={locked || !instanceEditable(macro, basis)}
+                  onClick={() => open({ kind: "removeCycle", key: macro.key })}
+                >
+                  Remove macrocycle
+                </Button>
+              </Flex>
+            )}
             {phase && (
               <Flex gap="2" wrap="wrap">
                 <Button
@@ -741,11 +821,20 @@ export const StructuralGraphEditor = ({
                 </Dialog.Header>
                 <Dialog.Body>
                   <Stack gap="3">
-                    {["appendPhase", "renamePhase", "addTrack", "renameTrack"].includes(
-                      modal.kind,
-                    ) && (
+                    {[
+                      "appendMacro",
+                      "renameMacro",
+                      "appendPhase",
+                      "renamePhase",
+                      "addTrack",
+                      "renameTrack",
+                    ].includes(modal.kind) && (
                       <FormField>
-                        {modal.kind.includes("Track") ? "Track name" : "Mesocycle name"}
+                        {modal.kind.includes("Track")
+                          ? "Track name"
+                          : modal.kind.includes("Macro")
+                            ? "Macrocycle name"
+                            : "Mesocycle name"}
                         <Input
                           value={name}
                           maxLength={100}
@@ -753,7 +842,38 @@ export const StructuralGraphEditor = ({
                         />
                       </FormField>
                     )}
-                    {["appendPhase", "resizePattern", "appendIndependent"].includes(modal.kind) && (
+                    {modal.kind === "appendMacro" && (
+                      <FormField>
+                        First mesocycle name
+                        <Input
+                          value={phaseName}
+                          maxLength={100}
+                          onChange={(e) => setPhaseName(e.target.value)}
+                        />
+                      </FormField>
+                    )}
+                    {modal.kind === "appendPhase" && macros.length > 0 && (
+                      <FormField>
+                        Containing macrocycle
+                        <NativeSelect.Root>
+                          <NativeSelect.Field
+                            value={destination}
+                            onChange={(e) => setDestination(e.target.value)}
+                          >
+                            <option value="">Standalone mesocycle</option>
+                            {macros.map((m) => (
+                              <option key={m.key} value={m.key}>
+                                {instanceName(model, m)}
+                              </option>
+                            ))}
+                          </NativeSelect.Field>
+                          <NativeSelect.Indicator />
+                        </NativeSelect.Root>
+                      </FormField>
+                    )}
+                    {["appendMacro", "appendPhase", "resizePattern", "appendIndependent"].includes(
+                      modal.kind,
+                    ) && (
                       <FormField>
                         Microcycle length (days)
                         <Input
@@ -771,7 +891,7 @@ export const StructuralGraphEditor = ({
                         />
                       </FormField>
                     )}
-                    {["appendPhase", "appendIndependent"].includes(modal.kind) && (
+                    {["appendMacro", "appendPhase", "appendIndependent"].includes(modal.kind) && (
                       <FormField>
                         Starting pattern
                         <NativeSelect.Root>
@@ -789,7 +909,7 @@ export const StructuralGraphEditor = ({
                         </NativeSelect.Root>
                       </FormField>
                     )}
-                    {modal.kind === "appendPhase" && (
+                    {["appendPhase", "appendMacro"].includes(modal.kind) && (
                       <FormField>
                         Number of repeats
                         <Input

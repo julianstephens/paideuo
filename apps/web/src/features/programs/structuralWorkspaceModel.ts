@@ -275,7 +275,11 @@ export const instanceName = (model: StructuralModel, instance: CycleInstance) =>
   );
   return (
     objective ??
-    (definition?.kind === "meso" ? "Mesocycle " + instance.ordinal : "Cycle " + instance.ordinal)
+    (definition?.kind === "macro"
+      ? "Macrocycle " + instance.ordinal
+      : definition?.kind === "meso"
+        ? "Mesocycle " + instance.ordinal
+        : "Cycle " + instance.ordinal)
   );
 };
 export const instanceDates = (anchor: StructuralAnchor, instance: CycleInstance) => ({

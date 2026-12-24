@@ -455,14 +455,15 @@ export const DraftReview = ({
           Mesocycles: {mesocycles(workspace.model).length} → {mesocycles(draft.model).length}
         </Text>
         {draft.model.cycles
-          .filter((c) => c.kind === "meso")
+          .filter((c) => c.kind === "meso" || c.kind === "macro")
           .map((c) => {
             const before = workspace.model.cycles.find((x) => x.key === c.key);
             const old = before?.objectives?.[0],
               next = c.objectives?.[0];
             return old !== next && typeof next === "string" ? (
               <Text key={c.key} fontSize="sm">
-                Mesocycle: {typeof old === "string" ? old : "New"} → {next}
+                {c.kind === "macro" ? "Macrocycle" : "Mesocycle"}:{" "}
+                {typeof old === "string" ? old : "New"} → {next}
               </Text>
             ) : null;
           })}

@@ -247,8 +247,23 @@ export const blankPrescription = (): SourcePrescription => ({
   components: [],
 });
 type Edit =
-  | { kind: "appendPhase"; name: string; days: number; repeats: number; preset?: StartingPatternId }
-  | { kind: "renamePhase"; instance: string; name: string }
+  | {
+      kind: "appendPhase";
+      name: string;
+      days: number;
+      repeats: number;
+      preset?: StartingPatternId;
+      macro?: string;
+    }
+  | {
+      kind: "appendMacro";
+      name: string;
+      phaseName: string;
+      days: number;
+      repeats: number;
+      preset?: StartingPatternId;
+    }
+  | { kind: "renamePhase" | "renameMacro"; instance: string; name: string }
   | { kind: "resizePattern"; instance: string; days: number }
   | { kind: "appendRepeat"; instance: string }
   | { kind: "appendIndependent"; instance: string; days: number; preset?: StartingPatternId }
@@ -508,19 +523,29 @@ export const editStructuralModel = (
 ): StructuralModel => {
   const m = structuredClone(original);
   const i = "instance" in edit ? instance(m, edit.instance) : undefined;
-  if (edit.kind === "appendPhase") {
+  if (edit.kind === "appendPhase" || edit.kind === "appendMacro") {
     integer(edit.days, 3650, "Microcycle length");
     integer(edit.repeats, 520, "Number of repeats");
-    const roots = m.instances
-      .filter((i) => !i.parentKey)
-      .sort((a, b) => a.startRelativeDay - b.startRelativeDay);
-    const parent = roots.at(-1);
-    const macro = parent && definition(m, parent.cycleKey).kind === "macro" ? parent : undefined;
-    requireEdit(
-      !parent || macro || roots.every((i) => definition(m, i.cycleKey).kind === "meso"),
-      "Append a microcycle to the existing root pattern instead.",
-    );
-    const start = Math.max(1, ...m.instances.map((i) => i.endRelativeDayExclusive));
+    const horizon = Math.max(1, ...m.instances.map((i) => i.endRelativeDayExclusive));
+    let macro: CycleInstance | undefined;
+    if (edit.kind === "appendMacro") {
+      const key = keys("macro");
+      const durationDays = edit.days * edit.repeats;
+      m.cycles.push({ key, kind: "macro", durationDays, objectives: [label(edit.name)] });
+      macro = {
+        key: keys("macro-instance"),
+        cycleKey: key,
+        ordinal: 1,
+        startRelativeDay: horizon,
+        endRelativeDayExclusive: horizon + durationDays,
+      };
+      m.instances.push(macro);
+    } else if (edit.macro) {
+      macro = instance(m, edit.macro);
+      requireEdit(definition(m, macro.cycleKey).kind === "macro", "Select a macrocycle.");
+    }
+    const start =
+      edit.kind === "appendMacro" ? horizon : (macro?.endRelativeDayExclusive ?? horizon);
     requireEdit(
       !basis.published || civilOffset(basis.startLocalDate, start - 1) >= basis.effectiveLocalDate,
       "Choose an eligible future boundary.",
@@ -533,7 +558,7 @@ export const editStructuralModel = (
         key: phase,
         kind: "meso",
         durationDays: edit.days * edit.repeats,
-        objectives: [label(edit.name)],
+        objectives: [label(edit.kind === "appendMacro" ? edit.phaseName : edit.name)],
         ...(macro ? { parentKey: macro.cycleKey } : {}),
       },
       { key: pattern, kind: "micro", durationDays: edit.days, parentKey: phase },
@@ -563,9 +588,11 @@ export const editStructuralModel = (
     requireEdit(instanceEditable(i, basis), "This period precedes the effective boundary.");
     switch (edit.kind) {
       case "renamePhase":
+      case "renameMacro":
         requireEdit(
-          c.kind === "meso" && patternEditable(m, c.key, basis),
-          "Choose an eligible future mesocycle.",
+          c.kind === (edit.kind === "renamePhase" ? "meso" : "macro") &&
+            patternEditable(m, c.key, basis),
+          "Choose an eligible future period.",
         );
         c.objectives = [label(edit.name), ...(c.objectives ?? []).slice(1)];
         break;

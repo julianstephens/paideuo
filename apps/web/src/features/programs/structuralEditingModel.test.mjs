@@ -241,3 +241,34 @@ test("append repeat inherits base assignments but not individual additions; iden
     /Clear training/,
   );
 });
+
+test("macrocycle creation and inserting an independent mesocycle reflow the hierarchy without replacing existing instance keys", () => {
+  let m = apply(empty(), {
+    kind: "appendMacro",
+    name: "Season",
+    phaseName: "Base",
+    days: 9,
+    repeats: 2,
+    preset: "two-on-v1",
+  });
+  const original = microcycles(m).map((i) => i.key);
+  const macro = m.instances.find(
+    (i) => m.cycles.find((c) => c.key === i.cycleKey).kind === "macro",
+  );
+  assert.equal(sourceDays(m, microcycles(m)[0])[2].kind, "rest");
+  m = apply(m, { kind: "appendPhase", name: "Standalone", days: 4, repeats: 1 });
+  const standalone = microcycles(m).at(-1).key;
+  m = apply(m, { kind: "appendPhase", name: "Peak", days: 5, repeats: 1, macro: macro.key });
+  assert.deepEqual(
+    microcycles(m)
+      .slice(0, 2)
+      .map((i) => i.key),
+    original,
+  );
+  assert.equal(microcycles(m).at(-1).key, standalone);
+  assert.equal(microcycles(m).at(-1).startRelativeDay, 24);
+  const season = m.instances.find((i) => i.key === macro.key);
+  assert.equal(season.endRelativeDayExclusive, 24);
+  m = apply(m, { kind: "renameMacro", instance: season.key, name: "Season 2027" });
+  assert.equal(m.cycles.find((c) => c.key === season.cycleKey).objectives[0], "Season 2027");
+});
