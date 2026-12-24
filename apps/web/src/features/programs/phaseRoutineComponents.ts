@@ -46,7 +46,8 @@ export const expandRoutine = (
   ).flat();
 };
 
-const span = (components: PhaseComponent[], index: number): [number, number] => {
+type GroupedComponent = Pick<PhaseComponent, "key" | "routine">;
+const span = (components: GroupedComponent[], index: number): [number, number] => {
   const id = components[index]?.routine?.id;
   if (!id) return [index, index];
   let start = index,
@@ -58,7 +59,11 @@ const span = (components: PhaseComponent[], index: number): [number, number] => 
 
 // Reorder within a round, or move the entire placement relative to another
 // placement/standalone component. Never split a group or mix its rounds.
-export const reorderPhaseComponents = (components: PhaseComponent[], from: number, to: number) => {
+export const reorderPhaseComponents = <T extends GroupedComponent>(
+  components: T[],
+  from: number,
+  to: number,
+) => {
   if (from < 0 || to < 0 || from >= components.length || to >= components.length || from === to)
     return components;
   const a = components[from],
@@ -77,8 +82,8 @@ export const reorderPhaseComponents = (components: PhaseComponent[], from: numbe
   return next;
 };
 
-export const removePhaseComponent = (
-  components: PhaseComponent[],
+export const removePhaseComponent = <T extends GroupedComponent>(
+  components: T[],
   key: string,
   wholeRoutine = false,
 ) => {

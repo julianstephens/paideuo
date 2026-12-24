@@ -2328,11 +2328,79 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   let saved = null,
     commits = 0,
     previewed = false;
+  const libraryVersion = {
+    kind: "sessionPrescription",
+    key: "board-library",
+    version: 1,
+    contentHash: "e".repeat(64),
+    payload: {
+      title: "Board practice",
+      status: "active",
+      prescription: {
+        title: "Board practice",
+        sessionType: "climbing",
+        description: "",
+        notes: "",
+        optional: false,
+        plannedDurationMin: 20,
+        plannedDurationMax: 20,
+        plannedIntensity: null,
+        requiredMeasurements: [],
+        components: [
+          {
+            key: "board-component",
+            name: "Board practice",
+            instructions: "Rest fully",
+            durationMin: 20,
+            durationMax: 20,
+            classification: "movement",
+            targets: { climbing: { problemCount: 4, maxAttemptsPerProblem: 3 } },
+          },
+        ],
+      },
+    },
+  };
+  let libraryWrites = 0;
+  const libraryChains = [
+    { key: libraryVersion.key, latest: libraryVersion, versions: [libraryVersion] },
+  ];
+
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (pathname === "/api/paideuo/v2/planning-workspace")
+        return route.fulfill({
+          json: { sessionPrescription: libraryChains, recoveryProtocol: [] },
+        });
+      if (pathname === "/api/paideuo/v2/planning-workspace/save") {
+        libraryWrites++;
+        const req = route.request().postDataJSON();
+        assert.equal(req.kind, "sessionPrescription");
+        assert.equal(req.expectedVersion, 1);
+        assert.equal(req.key, libraryVersion.key);
+        assert.equal(
+          req.payload.prescription.components[0].targets.climbing.maxAttemptsPerProblem,
+          4,
+        );
+        const next = {
+          kind: req.kind,
+          key: req.key,
+          version: 2,
+          contentHash: "f".repeat(64),
+          payload: req.payload,
+        };
+        libraryChains[0].versions.push(next);
+        libraryChains[0].latest = next;
+        return route.fulfill({ json: next });
+      }
+      if (
+        pathname === "/api/paideuo/templates" ||
+        pathname === "/api/paideuo/exercises" ||
+        pathname === "/api/paideuo/routines"
+      )
+        return route.fulfill({ json: [] });
       if (pathname === root) return route.fulfill({ json: [program] });
       if (pathname === path)
         return route.fulfill({
@@ -2513,6 +2581,7 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("button", { name: "Open ›", exact: true }).first().click();
   await page.getByRole("region", { name: "Draft microcycle matrix" }).waitFor();
   await page.getByRole("button", { name: "Add session to Climbing, Day 1", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create ›", exact: true }).click();
   await dialog.getByLabel("Session name").fill("Volume");
   assert.equal(await dialog.getByLabel("Priority", { exact: true }).inputValue(), "optional");
   await dialog.getByLabel("Priority", { exact: true }).selectOption("required");
@@ -2603,6 +2672,26 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByText("No explicit placement conflicts found.", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Apply to draft" }).click();
   await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Back to cycle" }).click();
+  await page.getByRole("button", { name: "Add session to Climbing, Day 2", exact: true }).click();
+  await dialog.getByRole("button", { name: "Select session Board practice", exact: true }).click();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("button", { name: "Reuse shared definition" }).waitFor();
+  await dialog.getByRole("button", { name: "Only this microcycle", exact: false }).click();
+  await dialog.getByRole("button", { name: "Apply to draft", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page
+    .getByRole("button", { name: "Edit session Board practice, Day 2", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "Create new version", exact: true }).click();
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await dialog.getByLabel("Attempt cap per problem").fill("4");
+  await dialog.getByRole("button", { name: "Save prescription", exact: true }).click();
+  await dialog.getByLabel("Apply changes to").selectOption("instance");
+  await dialog.getByRole("button", { name: "Save session", exact: true }).click();
+  await dialog.getByRole("button", { name: "Apply to draft", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(libraryWrites, 1);
   assert.equal(saved, null);
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -2610,7 +2699,19 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   );
   await page.getByRole("button", { name: "Save draft copy" }).click();
   await page.getByRole("link", { name: "Review proposed changes" }).waitFor();
-  assert.equal(saved.model.tracks[0].prescriptionRules.length, 2);
+  assert.equal(saved.model.tracks[0].prescriptionRules.length, 3);
+  const linked = saved.model.planning.prescriptionLinks[0];
+  assert.deepEqual(linked.prescription, {
+    key: "board-library",
+    version: 2,
+    contentHash: "f".repeat(64),
+  });
+  const linkedRule = saved.model.tracks[0].prescriptionRules.find((r) => r.key === linked.ruleKey);
+  assert.equal(linkedRule.snapshot.components[0].targets.climbing.maxAttemptsPerProblem, 4);
+  assert.equal(
+    libraryVersion.payload.prescription.components[0].targets.climbing.maxAttemptsPerProblem,
+    3,
+  );
   assert.equal(saved.model.planning.trainingTracks[0].objective, "Build climbing capacity");
   assert.equal(saved.model.planning.trainingTracks[0].color, "violet");
   assert.equal(saved.model.planning.trainingTracks[0].defaultPriority, "optional");

@@ -55,6 +55,14 @@ export type PhaseComponentTargets = Pick<
   sets?: number;
   reps?: string;
   load?: { value: number; unit: "kg" | "lb" };
+  climbing?: {
+    problemCount?: number;
+    maxAttemptsPerProblem?: number;
+    maxTotalAttempts?: number;
+    restSeconds?: number;
+    selectionCriteria?: string;
+    stoppingConditions?: string[];
+  };
   work_seconds?: number;
   rest_seconds?: number;
 };

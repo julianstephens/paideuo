@@ -131,6 +131,7 @@ export const StructuralProgramMatrix = ({
             throw Error("Selected assignment changed. Review the selection before removing.");
           next = editStructuralModel(next, basis, {
             kind: "removeSession",
+            preserveReuse: true,
             instance: s.cycle,
             day: s.day,
             assignment: current.key,
@@ -152,6 +153,7 @@ export const StructuralProgramMatrix = ({
             );
           next = editStructuralModel(next, basis, {
             kind: "copySession",
+            preserveReuse: true,
             instance: target.key,
             source: s.cycle,
             day: s.day,
