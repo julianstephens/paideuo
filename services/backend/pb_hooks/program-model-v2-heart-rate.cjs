@@ -123,10 +123,19 @@ const upload = (event) => {
   });
 };
 const read = (db, owner, id) => {
-  const b = basis(db, owner, id),
-    row = find(db, owner, b);
-  if (!row) throw new NotFoundError("No heart-rate recording is saved for this workout.");
-  return { ...checked(row, b), stale: false };
+  const session = completed(db, owner, id);
+  const imported = require("./program-model-v2-recorded-workouts.cjs").storedRecording(
+    db,
+    owner,
+    session,
+  );
+  if (session.completion?.timing) {
+    const b = { ...identity(session), ...windowFor(session) },
+      row = find(db, owner, b);
+    if (row) return { ...checked(row, b), stale: false };
+  }
+  if (imported) return imported;
+  throw new NotFoundError("No heart-rate recording is saved for this workout.");
 };
 const remove = (db, owner, id) => {
   const b = basis(db, owner, id),

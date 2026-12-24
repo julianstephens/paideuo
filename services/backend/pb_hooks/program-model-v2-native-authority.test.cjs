@@ -88,6 +88,7 @@ const setup = (timerReady = false, options = {}) => {
     paideuo_v2_legacy_execution_identities: [],
     paideuo_v2_legacy_history: [],
     paideuo_v2_execution_results: [],
+    paideuo_v2_recorded_workouts: [],
     paideuo_v2_execution_staging: snapshots.map((s) =>
       record(s.stagingId, {
         owner,

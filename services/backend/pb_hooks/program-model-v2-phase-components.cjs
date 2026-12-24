@@ -191,7 +191,11 @@ const normalizeDetails = (c) => {
   if (t.repetitions !== undefined && t.work_seconds === undefined && kind !== "cycling_4x4")
     throw new BadRequestError("Specify work duration for repeated intervals.");
   if (
-    ["walking_intervals", "run_walk"].includes(kind) &&
+    (kind === "walking_intervals" ||
+      (kind === "run_walk" &&
+        (t.repetitions !== undefined ||
+          t.work_seconds !== undefined ||
+          t.rest_seconds !== undefined))) &&
     !t.segments &&
     (t.repetitions === undefined || t.work_seconds === undefined)
   )

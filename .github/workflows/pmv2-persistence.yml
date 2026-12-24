@@ -6,7 +6,10 @@ on:
       - ".github/workflows/pmv2-persistence.yml"
       - "services/backend/pb_hooks/program-model-v2*"
       - "scripts/pmv2-*.mjs"
-      - "services/backend/pb_migrations/1760000056_program_model_v2.js"
+      - "services/backend/pb_migrations/**"
+      - "scripts/deploy-pocketbase-native.sh"
+      - "scripts/pocketbase-deployment-plan.py"
+      - "services/backend/pb_hooks/pocketbase-native-deployment.test.cjs"
       - "services/backend/tests/pmv2-*"
   workflow_dispatch:
 
@@ -30,8 +33,8 @@ jobs:
           unzip -j "$RUNNER_TEMP/pocketbase.zip" pocketbase -d "$pocketbase_dir"
           echo "$pocketbase_dir" >> "$GITHUB_PATH"
       - name: V2 unit and mock API tests
-        run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs
+        run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs services/backend/pb_hooks/pocketbase-native-deployment.test.cjs
       - name: Candidate diagnostics and evidence tests
         run: node --test scripts/pmv2-evidence-parity.test.mjs scripts/pmv2-production-cutover.test.mjs
       - name: Real PocketBase V2 persistence and migration rollback
-        run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs
+        run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs services/backend/tests/pmv2-release-conversion.integration.test.mjs

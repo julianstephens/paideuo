@@ -29,6 +29,7 @@ const blockers = [
   "execution_reservations",
   "published_executions",
   "execution_results",
+  "recorded_workouts",
   "native_authority",
   "activation_receipts",
   "publication_selections",

@@ -15,6 +15,8 @@ from pathlib import Path
 
 BASELINE = 1760000074
 MARKER = "paideuo_v2_cutover_authority"
+GPP_CONVERSION = "1760000102_gpp_native_record_conversion.js"
+GPP_PROGRAM = "hy3s0l4xzxla4u4"
 KNOWN = {
     "1760000075_v2_native_authority.js": (
         "paideuo_v2_activation_receipts", "paideuo_v2_native_authority",
@@ -42,6 +44,10 @@ KNOWN = {
     "1760000100_v2_health_connect_recordings.js": (
         "paideuo_v2_health_connect_recordings", "idx_v2_health_recording",
     ),
+    "1760000101_v2_recorded_workouts.js": (
+        "paideuo_v2_recorded_workouts", "idx_v2_recorded_program",
+        "pmv2_recorded_update", "pmv2_recorded_delete",
+    ),
 }
 
 
@@ -54,16 +60,21 @@ def migration_files(directory):
         if int(match[1]) > BASELINE:
             files.append(path.name)
     files.sort()
-    if not set(KNOWN).issubset(files):
+    if not (set(KNOWN) | {GPP_CONVERSION}).issubset(files):
         raise ValueError("Release is missing a required V2 migration source")
     return files
 
 
-def plan(db_path, directory, connection_options="mode=ro"):
+def plan(db_path, directory, connection_options="mode=ro", verify=False):
     with closing(sqlite3.connect(db_path.resolve().as_uri() + "?" + connection_options,
                                  uri=True, timeout=20)) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
+        if verify:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("Post-migration SQLite integrity check failed")
+            if db.execute("PRAGMA foreign_key_check").fetchone():
+                raise ValueError("Post-migration SQLite foreign-key check failed")
         collections = dict(db.execute("SELECT name, fields FROM _collections"))
         if MARKER not in collections:
             # Never import V1 into a partially upgraded V2 schema.
@@ -90,13 +101,24 @@ def plan(db_path, directory, connection_options="mode=ro"):
             if any("idx_v2_published_" + name in objects
                    for name in ("reservation", "logical", "execution")):
                 raise ValueError("Obsolete publication indexes remain")
+        if verify and GPP_CONVERSION in journal and db.execute(
+                "SELECT 1 FROM paideuo_programs WHERE id=?", (GPP_PROGRAM,)).fetchone():
+            if db.execute("SELECT count(*) FROM paideuo_v2_native_authority WHERE program=?",
+                          (GPP_PROGRAM,)).fetchone()[0] != 1:
+                raise ValueError("Converted GPP program has no unique native authority")
+            for table in ("paideuo_v2_cutover_authority", "paideuo_v2_legacy_history",
+                          "paideuo_v2_legacy_execution_identities", "paideuo_v2_legacy_occurrence_evidence",
+                          "paideuo_program_schedules", "paideuo_blocks"):
+                if table in collections and db.execute(
+                        "SELECT 1 FROM " + table + " WHERE program=?", (GPP_PROGRAM,)).fetchone():
+                    raise ValueError("Converted GPP program still has obsolete program records")
         activated = db.execute("SELECT 1 FROM paideuo_v2_cutover_authority LIMIT 1").fetchone()
         if activated and not any(name.startswith("pmv2_fence_") for name in objects):
             raise ValueError("Activated database is missing V1 write fences")
         return ["native", *pending]
 
 
-def stopped_plan(db_path, directory):
+def stopped_plan(db_path, directory, verify=False):
     # A cleanly stopped WAL database has no WAL/SHM files. A normal read-only
     # SQLite connection still attempts to create them and fails on a read-only
     # Docker mount. Immutable mode is safe only after all writers have stopped
@@ -104,7 +126,7 @@ def stopped_plan(db_path, directory):
     sidecars = [Path(str(db_path) + suffix) for suffix in ("-wal", "-journal")]
     sidecars = [path for path in sidecars if path.exists()]
     if not sidecars:
-        return plan(db_path, directory, "mode=ro&immutable=1")
+        return plan(db_path, directory, "mode=ro&immutable=1", verify)
 
     # An interrupted stop or migration may leave committed WAL frames or a
     # rollback journal. Never use immutable mode to read possibly stale data.
@@ -115,7 +137,7 @@ def stopped_plan(db_path, directory):
         shutil.copyfile(db_path, copy)
         for sidecar in sidecars:
             shutil.copyfile(sidecar, Path(temp) / sidecar.name)
-        return plan(copy, directory, "mode=rw")
+        return plan(copy, directory, "mode=rw", verify)
 
 
 if __name__ == "__main__":
@@ -124,10 +146,13 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--stopped", action="store_true",
                         help="Use only when the database has no active writers")
+    parser.add_argument("--verify", action="store_true", help="Verify integrity and conversion after migrations on a stopped database")
     args = parser.parse_args()
+    if args.verify and not args.stopped:
+        parser.error("--verify requires --stopped")
     try:
         inspect = stopped_plan if args.stopped else plan
-        print("\n".join(inspect(args.db_path, args.directory)))
+        print("\n".join(inspect(args.db_path, args.directory, verify=args.verify)))
     except sqlite3.Error as error:
         # SQLite's symbolic error code identifies locking/mount failures
         # without leaking database contents, paths, credentials or SQL.

@@ -83,7 +83,9 @@ const reviewGroups = (tx, programId, owner) => {
   }
   const native = require(__hooks + "/program-model-v2-native-read.cjs");
   const selection = native.read(tx, programId, owner);
-  const sessions = native.ready(selection, "");
+  const sessions = selection
+    ? require("./program-model-v2-native-calendar.cjs").read(tx, { owner, programId })
+    : null;
   if (!sessions?.length) return { blocks: new Map(), trackBasis: null };
   const workspace = require(__hooks + "/program-model-v2-published-workspace.cjs").workspace(
     tx,

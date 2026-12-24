@@ -70,7 +70,7 @@ const prescription = (w) => ({
   title: w.title,
   sessionType: w.sessionType ?? "other",
   ...(w.trainingPeriod !== undefined ? { trainingPeriod: w.trainingPeriod } : {}),
-  description: "",
+  description: w.description ?? "",
   notes: w.notes,
   ...sessionPrescriptionDetails(w),
   optional: w.priority === "optional",
