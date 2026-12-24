@@ -162,6 +162,7 @@ const normalizePhaseWorkouts = (list) => {
               "type",
               "title",
               "notes",
+              "description",
               "priority",
               "durationMinutes",
               "durationMaxMinutes",
@@ -180,7 +181,12 @@ const normalizePhaseWorkouts = (list) => {
     }),
   );
   return base.map((w, i) => {
-    const { priority, components, sessionType, trainingPeriod } = list[i];
+    const { priority, components, sessionType, trainingPeriod, description } = list[i];
+    if (
+      description !== undefined &&
+      (typeof description !== "string" || description.length > 10000)
+    )
+      bad("Invalid session description.");
     if (trainingPeriod !== undefined && !["am", "pm"].includes(trainingPeriod))
       bad("Invalid training period.");
     if (
@@ -233,6 +239,7 @@ const normalizePhaseWorkouts = (list) => {
       bad("Duplicate component identity.");
     return {
       ...w,
+      ...(description !== undefined ? { description } : {}),
       ...(sessionType !== undefined ? { sessionType } : {}),
       ...(trainingPeriod !== undefined ? { trainingPeriod } : {}),
       ...(priority !== undefined ? { priority } : {}),

@@ -48,7 +48,14 @@ const read = (db, { owner, programId, start, end }) => {
       require("./program-model-v2-lifecycle.cjs").metadata(db, programs[0]).name || id,
     );
     if (!projected) continue;
-    for (const session of projected) {
+    const history = require("./program-model-v2-recorded-workouts.cjs").read(
+      db,
+      id,
+      owner,
+      require("./program-model-v2-lifecycle.cjs").metadata(db, programs[0]).name || id,
+      new Set(selection.plan.items.map((item) => item.executionId)),
+    );
+    for (const session of [...projected, ...history]) {
       if (seen.has(session.id)) fail();
       seen.add(session.id);
       if ((start && session.scheduledDate < start) || (end && session.scheduledDate > end))

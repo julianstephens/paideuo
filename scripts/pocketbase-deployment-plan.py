@@ -42,6 +42,10 @@ KNOWN = {
     "1760000100_v2_health_connect_recordings.js": (
         "paideuo_v2_health_connect_recordings", "idx_v2_health_recording",
     ),
+    "1760000101_v2_recorded_workouts.js": (
+        "paideuo_v2_recorded_workouts", "idx_v2_recorded_program",
+        "pmv2_recorded_update", "pmv2_recorded_delete",
+    ),
 }
 
 
