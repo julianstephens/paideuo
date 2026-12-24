@@ -277,7 +277,7 @@ jobs:
       # comparison detects a changed migration file. Native V2 does not use the
       # legacy schema import bypass or require schema API credentials.
       # Journaled data conversions use the same stopped backup and recovery path.
-      - name: Apply pending native PocketBase schema and data migrations
+      - name: Apply pending native PocketBase migrations
         id: native
         shell: bash
         env:
