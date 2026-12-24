@@ -10,9 +10,17 @@ import { addDays, dateKey, formatDate, localToday, monday } from "../calendar/da
 import { calendarKey, schedulingApi } from "../calendar/scheduling";
 import type { CalendarSession } from "../calendar/scheduling";
 import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
-import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview";
+import {
+  cycleCalendarRanges,
+  nextRestDay,
+  selectCurrentBlock,
+  selectCurrentNativeCycle,
+  summarizeWeek,
+} from "./overview";
 import { attentionFeed } from "./attention.ts";
 import { AttentionPanel } from "./AttentionPanel";
+import { displayProgramStatus } from "../programs/workspace";
+import { workspacePath } from "../programs/structuralWorkspaceModel";
 
 const dateLabel = (date: string) =>
   formatDate(new Date(date + "T00:00:00Z"), { weekday: "short", month: "short", day: "numeric" });
@@ -105,15 +113,42 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     queryFn: ({ signal }) => programsApi.list(signal),
     retry: false,
   });
-  const active =
-    programs.data?.find((p) => p.status === "active" && p.scheduled) ??
-    programs.data?.find((p) => p.status === "active");
-  const activeId = active?.id ?? "";
+  const preferred =
+    programs.data?.find((p) => displayProgramStatus(p) === "active" && p.nativeRuntime) ??
+    programs.data?.find((p) => displayProgramStatus(p) === "active" && p.scheduled) ??
+    programs.data?.find((p) => displayProgramStatus(p) === "active");
 
   const annual = useQuery({
     queryKey: [...programKeys.owner(ownerId), "annual-plan", year],
     queryFn: ({ signal }) => getAnnualPlan(year, false, signal),
-    enabled: !!activeId,
+    enabled: !!preferred,
+    retry: false,
+  });
+  const native = selectCurrentNativeCycle(
+    programs.data ?? [],
+    annual.data?.v2Programs ?? [],
+    today,
+  );
+  const active = native ? programs.data?.find((p) => p.id === native.program.id) : preferred;
+  const activeId = active?.id ?? "";
+  const nativeProgram = active?.nativeRuntime === true;
+  const cycleCalendar = useQuery({
+    queryKey: [
+      ...calendarKey(ownerId),
+      "overview-cycle",
+      activeId,
+      native?.cycle.start,
+      native?.cycle.end,
+    ],
+    queryFn: async ({ signal }) => {
+      const reports = await Promise.all(
+        cycleCalendarRanges(native!.cycle.start, native!.cycle.end).map((range) =>
+          schedulingApi.calendar(range.start, range.end, signal),
+        ),
+      );
+      return reports.flatMap((report) => report.sessions);
+    },
+    enabled: !!native,
     retry: false,
   });
   const calendar = useQuery({
@@ -134,7 +169,9 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     retry: false,
   });
 
-  const block = selectCurrentBlock(programs.data ?? [], annual.data?.programs ?? [], today);
+  const block = nativeProgram
+    ? null
+    : selectCurrentBlock(programs.data ?? [], annual.data?.programs ?? [], today);
   const weeklySessions = (calendar.data?.sessions ?? []).filter(
     (session) => start <= session.scheduledDate && session.scheduledDate <= end,
   );
@@ -146,7 +183,21 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
         a.prescription.title.localeCompare(b.prescription.title),
     )
     .slice(0, 5);
-  const stats = summarizeWeek(weeklySessions, start, end, today);
+  const stats = native
+    ? summarizeWeek(
+        (cycleCalendar.data ?? []).filter((session) => session.programId === activeId),
+        native.cycle.start,
+        native.cycle.end,
+        today,
+      )
+    : summarizeWeek(weeklySessions, start, end, today);
+  const cycleLabel = native
+    ? native.completeHorizon
+      ? `Cycle ${native.position} of ${native.total}`
+      : `Cycle ${native.cycle.ordinal} · ${native.cycle.phaseName}`
+    : "";
+  const cycleStatsReady = !nativeProgram || (!!native && cycleCalendar.isSuccess);
+  const periodLabel = nativeProgram ? "this microcycle" : "this week";
   const nextRest = nextRestDay(calendar.data?.sessions ?? [], today);
   const feed = attentionFeed({
     scope: programs.isSuccess
@@ -231,18 +282,22 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
           gap="3"
         >
           <Metric
-            label="Current Week"
-            value={`${stats.completed} / ${stats.required}`}
+            label={nativeProgram ? "Current Cycle" : "Current Week"}
+            value={cycleStatsReady ? `${stats.completed} / ${stats.required}` : "—"}
             detail={
-              block
-                ? `Sessions completed · week ${block.weekPosition ?? "—"} of ${block.totalWeeks}`
-                : `${stats.completed} required sessions completed this week`
+              nativeProgram
+                ? native
+                  ? `Sessions completed · ${cycleLabel}`
+                  : "No current microcycle verified"
+                : block
+                  ? `Sessions completed · week ${block.weekPosition ?? "—"} of ${block.totalWeeks}`
+                  : `${stats.completed} required sessions completed this week`
             }
           />
           <Metric
             label="Adherence"
             value={
-              stats.resolvedAdherence === null
+              !cycleStatsReady || stats.resolvedAdherence === null
                 ? "—"
                 : `${Math.round(stats.resolvedAdherence * 100)}%`
             }
@@ -251,13 +306,15 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
           />
           <Metric
             label="Training Load"
-            value={stats.specifiedDurations ? hours(stats.plannedMinutes) : "—"}
+            value={cycleStatsReady && stats.specifiedDurations ? hours(stats.plannedMinutes) : "—"}
             detail={
-              stats.plannedWorkouts === 0
-                ? "No workouts scheduled"
-                : stats.specifiedDurations === stats.plannedWorkouts
-                  ? "Planned this week"
-                  : `Planned this week · ${stats.specifiedDurations}/${stats.plannedWorkouts} durations known`
+              !cycleStatsReady
+                ? "Current cycle totals unavailable"
+                : stats.plannedWorkouts === 0
+                  ? "No workouts scheduled"
+                  : stats.specifiedDurations === stats.plannedWorkouts
+                    ? `Planned ${periodLabel}`
+                    : `Planned ${periodLabel} · ${stats.specifiedDurations}/${stats.plannedWorkouts} durations known`
             }
             color="fg"
           />
@@ -283,17 +340,67 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
           <Panel as="section" gap="4">
             <Flex justify="space-between" align="center" wrap="wrap" gap="2">
               <Text as="h2" fontSize="sm" fontWeight="bold" letterSpacing="wide" color="teal.fg">
-                {block?.programName ?? "CURRENT PROGRAM"}
+                {native?.program.name ?? block?.programName ?? active?.name ?? "CURRENT PROGRAM"}
               </Text>
-              {block && <Status color="teal">Active</Status>}
+              {(native || block) && <Status color="teal">Active</Status>}
             </Flex>
-            {annual.isPending && activeId && <Notice role="status">Finding current block…</Notice>}
+            {annual.isPending && activeId && (
+              <Notice role="status">Finding current training period…</Notice>
+            )}
             {annual.isError && (
               <Notice role="alert">
                 {errorMessage(annual.error, "Unable to load the annual plan.")}
               </Notice>
             )}
-            {block ? (
+            {native ? (
+              <Stack gap="3">
+                <Heading as="h3" size="2xl">
+                  {native.cycle.phaseName || "Current microcycle"}
+                </Heading>
+                <Text color="fg.muted">
+                  {cycleLabel} · Day {native.day} of {native.cycle.dayCount}
+                </Text>
+                <Text fontSize="sm" color="fg.muted">
+                  {dateLabel(native.cycle.start)} – {dateLabel(native.cycle.end)} ·{" "}
+                  {native.cycle.protectedRestDays} protected rest days
+                </Text>
+                {native.completeHorizon && (
+                  <Flex
+                    gap="1.5"
+                    role="img"
+                    aria-label={`Microcycle ${native.position} of ${native.total}`}
+                  >
+                    {Array.from({ length: native.total }, (_, index) => (
+                      <Box
+                        key={index}
+                        flex="1"
+                        minW="0"
+                        h="2"
+                        borderRadius="sm"
+                        bg={index < native.position ? "teal.solid" : "bg.inset"}
+                      />
+                    ))}
+                  </Flex>
+                )}
+                {cycleCalendar.isError && (
+                  <Notice role="alert">
+                    Current cycle totals unavailable.{" "}
+                    <Button size="xs" onClick={() => void cycleCalendar.refetch()}>
+                      Retry
+                    </Button>
+                  </Notice>
+                )}
+                <Flex gap="2" wrap="wrap">
+                  <Action
+                    href={workspacePath(native.program.id, { cycle: native.cycle.id })}
+                    primary
+                  >
+                    Open current microcycle
+                  </Action>
+                  <Action href={programUrl}>Open program</Action>
+                </Flex>
+              </Stack>
+            ) : block ? (
               <Stack gap="3">
                 <Heading as="h3" size="2xl">
                   {block.blockName}
@@ -340,8 +447,10 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                 <Stack gap="2">
                   <Text color="fg.muted">
                     {active
-                      ? "No currently dated block was found for this active program."
-                      : "Activate and schedule a program to show its current block here."}
+                      ? nativeProgram
+                        ? "No currently dated microcycle was found for this active program."
+                        : "No currently dated block was found for this active program."
+                      : "Activate and schedule a program to show its current training period here."}
                   </Text>
                   <Flex gap="2" wrap="wrap">
                     <Action href={programUrl}>Open program</Action>

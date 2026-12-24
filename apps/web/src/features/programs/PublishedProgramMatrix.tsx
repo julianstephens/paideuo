@@ -108,6 +108,8 @@ export const PublishedProgramMatrix = ({
   workouts,
   cycleKey,
   onCycle,
+  onPhase,
+  onDay,
   mode,
   completed,
 }: {
@@ -115,6 +117,8 @@ export const PublishedProgramMatrix = ({
   workouts: PublishedWorkout[];
   cycleKey?: string;
   onCycle: (key: string) => void;
+  onPhase?: (key: string) => void;
+  onDay?: (date: string) => void;
   mode: "Program" | "Microcycle";
   completed: Set<string>;
 }) => {
@@ -242,9 +246,20 @@ export const PublishedProgramMatrix = ({
                   <Table.ColumnHeader>Training sessions</Table.ColumnHeader>
                   {visible.map((c) => (
                     <Table.ColumnHeader key={c.key} textAlign="center" px="1" whiteSpace="normal">
-                      <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
-                        {c.phaseName?.replace(/[-_]/g, " ")}
-                      </Text>
+                      {onPhase && c.phaseKey ? (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          whiteSpace="normal"
+                          onClick={() => onPhase(c.phaseKey!)}
+                        >
+                          {c.phaseName?.replace(/[-_]/g, " ") || "Mesocycle"}
+                        </Button>
+                      ) : (
+                        <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
+                          {c.phaseName?.replace(/[-_]/g, " ")}
+                        </Text>
+                      )}
                       <Button
                         size="xs"
                         variant="ghost"
@@ -343,7 +358,13 @@ export const PublishedProgramMatrix = ({
                   <Table.ColumnHeader>Training track</Table.ColumnHeader>
                   {days.map((d, i) => (
                     <Table.ColumnHeader key={d.date} textAlign="center" px="1" whiteSpace="normal">
-                      <Text>Day {daysWindow.start + i + 1}</Text>
+                      {onDay ? (
+                        <Button size="xs" variant="ghost" onClick={() => onDay(d.date)}>
+                          Day {daysWindow.start + i + 1}
+                        </Button>
+                      ) : (
+                        <Text>Day {daysWindow.start + i + 1}</Text>
+                      )}
                       <Text fontSize="xs">{timelineDate(d.date)}</Text>
                       <Text fontSize="xs" color="fg.muted">
                         {d.protectedRest

@@ -1,7 +1,8 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import type { workspacePath } from "./structuralWorkspaceModel";
 import { Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { dateKey, localToday } from "../calendar/dates";
@@ -87,10 +88,14 @@ export const V2PublishedPlan = ({
   programId,
   ownerId,
   initialView = "Program",
+  initialHistory = false,
+  navigationPath,
 }: {
   programId: string;
   ownerId: string;
   initialView?: ProgramWorkspaceView;
+  initialHistory?: boolean;
+  navigationPath?: (selection?: Parameters<typeof workspacePath>[1]) => string;
 }) => {
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
@@ -112,13 +117,23 @@ export const V2PublishedPlan = ({
   });
   const [params] = useSearchParams();
   const requestedCycle = params.get("cycle");
-  const [cycleKey, setCycleKey] = useState<string | undefined>(requestedCycle ?? undefined);
-  const [workspaceView, setWorkspaceView] = useState<ProgramWorkspaceView>(
+  const [localCycleKey, setCycleKey] = useState<string | undefined>(requestedCycle ?? undefined);
+  const cycleKey = navigationPath ? (requestedCycle ?? undefined) : localCycleKey;
+  const navigate = useNavigate();
+  const [localView, setLocalView] = useState<ProgramWorkspaceView>(
     requestedCycle ? "Microcycle" : initialView,
   );
+  const workspaceView = navigationPath ? initialView : localView;
+  const setWorkspaceView = (view: ProgramWorkspaceView) => {
+    if (!navigationPath) setLocalView(view);
+    else if (view === "Microcycle") {
+      const key = cycleKey ?? matrix.data?.cycles[0]?.key;
+      if (key) void navigate(navigationPath({ cycle: key }));
+    } else void navigate(navigationPath({ view: view === "Calendar" ? "calendar" : "matrix" }));
+  };
   const [summaryPage, setSummaryPage] = useState(0);
-  const [revisionOpen, setRevisionOpen] = useState(false);
-  const [revisionHistory, setRevisionHistory] = useState(false);
+  const [revisionOpen, setRevisionOpen] = useState(initialHistory);
+  const [revisionHistory, setRevisionHistory] = useState(initialHistory);
   const [filter, setFilter] = useState<PublishedPlanFilter>();
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string>();
@@ -138,7 +153,11 @@ export const V2PublishedPlan = ({
   return (
     <Stack gap="4" minW="0">
       <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-        <ProgramWorkspaceTabs view={workspaceView} onChange={setWorkspaceView} />
+        <ProgramWorkspaceTabs
+          view={workspaceView}
+          onChange={setWorkspaceView}
+          microcycleDisabled={!!navigationPath && !matrix.data?.cycles.length}
+        />
         {enabled && runtime.data?.authorityVersion && runtime.data.basisHash && (
           <Flex gap="2" wrap="wrap">
             <Button
@@ -174,7 +193,10 @@ export const V2PublishedPlan = ({
           cycles={matrix.data?.cycles ?? []}
           completed={completed}
           initialHistory={revisionHistory}
-          onClose={() => setRevisionOpen(false)}
+          onClose={() => {
+            setRevisionOpen(false);
+            if (navigationPath && initialHistory) void navigate(navigationPath({ view: "matrix" }));
+          }}
         />
       )}
       {workspaceView !== "Calendar" && matrix.data ? (
@@ -184,9 +206,20 @@ export const V2PublishedPlan = ({
           cycleKey={cycleKey}
           mode={workspaceView}
           completed={completed}
+          onPhase={
+            navigationPath ? (key) => void navigate(navigationPath({ phase: key })) : undefined
+          }
+          onDay={
+            navigationPath
+              ? (date) => void navigate("/schedule?" + new URLSearchParams({ view: "week", date }))
+              : undefined
+          }
           onCycle={(key) => {
-            setCycleKey(key);
-            setWorkspaceView("Microcycle");
+            if (navigationPath) void navigate(navigationPath({ cycle: key }));
+            else {
+              setCycleKey(key);
+              setWorkspaceView("Microcycle");
+            }
           }}
         />
       ) : null}

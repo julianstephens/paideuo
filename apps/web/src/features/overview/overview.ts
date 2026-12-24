@@ -1,7 +1,57 @@
-import type { AnnualProgram } from "../annual-plan/annualPlan";
+import type { AnnualProgram, AnnualV2Program } from "../annual-plan/annualPlan";
 import type { CalendarSession } from "../calendar/scheduling";
 import type { ProgramSummary } from "../programs/programs";
 
+// Publication geometry, rather than the legacy week/block partition, is
+// authoritative for native runtime programs. An explicitly closed program is
+// never treated as active merely because its runtime marker remains present.
+export const selectCurrentNativeCycle = (
+  programs: ProgramSummary[],
+  annual: AnnualV2Program[],
+  today: string,
+) => {
+  const active = new Set(
+    programs
+      .filter(
+        (p) => p.nativeRuntime === true && p.status !== "completed" && p.status !== "archived",
+      )
+      .map((p) => p.id),
+  );
+  const choices = annual.flatMap((p) =>
+    active.has(p.id)
+      ? p.cycles
+          .filter((c) => c.start <= today && today <= c.end)
+          .map((cycle) => ({ program: p, cycle }))
+      : [],
+  );
+  choices.sort(
+    (a, b) =>
+      b.cycle.start.localeCompare(a.cycle.start) || a.program.id.localeCompare(b.program.id),
+  );
+  const selected = choices[0];
+  if (!selected) return null;
+  const ordered = [...selected.program.cycles].sort((a, b) => a.start.localeCompare(b.start));
+  return {
+    ...selected,
+    completeHorizon:
+      ordered[0]?.start === selected.program.start && ordered.at(-1)?.end === selected.program.end,
+    position: ordered.findIndex((c) => c.id === selected.cycle.id) + 1,
+    total: ordered.length,
+    day: Math.round((Date.parse(today) - Date.parse(selected.cycle.start)) / 86400000) + 1,
+  };
+};
+// Calendar reads accept at most 42 inclusive civil days. Long microcycles
+// must not silently truncate or substitute the calendar week.
+export const cycleCalendarRanges = (start: string, end: string) => {
+  const ranges: { start: string; end: string }[] = [];
+  const day = 86400000;
+  for (let cursor = Date.parse(start); cursor <= Date.parse(end); cursor += 42 * day)
+    ranges.push({
+      start: new Date(cursor).toISOString().slice(0, 10),
+      end: new Date(Math.min(cursor + 41 * day, Date.parse(end))).toISOString().slice(0, 10),
+    });
+  return ranges;
+};
 export type CurrentBlock = {
   programId: string;
   programName: string;

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextRestDay, selectCurrentBlock, summarizeWeek } from "./overview.ts";
+import {
+  cycleCalendarRanges,
+  nextRestDay,
+  selectCurrentBlock,
+  selectCurrentNativeCycle,
+  summarizeWeek,
+} from "./overview.ts";
 
 const workout = (id, date, status, extra = {}) => ({
   id,
@@ -120,4 +126,38 @@ test("next rest day uses the next explicit recovery session, not the rest count"
   assert.equal(nextRestDay(sessions, "2026-12-10"), "2026-12-13");
   assert.equal(nextRestDay(sessions, "2026-12-14"), "2026-12-20");
   assert.equal(nextRestDay(sessions, "2026-12-21"), null);
+});
+
+test("native active program uses full arbitrary-length microcycle and ignores closed or unpublished runtime", () => {
+  const native = { ...program("native", "draft", false), nativeRuntime: true };
+  const cycles = [
+    { id: "one", start: "2027-01-01", end: "2027-01-09", ordinal: 1, dayCount: 9 },
+    { id: "two", start: "2027-01-10", end: "2027-01-18", ordinal: 2, dayCount: 9 },
+  ];
+  const annual = [{ id: "native", name: "Native", start: "2027-01-01", end: "2027-01-18", cycles }];
+  const selected = selectCurrentNativeCycle([native], annual, "2027-01-18");
+  assert.equal(selected.cycle.id, "two");
+  assert.equal(selected.day, 9);
+  assert.equal(selected.position, 2);
+  assert.equal(selected.total, 2);
+  assert.equal(selected.completeHorizon, true);
+  assert.equal(
+    selectCurrentNativeCycle([{ ...native, status: "archived" }], annual, "2027-01-18"),
+    null,
+  );
+  assert.equal(
+    selectCurrentNativeCycle([{ ...native, nativeRuntime: false }], annual, "2027-01-18"),
+    null,
+  );
+  assert.equal(
+    selectCurrentNativeCycle([native], [{ ...annual[0], cycles: [cycles[1]] }], "2027-01-18")
+      .completeHorizon,
+    false,
+  );
+});
+test("long cycles read inclusive calendar pages without gaps or duplicated dates", () => {
+  assert.deepEqual(cycleCalendarRanges("2027-01-01", "2027-03-01"), [
+    { start: "2027-01-01", end: "2027-02-11" },
+    { start: "2027-02-12", end: "2027-03-01" },
+  ]);
 });
