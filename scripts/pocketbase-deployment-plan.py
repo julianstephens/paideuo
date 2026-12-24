@@ -3,9 +3,13 @@
 Run on the deployment host (inside a SQLite-capable helper container).
 Only the post-cutover migration range is eligible for production upgrades.
 """
+import argparse
+from contextlib import closing
 import json
 import re
 import sqlite3
+import shutil
+import tempfile
 import sys
 from pathlib import Path
 
@@ -55,9 +59,9 @@ def migration_files(directory):
     return files
 
 
-def plan(db_path, directory):
-    with sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True,
-                         timeout=20) as db:
+def plan(db_path, directory, connection_options="mode=ro"):
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?" + connection_options,
+                                 uri=True, timeout=20)) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         collections = dict(db.execute("SELECT name, fields FROM _collections"))
@@ -92,11 +96,45 @@ def plan(db_path, directory):
         return ["native", *pending]
 
 
+def stopped_plan(db_path, directory):
+    # A cleanly stopped WAL database has no WAL/SHM files. A normal read-only
+    # SQLite connection still attempts to create them and fails on a read-only
+    # Docker mount. Immutable mode is safe only after all writers have stopped
+    # and there is no recovery journal.
+    sidecars = [Path(str(db_path) + suffix) for suffix in ("-wal", "-journal")]
+    sidecars = [path for path in sidecars if path.exists()]
+    if not sidecars:
+        return plan(db_path, directory, "mode=ro&immutable=1")
+
+    # An interrupted stop or migration may leave committed WAL frames or a
+    # rollback journal. Never use immutable mode to read possibly stale data.
+    # Recover on a private, disposable copy inside the helper container only;
+    # the production data volume remains read-only. Do not copy transient SHM.
+    with tempfile.TemporaryDirectory(prefix="paideuo-stopped-inspection-") as temp:
+        copy = Path(temp) / db_path.name
+        shutil.copyfile(db_path, copy)
+        for sidecar in sidecars:
+            shutil.copyfile(sidecar, Path(temp) / sidecar.name)
+        return plan(copy, directory, "mode=rw")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("db_path", type=Path)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--stopped", action="store_true",
+                        help="Use only when the database has no active writers")
+    args = parser.parse_args()
     try:
-        print("\n".join(plan(Path(sys.argv[1]), Path(sys.argv[2]))))
-    except (ValueError, KeyError, StopIteration, sqlite3.Error) as error:
-        # No database rows, paths, credentials or raw SQL errors in CI logs.
+        inspect = stopped_plan if args.stopped else plan
+        print("\n".join(inspect(args.db_path, args.directory)))
+    except sqlite3.Error as error:
+        # SQLite's symbolic error code identifies locking/mount failures
+        # without leaking database contents, paths, credentials or SQL.
+        print("Could not inspect PocketBase migration state: " +
+              getattr(error, "sqlite_errorname", "SQLITE_ERROR"), file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, KeyError, StopIteration, OSError) as error:
         print(str(error) if isinstance(error, ValueError) else
               "Could not inspect PocketBase migration state", file=sys.stderr)
         sys.exit(1)
