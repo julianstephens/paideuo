@@ -557,6 +557,12 @@ test("details-first workspace appends independent phases and authors a session i
             seals: [],
           },
         });
+      if (pathname.endsWith("/v2/structural-revision")) {
+        // Compatibility programs may not have structural authority. Keep the
+        // background check pending long enough to exercise the save boundary.
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return route.fulfill({ status: 404, json: {} });
+      }
       if (pathname.endsWith("/v2/phase-plan")) return route.fulfill({ json: plan });
       if (pathname === "/api/paideuo/templates")
         return route.fulfill({
@@ -839,6 +845,13 @@ test("details-first workspace appends independent phases and authors a session i
   await dialog.getByLabel("Track name").fill("Climbing");
   await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
   await page.getByRole("button", { name: "Climbing", exact: true }).waitFor();
+  assert.equal(
+    await workspaceTabs
+      .getByRole("button", { name: "Microcycle", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+    "a compatibility authority refetch must preserve the selected microcycle",
+  );
   await page
     .getByRole("row")
     .filter({ has: page.getByRole("button", { name: "Climbing", exact: true }) })

@@ -78,13 +78,18 @@ export const PhaseCalendarReview = ({
   onBack,
   onRefreshDraft,
 }: {
-  plan: PhasePlan;
+  plan: Pick<
+    PhasePlan,
+    "programId" | "startLocalDate" | "endLocalDate" | "revision" | "stateHash"
+  > &
+    ({ phases: PhasePlan["phases"] } | { cycleCount: number });
   onBack: () => void;
   onRefreshDraft: () => Promise<unknown>;
 }) => {
   const [cycleIndex, setCycleIndex] = useState(1),
     [dayOffset, setDayOffset] = useState(0);
-  const cycles = plan.phases.reduce((n, p) => n + p.repeatCount, 0);
+  const cycles =
+    "cycleCount" in plan ? plan.cycleCount : plan.phases.reduce((n, p) => n + p.repeatCount, 0);
   const index = Math.min(cycleIndex, Math.max(1, cycles));
   const review = useQuery({
     queryKey: ["phase-schedule-review", plan.programId, plan.revision, plan.stateHash, index],

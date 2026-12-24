@@ -20,7 +20,15 @@ import { useState } from "react";
 import { ClientResponseError } from "pocketbase";
 import { apiRequest } from "../../lib/api/request";
 import { inspectAnchor } from "./nativeProgramModel";
-import { Link as RouterLink, useParams } from "react-router";
+import { Link as RouterLink, useNavigate, useParams } from "react-router";
+import { CanonicalProgramWorkspace } from "./CanonicalProgramWorkspace";
+import {
+  inspectStructuralWorkspace,
+  workspacePath,
+  type StructuralWorkspace,
+} from "./structuralWorkspaceModel";
+import { calendarKey } from "../calendar/scheduling";
+import { metricsKey } from "../compliance/metrics";
 import { useSession } from "../auth/session";
 import { SavedReviews } from "../reviews/SavedReviews";
 import { ProgramScheduling } from "../calendar/ProgramScheduling";
@@ -139,6 +147,25 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     enabled: mode === "legacy" && !program.scheduled && program.status === "draft",
     retry: false,
   });
+  const structural = useQuery({
+    queryKey: [...programKeys.owner(ownerId), "structural-workspace", program.id],
+    queryFn: async ({ signal }) =>
+      inspectStructuralWorkspace(
+        await apiRequest<StructuralWorkspace>(
+          `/api/paideuo/programs/${encodeURIComponent(program.id)}/v2/structural-revision`,
+          "GET",
+          undefined,
+          signal,
+        ),
+        program.id,
+      ),
+    enabled:
+      mode === "active" ||
+      mode === "sealed" ||
+      (mode === "legacy" && program.status === "draft" && !program.scheduled),
+    retry: false,
+  });
+  const navigate = useNavigate();
   const editable = isProgramEditable(program.status);
   const [activationReview, setActivationReview] = useState(false);
   const [publishedView, setPublishedView] = useState<"Program" | "Calendar">("Program");
@@ -211,6 +238,97 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     />
   );
   const closed = program.status === "completed" || program.status === "archived";
+  const canonical = structural.data;
+  const canonicalMatching =
+    canonical &&
+    (mode === "legacy"
+      ? canonical.publicationVersion === 0
+      : (mode === "sealed" || mode === "active") &&
+        canonical.publicationVersion > 0 &&
+        (!runtime.data?.authorityVersion ||
+          runtime.data.authorityVersion === canonical.publicationVersion));
+  if (!activationReview && canonicalMatching) {
+    // Compatibility authoring remains available only for a verified original
+    // graph. Once a canonical edit commits, never reopen frozen source rows.
+    const initial = canonical.publicationVersion === 0 && canonical.draftRevision === 0;
+    const builder =
+      initial && phasePlan.data ? (
+        <PhaseProgramWorkspace
+          plan={phasePlan.data}
+          name={program.name}
+          objective={program.objective}
+          onConfirmed={sync}
+          settings={settings}
+        />
+      ) : initial && anchor.data ? (
+        <V2ProgramPlan
+          programId={program.id}
+          ownerId={ownerId}
+          nativeDraft
+          anchor={anchor.data}
+          readOnly={!editable}
+        />
+      ) : undefined;
+    return (
+      <Stack gap="4" minW="0">
+        <CanonicalProgramWorkspace
+          program={program}
+          ownerId={ownerId}
+          workspace={canonical}
+          status={lifecycle}
+          settings={settings}
+          compatibilityPlan={initial ? (phasePlan.data ?? undefined) : undefined}
+          compatibilityBuilder={builder}
+          active={mode === "active"}
+          workouts={published.data ?? []}
+          completedIds={runtime.data?.completedExecutionIds ?? []}
+          onRefresh={() =>
+            Promise.all([
+              sync(),
+              queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) }),
+              queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) }),
+            ])
+          }
+          onActivate={mode === "sealed" && !closed ? () => setActivationReview(true) : undefined}
+        />
+        {mode === "active" && (
+          <Disclosure label="Program analysis and nutrition">
+            {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
+            <ProgramTargets ownerId={ownerId} program={program} />
+            <SavedReviews ownerId={ownerId} programId={program.id} />
+          </Disclosure>
+        )}
+      </Stack>
+    );
+  }
+  // The first authority check must settle before choosing a builder. Later
+  // compatibility refetches (including an unsupported structural endpoint)
+  // must not unmount the selected microcycle while a save is being confirmed.
+  if (!activationReview && structural.fetchStatus === "fetching" && !structural.isFetched)
+    return (
+      <Panel>
+        <Notice role="status">Checking current program structure…</Notice>
+      </Panel>
+    );
+  if (!activationReview && canonical && !canonicalMatching)
+    return (
+      <Panel gap="3">
+        <Notice role="alert">
+          Program structure and publication authority disagree. Editing is disabled until both can
+          be verified.
+        </Notice>
+        <Button
+          onClick={() => {
+            void structural.refetch();
+            void runtime.refetch();
+            void published.refetch();
+          }}
+        >
+          Retry authority check
+        </Button>
+      </Panel>
+    );
+
   if (mode === "sealed" || mode === "active") {
     const workouts = published.data ?? [];
     if (activationReview && !closed)
@@ -226,6 +344,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           onCalendar={() => {
             setPublishedView("Calendar");
             setActivationReview(false);
+            if (canonical) void navigate(workspacePath(program.id, { view: "calendar" }));
           }}
         />
       );
@@ -248,6 +367,14 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           <Button alignSelf="start" colorPalette="teal" onClick={() => setActivationReview(true)}>
             Activate program
           </Button>
+        )}
+        {mode === "active" && structural.isError && (
+          <Notice role="alert">
+            Structural workspace unavailable; showing the verified published schedule.{" "}
+            <Button size="xs" onClick={() => void structural.refetch()}>
+              Retry structure
+            </Button>
+          </Notice>
         )}
         <V2PublishedPlan programId={program.id} ownerId={ownerId} initialView={publishedView} />
         {mode === "active" && (
@@ -276,7 +403,16 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
             ? "Draft phase plan is unavailable. Editing is disabled."
             : "Checking draft phases…"}
         </Notice>
-        {phasePlan.isError && <Button onClick={() => void phasePlan.refetch()}>Retry</Button>}
+        {phasePlan.isError && (
+          <Button
+            onClick={() => {
+              void phasePlan.refetch();
+              void structural.refetch();
+            }}
+          >
+            Retry
+          </Button>
+        )}
       </Panel>
     );
   if (phasePlan.data)
