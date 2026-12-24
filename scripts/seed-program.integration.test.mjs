@@ -8,6 +8,9 @@ import test from "node:test";
 import PocketBase from "pocketbase";
 import {
   blocks,
+  historyBlocks,
+  historyProgram,
+  completeHistoricalProgram,
   program,
   seedPlanningLibrary,
   seedProgram,
@@ -31,7 +34,7 @@ const date = (offset) => new Date(Date.now() + offset * 86400000).toISOString().
 
 test(
   "real PocketBase seed publishes, records evidence, saves reviews and preserves state on rerun",
-  { timeout: 180000 },
+  { timeout: 240000 },
   async () => {
     const dir = mkdtempSync(join(tmpdir(), "paideuo-seed-integration-"));
     const email = "admin@example.test",
@@ -129,6 +132,48 @@ test(
       });
       assert.equal(draftRerun.id, draft.id);
       assert.deepEqual(await pb.send(draftPath + "/structural-revision"), structure);
+
+      // A past seeded native program has no legacy schedule, yet can be
+      // completed safely. Future sessions in the active fixture block closure.
+      const future = await pb.send(path + "/completion-preview");
+      assert.equal(future.canComplete, false);
+      assert.ok(future.future > 0);
+      const historical = await seedProgram(
+        pb,
+        historyProgram,
+        historyBlocks.slice(0, 1),
+        date(-90),
+        "UTC",
+        reused,
+        { variable: false },
+      );
+      const historicalPath = `/api/paideuo/programs/${historical.id}/v2`;
+      await recordHistory(pb, historical, date(0));
+      await seedReviewLibrary(pb, historical, reused);
+      await seedReviews(pb, historical, date(0));
+      const before = await Promise.all(
+        ["/published-executions", "/runtime", "/published-workspace", "/period-reviews"].map(
+          (route) => pb.send(historicalPath + route),
+        ),
+      );
+      const completion = await pb.send(historicalPath + "/completion-preview");
+      assert.equal(completion.canComplete, true);
+      assert.ok(completion.completed > 0 && completion.outstanding > 0);
+      assert.equal(await completeHistoricalProgram(pb, historical), true);
+      assert.equal(await completeHistoricalProgram(pb, historical), false);
+      assert.deepEqual(
+        await Promise.all(
+          ["/published-executions", "/runtime", "/published-workspace", "/period-reviews"].map(
+            (route) => pb.send(historicalPath + route),
+          ),
+        ),
+        before,
+      );
+      const list = await pb.send("/api/paideuo/programs");
+      const closed = list.find((p) => p.id === historical.id);
+      assert.equal(closed.status, "completed");
+      assert.equal(closed.scheduled, false);
+      assert.equal((await pb.send(historicalPath + "/completion-preview")).canComplete, false);
     } catch (error) {
       // The isolated database contains only synthetic test data.
       console.error(output);

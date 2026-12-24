@@ -260,7 +260,8 @@ const expandCommands = (db, programId, owner, selection, commands) => {
         code: "cycle_revision_not_supported",
         severity: "hard",
         commandId: command.commandId,
-        message: "Cycle resizing requires an explicit structural draft and reviewed cycle boundaries.",
+        message:
+          "Cycle resizing requires an explicit structural draft and reviewed cycle boundaries.",
       });
       continue;
     }
@@ -362,6 +363,7 @@ const assess = (
   validateSchedule = validateScheduling,
 ) => {
   validatePreviewInput(input);
+  require("./program-model-v2-lifecycle.cjs").assertOpen(db, programId, owner);
   const selection = nativeRead.read(db, programId, owner);
   if (!selection) throw new ApiError(409, "Native V2 authority selection is required.");
   if (
@@ -720,17 +722,37 @@ const assess = (
   // insert or re-prescribe work on governed days; use a reviewed structural
   // revision to edit the placement and prescription together. Skips remove
   // capacity demand and do not rewrite the original planned placement.
-  const chosen = require("./program-model-v2-selected-publication.cjs").selectedStructure(db, programId, owner, selection.selectionId);
+  const chosen = require("./program-model-v2-selected-publication.cjs").selectedStructure(
+    db,
+    programId,
+    owner,
+    selection.selectionId,
+  );
   if (chosen?.model.planning?.dayPolicies?.length) {
-    const workspace = require("./program-model-v2-published-workspace.cjs").build(chosen.model, chosen.anchor, selection.plan, selection.authorityVersion);
-    const governed = new Set(workspace.cycles.flatMap((c) => c.days.filter((d) => d.dayPolicy).map((d) => d.date)));
+    const workspace = require("./program-model-v2-published-workspace.cjs").build(
+      chosen.model,
+      chosen.anchor,
+      selection.plan,
+      selection.authorityVersion,
+    );
+    const governed = new Set(
+      workspace.cycles.flatMap((c) => c.days.filter((d) => d.dayPolicy).map((d) => d.date)),
+    );
     const old = new Map(selection.plan.items.map((item) => [item.executionId, item]));
     for (const item of proposed) {
       const prior = old.get(origin(item));
-      if ((!prior || serialize(item.members) !== serialize(prior.members) || item.plannedLocalDate !== prior.plannedLocalDate) &&
-          (governed.has(item.plannedLocalDate) || governed.has(prior?.plannedLocalDate))) {
-        conflicts.push({ code: "explicit_session_placement_required", severity: "hard",
-          executionId: item.executionId, message: "Review the governed day and session placement through structural editing." });
+      if (
+        (!prior ||
+          serialize(item.members) !== serialize(prior.members) ||
+          item.plannedLocalDate !== prior.plannedLocalDate) &&
+        (governed.has(item.plannedLocalDate) || governed.has(prior?.plannedLocalDate))
+      ) {
+        conflicts.push({
+          code: "explicit_session_placement_required",
+          severity: "hard",
+          executionId: item.executionId,
+          message: "Review the governed day and session placement through structural editing.",
+        });
       }
     }
   }
@@ -862,6 +884,7 @@ const commitAssessed = (event, input, assessor) => {
       replayed = true;
       return;
     }
+    require("./program-model-v2-lifecycle.cjs").assertOpen(tx, programId, owner);
     const assessment = assessor(tx, programId, owner);
     if (
       !assessment.ready ||
@@ -1028,7 +1051,9 @@ const commitAssessed = (event, input, assessor) => {
       operation_id: input.operationId,
       request_hash: requestHash,
       kind: "publish_revision",
-      reason: assessment.structure ? "Commit reviewed structural revision" : input.commands.map((command) => command.reason || command.kind).join("; "),
+      reason: assessment.structure
+        ? "Commit reviewed structural revision"
+        : input.commands.map((command) => command.reason || command.kind).join("; "),
       before_state: {
         publicationVersion: assessment.publicationVersion,
         selectionId: assessment.selection.selectionId,
@@ -1043,7 +1068,11 @@ const commitAssessed = (event, input, assessor) => {
     );
     receipt.set("id", receiptId);
     result.revisionReceiptId = receiptId;
-    receipt.set("after_state", { revisionPublicationResult: result, changes: assessment.changes, ...(assessment.structure ? { structure: assessment.structure } : {}) });
+    receipt.set("after_state", {
+      revisionPublicationResult: result,
+      changes: assessment.changes,
+      ...(assessment.structure ? { structure: assessment.structure } : {}),
+    });
     tx.save(receipt);
     const selection = new Record(tx.findCollectionByNameOrId("paideuo_v2_publication_selections"), {
       owner,
@@ -1066,7 +1095,13 @@ const commitAssessed = (event, input, assessor) => {
       !nativeRead.ready(verified, null)
     )
       throw new ApiError(409, "Successor publication readback failed.");
-    if (assessment.structure) require("./program-model-v2-published-workspace.cjs").workspace(tx, programId, owner, verified.plan);
+    if (assessment.structure)
+      require("./program-model-v2-published-workspace.cjs").workspace(
+        tx,
+        programId,
+        owner,
+        verified.plan,
+      );
   });
   return event.json(replayed ? 200 : 201, {
     status: "committed",
@@ -1081,9 +1116,20 @@ const commitAssessed = (event, input, assessor) => {
 };
 const commit = (event, todayOverride, validateSchedule = validateScheduling) => {
   const input = validateCommitInput(event.requestInfo().body);
-  return commitAssessed(event, input, (tx, programId, owner) => assess(tx, programId, owner, {
-    commands: input.commands, expectedPublicationVersion: input.expectedPublicationVersion, expectedAuthorityBasis: input.expectedAuthorityBasis,
-  }, todayOverride, validateSchedule));
+  return commitAssessed(event, input, (tx, programId, owner) =>
+    assess(
+      tx,
+      programId,
+      owner,
+      {
+        commands: input.commands,
+        expectedPublicationVersion: input.expectedPublicationVersion,
+        expectedAuthorityBasis: input.expectedAuthorityBasis,
+      },
+      todayOverride,
+      validateSchedule,
+    ),
+  );
 };
 const list = (event) => {
   const programId = event.request.pathValue("programId"),
@@ -1136,4 +1182,3 @@ const list = (event) => {
   return event.json(200, result);
 };
 module.exports = { preview, commit, assess, list, commitAssessed, downloadEvents, todayFor };
-

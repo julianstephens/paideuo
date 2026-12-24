@@ -93,6 +93,7 @@ export const V2PublishedPlan = ({
   ownerId,
   initialView = "Program",
   initialHistory = false,
+  readOnly = false,
   navigationPath,
   sourceDay,
 }: {
@@ -100,6 +101,7 @@ export const V2PublishedPlan = ({
   ownerId: string;
   initialView?: ProgramWorkspaceView;
   initialHistory?: boolean;
+  readOnly?: boolean;
   navigationPath?: (selection?: Parameters<typeof workspacePath>[1]) => string;
   sourceDay?: (date: string) => { label: string; edit?: string } | undefined;
 }) => {
@@ -182,16 +184,18 @@ export const V2PublishedPlan = ({
             >
               Publication history
             </Button>
-            <Button
-              size="sm"
-              colorPalette="teal"
-              onClick={() => {
-                setRevisionHistory(false);
-                setRevisionOpen(true);
-              }}
-            >
-              Edit schedule
-            </Button>
+            {!readOnly && (
+              <Button
+                size="sm"
+                colorPalette="teal"
+                onClick={() => {
+                  setRevisionHistory(false);
+                  setRevisionOpen(true);
+                }}
+              >
+                Edit schedule
+              </Button>
+            )}
           </Flex>
         )}
       </Flex>
@@ -204,12 +208,18 @@ export const V2PublishedPlan = ({
           workouts={plan.data ?? []}
           cycles={matrix.data?.cycles ?? []}
           completed={completed}
-          initialHistory={revisionHistory}
+          initialHistory={revisionHistory || readOnly}
+          readOnly={readOnly}
           onClose={() => {
             setRevisionOpen(false);
             if (navigationPath && initialHistory) void navigate(navigationPath({ view: "matrix" }));
           }}
         />
+      )}
+      {readOnly && (
+        <Notice>
+          Closed program · Published assignments and workout history remain available.
+        </Notice>
       )}
       {workspaceView !== "Calendar" && matrix.isRefetchError && (
         <Flex gap="2" align="center" wrap="wrap">

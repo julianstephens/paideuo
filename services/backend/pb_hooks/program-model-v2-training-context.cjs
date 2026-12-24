@@ -14,14 +14,24 @@ const read = (event) => {
   event.app.runInTransaction((db) => {
     const native = require("./program-model-v2-native-calendar.cjs");
     const sessions = native.read(db, { owner });
-    const activeIds = new Set(sessions.map((s) => s.programId));
+    const programs = db.findRecordsByFilter("paideuo_programs", "owner = {:owner}", "id", 0, 0, {
+      owner,
+    });
+    const nativeIds = new Set(sessions.map((s) => s.programId));
+    const activeIds = new Set(
+      programs
+        .filter(
+          (p) => nativeIds.has(p.id) && !["completed", "archived"].includes(p.getString("status")),
+        )
+        .map((p) => p.id),
+    );
     const migrated = require("./program-model-v2-calendar-read.cjs")
       .reader(db, owner)
       .planning()
       .filter((entry) => entry.active);
     const occupied = new Set(sessions.map((s) => s.scheduledDate));
     for (const entry of migrated) {
-      if (activeIds.has(entry.programId))
+      if (nativeIds.has(entry.programId))
         throw new ApiError(409, "Training context requires reconciliation.");
       activeIds.add(entry.programId);
       for (const day of entry.occupiedDates) occupied.add(day);
@@ -34,9 +44,6 @@ const read = (event) => {
       0,
       { owner },
     );
-    const programs = db.findRecordsByFilter("paideuo_programs", "owner = {:owner}", "id", 0, 0, {
-      owner,
-    });
     const nativeDraft = programs.some(
       (p) =>
         p.getString("status") === "draft" &&
@@ -46,7 +53,8 @@ const read = (event) => {
     const workouts = [];
     const restDays = [];
     const end = require("./program-model-v2-projection.cjs").addCivilDays(date, 6);
-    for (const id of activeIds) {
+    // Closed native plans are historical context, not active schedule authority.
+    for (const id of new Set([...nativeIds, ...activeIds])) {
       const entry = migrated.find((item) => item.programId === id);
       const selected = entry ?? require("./program-model-v2-native-read.cjs").read(db, id, owner);
       const ws =
@@ -63,6 +71,11 @@ const read = (event) => {
             day.date >= date &&
             day.date <= end &&
             day.kind === "rest" &&
+            (activeIds.has(id) ||
+              day.date <=
+                require("./program-model-v2-successor-revision.cjs").todayFor(
+                  ws.anchor.timezone,
+                )) &&
             !occupied.has(day.date)
           ) {
             restDays.push({

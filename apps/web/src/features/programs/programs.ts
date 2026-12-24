@@ -17,6 +17,17 @@ export const statuses = ["draft", "active", "completed", "archived"] as const;
 export type ProgramStatus = (typeof statuses)[number];
 export const isProgramEditable = (status: ProgramStatus) =>
   status === "draft" || status === "active";
+export type NativeCompletionPreview = {
+  programId: string;
+  status: ProgramStatus;
+  authorityVersion: number;
+  basisHash: string;
+  completed: number;
+  skipped: number;
+  outstanding: number;
+  future: number;
+  canComplete: boolean;
+};
 export type ProgramFields = { name: string; description: string; objective: string };
 export type ProgramSummary = ProgramFields & {
   id: string;
@@ -183,6 +194,19 @@ export const programsApi = {
   remove: (id: string) => send<{ id: string }>(`${programPath(id)}/delete`, "POST"),
   update: (id: string, fields: ProgramFields) =>
     send<{ id: string }>(programPath(id), "PATCH", fields),
+  completionPreview: (id: string, signal?: AbortSignal) =>
+    send<NativeCompletionPreview>(
+      `${programPath(id)}/v2/completion-preview`,
+      "GET",
+      undefined,
+      signal,
+    ),
+  completeNative: (id: string, preview: NativeCompletionPreview) =>
+    send<{ id: string; status: "completed" }>(`${programPath(id)}/v2/complete`, "POST", {
+      confirm: true,
+      expectedAuthorityVersion: preview.authorityVersion,
+      expectedBasisHash: preview.basisHash,
+    }),
   complete: (id: string) => send<{ id: string }>(`${programPath(id)}/complete`, "POST"),
   archive: (id: string, unscheduleWorkouts = false) =>
     send<{ id: string }>(`${programPath(id)}/archive`, "POST", { unscheduleWorkouts }),

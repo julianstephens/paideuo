@@ -369,6 +369,7 @@ const save = (event) => {
       if (prior.getString("draft_hash") !== fingerprint) fail("Draft operation identity was reused.");
       result = prior; replayed = true; return;
     }
+    require("./program-model-v2-lifecycle.cjs").assertOpen(db, programId, owner);
     if (selection.authorityVersion !== input.expectedPublicationVersion || selection.basis.basisHash !== input.expectedAuthorityBasis)
       fail("Selected publication changed.");
     const normalized = normalize(input.model, baseline(db, programId, owner, selection), selection.authorityVersion === 0 ? input.effectiveLocalDate : undefined);
@@ -388,6 +389,7 @@ const preview = (event, todayOverride) => {
   event.app.runInTransaction((db) => {
     const programId = event.request.pathValue("programId"), owner = event.auth.id;
     const selection = select(db, programId, owner);
+    require("./program-model-v2-lifecycle.cjs").assertOpen(db, programId, owner);
     const assessment = inspect(db, programId, owner, selection, readDraft(db, programId, owner, body.draftId).draft, todayOverride);
     const { ready, commitEnabled, requiresExplicitConfirmation, publicationVersion, proposedPublicationVersion,
       previewId, previewHash, changes, conflicts, structure } = assessment;

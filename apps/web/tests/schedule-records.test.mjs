@@ -322,6 +322,9 @@ for (const width of [1440, 390]) {
     const workspacePath = root + "/" + id + "/v2/published-workspace";
     const planPath = root + "/" + id + "/v2/published-executions";
     let workspaceGate;
+    let completionFuture = 62;
+    const basisHash = "c".repeat(64);
+    let completionWrites = 0;
 
     await page.route(
       (url) => url.pathname.startsWith("/api/"),
@@ -339,6 +342,30 @@ for (const width of [1440, 390]) {
         if (pathname === root + "/" + id && route.request().method() === "PATCH") {
           Object.assign(program, route.request().postDataJSON());
           return route.fulfill({ json: { id } });
+        }
+        if (pathname === root + "/" + id + "/v2/completion-preview")
+          return route.fulfill({
+            json: {
+              programId: id,
+              status: program.status === "completed" ? "completed" : "active",
+              authorityVersion: 1,
+              basisHash,
+              completed: 13,
+              skipped: 0,
+              outstanding: 62,
+              future: completionFuture,
+              canComplete: completionFuture === 0 && program.status !== "completed",
+            },
+          });
+        if (pathname === root + "/" + id + "/v2/complete" && route.request().method() === "POST") {
+          assert.deepEqual(route.request().postDataJSON(), {
+            confirm: true,
+            expectedAuthorityVersion: 1,
+            expectedBasisHash: basisHash,
+          });
+          completionWrites++;
+          program.status = "completed";
+          return route.fulfill({ json: { id, status: "completed" } });
         }
         if (pathname === workspacePath) {
           if (workspaceGate) await workspaceGate;
@@ -358,6 +385,8 @@ for (const width of [1440, 390]) {
             json: {
               programId: id,
               enabled: true,
+              authorityVersion: 1,
+              basisHash,
               completedExecutionIds: items.slice(0, 13).map((w) => w.executionId),
             },
           });
@@ -505,6 +534,39 @@ for (const width of [1440, 390]) {
       requests.some((path) => path.endsWith("/interchange/revision-state")),
       false,
     );
+    // Native completion requires a verified preview, blocks future sessions,
+    // preserves the historical matrix and no longer offers revision actions.
+    await page.getByRole("button", { name: "Program settings", exact: true }).click();
+    await settings.getByRole("button", { name: "Complete program", exact: true }).click();
+    await settings.getByText(/future sessions remain/).waitFor();
+    assert.equal(
+      await settings.getByRole("button", { name: "Complete program", exact: true }).isDisabled(),
+      true,
+    );
+    assert.equal(completionWrites, 0);
+    await settings.getByRole("button", { name: "Back", exact: true }).click();
+    completionFuture = 0;
+    await settings.getByRole("button", { name: "Complete program", exact: true }).click();
+    await settings.getByText(/Outstanding sessions retain their status/).waitFor();
+    await settings.getByRole("button", { name: "Complete program", exact: true }).click();
+    await settings.waitFor({ state: "hidden" });
+    assert.equal(completionWrites, 1);
+    await workspace.getByRole("button", { name: "Program", exact: true }).click();
+    await programMatrix.waitFor();
+    assert.equal(await page.getByRole("button", { name: "Edit schedule", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Program settings", exact: true }).click();
+    await settings.getByText("Completed", { exact: true }).waitFor();
+    assert.equal(
+      await settings.getByRole("button", { name: "Complete program", exact: true }).count(),
+      0,
+    );
+    await settings.getByRole("button", { name: "Close program settings" }).click();
+    await page.getByRole("button", { name: "Browse programs" }).click();
+    await page.getByRole("button", { name: "Completed", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Programs", exact: true })
+      .getByRole("link", { name: "Renamed season", exact: true })
+      .waitFor();
   });
 }
 

@@ -261,7 +261,7 @@ const confirm = (event, runtime = false) => {
     const storage = checkStorage(tx, programId, owner);
     const { authority, receipt, selection } = storage;
     const { basis, plan } = authority
-      ? inspectSelected(tx, programId, owner)
+      ? inspectSelected(tx, programId, owner, receipt)
       : inspectInitial(tx, programId, owner);
     if (basis.basisHash !== input.expectedBasisHash) fail("Native V2 activation preview is stale.");
     if (
@@ -332,7 +332,7 @@ const verifiedSelection = (db, programId, owner, storage) => {
   const { authority, receipt, selection, selections } = storage;
   if (!authority) return null;
   requireFences(db);
-  const { basis: initialBasis, plan: initialPlan } = inspectSelected(db, programId, owner);
+  const { basis: initialBasis, plan: initialPlan } = inspectSelected(db, programId, owner, receipt);
   validateStored(initialBasis, authority, receipt, selection);
   const chain = require("./program-model-v2-selected-publication.cjs").selectedChain(
     db,

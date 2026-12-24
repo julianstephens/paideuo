@@ -268,7 +268,10 @@ microcycles, while the previous foundation cycle has weekly microcycles. Four
 program-level tracks have explicit phase bindings, protected rest days with a
 recovery protocol, AM/PM placements, optional mobility, and immutable reusable
 session prescriptions. A separate unpublished sandbox lets you exercise structural
-editing without replacing the active plan.
+editing without replacing the active plan. The earlier published program is marked
+Completed after its workout evidence and reviews are seeded. Set
+`SEED_LEAVE_HISTORY_ACTIVE=1` on a fresh test account to exercise the completion
+confirmation manually. Rerunning the seeder does not reopen a completed program.
 
 The seed also creates training goals, season benchmark entries, progression rules,
 and period reviews with goal assessments. A future optional session adjustment is

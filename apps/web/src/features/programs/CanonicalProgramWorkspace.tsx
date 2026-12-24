@@ -380,6 +380,7 @@ export const CanonicalProgramWorkspace = ({
             view === "calendar" ? "Calendar" : view === "microcycle" ? "Microcycle" : "Program"
           }
           initialHistory={view === "history"}
+          readOnly={closed}
           navigationPath={basePath}
           sourceDay={(date) => {
             const occurrence = cycles.find((c) => {
@@ -566,7 +567,9 @@ export const CanonicalProgramWorkspace = ({
             <Heading size="md">Current authority</Heading>
             <Text fontSize="sm">
               {workspace.publicationVersion
-                ? "Publication v" + workspace.publicationVersion + (active ? " · Active" : "")
+                ? "Publication v" +
+                  workspace.publicationVersion +
+                  (closed ? " · " + status : active ? " · Active" : "")
                 : "Unpublished · Draft revision " + (workspace.draftRevision ?? 0)}
             </Text>
             <Text color="fg.muted" fontSize="sm">

@@ -235,6 +235,13 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       program={program}
       ownerId={ownerId}
       canDelete={mode === "legacy" && program.status === "draft" && !program.scheduled}
+      lifecycle={lifecycle}
+      canCompleteNative={
+        mode === "active" &&
+        !!runtime.data?.authorityVersion &&
+        program.status !== "completed" &&
+        program.status !== "archived"
+      }
     />
   );
   const closed = program.status === "completed" || program.status === "archived";
@@ -383,7 +390,12 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
             </Button>
           </Notice>
         )}
-        <V2PublishedPlan programId={program.id} ownerId={ownerId} initialView={publishedView} />
+        <V2PublishedPlan
+          programId={program.id}
+          ownerId={ownerId}
+          initialView={publishedView}
+          readOnly={closed}
+        />
         {mode === "active" && (
           <Disclosure label="Program analysis and nutrition">
             {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}

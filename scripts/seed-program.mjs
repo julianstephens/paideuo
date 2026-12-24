@@ -1389,6 +1389,21 @@ const seedMeals = async (pb, program, dates, today, { varyPortions = false } = {
   }
 };
 
+// Close the historical fixture after all evidence and reviews are seeded.
+// Opt out when testing the completion dialog on a newly seeded account.
+const completeHistoricalProgram = async (pb, fixture) => {
+  const path = `/api/paideuo/programs/${fixture.id}/v2`;
+  const preview = await pb.send(path + "/completion-preview");
+  if (preview.status === "completed") return false;
+  if (!preview.canComplete) throw new Error("Historical seed program cannot be completed.");
+  await post(pb, path + "/complete", {
+    confirm: true,
+    expectedAuthorityVersion: preview.authorityVersion,
+    expectedBasisHash: preview.basisHash,
+  });
+  return true;
+};
+
 const seed = async () => {
   const pb = await authenticateSeed();
   const timezone = process.env.SEED_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1477,6 +1492,7 @@ const seed = async () => {
   await seedReviewLibrary(pb, history, library);
   await seedReviews(pb, active, today, { propose: true });
   await seedReviews(pb, history, historyToday);
+  if (process.env.SEED_LEAVE_HISTORY_ACTIVE !== "1") await completeHistoricalProgram(pb, history);
   const draft = await seedProgram(
     pb,
     {
@@ -1515,6 +1531,7 @@ export {
   mobilitySnapshot,
   seedReviewLibrary,
   seedReviews,
+  completeHistoricalProgram,
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

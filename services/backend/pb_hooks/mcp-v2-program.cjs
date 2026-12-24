@@ -77,6 +77,29 @@ add(
   "deleteDraft",
 );
 add(
+  "preview_program_completion",
+  "Inspect completion eligibility and counts for a verified native publication. No evidence is changed.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-lifecycle.cjs",
+  "previewCompletion",
+);
+add(
+  "complete_native_program",
+  "Explicitly close a verified active native program with no future scheduled sessions. Preserve all sealed assignments and historical evidence.",
+  {
+    programId: id,
+    confirm: { type: "boolean", const: true },
+    expectedAuthorityVersion: { type: "integer", minimum: 1 },
+    expectedBasisHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  },
+  ["programId", "confirm", "expectedAuthorityVersion", "expectedBasisHash"],
+  false,
+  "program-model-v2-lifecycle.cjs",
+  "completeNative",
+);
+add(
   "get_published_program_workspace",
   "Read verified published microcycle boundaries and sealed session assignments.",
   { programId: id },
@@ -264,7 +287,9 @@ add(
 const pair = (suffix, description, properties, required, prefix, hook) => {
   add(
     "preview_program_" + suffix,
-    "Compatibility authoring before selection of a canonical structural draft. Prefer get_program_structural_revision and save_program_structural_draft. " + description + " Preview only; return the canonical command and preview hash.",
+    "Compatibility authoring before selection of a canonical structural draft. Prefer get_program_structural_revision and save_program_structural_draft. " +
+      description +
+      " Preview only; return the canonical command and preview hash.",
     { programId: id, ...properties },
     ["programId", ...required],
     true,
@@ -689,106 +714,341 @@ const transferDocument = {
 // Typed canonical graph root; nested records use the same logical graph validator
 // and prescription contract as the REST handler.
 const structuralGraph = {
-  type: "object", additionalProperties: false,
-  required: ["modelVersion", "programKey", "timezone", "cycles", "instances", "relativeDays", "tracks", "contributions"],
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "modelVersion",
+    "programKey",
+    "timezone",
+    "cycles",
+    "instances",
+    "relativeDays",
+    "tracks",
+    "contributions",
+  ],
   properties: {
     modelVersion: { type: "integer", const: 2 },
-    programKey: id, timezone: { type: "string" },
+    programKey: id,
+    timezone: { type: "string" },
     cycles: { type: "array", items: { type: "object" } },
     instances: { type: "array", items: { type: "object" } },
     relativeDays: { type: "array", items: { type: "object" } },
     tracks: { type: "array", items: { type: "object" } },
     contributions: { type: "array", maxItems: 0 },
     planning: {
-      type: "object", additionalProperties: false,
-      description: "Optional planning graph. Track phase bindings map stable program tracks to mesocycle-local tracks. Prescription links pin exact reusable versions; placements reserve civil-day availability.",
+      type: "object",
+      additionalProperties: false,
+      description:
+        "Optional planning graph. Track phase bindings map stable program tracks to mesocycle-local tracks. Prescription links pin exact reusable versions; placements reserve civil-day availability.",
       properties: {
-        ...Object.fromEntries(["trackPhaseBindings", "goalBindings", "dayPolicies", "placements", "prescriptionLinks"].map((key) =>
-          [key, { type: "array", items: { type: "object" } }])),
-        trainingTracks: { type: "array", items: { type: "object", additionalProperties: false,
-          required: ["key", "name"], properties: {
-            key: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" }, name: { type: "string", minLength: 1, maxLength: 200 },
-            objective: { type: "string", minLength: 1, maxLength: 2000 },
-            color: { type: "string", enum: ["teal", "indigo", "amber", "violet", "green", "neutral"] },
-            defaultPriority: { type: "string", enum: ["required", "optional"],
-              description: "Authoring default for new sessions. Set a new assignment prescription's optional field to match unless the athlete chooses an override. Never modify existing assignments to enforce a default." },
-          } } },
+        ...Object.fromEntries(
+          [
+            "trackPhaseBindings",
+            "goalBindings",
+            "dayPolicies",
+            "placements",
+            "prescriptionLinks",
+          ].map((key) => [key, { type: "array", items: { type: "object" } }]),
+        ),
+        trainingTracks: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["key", "name"],
+            properties: {
+              key: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+              name: { type: "string", minLength: 1, maxLength: 200 },
+              objective: { type: "string", minLength: 1, maxLength: 2000 },
+              color: {
+                type: "string",
+                enum: ["teal", "indigo", "amber", "violet", "green", "neutral"],
+              },
+              defaultPriority: {
+                type: "string",
+                enum: ["required", "optional"],
+                description:
+                  "Authoring default for new sessions. Set a new assignment prescription's optional field to match unless the athlete chooses an override. Never modify existing assignments to enforce a default.",
+              },
+            },
+          },
+        },
       },
     },
   },
 };
-add("get_athlete_planning_workspace", "Read all owned reusable session prescription, training goal, tentative season plan, recovery protocol and progression rule versions. Latest versions never rewrite pinned program references.",
-  {}, [], true, "program-model-v2-planning-library.cjs", "get");
-add("save_athlete_planning_entity", "Append an owned planning entity version. Supply expectedVersion 0 to create; use the latest version to edit. Session payload contains title, status and full canonical prescription. Goal payload contains title, category, targetDate, target, status and evidenceReferences. Season entries contain title, kind, startLocalDate, endLocalDate and status. Recovery protocols contain title, purpose, status, activities and assessments. Progression rules contain title, programId, status (active/archived), metric (component: exerciseId/field/unit; performance: metricDefinitionId/fieldKey/unit), criterion (comparison: at_least/at_most/equal; threshold; aggregation: all/mean/latest; minimumSamples), recommendation (scope: occurrence/source-prescription/cycle/program; action: increase/decrease/maintain/substitute/recover; description). They never automatically change a program. Use key/version/contentHash from the result to pin exact references. Archive by appending a version with archived status.",
-  { kind: { type: "string", enum: ["sessionPrescription", "trainingGoal", "seasonPlanEntry", "recoveryProtocol", "progressionRule"] },
-    key: operationId, expectedVersion: { type: "integer", minimum: 0, maximum: 2147483646 }, operationId,
-    payload: { type: "object" } },
-  ["kind", "key", "expectedVersion", "operationId", "payload"], false, "program-model-v2-planning-library.cjs", "save");
-add("get_program_structural_revision", "Read the canonical unpublished or selected authoring graph, versioned anchor and saved structural drafts. Publication version 0 is unpublished.",
-  { programId: id }, ["programId"], true, "program-model-v2-structural-revision.cjs", "get");
-add("save_program_structural_draft", "Save an immutable draft from a complete canonical fixed-day graph. For publication version 0, effectiveLocalDate is the proposed program start; otherwise it is a future microcycle boundary. Does not change authority.",
-  { programId: id, operationId, expectedPublicationVersion: { type: "integer", minimum: 0 },
-    expectedAuthorityBasis: previewHash, effectiveLocalDate: { type: "string", format: "date" }, model: structuralGraph },
-  ["programId", "operationId", "expectedPublicationVersion", "expectedAuthorityBasis", "effectiveLocalDate", "model"],
-  false, "program-model-v2-structural-revision.cjs", "save");
-add("preview_program_structural_revision", "Preview a saved structural draft. Unpublished graph changes can be committed with publication blockers; selected revisions must preserve protected execution.",
-  { programId: id, draftId: id }, ["programId", "draftId"], true, "program-model-v2-structural-revision.cjs", "preview");
-add("commit_program_structural_revision", "Atomically commit an exact structural preview. Version 0 commits only the unpublished graph; selected revisions preserve historical and protected execution evidence.",
+add(
+  "get_athlete_planning_workspace",
+  "Read all owned reusable session prescription, training goal, tentative season plan, recovery protocol and progression rule versions. Latest versions never rewrite pinned program references.",
+  {},
+  [],
+  true,
+  "program-model-v2-planning-library.cjs",
+  "get",
+);
+add(
+  "save_athlete_planning_entity",
+  "Append an owned planning entity version. Supply expectedVersion 0 to create; use the latest version to edit. Session payload contains title, status and full canonical prescription. Goal payload contains title, category, targetDate, target, status and evidenceReferences. Season entries contain title, kind, startLocalDate, endLocalDate and status. Recovery protocols contain title, purpose, status, activities and assessments. Progression rules contain title, programId, status (active/archived), metric (component: exerciseId/field/unit; performance: metricDefinitionId/fieldKey/unit), criterion (comparison: at_least/at_most/equal; threshold; aggregation: all/mean/latest; minimumSamples), recommendation (scope: occurrence/source-prescription/cycle/program; action: increase/decrease/maintain/substitute/recover; description). They never automatically change a program. Use key/version/contentHash from the result to pin exact references. Archive by appending a version with archived status.",
+  {
+    kind: {
+      type: "string",
+      enum: [
+        "sessionPrescription",
+        "trainingGoal",
+        "seasonPlanEntry",
+        "recoveryProtocol",
+        "progressionRule",
+      ],
+    },
+    key: operationId,
+    expectedVersion: { type: "integer", minimum: 0, maximum: 2147483646 },
+    operationId,
+    payload: { type: "object" },
+  },
+  ["kind", "key", "expectedVersion", "operationId", "payload"],
+  false,
+  "program-model-v2-planning-library.cjs",
+  "save",
+);
+add(
+  "get_program_structural_revision",
+  "Read the canonical unpublished or selected authoring graph, versioned anchor and saved structural drafts. Publication version 0 is unpublished.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-structural-revision.cjs",
+  "get",
+);
+add(
+  "save_program_structural_draft",
+  "Save an immutable draft from a complete canonical fixed-day graph. For publication version 0, effectiveLocalDate is the proposed program start; otherwise it is a future microcycle boundary. Does not change authority.",
+  {
+    programId: id,
+    operationId,
+    expectedPublicationVersion: { type: "integer", minimum: 0 },
+    expectedAuthorityBasis: previewHash,
+    effectiveLocalDate: { type: "string", format: "date" },
+    model: structuralGraph,
+  },
+  [
+    "programId",
+    "operationId",
+    "expectedPublicationVersion",
+    "expectedAuthorityBasis",
+    "effectiveLocalDate",
+    "model",
+  ],
+  false,
+  "program-model-v2-structural-revision.cjs",
+  "save",
+);
+add(
+  "preview_program_structural_revision",
+  "Preview a saved structural draft. Unpublished graph changes can be committed with publication blockers; selected revisions must preserve protected execution.",
+  { programId: id, draftId: id },
+  ["programId", "draftId"],
+  true,
+  "program-model-v2-structural-revision.cjs",
+  "preview",
+);
+add(
+  "commit_program_structural_revision",
+  "Atomically commit an exact structural preview. Version 0 commits only the unpublished graph; selected revisions preserve historical and protected execution evidence.",
   { programId: id, draftId: id, operationId, previewId: { type: "string" }, previewHash },
-  ["programId", "draftId", "operationId", "previewId", "previewHash"], false, "program-model-v2-structural-revision.cjs", "commit");
+  ["programId", "draftId", "operationId", "previewId", "previewHash"],
+  false,
+  "program-model-v2-structural-revision.cjs",
+  "commit",
+);
 const reviewRef = {
-  type: "object", additionalProperties: false, required: ["key", "version", "contentHash"],
-  properties: { key: operationId, version: { type: "integer", minimum: 1 }, contentHash: previewHash },
+  type: "object",
+  additionalProperties: false,
+  required: ["key", "version", "contentHash"],
+  properties: {
+    key: operationId,
+    version: { type: "integer", minimum: 1 },
+    contentHash: previewHash,
+  },
 };
 const period = {
   oneOf: [
-    { type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { const: "program" } } },
-    { type: "object", additionalProperties: false, required: ["kind", "weekStart"],
-      properties: { kind: { const: "calendarWeek" }, weekStart: { type: "string", format: "date" } } },
-    { type: "object", additionalProperties: false, required: ["kind", "cycleInstanceKey"],
-      properties: { kind: { enum: ["microcycle", "mesocycle"] }, cycleInstanceKey: { type: "string", minLength: 1 } } },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind"],
+      properties: { kind: { const: "program" } },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "weekStart"],
+      properties: {
+        kind: { const: "calendarWeek" },
+        weekStart: { type: "string", format: "date" },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "cycleInstanceKey"],
+      properties: {
+        kind: { enum: ["microcycle", "mesocycle"] },
+        cycleInstanceKey: { type: "string", minLength: 1 },
+      },
+    },
   ],
 };
 const reviewVersion = { type: "integer", minimum: 0, maximum: 2147483646 };
 const reviewText = { type: "string", maxLength: 10000 };
 const reviewNotes = {
-  type: "object", additionalProperties: false,
+  type: "object",
+  additionalProperties: false,
   required: ["worked", "didNotWork", "recoveryObservations", "adjustments"],
-  properties: Object.fromEntries(["worked", "didNotWork", "recoveryObservations", "adjustments"].map((key) => [key, reviewText])),
+  properties: Object.fromEntries(
+    ["worked", "didNotWork", "recoveryObservations", "adjustments"].map((key) => [key, reviewText]),
+  ),
 };
 const reviewHook = "program-model-v2-period-reviews.cjs";
 const goalHook = "program-model-v2-goal-assessments.cjs";
-add("list_training_period_reviews", "List reviewable selected V2 periods, immutable saved review versions and review decisions.",
-  { programId: id }, ["programId"], true, reviewHook, "list");
-add("preview_training_period_review", "Read server-derived review totals, evidence fingerprint and progression recommendations for a selected calendar week, microcycle, mesocycle or program. No writes.",
-  { programId: id, period }, ["programId", "period"], true, reviewHook, "preview");
-add("save_training_period_review", "Save athlete notes and the exact reviewed evidence manifest. expectedVersion 0 creates the first version. Does not revise the program.",
-  { programId: id, period, expectedVersion: reviewVersion, expectedEvidenceHash: previewHash, operationId, notes: reviewNotes },
-  ["programId", "period", "expectedVersion", "expectedEvidenceHash", "operationId", "notes"], false, reviewHook, "save");
-add("propose_review_decision", "Propose an exact occurrence command set or saved structural draft from the latest reviewed evidence. Optionally identify an eligible progression rule version. Does not publish changes.",
-  { programId: id, key: operationId, expectedVersion: { const: 0 }, operationId, review: reviewRef,
-    interpretation: reviewText, progressionRule: reviewRef, proposal: { oneOf: [
-      { type: "object", additionalProperties: false, required: ["kind", "commands"],
-        properties: { kind: { const: "occurrence" }, commands: { type: "array", minItems: 1, maxItems: 100, items: revisionCommand } } },
-      { type: "object", additionalProperties: false, required: ["kind", "draftId"], properties: { kind: { const: "structural" }, draftId: id } },
-    ] } },
-  ["programId", "key", "expectedVersion", "operationId", "review", "interpretation", "proposal"], false, reviewHook, "propose");
-const decisionInput = { programId: id, key: operationId, expectedVersion: reviewVersion, operationId, decision: reviewRef };
-add("apply_review_decision", "Explicitly approve and atomically apply the exact proposed revision. Stale evidence, changed authority and protected workouts block application.",
-  { ...decisionInput, confirm: { const: true } }, [...Object.keys(decisionInput), "confirm"], false, reviewHook, "apply");
-add("dismiss_review_decision", "Record dismissal of an exact proposed decision without changing any prescription or publication.",
-  { ...decisionInput, reason: { type: "string", maxLength: 2000 } }, [...Object.keys(decisionInput), "reason"], false, reviewHook, "dismiss");
-add("list_goal_assessments", "Read the immutable longitudinal goal assessment history, including exact goal versions and reviewed measurement revisions.",
-  {}, [], true, goalHook, "list");
-add("preview_goal_assessment", "Evaluate an exact goal version from owned performance observations. Manual goals require athlete attestation; no status or program is rewritten.",
-  { goal: reviewRef }, ["goal"], true, goalHook, "preview");
-add("save_goal_assessment", "Record a reviewed goal evidence assessment. Supply the exact preview evidence hash and assessment version. Manual goals require attestation; numeric metric goals use recorded values.",
-  { goal: reviewRef, expectedVersion: reviewVersion, expectedEvidenceHash: previewHash, operationId,
-    interpretation: reviewText, attestation: { enum: ["achieved", "not_achieved", "uncertain"] },
-    reviewReferences: { type: "array", maxItems: 100, items: reviewRef } },
-  ["goal", "expectedVersion", "expectedEvidenceHash", "operationId", "interpretation"], false, goalHook, "save");
-add("get_legacy_retirement_status", "Read owned programs' legacy retirement status, residual legacy records, standalone workout dependencies and canonical structural authoring guidance. Never deletes or migrates data.",
-  {}, [], true, "program-model-v2-legacy-retirement.cjs", "read");
+add(
+  "list_training_period_reviews",
+  "List reviewable selected V2 periods, immutable saved review versions and review decisions.",
+  { programId: id },
+  ["programId"],
+  true,
+  reviewHook,
+  "list",
+);
+add(
+  "preview_training_period_review",
+  "Read server-derived review totals, evidence fingerprint and progression recommendations for a selected calendar week, microcycle, mesocycle or program. No writes.",
+  { programId: id, period },
+  ["programId", "period"],
+  true,
+  reviewHook,
+  "preview",
+);
+add(
+  "save_training_period_review",
+  "Save athlete notes and the exact reviewed evidence manifest. expectedVersion 0 creates the first version. Does not revise the program.",
+  {
+    programId: id,
+    period,
+    expectedVersion: reviewVersion,
+    expectedEvidenceHash: previewHash,
+    operationId,
+    notes: reviewNotes,
+  },
+  ["programId", "period", "expectedVersion", "expectedEvidenceHash", "operationId", "notes"],
+  false,
+  reviewHook,
+  "save",
+);
+add(
+  "propose_review_decision",
+  "Propose an exact occurrence command set or saved structural draft from the latest reviewed evidence. Optionally identify an eligible progression rule version. Does not publish changes.",
+  {
+    programId: id,
+    key: operationId,
+    expectedVersion: { const: 0 },
+    operationId,
+    review: reviewRef,
+    interpretation: reviewText,
+    progressionRule: reviewRef,
+    proposal: {
+      oneOf: [
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["kind", "commands"],
+          properties: {
+            kind: { const: "occurrence" },
+            commands: { type: "array", minItems: 1, maxItems: 100, items: revisionCommand },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["kind", "draftId"],
+          properties: { kind: { const: "structural" }, draftId: id },
+        },
+      ],
+    },
+  },
+  ["programId", "key", "expectedVersion", "operationId", "review", "interpretation", "proposal"],
+  false,
+  reviewHook,
+  "propose",
+);
+const decisionInput = {
+  programId: id,
+  key: operationId,
+  expectedVersion: reviewVersion,
+  operationId,
+  decision: reviewRef,
+};
+add(
+  "apply_review_decision",
+  "Explicitly approve and atomically apply the exact proposed revision. Stale evidence, changed authority and protected workouts block application.",
+  { ...decisionInput, confirm: { const: true } },
+  [...Object.keys(decisionInput), "confirm"],
+  false,
+  reviewHook,
+  "apply",
+);
+add(
+  "dismiss_review_decision",
+  "Record dismissal of an exact proposed decision without changing any prescription or publication.",
+  { ...decisionInput, reason: { type: "string", maxLength: 2000 } },
+  [...Object.keys(decisionInput), "reason"],
+  false,
+  reviewHook,
+  "dismiss",
+);
+add(
+  "list_goal_assessments",
+  "Read the immutable longitudinal goal assessment history, including exact goal versions and reviewed measurement revisions.",
+  {},
+  [],
+  true,
+  goalHook,
+  "list",
+);
+add(
+  "preview_goal_assessment",
+  "Evaluate an exact goal version from owned performance observations. Manual goals require athlete attestation; no status or program is rewritten.",
+  { goal: reviewRef },
+  ["goal"],
+  true,
+  goalHook,
+  "preview",
+);
+add(
+  "save_goal_assessment",
+  "Record a reviewed goal evidence assessment. Supply the exact preview evidence hash and assessment version. Manual goals require attestation; numeric metric goals use recorded values.",
+  {
+    goal: reviewRef,
+    expectedVersion: reviewVersion,
+    expectedEvidenceHash: previewHash,
+    operationId,
+    interpretation: reviewText,
+    attestation: { enum: ["achieved", "not_achieved", "uncertain"] },
+    reviewReferences: { type: "array", maxItems: 100, items: reviewRef },
+  },
+  ["goal", "expectedVersion", "expectedEvidenceHash", "operationId", "interpretation"],
+  false,
+  goalHook,
+  "save",
+);
+add(
+  "get_legacy_retirement_status",
+  "Read owned programs' legacy retirement status, residual legacy records, standalone workout dependencies and canonical structural authoring guidance. Never deletes or migrates data.",
+  {},
+  [],
+  true,
+  "program-model-v2-legacy-retirement.cjs",
+  "read",
+);
 const tools = [
   ...Array.from(authoring.values(), (entry) => entry.tool),
   contract(
@@ -918,4 +1178,3 @@ const run = (event, principal, name, args) => {
     : interchange.importDraft(request);
 };
 module.exports = { tools, readOnly, names, run, executionOperations };
-

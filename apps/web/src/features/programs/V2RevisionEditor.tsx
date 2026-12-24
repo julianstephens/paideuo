@@ -43,6 +43,7 @@ type Props = {
   cycles: PublishedCycle[];
   completed: Set<string>;
   initialHistory?: boolean;
+  readOnly?: boolean;
   proposalMode?: {
     scope?: "occurrence" | "source-prescription";
     futureFrom: string;
@@ -76,6 +77,7 @@ export const V2RevisionEditor = ({
   cycles,
   completed,
   initialHistory = false,
+  readOnly = false,
   proposalMode,
   onClose,
 }: Props) => {
@@ -92,7 +94,7 @@ export const V2RevisionEditor = ({
   const [commands, setCommands] = useState<V2RevisionCommand[]>([]);
   const [preview, setPreview] = useState<V2RevisionPreview>();
   const [reviewing, setReviewing] = useState(false);
-  const [showHistory, setShowHistory] = useState(initialHistory);
+  const [showHistory, setShowHistory] = useState(initialHistory || readOnly);
   const [sourceApproved, setSourceApproved] = useState(false);
   const [commitId, setCommitId] = useState("");
   const queryClient = useQueryClient();
@@ -327,7 +329,7 @@ export const V2RevisionEditor = ({
                 <Flex align="center" justify="space-between" wrap="wrap" gap="2">
                   <Dialog.Title fontSize="2xl">{heading}</Dialog.Title>
                   <Flex gap="2" wrap="wrap">
-                    {!proposalMode && (
+                    {!proposalMode && !readOnly && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -367,13 +369,17 @@ export const V2RevisionEditor = ({
                   version={publicationVersion}
                   workouts={workouts}
                   completed={completed}
-                  onCompensate={(id) => {
-                    setOperation("compensate");
-                    setReceiptId(id);
-                    setReviewing(false);
-                    setShowHistory(false);
-                    resetPreview();
-                  }}
+                  onCompensate={
+                    readOnly
+                      ? undefined
+                      : (id) => {
+                          setOperation("compensate");
+                          setReceiptId(id);
+                          setReviewing(false);
+                          setShowHistory(false);
+                          resetPreview();
+                        }
+                  }
                 />
               ) : reviewing && preview ? (
                 <RevisionReview
@@ -883,7 +889,7 @@ const PublicationHistory = ({
   version: number;
   workouts: PublishedWorkout[];
   completed: Set<string>;
-  onCompensate: (id: string) => void;
+  onCompensate?: (id: string) => void;
 }) => (
   <Stack gap="4">
     <Grid
@@ -920,14 +926,16 @@ const PublicationHistory = ({
                 <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
                   Receipt: {revision.revisionReceiptId}
                 </Text>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  alignSelf="start"
-                  onClick={() => onCompensate(revision.revisionReceiptId)}
-                >
-                  Preview compensating revision
-                </Button>
+                {onCompensate && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    alignSelf="start"
+                    onClick={() => onCompensate(revision.revisionReceiptId)}
+                  >
+                    Preview compensating revision
+                  </Button>
+                )}
               </Stack>
             </Box>
           ))}
