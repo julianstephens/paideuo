@@ -215,7 +215,7 @@ export async function synchronizeCollections({
   // or recreating retired rehearsal storage. Refuse even a V2-ready schema.
   if (initial.some((collection) => collection.name === "paideuo_v2_cutover_authority")) {
     throw new Error(
-      "V2 authority schema detected; legacy collection import is disabled. Use the reviewed native upgrade and skip schema synchronization.",
+      "V2 authority schema detected; legacy collection import is disabled. Use the native release migration path.",
     );
   }
   const planned = planCollectionImport(exported, initial);
