@@ -23,6 +23,7 @@ import {
   civilOffset,
   draftIsCurrent,
   instanceDates,
+  futureBoundaries,
   instanceName,
   mesocycles,
   microcycles,
@@ -294,7 +295,9 @@ export const CanonicalProgramWorkspace = ({
           workspace={workspace}
           draft={draft}
           today={today}
-          initialCycle={cycle?.key ?? cycles.find((c) => c.parentKey === phase?.key)?.key}
+          initialCycle={
+            cycle?.key ?? (phase ? cycles.find((c) => c.parentKey === phase.key)?.key : undefined)
+          }
           initialDay={params.get("day")}
           initialPhase={!!requestedPhase && !requestedCycle}
           onSaved={async (id, review) => {
@@ -330,6 +333,33 @@ export const CanonicalProgramWorkspace = ({
           }
           initialHistory={view === "history"}
           navigationPath={basePath}
+          sourceDay={(date) => {
+            const occurrence = cycles.find((c) => {
+              const range = instanceDates(anchor, c);
+              return range.start <= date && date <= range.end;
+            });
+            if (!occurrence) return undefined;
+            const day = sourceDays(model, occurrence).find(
+              (d) =>
+                civilOffset(anchor.startLocalDate, occurrence.startRelativeDay + d.index - 2) ===
+                date,
+            );
+            if (!day) return undefined;
+            const bounds = futureBoundaries(workspace, today);
+            const eligible =
+              writable &&
+              cycles
+                .filter((c) => c.cycleKey === occurrence.cycleKey)
+                .every((c) => bounds.includes(instanceDates(anchor, c).start));
+            return {
+              label: instanceName(model, occurrence) + " · Day " + day.index,
+              ...(eligible
+                ? {
+                    edit: basePath({ view: "copy", cycle: occurrence.key, day: String(day.index) }),
+                  }
+                : {}),
+            };
+          }}
         />
       ) : phase && view === "phase" ? (
         <Panel gap="4">

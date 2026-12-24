@@ -702,8 +702,18 @@ const structuralGraph = {
     planning: {
       type: "object", additionalProperties: false,
       description: "Optional planning graph. Track phase bindings map stable program tracks to mesocycle-local tracks. Prescription links pin exact reusable versions; placements reserve civil-day availability.",
-      properties: Object.fromEntries(["trainingTracks", "trackPhaseBindings", "goalBindings", "dayPolicies", "placements", "prescriptionLinks"].map((key) =>
-        [key, { type: "array", items: { type: "object" } }])),
+      properties: {
+        ...Object.fromEntries(["trackPhaseBindings", "goalBindings", "dayPolicies", "placements", "prescriptionLinks"].map((key) =>
+          [key, { type: "array", items: { type: "object" } }])),
+        trainingTracks: { type: "array", items: { type: "object", additionalProperties: false,
+          required: ["key", "name"], properties: {
+            key: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" }, name: { type: "string", minLength: 1, maxLength: 200 },
+            objective: { type: "string", minLength: 1, maxLength: 2000 },
+            color: { type: "string", enum: ["teal", "indigo", "amber", "violet", "green", "neutral"] },
+            defaultPriority: { type: "string", enum: ["required", "optional"],
+              description: "Authoring default for new sessions. Set a new assignment prescription's optional field to match unless the athlete chooses an override. Never modify existing assignments to enforce a default." },
+          } } },
+      },
     },
   },
 };

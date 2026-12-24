@@ -18,6 +18,7 @@ import { useBeforeUnload, useBlocker } from "react-router";
 import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { errorMessage } from "./programs";
+import { dayPolicy, sessionPlacement, clockMinutes, clockText } from "./programPlanningModel";
 import { StructuralGraphEditor } from "./StructuralGraphEditor";
 import {
   futureBoundaries,
@@ -426,6 +427,97 @@ const compareSource = (before: StructuralModel, after: StructuralModel) => {
   for (const t of before.tracks)
     if (!after.tracks.some((x) => x.key === t.key))
       lines.push("Track: " + (t.name ?? t.key) + " removed");
+  const describePolicy = (m: StructuralModel, cycle: string, day: number) => {
+    const p = dayPolicy(m, cycle, day);
+    if (!p) return "No day policy";
+    return [
+      p.flexibility === "movable" ? "Flexible" : "Fixed",
+      p.maxDurationMinutes === undefined ? "No daily budget" : p.maxDurationMinutes + " min budget",
+      ...p.windows.map(
+        (w) =>
+          w.startLocalTime +
+          "–" +
+          w.endLocalTime +
+          (w.location ? " · " + w.location : "") +
+          (w.equipment?.length ? " · " + w.equipment.join(", ") : ""),
+      ),
+      p.recoveryProtocol
+        ? "Recovery " + p.recoveryProtocol.key + " v" + p.recoveryProtocol.version
+        : "Unstructured recovery",
+    ].join(" · ");
+  };
+  for (const [n, i] of next.entries()) {
+    const prior = old.find((c) => c.key === i.key);
+    for (const d of sourceDays(after, i)) {
+      const oldPolicy = prior ? dayPolicy(before, prior.cycleKey, d.index) : undefined,
+        newPolicy = dayPolicy(after, i.cycleKey, d.index);
+      if (JSON.stringify(oldPolicy) !== JSON.stringify(newPolicy))
+        lines.push(
+          "Cycle " +
+            (n + 1) +
+            " / Day " +
+            d.index +
+            " availability: " +
+            (prior ? describePolicy(before, prior.cycleKey, d.index) : "New day") +
+            " → " +
+            describePolicy(after, i.cycleKey, d.index),
+        );
+      for (const s of d.sessions) {
+        const a = prior ? sessionPlacement(before, prior.cycleKey, d.index, s.key) : undefined,
+          b = sessionPlacement(after, i.cycleKey, d.index, s.key);
+        const summary = (p: typeof a) =>
+          p
+            ? p.startLocalTime +
+              "–" +
+              clockText(clockMinutes(p.startLocalTime) + p.durationMinutes) +
+              " · " +
+              p.flexibility +
+              " · order " +
+              p.order +
+              (p.minSpacingMinutes ? " · " + p.minSpacingMinutes + " min spacing" : "") +
+              (p.location ? " · " + p.location : "") +
+              (p.equipment?.length ? " · " + p.equipment.join(", ") : "")
+            : "Untimed";
+        if (JSON.stringify(a) !== JSON.stringify(b))
+          lines.push(
+            "Cycle " +
+              (n + 1) +
+              " / Day " +
+              d.index +
+              " · " +
+              s.prescription.title +
+              ": " +
+              summary(a) +
+              " → " +
+              summary(b),
+          );
+      }
+    }
+  }
+  for (const t of after.planning?.trainingTracks ?? []) {
+    const previous = before.planning?.trainingTracks?.find((p) => p.key === t.key);
+    const bindings = (m: StructuralModel) =>
+      (m.planning?.trackPhaseBindings ?? []).filter((b) => b.trainingTrackKey === t.key);
+    if (
+      JSON.stringify(previous) !== JSON.stringify(t) ||
+      JSON.stringify(bindings(before)) !== JSON.stringify(bindings(after))
+    )
+      lines.push(
+        "Program track: " +
+          t.name +
+          (t.objective ? " · " + t.objective : "") +
+          (t.color ? " · " + t.color : "") +
+          " · " +
+          (t.defaultPriority ?? "required") +
+          " by default" +
+          " · " +
+          bindings(after).reduce((n, b) => n + b.trackKeys.length, 0) +
+          " local pattern bindings",
+      );
+  }
+  for (const t of before.planning?.trainingTracks ?? [])
+    if (!after.planning?.trainingTracks?.some((x) => x.key === t.key))
+      lines.push("Program track removed: " + t.name);
   return lines;
 };
 export const DraftReview = ({

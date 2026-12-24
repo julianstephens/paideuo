@@ -17,8 +17,19 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
-import { colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { canonicalTrackColor, trackColorMap } from "./phaseTrackColors";
 import { StructuralProgramMatrix } from "./StructuralProgramMatrix";
+import { PlanningTrackDialog } from "./PlanningTrackDialog";
+import { DayPlanningDialog } from "./DayPlanningDialog";
+import { SessionPlacementDialog } from "./SessionPlacementDialog";
+import {
+  dayPolicy,
+  defaultTrackPriority,
+  sessionPlacement,
+  placementIssues,
+  clockMinutes,
+  clockText,
+} from "./programPlanningModel";
 import { StructuralSessionDrawer } from "./StructuralSessionDrawer";
 import {
   blankPrescription,
@@ -34,6 +45,7 @@ import {
   instanceName,
   microcycles,
   sourceDays,
+  trackDisplayName,
   type SourcePrescription,
   type StructuralModel,
 } from "./structuralWorkspaceModel";
@@ -98,13 +110,20 @@ export const StructuralGraphEditor = ({
   );
   const [structureScope, setStructureScope] = useState<EditScope>("pattern");
   const [objective, setObjective] = useState("");
-  const [dayKind, setDayKind] = useState("training");
   const [pending, setPending] = useState<{ model: StructuralModel; title: string }>();
   const [selectedDay, setSelectedDay] = useState(Number(initialDay) || 1);
   const [multi, setMulti] = useState<number[]>([]);
   const [scopeWanted, setScope] = useState<EditScope>("pattern");
   const [offset, setOffset] = useState(0);
   const [modal, setModal] = useState<Modal>();
+  const [trackDialog, setTrackDialog] = useState<{
+    instance?: string;
+    local?: string;
+    programKey?: string;
+  }>();
+  const [dayDialog, setDayDialog] = useState(false);
+  const [placementDialog, setPlacementDialog] = useState<{ day: number; assignment: string }>();
+
   const [session, setSession] = useState<SelectedSession>();
   const [name, setName] = useState("");
   const [phaseName, setPhaseName] = useState("");
@@ -119,7 +138,7 @@ export const StructuralGraphEditor = ({
   const canStructure = canPattern || (canInstance && !basis.published);
   const scope = canPattern ? scopeWanted : "instance";
   const tracks = model.tracks.filter((t) => t.scopeCycleKey === cycle?.cycleKey);
-  const palette = trackColorMap(model.tracks.map((t) => t.name ?? t.key));
+  const palette = trackColorMap(model.tracks.map((t) => trackDisplayName(model, t.key)));
   const days = cycle ? sourceDays(model, cycle) : [];
   const detail = days.find((d) => d.index === selectedDay) ?? days[0];
   const page = Math.max(0, Math.min(offset, Math.floor((days.length - 1) / 10) * 10));
@@ -148,32 +167,29 @@ export const StructuralGraphEditor = ({
     }
   };
   const open = (value: Modal) => {
+    if (value.kind === "addTrack" || value.kind === "renameTrack") {
+      setTrackDialog({ instance: cycle?.key, local: value.key });
+      return;
+    }
+    if (value.kind === "daySettings") {
+      setDayDialog(true);
+      return;
+    }
+    if (value.kind === "moveSession" && canPattern && detail && value.key) {
+      setPlacementDialog({ day: detail.index, assignment: value.key });
+      return;
+    }
     setModal(value);
     setName(value.name ?? "");
     const phaseDef = model.cycles.find((c) => c.key === phase?.cycleKey);
     setObjective(typeof phaseDef?.objectives?.[1] === "string" ? phaseDef.objectives[1] : "");
-    setDayKind(
-      detail?.protectedRest
-        ? "protected"
-        : detail?.kind === "mixed"
-          ? "mixed"
-          : detail?.kind === "rest"
-            ? "rest"
-            : "training",
-    );
     setPending(undefined);
     setStructureScope(canPattern && basis.published ? "pattern" : scope);
     setPhaseName("");
     setLength(String(value.days ?? 7));
     setRepeat("1");
     setPreset("empty");
-    setDestination(
-      value.kind === "appendPhase"
-        ? (macro?.key ?? "")
-        : value.kind === "addTrack"
-          ? (cycles.find((i) => i.cycleKey === cycle?.cycleKey)?.key ?? "")
-          : "",
-    );
+    setDestination(value.kind === "appendPhase" ? (macro?.key ?? "") : "");
     setError("");
   };
   const close = () => {
@@ -230,14 +246,6 @@ export const StructuralGraphEditor = ({
           ...(name.trim() ? { name } : {}),
         };
       case "daySettings":
-        return {
-          kind: "dayKind",
-          instance,
-          days: [day],
-          dayKind: dayKind === "protected" ? "rest" : (dayKind as "training" | "mixed" | "rest"),
-          protectedRest: dayKind === "protected",
-          scope: structureScope,
-        };
       case "cycleSettings":
       case "macroSettings":
         return;
@@ -310,7 +318,9 @@ export const StructuralGraphEditor = ({
           ? "Mixed"
           : d.kind === "unplanned"
             ? "Unplanned"
-            : "Train";
+            : dayPolicy(model, cycle?.cycleKey ?? "", d.index)?.flexibility === "movable"
+              ? "Flexible"
+              : "Train";
   const durationLabel = (p: SourcePrescription) =>
     p.plannedDurationMin == null
       ? p.plannedDurationMax == null
@@ -332,12 +342,42 @@ export const StructuralGraphEditor = ({
   };
   const addSession = (index: number, track: string) => {
     setSelectedDay(index);
-    setSession({ track, snapshot: blankPrescription() });
+    setSession({
+      track,
+      snapshot: {
+        ...blankPrescription(),
+        optional: defaultTrackPriority(model, track) === "optional",
+      },
+    });
   };
   const editSession = (index: number, s: (typeof days)[number]["sessions"][number]) => {
     setSelectedDay(index);
     setSession({ key: s.key, track: s.trackKey ?? "", snapshot: s.prescription });
   };
+  const policy = cycle && detail ? dayPolicy(model, cycle.cycleKey, detail.index) : undefined;
+  const currentIssues =
+    cycle && detail ? placementIssues(model, basis, cycle.cycleKey, detail.index) : [];
+  const orderedSessions = detail
+    ? [...detail.sessions].sort(
+        (a, b) =>
+          clockMinutes(
+            sessionPlacement(model, cycle!.cycleKey, detail.index, a.key)?.startLocalTime ??
+              "24:00",
+          ) -
+          clockMinutes(
+            sessionPlacement(model, cycle!.cycleKey, detail.index, b.key)?.startLocalTime ??
+              "24:00",
+          ),
+      )
+    : [];
+  const reserved =
+    detail?.sessions.reduce(
+      (n, s) =>
+        n + (sessionPlacement(model, cycle!.cycleKey, detail.index, s.key)?.durationMinutes ?? 0),
+      0,
+    ) ?? 0;
+  const nextRest =
+    cycle && detail ? days.find((d) => d.index > detail.index && d.protectedRest) : undefined;
   const phaseDef = model.cycles.find((c) => c.key === phase?.cycleKey);
   const phaseObjective =
     typeof phaseDef?.objectives?.[1] === "string" ? phaseDef.objectives[1] : undefined;
@@ -427,9 +467,9 @@ export const StructuralGraphEditor = ({
               onAddTrack={() => open({ kind: "addTrack" })}
               onTrack={(key, track) => {
                 pickCycle(key);
-                const t = model.tracks.find((t) => t.key === track);
-                open({ kind: "renameTrack", key: track, name: t?.name });
+                setTrackDialog({ instance: key, local: track });
               }}
+              onProgramTrack={(key) => setTrackDialog({ instance: cycle?.key, programKey: key })}
               onChange={(next) => {
                 onChange(next);
                 setMessage("Bulk changes applied to working copy.");
@@ -752,7 +792,7 @@ export const StructuralGraphEditor = ({
                             p="2"
                             w="full"
                             aria-pressed={d.index === detail.index}
-                            borderColor={d.index === detail.index ? "teal.400" : "border"}
+                            borderColor={d.index === detail.index ? "focusRing" : "border"}
                             onClick={() => {
                               setSelectedDay(d.index);
                               setError("");
@@ -765,7 +805,7 @@ export const StructuralGraphEditor = ({
                               </Text>
                               <Text
                                 fontSize="2xs"
-                                color={d.protectedRest ? "orange.400" : "fg.muted"}
+                                color={d.protectedRest ? "fg.warning" : "fg.muted"}
                               >
                                 {dayLabel(d)}
                               </Text>
@@ -800,9 +840,14 @@ export const StructuralGraphEditor = ({
                         ? [{ key: "", name: "Unassigned" }]
                         : []),
                     ].map((t) => {
-                      const color = colorForTrack(palette, t.name ?? t.key);
+                      const color = canonicalTrackColor(
+                        model,
+                        palette,
+                        t.key,
+                        trackDisplayName(model, t.key),
+                      );
                       return (
-                        <Table.Row key={t.key}>
+                        <Table.Row key={t.key} data-track-color={color.id}>
                           <Table.Cell p="2">
                             <Stack align="start" gap="1">
                               <Button
@@ -817,7 +862,7 @@ export const StructuralGraphEditor = ({
                                   open({ kind: "renameTrack", key: t.key, name: t.name })
                                 }
                               >
-                                {t.name ?? t.key}
+                                {trackDisplayName(model, t.key)}
                               </Button>
                               {t.key && (
                                 <Button
@@ -838,7 +883,7 @@ export const StructuralGraphEditor = ({
                               <Table.Cell
                                 p="1"
                                 key={d.index}
-                                bg={d.kind === "rest" ? "bg.subtle" : undefined}
+                                bg={d.kind === "rest" ? "bg.rest" : "bg.emptyCell"}
                               >
                                 <Stack gap="1">
                                   {ss.map((s) => (
@@ -852,6 +897,7 @@ export const StructuralGraphEditor = ({
                                       justifyContent="start"
                                       textAlign="start"
                                       bg={{ base: color.light, _dark: color.dark }}
+                                      color="fg.onTrack"
                                       variant="ghost"
                                       disabled={!canInstance}
                                       onClick={() => editSession(d.index, s)}
@@ -883,7 +929,10 @@ export const StructuralGraphEditor = ({
                                         disabled={!canInstance}
                                         onClick={() => addSession(d.index, t.key)}
                                         aria-label={
-                                          "Add session to " + (t.name ?? t.key) + ", Day " + d.index
+                                          "Add session to " +
+                                          trackDisplayName(model, t.key) +
+                                          ", Day " +
+                                          d.index
                                         }
                                       >
                                         + Add
@@ -1009,8 +1058,15 @@ export const StructuralGraphEditor = ({
                     No sessions on this day.
                   </Text>
                 )}
-                {detail.sessions.map((s) => {
-                  const color = colorForTrack(palette, s.track);
+                {orderedSessions.map((s) => {
+                  const color = canonicalTrackColor(
+                    model,
+                    palette,
+                    s.trackKey ?? "unassigned",
+                    s.track,
+                  );
+                  const placement = sessionPlacement(model, cycle.cycleKey, detail.index, s.key);
+                  const window = policy?.windows.find((w) => w.key === placement?.windowKey);
                   return (
                     <Box
                       key={s.key}
@@ -1019,11 +1075,17 @@ export const StructuralGraphEditor = ({
                       borderStartColor={{ base: color.accent, _dark: color.darkAccent }}
                       borderRadius="md"
                       bg={{ base: color.light, _dark: color.dark }}
+                      color="fg.onTrack"
                     >
                       <Flex gap="2" justify="space-between" align="start" wrap="wrap">
                         <Stack gap="1">
-                          <Text fontSize="xs" color="fg.muted">
-                            {s.prescription.trainingPeriod?.toUpperCase() ?? "Any time"}
+                          <Text fontSize="xs">
+                            {placement
+                              ? (clockMinutes(placement.startLocalTime) < 720 ? "AM" : "PM") +
+                                ((placement.location ?? window?.location)
+                                  ? " · " + (placement.location ?? window?.location)
+                                  : "")
+                              : (s.prescription.trainingPeriod?.toUpperCase() ?? "Any time")}
                           </Text>
                           <Text fontWeight="semibold">{s.prescription.title}</Text>
                           <Text fontSize="xs">
@@ -1031,6 +1093,25 @@ export const StructuralGraphEditor = ({
                             {durationLabel(s.prescription)} ·{" "}
                             {s.prescription.components?.length ?? 0} components
                           </Text>
+                          {placement ? (
+                            <Text fontSize="sm">
+                              {placement.startLocalTime}–
+                              {clockText(
+                                clockMinutes(placement.startLocalTime) + placement.durationMinutes,
+                              )}{" "}
+                              ·{" "}
+                              {placement.flexibility === "fixed"
+                                ? "Fixed placement"
+                                : "Flexible placement"}{" "}
+                              · order {placement.order}
+                            </Text>
+                          ) : policy ? (
+                            <Text fontSize="sm" color="fg.warning">
+                              Placement required
+                            </Text>
+                          ) : (
+                            <Text fontSize="xs">No explicit placement</Text>
+                          )}
                         </Stack>
                         <Button
                           size="xs"
@@ -1041,6 +1122,18 @@ export const StructuralGraphEditor = ({
                         </Button>
                       </Flex>
                       <Flex gap="1" wrap="wrap" mt="2">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          colorPalette="teal"
+                          disabled={!canPattern}
+                          onClick={() =>
+                            setPlacementDialog({ day: detail.index, assignment: s.key })
+                          }
+                        >
+                          {placement ? "Edit placement" : "Place session"}
+                        </Button>
+
                         <Button
                           size="xs"
                           disabled={!canInstance}
@@ -1070,20 +1163,78 @@ export const StructuralGraphEditor = ({
                 })}
               </Panel>
               <Panel gap="3">
-                <Heading size="sm">Daily plan</Heading>
+                <Heading size="sm">Daily budget</Heading>
                 <Text fontWeight="semibold">
+                  {reserved} min reserved
+                  {policy?.maxDurationMinutes !== undefined
+                    ? " of " + policy.maxDurationMinutes + " min available"
+                    : ""}
+                </Text>
+                <Text fontSize="sm" color="fg.muted">
                   {detail.sessions.reduce(
                     (n, s) => n + (s.prescription.plannedDurationMin ?? 0),
                     0,
                   )}{" "}
-                  min planned
+                  min minimum prescribed ·{" "}
+                  {
+                    detail.sessions.filter(
+                      (s) => !sessionPlacement(model, cycle.cycleKey, detail.index, s.key),
+                    ).length
+                  }{" "}
+                  untimed
                 </Text>
-                {detail.sessions.some((s) => s.prescription.plannedDurationMin == null) && (
+                {detail.sessions.some((s) => s.prescription.plannedDurationMax == null) && (
                   <Text fontSize="xs" color="fg.muted">
-                    Some sessions have no duration target.
+                    Some prescriptions have no bounded maximum duration.
                   </Text>
                 )}
-                <Text fontSize="sm">{dayLabel(detail)}</Text>
+                <Heading size="sm">Availability</Heading>
+                {policy?.windows.length ? (
+                  policy.windows.map((w) => (
+                    <Text key={w.key} fontSize="sm">
+                      {w.startLocalTime}–{w.endLocalTime}
+                      {w.location ? " · " + w.location : ""}
+                      {w.equipment?.length ? " · " + w.equipment.join(", ") : ""}
+                    </Text>
+                  ))
+                ) : (
+                  <Text fontSize="sm" color="fg.muted">
+                    No explicit availability windows
+                  </Text>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!canStructure}
+                  onClick={() => setDayDialog(true)}
+                >
+                  Edit day availability
+                </Button>
+                <Heading size="sm">Recovery</Heading>
+                <Text fontSize="sm">
+                  {dayLabel(detail)}
+                  {nextRest ? " · Next protected rest: Day " + nextRest.index : ""}
+                </Text>
+                {policy?.recoveryProtocol && (
+                  <Text fontSize="sm">
+                    Pinned recovery protocol · v{policy.recoveryProtocol.version}
+                  </Text>
+                )}
+                {currentIssues.length > 0 && (
+                  <Stack gap="1">
+                    <Heading size="sm">Placement conflicts</Heading>
+                    {currentIssues.slice(0, 6).map((i, n) => (
+                      <Notice key={n}>
+                        {i.date} · {i.message}
+                      </Notice>
+                    ))}
+                    {currentIssues.length > 6 && (
+                      <Text fontSize="xs">
+                        {currentIssues.length - 6} other issues in this pattern.
+                      </Text>
+                    )}
+                  </Stack>
+                )}
                 <Heading size="sm">Pattern scope</Heading>
                 <Text fontSize="sm" color="fg.muted">
                   {repeats.length} repeats share this day. Session changes can target one cycle or
@@ -1190,38 +1341,6 @@ export const StructuralGraphEditor = ({
                             />
                           </FormField>
                         )}
-                        {modal.kind === "addTrack" && (
-                          <FormField>
-                            Pattern
-                            <NativeSelect.Root>
-                              <NativeSelect.Field
-                                value={destination}
-                                onChange={(e) => setDestination(e.target.value)}
-                              >
-                                {cycles
-                                  .filter(
-                                    (c, n) =>
-                                      cycles.findIndex((x) => x.cycleKey === c.cycleKey) === n,
-                                  )
-                                  .filter((c) => patternEditable(model, c.cycleKey, basis))
-                                  .map((c) => (
-                                    <option key={c.key} value={c.key}>
-                                      Cycle {cycles.indexOf(c) + 1} ·{" "}
-                                      {cycles.filter((x) => x.cycleKey === c.cycleKey).length}{" "}
-                                      repeats
-                                    </option>
-                                  ))}
-                              </NativeSelect.Field>
-                              <NativeSelect.Indicator />
-                            </NativeSelect.Root>
-                          </FormField>
-                        )}
-                        {(modal.kind === "addTrack" || modal.kind === "renameTrack") && (
-                          <Notice>
-                            Training tracks are cycle-pattern scoped. Identically named tracks are
-                            grouped in the program matrix; their assignments remain independent.
-                          </Notice>
-                        )}
                         {modal.kind === "resizePattern" && (
                           <>
                             <FormField>
@@ -1238,33 +1357,7 @@ export const StructuralGraphEditor = ({
                             </Notice>
                           </>
                         )}
-                        {modal.kind === "daySettings" && (
-                          <>
-                            <Text fontSize="sm">
-                              Day {detail?.index} · {detail && date(detail.index)}
-                            </Text>
-                            <FormField>
-                              Day type
-                              <NativeSelect.Root>
-                                <NativeSelect.Field
-                                  value={dayKind}
-                                  onChange={(e) => setDayKind(e.target.value)}
-                                >
-                                  <option value="training">Training</option>
-                                  <option value="mixed">Mixed</option>
-                                  <option value="rest">Rest</option>
-                                  <option value="protected">Protected rest</option>
-                                </NativeSelect.Field>
-                                <NativeSelect.Indicator />
-                              </NativeSelect.Root>
-                            </FormField>
-                            <Notice>
-                              Protected rest prevents training placement; sessions must be removed
-                              before a day becomes rest.
-                            </Notice>
-                          </>
-                        )}
-                        {["resizePattern", "daySettings"].includes(modal.kind) && (
+                        {modal.kind === "resizePattern" && (
                           <FormField>
                             Edit scope
                             <NativeSelect.Root>
@@ -1286,7 +1379,7 @@ export const StructuralGraphEditor = ({
                             </NativeSelect.Root>
                           </FormField>
                         )}
-                        {["resizePattern", "daySettings"].includes(modal.kind) &&
+                        {modal.kind === "resizePattern" &&
                           structureScope === "instance" &&
                           repeats.length > 1 && (
                             <Notice>
@@ -1380,16 +1473,6 @@ export const StructuralGraphEditor = ({
                             </Button>
                           </>
                         )}
-                        {modal.kind === "renameTrack" && (
-                          <Button
-                            variant="outline"
-                            colorPalette="red"
-                            disabled={!canPattern}
-                            onClick={() => open({ kind: "removeTrack", key: modal.key })}
-                          >
-                            Remove track
-                          </Button>
-                        )}
                         {[
                           "appendMacro",
                           "appendPhase",
@@ -1479,7 +1562,7 @@ export const StructuralGraphEditor = ({
                                 <option value="">Choose track</option>
                                 {tracks.map((t) => (
                                   <option key={t.key} value={t.key}>
-                                    {t.name ?? t.key}
+                                    {trackDisplayName(model, t.key)}
                                   </option>
                                 ))}
                               </NativeSelect.Field>
@@ -1518,7 +1601,7 @@ export const StructuralGraphEditor = ({
                         }
                         const e = modalEdit();
                         if (!e) return;
-                        if (["resizePattern", "renamePhase", "daySettings"].includes(modal.kind)) {
+                        if (["resizePattern", "renamePhase"].includes(modal.kind)) {
                           try {
                             setPending({
                               model: editStructuralModel(model, basis, e),
@@ -1537,7 +1620,7 @@ export const StructuralGraphEditor = ({
                     >
                       {pending
                         ? "Apply to draft"
-                        : ["resizePattern", "renamePhase", "daySettings"].includes(modal.kind)
+                        : ["resizePattern", "renamePhase"].includes(modal.kind)
                           ? "Preview changes"
                           : "Apply to working copy"}
                     </Button>
@@ -1548,18 +1631,66 @@ export const StructuralGraphEditor = ({
           </Portal>
         </Dialog.Root>
       )}
+      {trackDialog && (
+        <PlanningTrackDialog
+          model={model}
+          basis={basis}
+          {...trackDialog}
+          onClose={() => setTrackDialog(undefined)}
+          onApply={(next) => {
+            onChange(next);
+            setTrackDialog(undefined);
+            setMessage("Training track saved to working copy.");
+          }}
+        />
+      )}
+      {dayDialog && cycle && detail && (
+        <DayPlanningDialog
+          model={model}
+          basis={basis}
+          cycle={cycle}
+          day={detail.index}
+          scope={scope}
+          canPattern={canPattern}
+          onClose={() => setDayDialog(false)}
+          onApply={(next) => {
+            onChange(next);
+            setDayDialog(false);
+            setMessage("Day settings applied to working copy.");
+          }}
+        />
+      )}
+      {placementDialog && cycle && (
+        <SessionPlacementDialog
+          model={model}
+          basis={basis}
+          cycle={cycle}
+          day={placementDialog.day}
+          assignment={placementDialog.assignment}
+          scope={scope}
+          onClose={() => setPlacementDialog(undefined)}
+          onApply={(next, index) => {
+            onChange(next);
+            setPlacementDialog(undefined);
+            setSelectedDay(index);
+            setView("day");
+            setMessage("Placement applied to working copy.");
+          }}
+        />
+      )}
       {session && cycle && detail && (
         <StructuralSessionDrawer
           programId={model.programKey}
           initial={session.snapshot}
           selectedTrack={session.track}
-          tracks={tracks}
+          tracks={tracks.map((t) => ({ ...t, name: trackDisplayName(model, t.key) }))}
           scope={scope}
           canPattern={canPattern}
           canInstance={canInstance && (!session.key || !!session.track)}
           editing={!!session.key}
+          defaultPriorityForTrack={(key) => defaultTrackPriority(model, key)}
           context={
-            (tracks.find((t) => t.key === session.track)?.name ?? "Session") +
+            (session.track ? trackDisplayName(model, session.track) : "Session") +
             " · Day " +
             detail.index +
             " · " +
@@ -1585,26 +1716,62 @@ export const StructuralGraphEditor = ({
             }))}
           selectedCycle={cycle.key}
           onClose={() => setSession(undefined)}
+          placementSummary={
+            session.key && sessionPlacement(model, cycle.cycleKey, detail.index, session.key)
+              ? (() => {
+                  const p = sessionPlacement(model, cycle.cycleKey, detail.index, session.key)!;
+                  return (
+                    p.startLocalTime +
+                    "–" +
+                    clockText(clockMinutes(p.startLocalTime) + p.durationMinutes) +
+                    " · " +
+                    p.flexibility
+                  );
+                })()
+              : "No explicit time reserved"
+          }
+          onOpenPlacement={
+            session.key && canPattern
+              ? () => {
+                  setPlacementDialog({ day: detail.index, assignment: session.key! });
+                  setSession(undefined);
+                }
+              : undefined
+          }
           onApply={(snapshot, track, editScope) => {
-            apply(
-              session.key
-                ? {
-                    kind: "editSession",
-                    instance: cycle.key,
-                    day: detail.index,
-                    assignment: session.key,
-                    snapshot,
-                    scope: editScope,
-                  }
-                : {
-                    kind: "addSession",
-                    instance: cycle.key,
-                    day: detail.index,
-                    track,
-                    snapshot,
-                    scope: editScope,
-                  },
-            );
+            if (locked) throw Error("This working copy is locked.");
+            const command: StructuralEdit = session.key
+              ? {
+                  kind: "editSession",
+                  instance: cycle.key,
+                  day: detail.index,
+                  assignment: session.key,
+                  snapshot,
+                  scope: editScope,
+                }
+              : {
+                  kind: "addSession",
+                  instance: cycle.key,
+                  day: detail.index,
+                  track,
+                  snapshot,
+                  scope: editScope,
+                };
+            const next = editStructuralModel(model, basis, command);
+            onChange(next);
+            setMessage("Change applied to working copy. Save and review to update the plan.");
+            setError("");
+            if (
+              !session.key &&
+              canPattern &&
+              dayPolicy(next, cycle.cycleKey, detail.index)?.windows.length
+            ) {
+              const keys = new Set(detail.sessions.map((s) => s.key));
+              const added = sourceDays(next, cycle)
+                .find((d) => d.index === detail.index)
+                ?.sessions.find((s) => !keys.has(s.key));
+              if (added) setPlacementDialog({ day: detail.index, assignment: added.key });
+            }
             setSession(undefined);
           }}
         />

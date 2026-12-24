@@ -99,6 +99,49 @@ export type PlanningReference = {
   trackKeys?: string[];
   [key: string]: unknown;
 };
+export type PlanningVersionRef = { key: string; version: number; contentHash: string };
+export type TrackColorId = "teal" | "indigo" | "amber" | "violet" | "green" | "neutral";
+export type TrackPriority = "required" | "optional";
+export type ProgramTrainingTrack = PlanningReference & {
+  key: string;
+  name: string;
+  objective?: string;
+  color?: TrackColorId;
+  defaultPriority?: TrackPriority;
+};
+export type TrackPhaseBinding = PlanningReference & {
+  trainingTrackKey: string;
+  phaseKey: string;
+  trackKeys: string[];
+};
+export type PlanningWindow = {
+  key: string;
+  startLocalTime: string;
+  endLocalTime: string;
+  location?: string;
+  equipment?: string[];
+};
+export type DayPolicy = PlanningReference & {
+  cycleKey: string;
+  dayIndex: number;
+  flexibility: "fixed" | "movable";
+  windows: PlanningWindow[];
+  maxDurationMinutes?: number;
+  recoveryProtocol?: PlanningVersionRef;
+};
+export type SessionPlacement = PlanningReference & {
+  cycleKey: string;
+  dayIndex: number;
+  assignmentKey: string;
+  windowKey: string;
+  startLocalTime: string;
+  order: number;
+  durationMinutes: number;
+  flexibility: "fixed" | "movable";
+  location?: string;
+  equipment?: string[];
+  minSpacingMinutes?: number;
+};
 export type StructuralModel = {
   modelVersion: 2;
   programKey: string;
@@ -109,11 +152,11 @@ export type StructuralModel = {
   tracks: StructuralTrack[];
   contributions: unknown[];
   planning?: {
-    trainingTracks?: PlanningReference[];
-    trackPhaseBindings?: PlanningReference[];
+    trainingTracks?: ProgramTrainingTrack[];
+    trackPhaseBindings?: TrackPhaseBinding[];
     goalBindings?: PlanningReference[];
-    dayPolicies?: PlanningReference[];
-    placements?: PlanningReference[];
+    dayPolicies?: DayPolicy[];
+    placements?: SessionPlacement[];
     prescriptionLinks?: PlanningReference[];
   };
 };
@@ -291,6 +334,19 @@ export const futureBoundaries = (workspace: StructuralWorkspace, today: string) 
     ...microcycles(workspace.model).map((i) => instanceDates(workspace.anchor, i).start),
     ...(workspace.anchor.endLocalDate ? [civilOffset(workspace.anchor.endLocalDate, 1)] : []),
   ].filter((date) => date > today);
+export const programTrackForLocal = (model: StructuralModel, localKey?: string) => {
+  const binding = model.planning?.trackPhaseBindings?.find(
+    (b) => localKey && b.trackKeys.includes(localKey),
+  );
+  return model.planning?.trainingTracks?.find((t) => t.key === binding?.trainingTrackKey);
+};
+export const trackIdentity = (model: StructuralModel, localKey?: string) =>
+  localKey ? (programTrackForLocal(model, localKey)?.key ?? localKey) : "unassigned";
+export const trackDisplayName = (model: StructuralModel, localKey?: string) =>
+  programTrackForLocal(model, localKey)?.name ??
+  model.tracks.find((t) => t.key === localKey)?.name ??
+  localKey ??
+  "Unassigned";
 export const sourceDays = (model: StructuralModel, instance: CycleInstance) =>
   Array.from({ length: instance.endRelativeDayExclusive - instance.startRelativeDay }, (_, n) => {
     const index = n + 1;
@@ -314,7 +370,7 @@ export const sourceDays = (model: StructuralModel, instance: CycleInstance) =>
       return [
         {
           key: p.key,
-          track: track?.name || track?.key || "Unassigned",
+          track: trackDisplayName(model, track?.key),
           trackKey: track?.key,
           ruleKey,
           prescription: prescription!,

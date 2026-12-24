@@ -25,8 +25,10 @@ const validate = (model) => {
   const dayExists = (d) => cycles.get(d.cycleKey)?.kind === "micro" &&
     integer(d.dayIndex, 1, cycles.get(d.cycleKey).durationDays);
   const assignment = (d) => days.get(dayKey(d))?.prescriptions?.find((a) => a.key === d.assignmentKey && a.type === "workout");
-  if (!p.trainingTracks.every((t) => fields(t, ["key", "name"], ["objective"]) && key(t.key) &&
-      text(t.name, 200) && (t.objective === undefined || text(t.objective))) || !unique(p.trainingTracks, (t) => t.key))
+  if (!p.trainingTracks.every((t) => fields(t, ["key", "name"], ["objective", "color", "defaultPriority"]) && key(t.key) &&
+      text(t.name, 200) && (t.objective === undefined || text(t.objective)) &&
+      (t.color === undefined || ["teal", "indigo", "amber", "violet", "green", "neutral"].includes(t.color)) &&
+      (t.defaultPriority === undefined || ["required", "optional"].includes(t.defaultPriority))) || !unique(p.trainingTracks, (t) => t.key))
     bad("Invalid program training tracks.");
   if (!p.trackPhaseBindings.every((b) => fields(b, ["trainingTrackKey", "phaseKey", "trackKeys"]) &&
       p.trainingTracks.some((t) => t.key === b.trainingTrackKey) && cycles.get(b.phaseKey)?.kind === "meso" &&

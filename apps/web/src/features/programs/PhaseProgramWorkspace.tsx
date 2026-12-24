@@ -437,7 +437,7 @@ export const PhaseProgramWorkspace = ({
                               <Box
                                 bg={color.light}
                                 _dark={{ bg: color.dark }}
-                                color="fg"
+                                color="fg.onTrack"
                                 fontSize="xs"
                                 fontWeight="semibold"
                                 borderRadius="md"
@@ -799,7 +799,11 @@ const PhaseGroup = ({
                   ? color.dark
                   : undefined,
               }}
-              color="fg"
+              color={
+                sessions(c.phase, name, c.ordinal).some((w) => w.title === title)
+                  ? "fg.onTrack"
+                  : "fg"
+              }
               onClick={() => onOpen(c.phase.key, c.ordinal)}
             >
               {sessions(c.phase, name, c.ordinal).filter((w) => w.title === title).length || "–"}

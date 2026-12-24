@@ -25,6 +25,7 @@ type Props = {
   programId: string;
   initial: SourcePrescription;
   selectedTrack: string;
+  defaultPriorityForTrack?: (key: string) => "required" | "optional";
   tracks: StructuralTrack[];
   scope: EditScope;
   canPattern: boolean;
@@ -33,6 +34,8 @@ type Props = {
   context: string;
   scopeDates: { key: string; date: string; duration: number | null }[];
   selectedCycle: string;
+  placementSummary?: string;
+  onOpenPlacement?: () => void;
   onClose: () => void;
   onApply: (value: SourcePrescription, track: string, scope: EditScope) => void;
 };
@@ -46,7 +49,7 @@ const select = (
   <FormField>
     {label}
     <NativeSelect.Root>
-      <NativeSelect.Field value={v} onChange={(e) => onChange(e.target.value)}>
+      <NativeSelect.Field aria-label={label} value={v} onChange={(e) => onChange(e.target.value)}>
         {options.map((item) => (
           <option key={item.value} value={item.value}>
             {item.label}
@@ -77,6 +80,7 @@ export const StructuralSessionDrawer = ({
   programId,
   initial,
   selectedTrack,
+  defaultPriorityForTrack,
   tracks,
   scope: initialScope,
   canPattern,
@@ -85,11 +89,14 @@ export const StructuralSessionDrawer = ({
   context,
   scopeDates,
   selectedCycle,
+  placementSummary,
+  onOpenPlacement,
   onClose,
   onApply,
 }: Props) => {
   const [value, setValue] = useState(() => structuredClone(initial));
   const [track, setTrack] = useState(selectedTrack || tracks[0]?.key || "");
+  const [priorityEdited, setPriorityEdited] = useState(false);
   const [scope, setScope] = useState<EditScope>(canPattern ? initialScope : "instance");
   const [active, setActive] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -152,9 +159,9 @@ export const StructuralSessionDrawer = ({
           <Drawer.Content
             data-session-drawer
             maxW={{ base: "100vw", md: "470px" }}
-            bg="authoring.panel"
-            color="authoring.text"
-            borderColor="authoring.border"
+            bg="bg.panel"
+            color="fg"
+            borderColor="border"
           >
             <Drawer.Header borderBottomWidth="1px">
               <Stack gap="1">
@@ -211,7 +218,7 @@ export const StructuralSessionDrawer = ({
                       whiteSpace="normal"
                       justifyContent="start"
                       variant="outline"
-                      borderColor={scope === option.key ? "teal.400" : "border"}
+                      borderColor={scope === option.key ? "focusRing" : "border"}
                       aria-pressed={scope === option.key}
                       disabled={!option.enabled}
                       onClick={() => setScope(option.key)}
@@ -311,7 +318,11 @@ export const StructuralSessionDrawer = ({
                         { value: "", label: "Choose a track" },
                         ...tracks.map((t) => ({ value: t.key, label: t.name ?? t.key })),
                       ],
-                      setTrack,
+                      (key) => {
+                        setTrack(key);
+                        if (!priorityEdited && defaultPriorityForTrack)
+                          patch({ optional: defaultPriorityForTrack(key) === "optional" });
+                      },
                     )}
                   {select(
                     value.optional ? "optional" : "required",
@@ -320,7 +331,10 @@ export const StructuralSessionDrawer = ({
                       { value: "required", label: "Required" },
                       { value: "optional", label: "Optional" },
                     ],
-                    (v) => patch({ optional: v === "optional" }),
+                    (v) => {
+                      setPriorityEdited(true);
+                      patch({ optional: v === "optional" });
+                    },
                   )}
                   {select(
                     value.sessionType ?? "other",
@@ -521,7 +535,7 @@ export const StructuralSessionDrawer = ({
                   </Button>
                   {select(
                     value.trainingPeriod ?? "",
-                    "Time window",
+                    "Training period (AM/PM)",
                     [
                       { value: "", label: "Any time" },
                       { value: "am", label: "AM" },
@@ -530,8 +544,18 @@ export const StructuralSessionDrawer = ({
                     (v) => patch({ trainingPeriod: v || undefined }),
                   )}
                   <Text fontSize="sm" color="fg.muted">
-                    Placement · Fixed relative day
+                    Placement · {placementSummary ?? "No explicit time reserved"}
                   </Text>
+                  {onOpenPlacement && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={JSON.stringify(value) !== JSON.stringify(initial)}
+                      onClick={onOpenPlacement}
+                    >
+                      Edit placement
+                    </Button>
+                  )}
                   {select(
                     scope,
                     "Apply changes to",

@@ -868,8 +868,8 @@ test("details-first workspace appends independent phases and authors a session i
   const sessionDrawer = page.locator("[data-session-drawer]");
   assert.equal(
     await sessionDrawer.evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(22, 37, 45)",
-    "dark authoring drawer uses the Figma panel color",
+    "rgb(17, 18, 20)",
+    "dark authoring drawer uses the revised Figma panel color",
   );
   await page.setViewportSize({ width: 390, height: 844 });
   // Resizing an open drawer changes its responsive styles while the entrance
@@ -2422,11 +2422,88 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByLabel("Number of repeats").fill("2");
   await dialog.getByRole("button", { name: "Apply to working copy" }).click();
   await dialog.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "+ Add training track" }).click();
-  await dialog.getByLabel("Track name").fill("Climbing");
-  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  const trackName = dialog.getByLabel("Track name");
+  await trackName.fill("Climbing");
+  const drawer = page.locator("[data-track-drawer]");
+  await drawer.waitFor();
+  assert.equal(
+    await page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(0, 0, 0)",
+  );
+  assert.equal(
+    await drawer.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(17, 18, 20)",
+  );
+  assert.equal(
+    await trackName.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(11, 12, 13)",
+  );
+  // Filling the input focuses it, so the focus ring replaces its ordinary
+  // control border. Verify both states and allow the CSS transition to settle.
+  const trackNameElement = await trackName.elementHandle();
+  await page.waitForFunction(
+    (el) =>
+      document.activeElement === el && getComputedStyle(el).borderTopColor === "rgb(112, 229, 206)",
+    trackNameElement,
+  );
+  await dialog.getByRole("button", { name: "Violet track color" }).focus();
+  await page.waitForFunction(
+    (el) =>
+      document.activeElement !== el && getComputedStyle(el).borderTopColor === "rgb(139, 158, 181)",
+    trackNameElement,
+  );
+  await trackNameElement.dispose();
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "Violet track color" })
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(76, 59, 84)",
+  );
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "Save track" })
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(112, 229, 206)",
+  );
+  await page.waitForFunction(() => {
+    const bounds = document.querySelector("[data-track-drawer]")?.getBoundingClientRect();
+    return (
+      bounds &&
+      Math.abs(bounds.right - innerWidth) <= 2 &&
+      bounds.width <= 522 &&
+      bounds.width >= 500 &&
+      bounds.top >= 60
+    );
+  });
+  assert.equal(
+    await dialog.getByLabel("Track scope").count(),
+    0,
+    "phase internals are collapsed by default",
+  );
+  assert.equal(await dialog.getByLabel("Placement rhythm").inputValue(), "cycle_relative");
+  assert.equal(await dialog.getByLabel("Default session placement").inputValue(), "standalone");
+  await dialog.getByRole("button", { name: "Violet track color" }).click();
+  await dialog.getByLabel("Default priority").selectOption("optional");
+  await dialog.getByRole("button", { name: "Save track" }).click();
   await dialog.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Foundation ▾" }).click();
+  await page
+    .getByRole("region", { name: "Draft program matrix" })
+    .locator('[data-track-color="violet"]')
+    .waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phaseHeader = page.getByRole("button", { name: "Foundation ▾" });
+  assert.equal(
+    await phaseHeader.evaluate((el) => getComputedStyle(el).color),
+    "rgb(255, 255, 255)",
+  );
+  await phaseHeader.hover();
+  assert.equal(
+    await phaseHeader.evaluate((el) => getComputedStyle(el).color),
+    "rgb(255, 255, 255)",
+  );
+  await phaseHeader.click();
   await page.getByRole("button", { name: "Edit phase", exact: true }).click();
   await dialog.getByLabel("Training objective").fill("Build repeatable climbing volume");
   await dialog.getByRole("button", { name: "Preview changes" }).click();
@@ -2437,6 +2514,10 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("region", { name: "Draft microcycle matrix" }).waitFor();
   await page.getByRole("button", { name: "Add session to Climbing, Day 1", exact: true }).click();
   await dialog.getByLabel("Session name").fill("Volume");
+  assert.equal(await dialog.getByLabel("Priority", { exact: true }).inputValue(), "optional");
+  await dialog.getByLabel("Priority", { exact: true }).selectOption("required");
+  await dialog.getByLabel("Duration target (min)").fill("30");
+  await dialog.getByLabel("Maximum duration (min)").fill("30");
   await dialog.getByRole("button", { name: "Continue to placement" }).click();
   await dialog.getByText("2 affected assignments", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Apply to draft" }).click();
@@ -2459,7 +2540,13 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("button", { name: "Program", exact: true }).click();
   await page.getByRole("region", { name: "Draft program matrix" }).waitFor();
   await page.getByRole("button", { name: "Select cells", exact: true }).click();
-  await page.getByRole("button", { name: "Limit, Cycle 2, 1 assignments", exact: true }).click();
+  const filledCell = page.getByRole("button", {
+    name: "Limit, Cycle 2, 1 assignments",
+    exact: true,
+  });
+  assert.equal(await filledCell.evaluate((el) => getComputedStyle(el).color), "rgb(255, 255, 255)");
+  await filledCell.click();
+  assert.equal(await filledCell.evaluate((el) => getComputedStyle(el).color), "rgb(255, 255, 255)");
   await page.getByRole("button", { name: "Edit 1 selected cells" }).click();
   await dialog.getByLabel("Destination").selectOption({ label: "Cycle 1 · 2027-01-01" });
   await dialog.getByRole("button", { name: "Preview copy" }).click();
@@ -2472,6 +2559,50 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByRole("button", { name: "Apply to draft" }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Limit, Cycle 1, 0 assignments", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Climbing", exact: true }).click();
+  await dialog.getByLabel("Track focus").fill("Build climbing capacity");
+  assert.equal(
+    await dialog.getByRole("button", { name: "Violet track color" }).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(await dialog.getByLabel("Default priority").inputValue(), "optional");
+  const saveTrack = dialog.getByRole("button", { name: "Save track" });
+  const saveBounds = await saveTrack.boundingBox();
+  assert.ok(
+    saveBounds && saveBounds.y + saveBounds.height <= 845,
+    "mobile drawer footer stays visible",
+  );
+  await saveTrack.click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Cycle 1 · 9 days", exact: true }).click();
+  await page.getByRole("button", { name: "Open Day 1 planner" }).click();
+  await page.getByRole("button", { name: "Edit day availability" }).click();
+  await dialog.getByLabel("Apply changes to").selectOption("pattern");
+  await dialog.getByLabel("Set explicit day availability and recovery policy").check();
+  await dialog.getByLabel("Daily budget (minutes)").fill("90");
+  await dialog.getByRole("button", { name: "+ Add window" }).click();
+  await dialog.getByLabel("Location").fill("Gym");
+  await dialog.getByRole("button", { name: "Preview changes" }).click();
+  await dialog
+    .getByText("Placement issues to resolve before publication", { exact: true })
+    .waitFor();
+  await dialog.getByRole("button", { name: "Apply to draft" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Place session", exact: true }).click();
+  await dialog.getByRole("button", { name: "Preview placement" }).click();
+  await dialog
+    .getByLabel("Keep incomplete draft; resolve remaining placement issues before publication.")
+    .check();
+  await dialog.getByRole("button", { name: "Apply to draft" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Back to cycle" }).click();
+  await page.getByRole("button", { name: "Next cycle ›" }).click();
+  await page.getByRole("button", { name: "Open Day 1 planner" }).click();
+  await page.getByRole("button", { name: "Place session", exact: true }).click();
+  await dialog.getByRole("button", { name: "Preview placement" }).click();
+  await dialog.getByText("No explicit placement conflicts found.", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Apply to draft" }).click();
+  await dialog.waitFor({ state: "hidden" });
   assert.equal(saved, null);
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -2480,6 +2611,18 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("button", { name: "Save draft copy" }).click();
   await page.getByRole("link", { name: "Review proposed changes" }).waitFor();
   assert.equal(saved.model.tracks[0].prescriptionRules.length, 2);
+  assert.equal(saved.model.planning.trainingTracks[0].objective, "Build climbing capacity");
+  assert.equal(saved.model.planning.trainingTracks[0].color, "violet");
+  assert.equal(saved.model.planning.trainingTracks[0].defaultPriority, "optional");
+  assert.ok(
+    saved.model.tracks[0].prescriptionRules.every((r) => r.snapshot.optional === false),
+    "the explicit session priority overrides the track default",
+  );
+  assert.equal(saved.model.planning.trackPhaseBindings[0].trackKeys[0], saved.model.tracks[0].key);
+  assert.equal(saved.model.planning.dayPolicies[0].maxDurationMinutes, 90);
+  assert.equal(saved.model.planning.dayPolicies[0].windows[0].location, "Gym");
+  assert.equal(saved.model.planning.placements.length, 2);
+  assert.ok(saved.model.planning.placements.every((p) => p.durationMinutes === 30));
   assert.equal(commits, 0);
   await page.getByRole("link", { name: "Review proposed changes" }).click();
   await page.getByRole("button", { name: "Preview changes" }).click();
