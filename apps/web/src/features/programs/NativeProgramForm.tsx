@@ -16,17 +16,19 @@ type DetailsRequest = Omit<NativeProgramFields, "microcycleDays" | "repeatCount"
 
 export const NativeProgramForm = ({
   onCreated,
+  initialStartLocalDate,
   onLockChange,
   onCancel,
 }: {
   onCreated: (id: string) => Promise<void>;
+  initialStartLocalDate?: string;
   onLockChange: (locked: boolean) => void;
   onCancel: () => void;
 }) => {
   const [fields, setFields] = useState<NativeProgramFields>(() => ({
     name: "",
     objective: "",
-    startLocalDate: dateKey(localToday()),
+    startLocalDate: initialStartLocalDate ?? dateKey(localToday()),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
     microcycleDays: "9",
     repeatCount: "1",

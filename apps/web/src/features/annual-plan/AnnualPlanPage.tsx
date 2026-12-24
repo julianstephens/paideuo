@@ -10,7 +10,7 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
@@ -28,7 +28,8 @@ import {
   yearTimeline,
 } from "./annualPlan";
 import type { Span } from "./annualPlan";
-import { ProgramForm } from "../programs/ProgramForm";
+import { NativeProgramForm } from "../programs/NativeProgramForm";
+import { SeasonTimeline } from "./SeasonTimeline";
 import "./annual-plan.scss";
 
 const palettes = ["blue", "teal", "orange", "purple"];
@@ -51,15 +52,11 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
   const [selectedId, select] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [listView, setListView] = useState(false);
+  const [trainingDetail, setTrainingDetail] = useState(params.get("hours") === "true");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const create = useMutation({
-    mutationFn: programsApi.create,
-    onSuccess: ({ id }) => {
-      void queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
-      void navigate(`/programs/${id}`);
-    },
-  });
+  const [createLocked, setCreateLocked] = useState(false);
+  const [goalRequested, setGoalRequested] = useState(false);
   const [hoverWeek, setHoverWeek] = useState<{ start: string; scope: string }>();
   const today = localToday();
   const currentMonday = monday(today);
@@ -161,10 +158,25 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
 
   return (
     <Stack gap="5">
-      <PageHeader title="Annual plan" />
+      <PageHeader
+        title={yearKey(year) + " Annual plan"}
+        action={
+          <Flex gap="2" wrap="wrap">
+            <Button variant="outline" onClick={() => setGoalRequested(true)}>
+              + Add goal
+            </Button>
+            <Button
+              colorPalette="teal"
+              disabled={createLocked}
+              onClick={() => setCreating((v) => !v)}
+            >
+              {creating ? "Cancel" : "+ New program"}
+            </Button>
+          </Flex>
+        }
+      />
       <Text color="fg.muted" mt="-3">
-        {yearKey(year)} macrocycle · Visualize programs, blocks, recovery, and the year’s training
-        focus
+        Plan your season, training programs, and the objectives that guide them.
       </Text>
       <Panel gap="4">
         <Flex justify="space-between" align="center" wrap="wrap" gap="3">
@@ -205,7 +217,10 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
             variant={showHours ? "solid" : "outline"}
             aria-expanded={showHours}
             aria-controls="annual-hours-overlay"
-            onClick={() => setView(year, !showHours)}
+            onClick={() => {
+              if (!showHours) setTrainingDetail(true);
+              setView(year, !showHours);
+            }}
           >
             {showHours ? "Hide weekly planned hours" : "Show weekly planned hours"}
           </Button>
@@ -238,18 +253,6 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
               </Button>
             ))}
           </Flex>
-          <Button
-            size="sm"
-            colorPalette="teal"
-            aria-expanded={creating}
-            disabled={create.isPending}
-            onClick={() => {
-              create.reset();
-              setCreating(!creating);
-            }}
-          >
-            {creating ? "Cancel" : "+ New program"}
-          </Button>
           <FormField as="div" w={{ base: "full", sm: "16rem" }}>
             <label htmlFor="annual-timeline-zoom">Timeline zoom</label>
             <NativeSelect.Root>
@@ -292,20 +295,56 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
           )}
         </Flex>
         {creating && (
-          <Panel maxW="xl">
-            <Heading as="h3" size="md">
-              New program
-            </Heading>
-            <ProgramForm
-              buttonLabel="Create draft"
-              pending={create.isPending}
-              onSave={create.mutate}
-              error={
-                create.isError ? errorMessage(create.error, "Unable to create program.") : undefined
-              }
-            />
-          </Panel>
+          <NativeProgramForm
+            initialStartLocalDate={
+              year === today.getUTCFullYear() && !zoomed ? dateKey(today) : months[0].start
+            }
+            onLockChange={setCreateLocked}
+            onCancel={() => setCreating(false)}
+            onCreated={async (id) => {
+              await queryClient.invalidateQueries({ queryKey: programKeys.owner(ownerId) });
+              void navigate(`/programs/${id}`);
+            }}
+          />
         )}
+      </Panel>
+      {plan.isError && (
+        <Notice role="alert">
+          Scheduled program dates could not be loaded.{" "}
+          <Button size="xs" onClick={() => void plan.refetch()}>
+            Retry
+          </Button>
+        </Notice>
+      )}
+      {plan.isPending && <Notice role="status">Loading scheduled program dates…</Notice>}
+      <SeasonTimeline
+        ownerId={ownerId}
+        year={year}
+        quarter={quarter}
+        month={month}
+        programs={programList.data ?? []}
+        legacy={allPrograms}
+        published={allV2Programs}
+        initialDate={year === today.getUTCFullYear() && !zoomed ? dateKey(today) : months[0].start}
+        goalRequested={goalRequested}
+        onGoalClosed={() => setGoalRequested(false)}
+        programListReady={programList.isSuccess}
+      />
+      <Panel gap="4">
+        <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+          <Heading size="md">Training detail</Heading>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-expanded={trainingDetail}
+            aria-controls="annual-training-detail"
+            onClick={() => setTrainingDetail((v) => !v)}
+          >
+            {trainingDetail ? "Hide training detail" : "Show training detail"}
+          </Button>
+        </Flex>
+      </Panel>
+      <Panel id="annual-training-detail" display={trainingDetail ? "flex" : "none"} gap="4">
         <Flex gap="2" wrap="wrap">
           <Button
             size="xs"

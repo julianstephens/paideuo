@@ -1,6 +1,7 @@
 import { Badge, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
+import { GoalBindings } from "../annual-plan/GoalBindings";
 import { Notice, Panel } from "../../components/ui";
 import { todayInTimezone } from "../calendar/dates";
 import { PhaseCalendarReview } from "./PhaseCalendarReview";
@@ -192,6 +193,14 @@ export const CanonicalProgramWorkspace = ({
           </Button>
         )}
       </Flex>
+      {(view === "home" || view === "phase" || view === "matrix" || view === "microcycle") && (
+        <GoalBindings
+          model={model}
+          cycleKey={
+            view === "phase" ? phase?.cycleKey : view === "microcycle" ? cycle?.cycleKey : undefined
+          }
+        />
+      )}
       {draft && (
         <Panel gap="2">
           <Flex align="center" gap="2" wrap="wrap">
