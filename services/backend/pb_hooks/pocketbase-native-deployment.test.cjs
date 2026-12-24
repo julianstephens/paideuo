@@ -103,14 +103,14 @@ test("future forward migrations require no workflow configuration update", (t) =
   const f = fixture(t);
   f.activated();
   for (const name of expected) writeFileSync(join(f.home, name), "");
-  writeFileSync(join(f.home, "1760000105_future_change.js"), "");
+  writeFileSync(join(f.home, "1760000106_future_change.js"), "");
   writeFileSync(join(f.home, "1760000001_prefix_collections.js"), "");
   const result = f.plan(f.home);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.stdout.trim().split("\n"), [
     "native",
     ...expected,
-    "1760000105_future_change.js",
+    "1760000106_future_change.js",
   ]);
 });
 
@@ -241,6 +241,27 @@ test("planning library migration rejects partial schema and recognizes exact app
   for (const kind of ["session_prescriptions", "training_goals", "season_plan_entries", "recovery_protocols"]) {
     const name = "paideuo_v2_" + kind;
     if (kind !== "session_prescriptions") f.collection(name);
+    for (const field of ["version", "operation"])
+      f.db.exec("CREATE INDEX idx_v2_" + kind + "_" + field + " ON " + name + "(id)");
+    for (const action of ["UPDATE", "DELETE"])
+      f.db.exec("CREATE TRIGGER pmv2_" + kind + "_" + action.toLowerCase() + " BEFORE " + action + " ON " + name + " BEGIN SELECT 1; END");
+  }
+  const result = f.plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes(migration));
+});
+
+test("review loop migration rejects partial schema and recognizes exact applied schema", (t) => {
+  const f = fixture(t);
+  f.activated();
+  const migration = "1760000105_v2_review_loop.js";
+  f.collection("paideuo_v2_progression_rules");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000105/);
+  f.journal(migration);
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000105/);
+  for (const kind of ["progression_rules", "training_period_reviews", "review_decisions", "goal_assessments"]) {
+    const name = "paideuo_v2_" + kind;
+    if (kind !== "progression_rules") f.collection(name);
     for (const field of ["version", "operation"])
       f.db.exec("CREATE INDEX idx_v2_" + kind + "_" + field + " ON " + name + "(id)");
     for (const action of ["UPDATE", "DELETE"])

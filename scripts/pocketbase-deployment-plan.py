@@ -44,6 +44,11 @@ KNOWN = {
     "1760000100_v2_health_connect_recordings.js": (
         "paideuo_v2_health_connect_recordings", "idx_v2_health_recording",
     ),
+    "1760000105_v2_review_loop.js": tuple(
+        name for kind in ("progression_rules", "training_period_reviews", "review_decisions", "goal_assessments")
+        for name in ("paideuo_v2_" + kind, "idx_v2_" + kind + "_version",
+                     "idx_v2_" + kind + "_operation", "pmv2_" + kind + "_update", "pmv2_" + kind + "_delete")
+    ),
     "1760000104_v2_athlete_planning.js": tuple(
         name for kind in ("session_prescriptions", "training_goals", "season_plan_entries", "recovery_protocols")
         for name in ("paideuo_v2_" + kind, "idx_v2_" + kind + "_version",

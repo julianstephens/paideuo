@@ -4421,6 +4421,54 @@ test(
         );
       }
 
+
+      // P2: generalized native review, goal evidence and MCP/REST parity.
+      {
+        const periodRoot = "/api/paideuo/programs/" + phasedId + "/v2/period-reviews";
+        const inventory = await author("list_training_period_reviews", { programId: phasedId }, mcpReader);
+        assert.ok(inventory.periods.some((p) => p.selector.kind === "calendarWeek"));
+        assert.ok(inventory.periods.some((p) => p.selector.kind === "microcycle"));
+        assert.ok(inventory.periods.some((p) => p.selector.kind === "mesocycle"));
+        const rule = await author("save_athlete_planning_entity", {
+          kind: "progressionRule", key: "integration-p2-rule", expectedVersion: 0,
+          operationId: "integration-p2-rule-create",
+          payload: { title: "Load review", programId: phasedId, status: "active",
+            metric: { kind: "component", exerciseId: exerciseCreated.data.id, field: "maxSetLoad", unit: "kg" },
+            criterion: { comparison: "at_least", threshold: 20, aggregation: "all", minimumSamples: 1 },
+            recommendation: { scope: "program", action: "increase", description: "Evaluate the next block." } },
+        });
+        const period = { kind: "program" };
+        const preview = await author("preview_training_period_review", { programId: phasedId, period }, mcpReader);
+        const restPreview = await http("POST", periodRoot + "/preview", { period }, ownerToken);
+        assert.equal(restPreview.status, 200, JSON.stringify(restPreview.data));
+        assert.deepEqual(restPreview.data, preview);
+        assert.equal(preview.evidence.progression[0].rule.contentHash, rule.contentHash);
+        assert.ok(preview.evidence.sessions.some((session) => session.status === "completed"));
+        const body = { period, expectedVersion: 0, expectedEvidenceHash: preview.evidenceHash,
+          operationId: "integration-p2-review", notes: { worked: "Completed session",
+            didNotWork: "", recoveryObservations: "", adjustments: "Review again." } };
+        const review = await http("POST", periodRoot + "/save", body, ownerToken);
+        assert.equal(review.status, 201, JSON.stringify(review.data));
+        assert.equal((await author("save_training_period_review", { programId: phasedId, ...body })).replayed, true);
+        assert.equal((await http("GET", periodRoot, undefined, otherToken)).status, 404);
+        assert.notEqual((await http("GET", "/api/collections/paideuo_v2_training_period_reviews/records", undefined, ownerToken)).status, 200);
+        const goal = await author("save_athlete_planning_entity", {
+          kind: "trainingGoal", key: "integration-p2-goal", expectedVersion: 0, operationId: "integration-p2-goal-create",
+          payload: { title: "Technique milestone", category: "climbing", targetDate: null,
+            target: { kind: "milestone", description: "Review technique" }, status: "active", evidenceReferences: [] },
+        });
+        const ref = (v) => ({ key: v.key, version: v.version, contentHash: v.contentHash });
+        const assessment = await author("preview_goal_assessment", { goal: ref(goal) }, mcpReader);
+        assert.equal(assessment.status, "manual_assessment_required");
+        const saved = await author("save_goal_assessment", { goal: ref(goal), expectedVersion: 0,
+          expectedEvidenceHash: assessment.evidenceHash, operationId: "integration-p2-assessment",
+          interpretation: "Reviewed session evidence", attestation: "achieved", reviewReferences: [ref(review.data)] });
+        const restAssessments = await http("GET", "/api/paideuo/v2/goal-assessments", undefined, ownerToken);
+        assert.equal(restAssessments.status, 200, JSON.stringify(restAssessments.data));
+        assert.deepEqual(restAssessments.data, await author("list_goal_assessments", {}, mcpReader));
+        assert.equal(restAssessments.data.assessments.find((g) => g.key === goal.key).latest.contentHash, saved.contentHash);
+      }
+
       // A formerly single-cycle native program can publish the *committed*
       // canonical graph, including a changed horizon, without enabling execution.
       const structuralNative = await author("create_native_program", {
@@ -4566,6 +4614,10 @@ test(
       const protectedDb = new DatabaseSync(join(dir, "data.db"));
       try {
         assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_session_prescriptions").get().n, 2);
+        assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_training_period_reviews").get().n, 1);
+        assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_goal_assessments").get().n, 1);
+        assert.throws(() => protectedDb.exec("UPDATE paideuo_v2_training_period_reviews SET entity_key = 'forged'"), /Review revision is immutable/);
+        assert.throws(() => protectedDb.exec("DELETE FROM paideuo_v2_goal_assessments"), /Review revision is immutable/);
         assert.throws(() => protectedDb.exec("UPDATE paideuo_v2_session_prescriptions SET entity_key = 'forged'"), /Planning revision is immutable/);
         assert.throws(() => protectedDb.exec("DELETE FROM paideuo_v2_session_prescriptions"), /Planning revision is immutable/);
         assert.equal(
@@ -4740,6 +4792,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000102_gpp_native_record_conversion.js"));
           rmSync(join(seedMigrations, "1760000103_v2_structural_revision_drafts.js"));
           rmSync(join(seedMigrations, "1760000104_v2_athlete_planning.js"));
+          rmSync(join(seedMigrations, "1760000105_v2_review_loop.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -5608,6 +5661,7 @@ for (const restored of [false, true])
             assert.ok(pending.includes("1760000100_v2_health_connect_recordings.js"));
             assert.ok(pending.includes("1760000103_v2_structural_revision_drafts.js"));
             assert.ok(pending.includes("1760000104_v2_athlete_planning.js"));
+            assert.ok(pending.includes("1760000105_v2_review_loop.js"));
             assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
             for (const name of pending)
               copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));
