@@ -29,6 +29,7 @@ export type WeeklyReview = ReviewSummary & {
   programName: string;
   analysis?: AnalysisEvidence;
   trackEvidence?: TrackEvidence;
+  protectedRestDays?: number | null;
   editorAvailable: boolean;
   trainingAvailable: boolean;
   movementObservations: MovementObservation[];

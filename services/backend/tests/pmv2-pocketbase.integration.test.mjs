@@ -4305,6 +4305,7 @@ test(
           assert.equal(nativeReport.data.analysis.measuredSets, 1);
           assert.ok(nativeReport.data.total.normalization.calendarDays > 0);
           assert.ok(nativeReport.data.trackEvidence.tracks.length > 0);
+          assert.ok(nativeReport.data.protectedRestDays > 0);
           assert.equal(nativeReport.data.trackEvidence.measuredSessions, 1);
           if (view === "block") {
             const period = nativeReport.data.periods.find(
@@ -4316,6 +4317,7 @@ test(
             const cycleReview = await http("GET", reviewPath, undefined, ownerToken);
             assert.equal(cycleReview.status, 200, JSON.stringify(cycleReview.data));
             assert.equal(cycleReview.data.periodKind, "cycle");
+            assert.equal(cycleReview.data.protectedRestDays, period.protectedRestDays);
             assert.deepEqual(cycleReview.data.window, period.window);
             assert.deepEqual(cycleReview.data.total.normalization, period.normalization);
             assert.equal(cycleReview.data.analysis.measuredSets, 1);

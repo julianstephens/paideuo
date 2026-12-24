@@ -68,7 +68,7 @@ export type TrackEvidence = {
     trackKey: string;
     name: string;
     contributions: number;
-    completedContributions: number;
+    contributionsInCompletedSessions: number;
     recordedComponents: number;
     timedActiveMs: number | null;
     sources: { sessionId: string; date: string }[];
@@ -97,6 +97,7 @@ export type MetricsPeriod = MetricsTotal & {
   window: Window | null;
   reviewId?: string;
   trackEvidence?: TrackEvidence;
+  protectedRestDays?: number | null;
 };
 export type AnalysisCounts = components["schemas"]["MeasurementCompleteness"]["counts"];
 export type AnalysisEvidence = {
@@ -124,6 +125,7 @@ export type AnalysisEvidence = {
 };
 export type MetricsReport = {
   trackEvidence?: TrackEvidence;
+  protectedRestDays?: number | null;
   analysis?: AnalysisEvidence;
   analysisFocus?: "strength" | "aerobic" | null;
   window: Window | null;

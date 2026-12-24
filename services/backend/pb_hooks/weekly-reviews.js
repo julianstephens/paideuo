@@ -241,6 +241,9 @@ const detail = (event) => {
       editorAvailable: !isCycleReview(weekId) && Boolean(editorBlock?.window),
       ...(trackBasis && week
         ? {
+            protectedRestDays: require(
+              __hooks + "/program-model-v2-review-evidence.cjs",
+            ).protectedRestDays(trackBasis.workspace, context.window),
             trackEvidence: require(__hooks + "/program-model-v2-review-evidence.cjs").trackEvidence(
               trackBasis.plan,
               trackBasis.workspace,

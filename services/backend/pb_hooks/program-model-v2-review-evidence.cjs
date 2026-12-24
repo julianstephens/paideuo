@@ -42,14 +42,14 @@ const trackEvidence = (plan, workspace, sessions, { native = false } = {}) => {
           trackKey: key,
           name: names.get(key) ?? key,
           contributions: 0,
-          completedContributions: 0,
+          contributionsInCompletedSessions: 0,
           recordedComponents: 0,
           timedActiveMs: null,
           sources: [],
         });
       const row = tracks.get(key);
       row.contributions++;
-      if (session.status === "completed") row.completedContributions++;
+      if (session.status === "completed") row.contributionsInCompletedSessions++;
       if (!trackSessions.has(key)) {
         row.sources.push({ sessionId: session.id, date: session.scheduledDate });
         trackSessions.add(key);
@@ -129,4 +129,14 @@ const trackEvidence = (plan, workspace, sessions, { native = false } = {}) => {
       sessionActiveMs === null ? null : sessionActiveMs - (attributedActiveMs ?? 0),
   };
 };
-module.exports = { normalize, reviewId, trackEvidence };
+const protectedRestDays = (workspace, window) =>
+  window
+    ? new Set(
+        workspace.cycles.flatMap((c) =>
+          (c.days ?? [])
+            .filter((d) => d.protectedRest && d.date >= window.start && d.date <= window.end)
+            .map((d) => d.date),
+        ),
+      ).size
+    : null;
+module.exports = { normalize, reviewId, trackEvidence, protectedRestDays };

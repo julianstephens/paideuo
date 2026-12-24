@@ -267,6 +267,11 @@ export const AnalysisOverview = ({
       {report.periods.some((period) => period.reviewId) && (
         <PeriodComparison periods={report.periods} programId={programId} unit={unit} />
       )}
+      {report.protectedRestDays != null && (
+        <Text color="fg.muted" fontSize="sm">
+          {report.protectedRestDays} authored protected rest days · not scored as workout adherence.
+        </Text>
+      )}
       {report.trackEvidence && <TrackBreakdown evidence={report.trackEvidence} unit={unit} />}
       <Panel as="section" p="4" gap="3">
         <Heading as="h2" size="xs" textTransform="uppercase" color="teal.fg">

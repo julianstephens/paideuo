@@ -613,7 +613,7 @@ const track = object(
     trackKey: { type: "string" },
     name: { type: "string" },
     contributions: count,
-    completedContributions: count,
+    contributionsInCompletedSessions: count,
     recordedComponents: count,
     timedActiveMs: nullable({ type: "integer", minimum: 0 }),
     sources: array(trackSource),
@@ -622,7 +622,7 @@ const track = object(
     "trackKey",
     "name",
     "contributions",
-    "completedContributions",
+    "contributionsInCompletedSessions",
     "recordedComponents",
     "timedActiveMs",
     "sources",
@@ -647,7 +647,12 @@ const trackEvidence = object(
   ],
 );
 const metricsPeriod = {
-  ...object({ foodNutrition: nullable(foodNutrition), normalization, trackEvidence }),
+  ...object({
+    foodNutrition: nullable(foodNutrition),
+    normalization,
+    trackEvidence,
+    protectedRestDays: nullable(count),
+  }),
   additionalProperties: true,
 };
 const metricsOutput = {
@@ -656,6 +661,7 @@ const metricsOutput = {
       total: metricsPeriod,
       periods: array(metricsPeriod),
       trackEvidence,
+      protectedRestDays: nullable(count),
       nutritionDays: array(
         object({ ...daySummary.properties, foodNutrition }, [
           ...daySummary.required,

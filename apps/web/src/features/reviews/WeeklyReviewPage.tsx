@@ -190,6 +190,12 @@ const Review = ({
               unit={preferences.data.durationUnit}
             />
           )}
+          {data.protectedRestDays != null && (
+            <Text color="fg.muted" fontSize="sm">
+              {data.protectedRestDays} authored protected rest days · recovery outcomes assessed
+              separately.
+            </Text>
+          )}
           {data.trackEvidence && preferences.data && (
             <TrackBreakdown evidence={data.trackEvidence} unit={preferences.data.durationUnit} />
           )}

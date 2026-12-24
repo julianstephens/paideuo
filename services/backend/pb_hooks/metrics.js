@@ -599,6 +599,7 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
       days,
       ...(trackBasis
         ? {
+            protectedRestDays: evidence.protectedRestDays(trackBasis.workspace, window),
             trackEvidence: evidence.trackEvidence(
               trackBasis.plan,
               trackBasis.workspace,
@@ -627,6 +628,7 @@ const report = (event, { owner = event.auth.id, includeFoodNutrition = true } = 
         ...(view === "block" && !schedule ? { reviewId: evidence.reviewId(id, period) } : {}),
         ...(trackBasis
           ? {
+              protectedRestDays: evidence.protectedRestDays(trackBasis.workspace, period),
               trackEvidence: evidence.trackEvidence(
                 trackBasis.plan,
                 trackBasis.workspace,

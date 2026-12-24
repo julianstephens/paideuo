@@ -107,3 +107,24 @@ test("cycle review IDs distinguish new boundaries while retaining old links", ()
   assert.notEqual(reviewId("cycle", first), reviewId("cycle", { ...first, end: "2027-01-10" }));
   assert.match(reviewId("cycle", first), /^v2-cycle:[a-f0-9]{64}$/);
 });
+test("authored protected rest counts unique civil dates without assuming that empty days are rest", () => {
+  const { protectedRestDays } = require("./program-model-v2-review-evidence.cjs");
+  const workspace = {
+    cycles: [
+      {
+        days: [
+          { date: "2027-01-01", protectedRest: true },
+          { date: "2027-01-02", protectedRest: false },
+        ],
+      },
+      {
+        days: [
+          { date: "2027-01-01", protectedRest: true },
+          { date: "2027-01-03", protectedRest: true },
+        ],
+      },
+    ],
+  };
+  assert.equal(protectedRestDays(workspace, { start: "2027-01-01", end: "2027-01-02" }), 1);
+  assert.equal(protectedRestDays(workspace, null), null);
+});

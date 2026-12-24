@@ -16,7 +16,7 @@ Program and block metrics use the audited published cycle windows, while weekly
 and custom date views remain independent calendar reports. Every summary with a
 valid date window includes calendar-day normalization: planned and recorded
 actual minutes and measured session load divided by inclusive civil days.
-Rest and future days remain in this denominator; missing measurements remain
+Rest and future days remain in this denominator; authored protected-rest days are counted separately from workout adherence; missing measurements remain
 null and coverage counts are shown alongside totals.
 
 Native microcycle review links use a stable namespaced hash of the published
