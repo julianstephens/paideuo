@@ -1,6 +1,14 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
-const { mkdtempSync, rmSync, writeFileSync, readdirSync } = require("node:fs");
+const {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  readdirSync,
+} = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -17,8 +25,14 @@ function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), "paideuo-release-plan-"));
   const path = join(home, "data.db");
   const db = new DatabaseSync(path);
+  let closed = false;
+  const close = () => {
+    if (!closed) db.close();
+    closed = true;
+  };
   t.after(() => {
-    db.close();
+    chmodSync(home, 0o700);
+    close();
     rmSync(home, { recursive: true, force: true });
   });
   db.exec(
@@ -29,8 +43,8 @@ function fixture(t) {
     db.prepare("INSERT INTO _collections VALUES (?, ?)").run(name, JSON.stringify(fields));
   };
   const journal = (name) => db.prepare("INSERT INTO _migrations VALUES (?)").run(name);
-  const plan = (directory = migrations) =>
-    spawnSync("python3", [planner, path, directory], { encoding: "utf8" });
+  const plan = (directory = migrations, ...options) =>
+    spawnSync("python3", [planner, path, directory, ...options], { encoding: "utf8" });
   const activated = () => {
     collection("paideuo_v2_cutover_authority");
     collection("paideuo_v2_revisions", [{ name: "kind", values: ["draft"] }]);
@@ -38,7 +52,7 @@ function fixture(t) {
       "INSERT INTO paideuo_v2_cutover_authority VALUES ('preserved'); CREATE TRIGGER pmv2_fence_test BEFORE UPDATE ON paideuo_v2_cutover_authority BEGIN SELECT 1; END;",
     );
   };
-  return { home, db, collection, journal, plan, activated };
+  return { home, path, db, close, collection, journal, plan, activated };
 }
 
 test("legacy collection imports remain eligible without a V2 cutover marker", (t) => {
@@ -98,4 +112,67 @@ test("future forward migrations require no workflow configuration update", (t) =
     ...expected,
     "1760000101_future_change.js",
   ]);
+});
+
+test("stopped checkpointed WAL DB is readable on a read-only mount without creating sidecars", (t) => {
+  const f = fixture(t);
+  f.db.exec("PRAGMA journal_mode=WAL");
+  f.activated();
+  const live = f.plan();
+  assert.equal(live.status, 0, live.stderr);
+  f.close();
+  assert.equal(existsSync(f.path + "-wal"), false);
+  assert.equal(existsSync(f.path + "-shm"), false);
+  const before = readFileSync(f.path);
+  chmodSync(f.path, 0o444);
+  chmodSync(f.home, 0o555);
+  const stopped = f.plan(migrations, "--stopped");
+  assert.equal(stopped.status, 0, stopped.stderr);
+  assert.equal(stopped.stdout, live.stdout);
+  assert.deepEqual(readFileSync(f.path), before);
+  assert.equal(existsSync(f.path + "-wal"), false);
+  assert.equal(existsSync(f.path + "-shm"), false);
+});
+
+test("stopped inspection includes committed WAL frames left by an interrupted process", (t) => {
+  const f = fixture(t);
+  f.activated();
+  f.close();
+  // Leave a committed migration record and its collection only in WAL. Exit
+  // without closing SQLite so it cannot checkpoint the frames into data.db.
+  const writer = spawnSync(
+    "python3",
+    [
+      "-c",
+      `
+import os, sqlite3, sys
+db=sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("PRAGMA wal_autocheckpoint=0")
+db.execute("CREATE TABLE paideuo_program_display_metadata (id TEXT PRIMARY KEY)")
+db.execute("INSERT INTO _collections VALUES ('paideuo_program_display_metadata', '[]')")
+db.execute("INSERT INTO _migrations VALUES ('1760000099_program_display_metadata.js')")
+db.commit()
+os._exit(0)
+`,
+      f.path,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(writer.status, 0, writer.stderr);
+  assert.equal(existsSync(f.path + "-wal"), true);
+  const files = [f.path, f.path + "-wal", f.path + "-shm"].filter(existsSync);
+  const before = files.map((file) => readFileSync(file));
+  for (const file of files) chmodSync(file, 0o444);
+  chmodSync(f.home, 0o555);
+  const result = f.plan(migrations, "--stopped");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    "native",
+    ...expected.filter((name) => name !== "1760000099_program_display_metadata.js"),
+  ]);
+  assert.deepEqual(
+    files.map((file) => readFileSync(file)),
+    before,
+  );
 });

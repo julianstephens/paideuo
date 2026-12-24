@@ -19,9 +19,21 @@ mount=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/pb_
 docker image inspect "$helper" >/dev/null 2>&1 || docker pull "$helper" >&2
 helper=$(docker image inspect --format '{{.Id}}' "$helper")
 docker_plan() {
+  local running
+  running=$(docker inspect --format '{{.State.Running}}' "$container") || return 1
+  local options=()
+  case "$running" in
+    false) options=(--stopped) ;;
+    true)
+      if [[ "${1:-auto}" == stopped ]]; then
+        echo "PocketBase is still running; cannot inspect a stopped database" >&2
+        return 1
+      fi ;;
+    *) echo "Could not determine PocketBase container state" >&2; return 1 ;;
+  esac
   docker run --rm --network none --volumes-from "$container":ro \
     --mount "type=bind,src=$stage,dst=/release,readonly" \
-    "$helper" python /release/pocketbase-deployment-plan.py "$data/data.db" /release/migrations
+    "$helper" python /release/pocketbase-deployment-plan.py "$data/data.db" /release/migrations "${options[@]}"
 }
 plan=$(docker_plan)
 mode=${plan%%$'\n'*}
@@ -64,13 +76,17 @@ user_args=()
 docker run --rm --network none --entrypoint "$binary" "$image" --version >&2
 backup=$(mktemp -d "${HOME}/paideuo-release-backup.XXXXXXXX")
 chmod 700 "$backup"
-echo "Stopped backup retained on deployment host: $backup" >&2
 was_running=$(docker inspect --format '{{.State.Running}}' "$container")
 restart_original() {
   if [[ "$was_running" == true ]]; then docker start "$container" >&2; fi
 }
 docker stop "$container" >&2
-if ! stopped_plan=$(docker_plan) || [[ "$stopped_plan" != "$plan" ]]; then
+if ! stopped_plan=$(docker_plan stopped); then
+  restart_original
+  echo "Stopped database inspection failed; no migrations applied" >&2
+  exit 1
+fi
+if [[ "$stopped_plan" != "$plan" ]]; then
   restart_original
   echo "Schema changed before migrations; retry release" >&2
   exit 1
@@ -86,9 +102,14 @@ if ! docker run --rm --network none --volumes-from "$container":ro "$helper" \
   echo "Backup failed; migrations not applied" >&2
   exit 1
 fi
+echo "Stopped backup retained on deployment host: $backup" >&2
 # Only database files are touched by ordinary native schema/data migrations.
 # Restore their stopped originals (including WAL/SHM if present) on migration failure.
 restore_database() {
+  [[ $(docker inspect --format '{{.State.Running}}' "$container") == false ]] || {
+    echo "PocketBase resumed running; refusing to restore the stopped backup" >&2
+    return 1
+  }
   (cd "$backup" && sha256sum -c data.sha256) >&2
   docker run --rm -i --network none --volumes-from "$container" "$helper" python -c '
 import pathlib, sys, tarfile, tempfile, os
@@ -121,10 +142,10 @@ if ! docker run --rm --name "$migration_container" --network none --volumes-from
     --entrypoint "$binary" "$image" migrate up \
     --dir="$data" --migrationsDir=/release/pending \
     --hooksDir=/release/empty-hooks --automigrate=false > "$backup/migrate.log" 2>&1 ||
-    ! after=$(docker_plan) || [[ "$after" != native ]]; then
+    ! after=$(docker_plan stopped) || [[ "$after" != native ]]; then
   echo "Native migration failed; restoring stopped database backup" >&2
   restore_database
-  [[ $(docker_plan) == "$plan" ]]
+  [[ $(docker_plan stopped) == "$plan" ]]
   restart_original
   exit 1
 fi
@@ -135,3 +156,4 @@ docker start "$container" >&2
 sleep 2
 [[ $(docker inspect --format '{{.State.Running}}' "$container") == true ]]
 echo native_deployed
+
