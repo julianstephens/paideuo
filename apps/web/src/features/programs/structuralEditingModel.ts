@@ -263,8 +263,8 @@ type Edit =
       repeats: number;
       preset?: StartingPatternId;
     }
-  | { kind: "renamePhase" | "renameMacro"; instance: string; name: string }
-  | { kind: "resizePattern"; instance: string; days: number }
+  | { kind: "renamePhase" | "renameMacro"; instance: string; name: string; objective?: string }
+  | { kind: "resizePattern"; instance: string; days: number; name?: string; scope?: EditScope }
   | { kind: "appendRepeat"; instance: string }
   | { kind: "appendIndependent"; instance: string; days: number; preset?: StartingPatternId }
   | { kind: "moveCycle"; instance: string; direction: -1 | 1 }
@@ -278,6 +278,7 @@ type Edit =
       days: number[];
       dayKind: "training" | "mixed" | "rest";
       protectedRest: boolean;
+      scope?: EditScope;
     }
   | {
       kind: "addSession";
@@ -313,7 +314,16 @@ type Edit =
       scope: EditScope;
     }
   | { kind: "copyDays"; instance: string; from: number; to: number[]; scope: EditScope }
-  | { kind: "clearDays"; instance: string; days: number[]; scope: EditScope };
+  | { kind: "clearDays"; instance: string; days: number[]; scope: EditScope }
+  | {
+      kind: "copySession";
+      instance: string;
+      source: string;
+      day: number;
+      assignment: string;
+      track: string;
+      scope: EditScope;
+    };
 export type StructuralEdit = Edit;
 const startPattern = (
   m: StructuralModel,
@@ -515,6 +525,80 @@ const editAssignment = (
   }
   cleanTrack(m, t);
 };
+// A structural one-off is a separate definition in an unpublished draft, not
+// a calendar override. Retain the chosen instance key and all other instances,
+// and project the chosen instance's actual prescriptions (including variants).
+const forkPattern = (m: StructuralModel, i: CycleInstance, b: EditBasis, keys: KeyFactory) => {
+  const c = definition(m, i.cycleKey);
+  const others = m.instances.filter((x) => x.cycleKey === c.key && x.key !== i.key);
+  if (!others.length) return;
+  requireEdit(
+    !b.published && c.kind === "micro",
+    "Structural one-cycle overrides require an unpublished draft.",
+  );
+  const oldTracks = m.tracks.filter((t) => t.scopeCycleKey === c.key);
+  requireEdit(
+    !graphRefs(m, c.key) && oldTracks.every((t) => !graphRefs(m, t.key)),
+    "This pattern has planning bindings. Change the shared pattern or edit its bindings separately.",
+  );
+  const oldDays = m.relativeDays.filter((d) => d.cycleKey === c.key);
+  const resolved = sourceDays(m, i);
+  const key = keys("micro");
+  m.cycles.push({ ...structuredClone(c), key, revision: 1 });
+  const replacements = new Map(
+    oldTracks.map((t) => {
+      const fresh: StructuralTrack = {
+        ...structuredClone(t),
+        key: keys("track"),
+        scopeCycleKey: key,
+        prescriptionRules: [],
+        exceptions: [],
+      };
+      m.tracks.push(fresh);
+      return [t.key, fresh] as const;
+    }),
+  );
+  for (const d of oldDays) {
+    const target: StructuralDay = { ...structuredClone(d), cycleKey: key, prescriptions: [] };
+    m.relativeDays.push(target);
+    for (const a of d.prescriptions ?? []) {
+      requireEdit(!placed(m, d, a), "This pattern has an explicit placement or prescription link.");
+      if (a.type !== "workout" || !a.binding) {
+        target.prescriptions!.push({ ...structuredClone(a), key: keys("session") });
+      } else {
+        const session = resolved
+          .find((x) => x.index === d.dayIndex)
+          ?.sessions.find((s) => s.key === a.key);
+        if (!session) continue;
+        requireEdit(
+          session.ruleKey && !pinned(m, a.binding.trackKey, session.ruleKey),
+          "This pattern contains a pinned prescription.",
+        );
+        const replacement = replacements.get(a.binding.trackKey);
+        requireEdit(replacement, "The assignment's track cannot be copied.");
+        // The new definition has one ordinal. Its selector can remain implicit.
+        const ruleKey = keys("session");
+        const prior = rule(track(m, a.binding.trackKey), session.ruleKey!);
+        replacement!.prescriptionRules!.push({
+          ...structuredClone(prior),
+          key: ruleKey,
+          version: 1,
+          when: { dayIndex: d.dayIndex },
+        });
+        target.prescriptions!.push({
+          key: ruleKey,
+          type: "workout",
+          binding: { trackKey: replacement!.key, ruleKey },
+        });
+        editAssignment(m, i, d.dayIndex, a.key, "instance", b, { remove: true }, keys);
+      }
+    }
+  }
+  i.cycleKey = key;
+  i.ordinal = 1;
+  i.definitionRevision = 1;
+  reflow(m);
+};
 export const editStructuralModel = (
   original: StructuralModel,
   basis: EditBasis,
@@ -523,6 +607,13 @@ export const editStructuralModel = (
 ): StructuralModel => {
   const m = structuredClone(original);
   const i = "instance" in edit ? instance(m, edit.instance) : undefined;
+  if (
+    i &&
+    (edit.kind === "resizePattern" || edit.kind === "dayKind") &&
+    edit.scope === "instance"
+  ) {
+    forkPattern(m, i, basis, keys);
+  }
   if (edit.kind === "appendPhase" || edit.kind === "appendMacro") {
     integer(edit.days, 3650, "Microcycle length");
     integer(edit.repeats, 520, "Number of repeats");
@@ -595,6 +686,16 @@ export const editStructuralModel = (
           "Choose an eligible future period.",
         );
         c.objectives = [label(edit.name), ...(c.objectives ?? []).slice(1)];
+        if (edit.kind === "renamePhase" && edit.objective !== undefined) {
+          requireEdit(edit.objective.length <= 10000, "Training objective is too long.");
+          const existing = c.objectives.slice(1);
+          if (typeof existing[0] === "string") existing.shift();
+          c.objectives = [
+            c.objectives[0],
+            ...(edit.objective.trim() ? [edit.objective.trim()] : []),
+            ...existing,
+          ];
+        }
         break;
       case "resizePattern":
         editable(m, i, basis, "pattern");
@@ -612,6 +713,8 @@ export const editStructuralModel = (
             ),
           "Clear assignments, protected rest, recovery and planning metadata from removed days first.",
         );
+        if (edit.name !== undefined)
+          c.objectives = [label(edit.name), ...(c.objectives ?? []).slice(1)];
         c.durationDays = edit.days;
         m.relativeDays = m.relativeDays.filter(
           (d) => d.cycleKey !== c.key || d.dayIndex <= edit.days,
@@ -870,6 +973,32 @@ export const editStructuralModel = (
       case "removeSession":
         editAssignment(m, i, edit.day, edit.assignment, edit.scope, basis, { remove: true }, keys);
         break;
+      case "copySession": {
+        editable(m, i, basis, edit.scope);
+        const src = instance(m, edit.source);
+        const { d, a } = assignment(m, src, edit.day, edit.assignment);
+        const session = sourceDays(m, src)
+          .find((d) => d.index === edit.day)
+          ?.sessions.find((s) => s.key === a.key);
+        requireEdit(
+          session?.trackKey &&
+            session.ruleKey &&
+            !pinned(m, session.trackKey, session.ruleKey) &&
+            !placed(m, d, a),
+          "Assign unbound sessions and handle linked prescriptions or placements in the reuse editor.",
+        );
+        const t = track(m, edit.track);
+        requireEdit(t.scopeCycleKey === c.key, "Choose a destination track within this pattern.");
+        makeAssignment(
+          m,
+          targetDay(m, i, edit.day, basis),
+          t,
+          session!.prescription,
+          edit.scope === "pattern" ? ordinals(m, c.key) : [i.ordinal],
+          keys,
+        );
+        break;
+      }
       case "copyDays": {
         editable(m, i, basis, edit.scope);
         const src = sourceDays(m, i).find((d) => d.index === edit.from);

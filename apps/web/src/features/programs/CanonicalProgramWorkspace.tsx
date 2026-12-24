@@ -296,9 +296,10 @@ export const CanonicalProgramWorkspace = ({
           today={today}
           initialCycle={cycle?.key ?? cycles.find((c) => c.parentKey === phase?.key)?.key}
           initialDay={params.get("day")}
-          onSaved={async (id) => {
+          initialPhase={!!requestedPhase && !requestedCycle}
+          onSaved={async (id, review) => {
             await onRefresh();
-            void navigate(basePath({ draft: id }));
+            void navigate(basePath({ draft: id, ...(review ? { view: "review" } : {}) }));
           }}
           onCancel={() => void navigate(path())}
         />

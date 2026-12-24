@@ -30,6 +30,9 @@ type Props = {
   canPattern: boolean;
   canInstance: boolean;
   editing: boolean;
+  context: string;
+  scopeDates: { key: string; date: string; duration: number | null }[];
+  selectedCycle: string;
   onClose: () => void;
   onApply: (value: SourcePrescription, track: string, scope: EditScope) => void;
 };
@@ -79,6 +82,9 @@ export const StructuralSessionDrawer = ({
   canPattern,
   canInstance,
   editing,
+  context,
+  scopeDates,
+  selectedCycle,
   onClose,
   onApply,
 }: Props) => {
@@ -87,12 +93,16 @@ export const StructuralSessionDrawer = ({
   const [scope, setScope] = useState<EditScope>(canPattern ? initialScope : "instance");
   const [active, setActive] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [review, setReview] = useState(false);
+  const [beforeComponents, setBeforeComponents] = useState<SourceComponent[]>([]);
+  const [dragged, setDragged] = useState<number | null>(null);
   const components = value.components ?? [];
   const patch = (delta: Partial<SourcePrescription>) => setValue((p) => ({ ...p, ...delta }));
   const component = active === null ? undefined : components[active];
   const patchComponent = (delta: Partial<PhaseComponent>) =>
     patch({ components: components.map((c, n) => (n === active ? componentPatch(c, delta) : c)) });
   const add = () => {
+    setBeforeComponents(components);
     setActive(components.length);
     patch({
       components: [
@@ -108,6 +118,20 @@ export const StructuralSessionDrawer = ({
       ],
     });
   };
+  const editComponent = (n: number) => {
+    setBeforeComponents(components);
+    setActive(n);
+  };
+  const backComponent = () => {
+    patch({ components: beforeComponents });
+    setActive(null);
+  };
+  const affected =
+    scope === "pattern" ? scopeDates : scopeDates.filter((d) => d.key === selectedCycle);
+  const durationDelta =
+    value.plannedDurationMin != null && affected.every((d) => d.duration != null)
+      ? affected.reduce((n, d) => n + value.plannedDurationMin! - d.duration!, 0)
+      : null;
   const move = (n: number, offset: number) => {
     const next = [...components];
     [next[n], next[n + offset]] = [next[n + offset], next[n]];
@@ -133,15 +157,96 @@ export const StructuralSessionDrawer = ({
             borderColor="authoring.border"
           >
             <Drawer.Header borderBottomWidth="1px">
-              <Drawer.Title>
-                {component ? "Component details" : editing ? "Edit session" : "Add session"}
-              </Drawer.Title>
+              <Stack gap="1">
+                <Drawer.Title>
+                  {review
+                    ? "Apply session change"
+                    : component
+                      ? component.name || "Component prescription"
+                      : editing
+                        ? initial.title || "Edit session"
+                        : "Create session"}
+                </Drawer.Title>
+                <Text fontSize="sm" color="fg.muted">
+                  {component ? value.title + " · Session-local prescription" : context}
+                </Text>
+              </Stack>
+              <Drawer.CloseTrigger asChild>
+                <Button size="xs" variant="ghost" aria-label="Close session editor">
+                  ×
+                </Button>
+              </Drawer.CloseTrigger>
             </Drawer.Header>
             <Drawer.Body>
-              {component ? (
+              {review ? (
+                <Stack gap="4">
+                  <Text fontWeight="medium">Change</Text>
+                  <Box bg="bg.subtle" borderRadius="md" p="3">
+                    <Text>
+                      {editing ? initial.title + " → " : ""}
+                      {value.title}
+                    </Text>
+                    <Text fontSize="sm">
+                      {initial.plannedDurationMin ?? "Unspecified"} →{" "}
+                      {value.plannedDurationMin ?? "Unspecified"} min ·{" "}
+                      {value.components?.length ?? 0} components
+                    </Text>
+                  </Box>
+                  <Text fontWeight="medium">Apply changes to</Text>
+                  {(
+                    [
+                      {
+                        key: "pattern",
+                        label: "All " + scopeDates.length + " shared-pattern repeats",
+                        enabled: canPattern,
+                      },
+                      { key: "instance", label: "Only this microcycle", enabled: canInstance },
+                    ] as const
+                  ).map((option) => (
+                    <Button
+                      key={option.key}
+                      h="auto"
+                      minH="14"
+                      p="3"
+                      whiteSpace="normal"
+                      justifyContent="start"
+                      variant="outline"
+                      borderColor={scope === option.key ? "teal.400" : "border"}
+                      aria-pressed={scope === option.key}
+                      disabled={!option.enabled}
+                      onClick={() => setScope(option.key)}
+                    >
+                      <Stack gap="1" align="start">
+                        <Text>{option.label}</Text>
+                        <Text fontSize="xs" fontWeight="normal">
+                          {(option.key === "pattern"
+                            ? scopeDates
+                            : scopeDates.filter((d) => d.key === selectedCycle)
+                          )
+                            .map((d) => d.date)
+                            .join(" · ")}
+                        </Text>
+                      </Stack>
+                    </Button>
+                  ))}
+                  <Text fontWeight="medium">Impact on saved draft</Text>
+                  <Box p="3" borderWidth="1px" borderRadius="md">
+                    <Text>{affected.length} affected assignments</Text>
+                    <Text fontSize="sm">
+                      {durationDelta === null
+                        ? "Total duration change unspecified"
+                        : (durationDelta > 0 ? "+" : "") + durationDelta + " min total"}
+                    </Text>
+                  </Box>
+                  <Notice>
+                    Publication unchanged. Existing published executions and historical results are
+                    not modified.
+                  </Notice>
+                </Stack>
+              ) : component ? (
                 <Stack gap="3">
-                  <Button alignSelf="start" variant="outline" onClick={() => setActive(null)}>
-                    Back to session
+                  <Button alignSelf="start" variant="ghost" onClick={backComponent}>
+                    ‹ {value.title || "Session"} / Components
                   </Button>
                   <FormField>
                     Component name
@@ -154,7 +259,7 @@ export const StructuralSessionDrawer = ({
                   <Flex gap="2">
                     <Box flex="1">
                       <FormField>
-                        Minimum duration (min)
+                        Duration target (min)
                         <Input
                           type="number"
                           min={0}
@@ -198,19 +303,6 @@ export const StructuralSessionDrawer = ({
                       onChange={(e) => patch({ title: e.target.value })}
                     />
                   </FormField>
-                  {select(
-                    scope,
-                    "Apply to",
-                    [
-                      ...(canPattern
-                        ? [{ value: "pattern", label: "All repeats of this assignment" }]
-                        : []),
-                      ...(canInstance
-                        ? [{ value: "instance", label: "This microcycle only" }]
-                        : []),
-                    ],
-                    (v) => setScope(v as EditScope),
-                  )}
                   {!editing &&
                     select(
                       track,
@@ -222,6 +314,15 @@ export const StructuralSessionDrawer = ({
                       setTrack,
                     )}
                   {select(
+                    value.optional ? "optional" : "required",
+                    "Priority",
+                    [
+                      { value: "required", label: "Required" },
+                      { value: "optional", label: "Optional" },
+                    ],
+                    (v) => patch({ optional: v === "optional" }),
+                  )}
+                  {select(
                     value.sessionType ?? "other",
                     "Session type",
                     ["climbing", "strength", "conditioning", "mobility", "other"].map((v) => ({
@@ -230,29 +331,10 @@ export const StructuralSessionDrawer = ({
                     })),
                     (v) => patch({ sessionType: v as SourcePrescription["sessionType"] }),
                   )}
-                  {select(
-                    value.trainingPeriod ?? "",
-                    "Training period",
-                    [
-                      { value: "", label: "Any time" },
-                      { value: "am", label: "AM" },
-                      { value: "pm", label: "PM" },
-                    ],
-                    (v) => patch({ trainingPeriod: v || undefined }),
-                  )}
-                  <FormField>
-                    Notes
-                    <Textarea
-                      rows={3}
-                      maxLength={10000}
-                      value={value.notes ?? ""}
-                      onChange={(e) => patch({ notes: e.target.value })}
-                    />
-                  </FormField>
                   <Flex gap="2">
                     <Box flex="1">
                       <FormField>
-                        Minimum duration (min)
+                        Duration target (min)
                         <Input
                           type="number"
                           min={0}
@@ -275,16 +357,19 @@ export const StructuralSessionDrawer = ({
                       </FormField>
                     </Box>
                   </Flex>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={value.optional === true}
-                      onChange={(e) => patch({ optional: e.target.checked })}
-                    />{" "}
-                    Optional session
-                  </label>
-                  <Disclosure label="Intensity and measurement targets">
+
+                  <Disclosure label="Notes, intensity and measurements">
                     <Stack gap="3">
+                      <FormField>
+                        Notes
+                        <Textarea
+                          rows={3}
+                          maxLength={10000}
+                          value={value.notes ?? ""}
+                          onChange={(e) => patch({ notes: e.target.value })}
+                        />
+                      </FormField>
+
                       {select(
                         value.plannedIntensity ?? "",
                         "Intensity",
@@ -342,25 +427,61 @@ export const StructuralSessionDrawer = ({
                       ))}
                     </Stack>
                   </Disclosure>
-                  <Flex justify="space-between" align="center">
-                    <Text fontWeight="medium">Components ({components.length})</Text>
-                    <Button size="sm" onClick={add}>
-                      + Add component
-                    </Button>
-                  </Flex>
+                  <Text fontWeight="medium">Components ({components.length})</Text>
+                  <Text fontSize="xs" color="fg.muted">
+                    Drag to reorder. Open a component to edit its prescription.
+                  </Text>
                   {!components.length && (
                     <Notice>At least one component is required before publication.</Notice>
                   )}
                   {components.map((c, n) => (
-                    <Box key={c.key ?? n} p="3" borderWidth="1px" borderRadius="md">
+                    <Box
+                      key={c.key ?? n}
+                      p="3"
+                      borderWidth="1px"
+                      borderRadius="md"
+                      draggable={!c.routine}
+                      onDragStart={() => setDragged(n)}
+                      onDragEnd={() => setDragged(null)}
+                      onDragOver={(e) => {
+                        if (dragged !== null && !c.routine) e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (
+                          dragged !== null &&
+                          dragged !== n &&
+                          !components
+                            .slice(Math.min(dragged, n), Math.max(dragged, n) + 1)
+                            .some((c) => c.routine)
+                        ) {
+                          const next = [...components];
+                          const [item] = next.splice(dragged, 1);
+                          next.splice(n, 0, item);
+                          patch({ components: next });
+                        }
+                        setDragged(null);
+                      }}
+                    >
                       <Text fontWeight="medium">{c.name || "Unnamed component"}</Text>
+                      <Text fontSize="xs" color="fg.muted">
+                        {c.routine
+                          ? "Routine"
+                          : c.classification === "movement"
+                            ? "Climbing / movement"
+                            : (c.classification ?? "Component")}
+                        {c.durationMin != null ? " · " + c.durationMin + " min" : ""}
+                        {c.targets?.sets
+                          ? " · " + c.targets.sets + " × " + (c.targets.reps ?? "")
+                          : ""}
+                      </Text>
                       {c.routine && (
                         <Text fontSize="xs" color="fg.muted">
                           {c.routine.name} · Round {c.routine.round}
                         </Text>
                       )}
                       <Flex gap="1" wrap="wrap" mt="2">
-                        <Button size="xs" onClick={() => setActive(n)}>
+                        <Button size="xs" onClick={() => editComponent(n)}>
                           Edit
                         </Button>
                         <Button
@@ -395,6 +516,40 @@ export const StructuralSessionDrawer = ({
                       </Flex>
                     </Box>
                   ))}
+                  <Button size="sm" variant="outline" onClick={add}>
+                    + Add component
+                  </Button>
+                  {select(
+                    value.trainingPeriod ?? "",
+                    "Time window",
+                    [
+                      { value: "", label: "Any time" },
+                      { value: "am", label: "AM" },
+                      { value: "pm", label: "PM" },
+                    ],
+                    (v) => patch({ trainingPeriod: v || undefined }),
+                  )}
+                  <Text fontSize="sm" color="fg.muted">
+                    Placement · Fixed relative day
+                  </Text>
+                  {select(
+                    scope,
+                    "Apply changes to",
+                    [
+                      ...(canPattern
+                        ? [
+                            {
+                              value: "pattern",
+                              label: "Shared pattern · " + scopeDates.length + " repeats",
+                            },
+                          ]
+                        : []),
+                      ...(canInstance
+                        ? [{ value: "instance", label: "This microcycle only" }]
+                        : []),
+                    ],
+                    (v) => setScope(v as EditScope),
+                  )}
                   {components.some((c) => c.routine) && (
                     <Text fontSize="xs" color="fg.muted">
                       Routine order and round membership are preserved. Reuse editing will handle
@@ -406,27 +561,53 @@ export const StructuralSessionDrawer = ({
               {error && <Notice role="alert">{error}</Notice>}
             </Drawer.Body>
             <Drawer.Footer borderTopWidth="1px">
-              <Button variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
               <Button
-                colorPalette="teal"
-                disabled={
-                  !!component ||
-                  !value.title.trim() ||
-                  (!editing && !track) ||
-                  (scope === "pattern" ? !canPattern : !canInstance)
+                variant="outline"
+                onClick={
+                  review
+                    ? () => {
+                        setReview(false);
+                        setError("");
+                      }
+                    : component
+                      ? backComponent
+                      : onClose
                 }
-                onClick={() => {
-                  try {
-                    onApply({ ...value, title: value.title.trim() }, track, scope);
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : "Unable to edit session.");
-                  }
-                }}
               >
-                Apply to working copy
+                {review ? "Back" : component ? "Cancel" : "Cancel"}
               </Button>
+              {component ? (
+                <Button
+                  colorPalette="teal"
+                  disabled={!component.name.trim()}
+                  onClick={() => setActive(null)}
+                >
+                  Save prescription
+                </Button>
+              ) : (
+                <Button
+                  colorPalette="teal"
+                  disabled={
+                    !value.title.trim() ||
+                    (!editing && !track) ||
+                    (scope === "pattern" ? !canPattern : !canInstance)
+                  }
+                  onClick={() => {
+                    if (!review) {
+                      setReview(true);
+                      setError("");
+                      return;
+                    }
+                    try {
+                      onApply({ ...value, title: value.title.trim() }, track, scope);
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "Unable to edit session.");
+                    }
+                  }}
+                >
+                  {review ? "Apply to draft" : editing ? "Save session" : "Continue to placement"}
+                </Button>
+              )}
             </Drawer.Footer>
           </Drawer.Content>
         </Drawer.Positioner>

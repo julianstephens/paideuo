@@ -39,6 +39,7 @@ export const DraftCopy = ({
   today,
   initialCycle,
   initialDay,
+  initialPhase,
   onSaved,
   onCancel,
 }: {
@@ -47,7 +48,8 @@ export const DraftCopy = ({
   today: string;
   initialCycle?: string | null;
   initialDay?: string | null;
-  onSaved: (id: string) => Promise<void>;
+  initialPhase?: boolean;
+  onSaved: (id: string, review: boolean) => Promise<void>;
   onCancel: () => void;
 }) => {
   const original = draft?.model ?? workspace.model;
@@ -67,6 +69,8 @@ export const DraftCopy = ({
       (draft?.effectiveLocalDate ??
         (published ? (bounds[0] ?? "") : workspace.anchor.startLocalDate));
   const savedNavigation = useRef(false);
+  const reviewAfterSave = useRef(false);
+  const [showSettings, setShowSettings] = useState(false);
   const blocker = useBlocker(() => dirty && !savedNavigation.current);
   useBeforeUnload((event) => {
     if (dirty && !savedNavigation.current) {
@@ -110,65 +114,97 @@ export const DraftCopy = ({
     },
     onSuccess: async (id) => {
       savedNavigation.current = true;
-      await onSaved(id);
+      await onSaved(id, reviewAfterSave.current);
     },
   });
   return (
     <Panel gap="3">
-      <Heading size="md">
-        {draft ? "Save a new draft snapshot" : "Create a working draft copy"}
-      </Heading>
-      <Notice>
-        {published
-          ? "Only future microcycle boundaries are eligible. Saving a copy never changes the selected publication."
-          : "Edit the canonical unpublished hierarchy, patterns and sessions in a separate working copy. Saving does not publish or apply it."}
-      </Notice>
-      <FormField htmlFor="structural-effective">
-        {" "}
-        {published ? "Effective from" : "Proposed start date"}
-        {published ? (
-          <NativeSelect.Root disabled={save.isPending || changedGraph}>
-            <NativeSelect.Field
-              id="structural-effective"
-              value={effectiveDate}
-              onChange={(e) => setEffectiveDate(e.target.value)}
-            >
-              {!bounds.length && <option value="">No future boundary</option>}
-              {bounds.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        ) : (
-          <Input
-            id="structural-effective"
-            type="date"
-            value={effectiveDate}
-            disabled={save.isPending}
-            onChange={(e) => setEffectiveDate(e.target.value)}
-          />
-        )}
-      </FormField>
-      {!published && (
-        <FormField htmlFor="structural-timezone">
-          Timezone
-          <Input
-            id="structural-timezone"
-            value={timezone}
-            disabled={save.isPending}
-            onChange={(e) => setTimezone(e.target.value)}
-          />
-        </FormField>
+      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+        <Stack gap="0">
+          <Heading size="md">Working draft</Heading>
+          <Text fontSize="sm" color="fg.muted">
+            {effectiveDate} ·{" "}
+            {Math.max(0, ...model.instances.map((i) => i.endRelativeDayExclusive - 1))} days ·{" "}
+            {timezone}
+          </Text>
+        </Stack>
+        <Button size="sm" variant="outline" onClick={() => setShowSettings(true)}>
+          Draft settings
+        </Button>
+      </Flex>
+      {published && (
+        <Notice>
+          Only future microcycle boundaries are eligible. Saving a copy never changes the selected
+          publication.
+        </Notice>
       )}
-      {changedGraph && published && (
-        <Text fontSize="xs" color="fg.muted">
-          The effective boundary is locked while structural edits are unsaved. Reset the working
-          copy to choose a different boundary.
-        </Text>
-      )}
+      <Dialog.Root open={showSettings} onOpenChange={(e) => setShowSettings(e.open)}>
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Draft settings</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="3">
+                  <FormField htmlFor="structural-effective">
+                    {" "}
+                    {published ? "Effective from" : "Proposed start date"}
+                    {published ? (
+                      <NativeSelect.Root disabled={save.isPending || changedGraph}>
+                        <NativeSelect.Field
+                          id="structural-effective"
+                          value={effectiveDate}
+                          onChange={(e) => setEffectiveDate(e.target.value)}
+                        >
+                          {!bounds.length && <option value="">No future boundary</option>}
+                          {bounds.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                    ) : (
+                      <Input
+                        id="structural-effective"
+                        type="date"
+                        value={effectiveDate}
+                        disabled={save.isPending}
+                        onChange={(e) => setEffectiveDate(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  {!published && (
+                    <FormField htmlFor="structural-timezone">
+                      Timezone
+                      <Input
+                        id="structural-timezone"
+                        value={timezone}
+                        disabled={save.isPending}
+                        onChange={(e) => setTimezone(e.target.value)}
+                      />
+                    </FormField>
+                  )}
+                  {changedGraph && published && (
+                    <Text fontSize="xs" color="fg.muted">
+                      The effective boundary is locked while structural edits are unsaved. Reset the
+                      working copy to choose a different boundary.
+                    </Text>
+                  )}
+                </Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button colorPalette="teal" onClick={() => setShowSettings(false)}>
+                  Done
+                </Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
       <StructuralGraphEditor
         key={resetKey}
         model={model}
@@ -182,6 +218,7 @@ export const DraftCopy = ({
         locked={save.isPending || !effectiveDate || (published && !bounds.includes(effectiveDate))}
         initialCycle={initialCycle}
         initialDay={initialDay}
+        initialPhase={initialPhase}
         onChange={setModel}
       />
       {changedGraph && (
@@ -199,8 +236,8 @@ export const DraftCopy = ({
         </Button>
       )}
       <Text fontSize="sm" color="fg.muted">
-        Save creates an immutable proposal; review and explicitly confirm it before applying it to
-        the current plan.
+        Save and Preview schedule create an immutable proposal. Review and explicitly confirm it
+        before applying it to the current plan.
       </Text>
       {save.isError && (
         <Notice role="alert">
@@ -229,12 +266,31 @@ export const DraftCopy = ({
           Cancel
         </Button>
         <Button
+          variant="outline"
+          disabled={
+            save.isPending ||
+            !effectiveDate ||
+            !timezone ||
+            !dirty ||
+            (published && !bounds.includes(effectiveDate))
+          }
+          onClick={() => {
+            reviewAfterSave.current = true;
+            save.mutate();
+          }}
+        >
+          Preview schedule
+        </Button>
+        <Button
           colorPalette="teal"
           loading={save.isPending}
           disabled={
             !effectiveDate || !timezone || !dirty || (published && !bounds.includes(effectiveDate))
           }
-          onClick={() => save.mutate()}
+          onClick={() => {
+            reviewAfterSave.current = false;
+            save.mutate();
+          }}
         >
           Save draft copy
         </Button>

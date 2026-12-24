@@ -272,3 +272,90 @@ test("macrocycle creation and inserting an independent mesocycle reflow the hier
   m = apply(m, { kind: "renameMacro", instance: season.key, name: "Season 2027" });
   assert.equal(m.cycles.find((c) => c.key === season.cycleKey).objectives[0], "Season 2027");
 });
+
+test("unpublished one-cycle structural override preserves other shared repeats and copies the selected prescription", () => {
+  const { m, assignment } = fixture();
+  const [first, second, third] = microcycles(m);
+  const variant = apply(m, {
+    kind: "editSession",
+    instance: second.key,
+    day: 1,
+    assignment,
+    scope: "instance",
+    snapshot: snapshot("Limit"),
+  });
+  const next = apply(variant, {
+    kind: "resizePattern",
+    instance: second.key,
+    days: 10,
+    scope: "instance",
+  });
+  const [a, b, c] = microcycles(next);
+  assert.deepEqual([a.key, b.key, c.key], [first.key, second.key, third.key]);
+  assert.deepEqual([a.cycleKey, c.cycleKey], [first.cycleKey, third.cycleKey]);
+  assert.notEqual(b.cycleKey, second.cycleKey);
+  assert.deepEqual(
+    [
+      a.endRelativeDayExclusive - a.startRelativeDay,
+      b.endRelativeDayExclusive - b.startRelativeDay,
+      c.endRelativeDayExclusive - c.startRelativeDay,
+    ],
+    [9, 10, 9],
+  );
+  assert.deepEqual(
+    [a, b, c].map((i) => sourceDays(next, i)[0].sessions[0].prescription.title),
+    ["Volume", "Limit", "Volume"],
+  );
+  assert.equal(project(next).length, 3);
+  const rest = apply(next, {
+    kind: "dayKind",
+    instance: b.key,
+    scope: "instance",
+    days: [4],
+    dayKind: "rest",
+    protectedRest: true,
+  });
+  assert.equal(sourceDays(rest, b)[3].protectedRest, true);
+  assert.equal(sourceDays(rest, a)[3].protectedRest, false);
+  assert.throws(
+    () =>
+      apply(
+        m,
+        { kind: "resizePattern", instance: second.key, days: 10, scope: "instance" },
+        { ...basis, published: true },
+      ),
+    /unpublished/,
+  );
+});
+
+test("matrix copy appends only to the explicit destination occurrence and retains original prescriptions", () => {
+  let { m, track, assignment } = fixture();
+  const [first, second, third] = microcycles(m);
+  m = apply(m, {
+    kind: "copySession",
+    instance: second.key,
+    source: first.key,
+    day: 1,
+    assignment,
+    track,
+    scope: "instance",
+  });
+  assert.deepEqual(
+    [first, second, third].map((i) => sourceDays(m, i)[0].sessions.length),
+    [1, 2, 1],
+  );
+  assert.equal(project(m).length, 4);
+  assert.throws(
+    () =>
+      apply(m, {
+        kind: "copySession",
+        instance: third.key,
+        source: first.key,
+        day: 1,
+        assignment,
+        track: "missing",
+        scope: "instance",
+      }),
+    /track/i,
+  );
+});
