@@ -31,7 +31,15 @@ const programIds = (db, table, record) => {
   if (table === "paideuo_programs") return [record.id];
   return edges[table].flatMap(([field, parent]) => {
     const id = record.getString(field);
-    return id ? programIds(db, parent, db.findRecordById(parent, id)) : [];
+    if (!id) return [];
+    // PocketBase can run dependent delete hooks after their parent has
+    // already been removed. A missing intermediate row is not a surviving
+    // relationship to a program. Check every remaining path, matching the
+    // independent SQL fences' EXISTS predicates. Do not swallow query errors.
+    // Direct program IDs remain checkable without fetching the parent.
+    if (parent === "paideuo_programs") return [id];
+    const records = db.findRecordsByFilter(parent, "id = {:id}", "", 1, 0, { id });
+    return records.flatMap((r) => programIds(db, parent, r));
   });
 };
 const guard = (db, table, record, original = null) => {

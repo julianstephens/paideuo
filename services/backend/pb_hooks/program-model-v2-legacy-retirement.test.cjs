@@ -221,6 +221,7 @@ test("legacy model guard and retirement readback distinguish native from compati
     },
     findRecordById: (t, id) => tables.get(t).find((row) => row.id === id),
     findRecordsByFilter: (t, filter, _sort, _limit, _offset, params) => {
+      if (params.id) return (tables.get(t) ?? []).filter((row) => row.id === params.id);
       if (t === "paideuo_v2_schedule_anchors")
         return params.programId === native.id ? [anchor] : [];
       if (t === "paideuo_blocks") return params.programId === legacy.id ? [block] : [];
@@ -248,4 +249,54 @@ test("legacy model guard and retirement readback distinguish native from compati
     "standalone_workout_history",
     "client_and_schema_dependency_verification",
   ]);
+});
+
+test("legacy cascade hooks tolerate already-deleted parents without bypassing surviving native paths", () => {
+  global.ApiError = class extends Error {
+    constructor(status, message) { super(message); this.status = status; }
+  };
+  const row = (id, data) => ({ id, getString: (key) => data[key] ?? "" });
+  const anchor = row("anchor", { operation_id: "native-create:op" });
+  const nativeBlock = row("native-block", { program: "native" });
+  const nativeSlot = row("native-slot", { block: nativeBlock.id });
+  const cutover = row("marker", { program: "unrelated-migrated" });
+  const byTable = new Map([
+    ["paideuo_blocks", [nativeBlock]],
+    ["paideuo_session_slots", [nativeSlot]],
+    ["paideuo_v2_cutover_authority", [cutover]],
+    ["paideuo_v2_schedule_anchors", [anchor]],
+    ["paideuo_v2_revisions", []],
+  ]);
+  const db = {
+    hasTable: (table) => byTable.has(table),
+    findCollectionByNameOrId: (table) => ({ name: table }),
+    findRecordById: () => { throw new Error("record not found during cascade"); },
+    findRecordsByFilter: (table, _filter, _sort, _limit, _offset, params = {}) => {
+      if (table === "paideuo_v2_schedule_anchors")
+        return params.programId === "native" ? [anchor] : [];
+      if (table === "paideuo_v2_cutover_authority")
+        return !params.programId || params.programId === "unrelated-migrated" ? [cutover] : [];
+      const records = byTable.get(table) ?? [];
+      return params.id ? records.filter((r) => r.id === params.id) : records;
+    },
+  };
+  // The V1 session is already gone when its dependent completion/result hook runs.
+  for (const table of ["paideuo_session_completions", "paideuo_workout_component_results"])
+    assert.doesNotThrow(() => guard(db, table, row("dependent", { session: "deleted-session" })));
+  assert.doesNotThrow(() => guard(db, "paideuo_schedule_revision_receipts", row("receipt", { schedule: "deleted-schedule" })));
+  // A missing week does not hide a surviving path to a native program through the slot.
+  assert.throws(() => guard(db, "paideuo_session_prescriptions", row("p", {
+    program_week: "deleted-week", slot: nativeSlot.id,
+  })), { status: 409 });
+  // Checking the old relationship still prevents reparenting away from native.
+  assert.throws(() => guard(db, "paideuo_session_prescriptions", row("p", { slot: "legacy-slot" }),
+    row("p", { slot: nativeSlot.id })), { status: 409 });
+  assert.throws(() => guard(db, "paideuo_blocks", row("b", { program: "unrelated-migrated" })), { status: 409 });
+  // Query failures other than an absent row must surface rather than fail open.
+  const query = db.findRecordsByFilter;
+  db.findRecordsByFilter = (table, ...args) => {
+    if (table === "paideuo_scheduled_sessions") throw Error("database unavailable");
+    return query(table, ...args);
+  };
+  assert.throws(() => guard(db, "paideuo_session_completions", row("dependent", { session: "missing" })), /database unavailable/);
 });
