@@ -139,15 +139,27 @@ test("release deploys new hooks and guards schema synchronization", () => {
     "services/backend/pb_migrations/**",
     "steps.detect.outputs.any_changed",
     "scripts/sync-pocketbase-collections.mjs",
+    "scripts/deploy-pocketbase-native.sh",
+    "steps.native.outputs.mode == 'legacy'",
+    "steps.native.outputs.mode != 'native_deployed'",
     "vars.PB_SKIP_SCHEMA_SYNC != 'true'",
     "docker cp -",
     "docker restart",
   ])
     assert.ok(deploy.includes(value), `Missing workflow guard: ${value}`);
   assert.ok(!deploy.includes("steps.detect.outputs.any_modified"));
-  assert.ok(!deploy.includes("migrate up"));
+  const native = deploy
+    .split("- name: Apply pending native PocketBase migrations")[1]
+    .split("- name: Report explicit schema synchronization bypass")[0];
+  assert.ok(!native.includes("if:"), "native check runs on every release");
+  assert.ok(!native.includes("PB_SKIP_SCHEMA_SYNC"));
 
-  assert.ok(deploy.indexOf("scripts/sync-pocketbase-collections.mjs", deploy.indexOf("Merge Paideuo collections")) < deploy.indexOf("docker cp -"));
+  assert.ok(
+    deploy.indexOf(
+      "scripts/sync-pocketbase-collections.mjs",
+      deploy.indexOf("Merge Paideuo collections"),
+    ) < deploy.indexOf("docker cp -"),
+  );
   assert.ok(deploy.indexOf("docker cp -") < deploy.indexOf("docker restart"));
   assert.ok(!workflow.includes("verify-production-deployment.mjs"));
 });
