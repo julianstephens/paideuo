@@ -2360,6 +2360,21 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
       },
     },
   };
+  const trainingGoal = {
+    kind: "trainingGoal",
+    key: "foundation-goal",
+    version: 1,
+    contentHash: "a".repeat(64),
+    operationId: "goal-op",
+    payload: {
+      title: "Strength foundation",
+      category: "strength",
+      status: "planned",
+      targetDate: "2027-02-01",
+      target: { kind: "milestone", description: "Complete foundation training" },
+      evidenceReferences: [],
+    },
+  };
   let libraryWrites = 0;
   const libraryChains = [
     { key: libraryVersion.key, latest: libraryVersion, versions: [libraryVersion] },
@@ -2372,7 +2387,14 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
       if (pathname === "/api/paideuo/v2/planning-workspace")
         return route.fulfill({
-          json: { sessionPrescription: libraryChains, recoveryProtocol: [] },
+          json: {
+            sessionPrescription: libraryChains,
+            recoveryProtocol: [],
+            trainingGoal: [
+              { key: trainingGoal.key, latest: trainingGoal, versions: [trainingGoal] },
+            ],
+            seasonPlanEntry: [],
+          },
         });
       if (pathname === "/api/paideuo/v2/planning-workspace/save") {
         libraryWrites++;
@@ -2483,6 +2505,7 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
     },
   );
   await page.goto(origin + "/programs/" + id + "?view=copy");
+  await page.getByLabel("Link season objective").selectOption(trainingGoal.key);
   await page.getByRole("button", { name: "+ Add mesocycle", exact: true }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Mesocycle name").fill("Foundation");
@@ -2493,9 +2516,25 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "+ Add training track" }).click();
   const trackName = dialog.getByLabel("Track name");
-  await trackName.fill("Climbing");
   const drawer = page.locator("[data-track-drawer]");
   await drawer.waitFor();
+  // The drawer's modal focus scope activates asynchronously. Wait for its
+  // initial focus and final position before interacting with the input so
+  // opening the drawer cannot steal focus from a subsequent fill.
+  await page.waitForFunction(() => {
+    const panel = document.querySelector("[data-track-drawer]");
+    const bounds = panel?.getBoundingClientRect();
+    return (
+      bounds &&
+      Math.abs(bounds.right - innerWidth) <= 2 &&
+      bounds.width <= 522 &&
+      bounds.width >= 500 &&
+      bounds.top >= 60 &&
+      panel.contains(document.activeElement)
+    );
+  });
+  await trackName.click();
+  await trackName.fill("Climbing");
   assert.equal(
     await page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(0, 0, 0)",
@@ -2535,16 +2574,6 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
       .evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(112, 229, 206)",
   );
-  await page.waitForFunction(() => {
-    const bounds = document.querySelector("[data-track-drawer]")?.getBoundingClientRect();
-    return (
-      bounds &&
-      Math.abs(bounds.right - innerWidth) <= 2 &&
-      bounds.width <= 522 &&
-      bounds.width >= 500 &&
-      bounds.top >= 60
-    );
-  });
   assert.equal(
     await dialog.getByLabel("Track scope").count(),
     0,
@@ -2699,6 +2728,9 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   );
   await page.getByRole("button", { name: "Save draft copy" }).click();
   await page.getByRole("link", { name: "Review proposed changes" }).waitFor();
+  assert.deepEqual(saved.model.planning.goalBindings, [
+    { goal: { key: trainingGoal.key, version: 1, contentHash: trainingGoal.contentHash } },
+  ]);
   assert.equal(saved.model.tracks[0].prescriptionRules.length, 3);
   const linked = saved.model.planning.prescriptionLinks[0];
   assert.deepEqual(linked.prescription, {
@@ -2732,4 +2764,153 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await page.getByText("Unpublished · Draft revision 2", { exact: true }).waitFor();
   assert.equal(commits, 1);
+});
+
+test("annual season goals, intentions and unpublished program dates use canonical planning endpoints", async (t) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    timezoneId: "UTC",
+    colorScheme: "dark",
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(15000);
+  await page.clock.setFixedTime(new Date(now));
+  await page.addInitScript(
+    (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+    auth,
+  );
+  const programId = "draft1234567890";
+  const draft = {
+    id: programId,
+    name: "Winter foundation",
+    description: "",
+    objective: "Strength",
+    status: "draft",
+    blockCount: 0,
+    weekCount: 0,
+    scheduled: false,
+  };
+  const model = {
+    modelVersion: 2,
+    programKey: programId,
+    timezone: "UTC",
+    cycles: [],
+    instances: [],
+    relativeDays: [],
+    tracks: [],
+    contributions: [],
+  };
+  const library = { trainingGoal: [], seasonPlanEntry: [], sessionPrescription: [] };
+  const writes = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (pathname === "/api/paideuo/annual-plan")
+        return route.fulfill({ json: { programs: [], v2Programs: [], workload: [] } });
+      if (pathname === "/api/paideuo/programs") return route.fulfill({ json: [draft] });
+      if (pathname.endsWith("/v2/structural-revision"))
+        return route.fulfill({
+          json: {
+            model,
+            anchor: {
+              startLocalDate: "2027-01-04",
+              endLocalDate: null,
+              timezone: "UTC",
+              revision: 0,
+            },
+            draftRevision: 0,
+            publicationVersion: 0,
+            authorityBasis: "a".repeat(64),
+            drafts: [],
+          },
+        });
+      if (pathname === "/api/paideuo/v2/planning-workspace")
+        return route.fulfill({ json: library });
+      if (pathname === "/api/paideuo/v2/planning-workspace/save") {
+        const req = route.request().postDataJSON();
+        writes.push(req);
+        const existing = library[req.kind].find((c) => c.key === req.key);
+        assert.equal(req.expectedVersion, existing?.latest.version ?? 0);
+        assert.ok(req.operationId);
+        const version = {
+          ...req,
+          version: req.expectedVersion + 1,
+          contentHash: (req.expectedVersion ? "b" : "a").repeat(64),
+        };
+        if (existing) {
+          existing.versions.push(version);
+          existing.latest = version;
+        } else library[req.kind].push({ key: req.key, latest: version, versions: [version] });
+        return route.fulfill({ json: version });
+      }
+      if (pathname === "/api/paideuo/v1/performance-measurements/definitions")
+        return route.fulfill({ json: { definitions: [], schemaVersion: 1 } });
+      return route.fulfill({ status: 404, json: {} });
+    },
+  );
+  await page.goto(origin + "/annual-plan?year=2027");
+  const season = page.getByRole("region", { name: "Season timeline", exact: true });
+  await season
+    .getByRole("button", { name: /Winter foundation/ })
+    .first()
+    .waitFor();
+  await page.getByRole("button", { name: "+ Add goal", exact: true }).first().click();
+  let dialog = page.getByRole("dialog", { name: "Add season objective" });
+  await dialog.getByLabel("Goal name").fill("Three V7 benchmarks");
+  await dialog.getByLabel("Target", { exact: true }).fill("Send three V7s at the benchmark gym");
+  await dialog.getByLabel("Target date").fill("2027-11-06");
+  await dialog.getByLabel("Evidence / success criteria").fill("Record the sends");
+  await dialog.getByRole("button", { name: "Save goal" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(writes[0].kind, "trainingGoal");
+  assert.equal(writes[0].expectedVersion, 0);
+  assert.equal(writes[0].payload.target.description, "Send three V7s at the benchmark gym");
+  await season
+    .getByRole("button", { name: /Three V7 benchmarks/ })
+    .first()
+    .waitFor();
+  await season.getByRole("button", { name: "+ Add season entry" }).click();
+  dialog = page.getByRole("dialog", { name: "Add season entry" });
+  await dialog.getByLabel("Name", { exact: true }).fill("Autumn performance");
+  await dialog.getByLabel("Start date").fill("2027-09-01");
+  await dialog.getByLabel("End date").fill("2027-11-30");
+  await dialog.getByLabel("Linked program (optional)").selectOption(programId);
+  await dialog.getByLabel("Attach objective").selectOption(writes[0].key);
+  await dialog.getByRole("button", { name: "Save entry" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(writes[1].kind, "seasonPlanEntry");
+  assert.equal(writes[1].payload.status, "tentative");
+  assert.equal(writes[1].payload.programId, programId);
+  assert.deepEqual(writes[1].payload.goalReferences, [
+    { key: writes[0].key, version: 1, contentHash: "a".repeat(64) },
+  ]);
+  const objectives = page.getByRole("region", { name: "Season objectives" });
+  await objectives.getByRole("button", { name: "Edit ›" }).click();
+  dialog = page.getByRole("dialog", { name: "Edit season objective" });
+  await dialog.getByLabel("Goal name").fill("Four V7 benchmarks");
+  await dialog.getByRole("button", { name: "Save goal" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(writes[2].expectedVersion, 1);
+  assert.equal(writes[2].key, writes[0].key);
+  assert.equal(library.seasonPlanEntry[0].latest.payload.goalReferences[0].version, 1);
+  const winterProgram = season.getByRole("button", { name: /Winter foundation/ });
+  await winterProgram.first().waitFor();
+  await page.getByLabel("Timeline zoom").selectOption("quarter-4");
+  // Search-parameter navigation commits asynchronously. The November objective
+  // is already visible in the full-year view, so waiting for it alone does not
+  // establish that the new timeline has rendered.
+  await page.waitForURL((url) => url.searchParams.get("quarter") === "4");
+  await page.getByRole("button", { name: "Quarter", exact: true, pressed: true }).waitFor();
+  await winterProgram.first().waitFor({ state: "detached" });
+  assert.equal(await winterProgram.count(), 0);
+  await season
+    .getByRole("button", { name: /Four V7 benchmarks/ })
+    .first()
+    .waitFor();
+  await page.getByRole("button", { name: "Back to full year" }).click();
+  await page.waitForURL((url) => !url.searchParams.has("quarter"));
+  await winterProgram.first().waitFor();
+  assert.equal(writes.length, 3);
 });

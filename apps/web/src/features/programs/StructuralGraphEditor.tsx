@@ -31,6 +31,7 @@ import {
   clockText,
 } from "./programPlanningModel";
 import { pinForSession, sameRef, type SessionVersion } from "./sessionReuseModel";
+import { GoalBindings } from "../annual-plan/GoalBindings";
 import { StructuralSessionDrawer } from "./StructuralSessionDrawer";
 import {
   blankPrescription,
@@ -461,6 +462,29 @@ export const StructuralGraphEditor = ({
           </Text>
         )}
       </Flex>
+      {view === "program" && (
+        <GoalBindings model={model} basis={basis} locked={locked} onChange={onChange} />
+      )}
+      {view === "phase" && phase && (
+        <GoalBindings
+          key={phase.cycleKey}
+          model={model}
+          cycleKey={phase.cycleKey}
+          basis={basis}
+          locked={locked}
+          onChange={onChange}
+        />
+      )}
+      {view === "microcycle" && cycle && (
+        <GoalBindings
+          key={cycle.cycleKey}
+          model={model}
+          cycleKey={cycle.cycleKey}
+          basis={basis}
+          locked={locked}
+          onChange={onChange}
+        />
+      )}
       {view === "program" && (
         <>
           <Flex gap="2" wrap="wrap" align="center" justify="space-between">
