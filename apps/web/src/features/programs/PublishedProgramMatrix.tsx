@@ -150,6 +150,21 @@ export const PublishedProgramMatrix = ({
     ),
     cycle = cycles[index];
   const visible = cycles.slice(window.start, window.end);
+  // Group only the cycles on this page so a phase crossing a page boundary
+  // still gets a correctly sized, independently navigable header.
+  const phaseBands: { first: PublishedCycle; count: number }[] = [];
+  for (const c of visible) {
+    const last = phaseBands.at(-1);
+    if (
+      last &&
+      last.first.phaseKey === c.phaseKey &&
+      (c.phaseKey !== null || last.first.phaseName === c.phaseName)
+    ) {
+      last.count++;
+    } else {
+      phaseBands.push({ first: c, count: 1 });
+    }
+  }
   const [dayOffset, setDayOffset] = useState(0);
   const daysWindow = timelineWindow(width, cycle.days.length, dayOffset);
   const days = cycle.days.slice(daysWindow.start, daysWindow.end);
@@ -251,41 +266,87 @@ export const PublishedProgramMatrix = ({
             <Table.Root size="sm" tableLayout="fixed" w="full" aria-label="Program matrix">
               <colgroup>
                 <col style={{ width: window.labelWidth }} />
-                {visible.map((c) => (
-                  <col key={c.key} />
-                ))}
               </colgroup>
+              {phaseBands.map(({ first, count }) => (
+                <colgroup key={first.key} span={count} />
+              ))}
               <Table.Header position="sticky" top="0" zIndex={1} bg="bg.panel">
                 <Table.Row>
-                  <Table.ColumnHeader>Training sessions</Table.ColumnHeader>
-                  {visible.map((c) => (
-                    <Table.ColumnHeader key={c.key} textAlign="center" px="1" whiteSpace="normal">
+                  <Table.ColumnHeader rowSpan={2} verticalAlign="middle" whiteSpace="normal">
+                    Training sessions
+                  </Table.ColumnHeader>
+                  {phaseBands.map(({ first: c, count }) => (
+                    <Table.ColumnHeader
+                      key={c.key}
+                      colSpan={count}
+                      scope="colgroup"
+                      textAlign="center"
+                      p="1"
+                      whiteSpace="normal"
+                      overflowWrap="anywhere"
+                      verticalAlign="middle"
+                    >
                       {onPhase && c.phaseKey ? (
                         <Button
                           size="xs"
                           variant="ghost"
+                          w="full"
+                          minW="0"
+                          h="auto"
+                          minH="8"
+                          px="1"
+                          py="2"
+                          lineHeight="short"
                           whiteSpace="normal"
+                          overflowWrap="anywhere"
                           onClick={() => onPhase(c.phaseKey!)}
                         >
                           {c.phaseName?.replace(/[-_]/g, " ") || "Mesocycle"}
                         </Button>
                       ) : (
-                        <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
-                          {c.phaseName?.replace(/[-_]/g, " ")}
+                        <Text fontSize="xs" color="fg.muted" py="2" overflowWrap="anywhere">
+                          {c.phaseName?.replace(/[-_]/g, " ") || "Microcycles"}
                         </Text>
                       )}
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        px="1"
-                        w="full"
-                        onClick={() => choose(c.key)}
-                      >
-                        Cycle {cycles.indexOf(c) + 1}
-                      </Button>
-                      <Text fontSize="xs">
-                        {timelineDate(c.startLocalDate)} · {c.days.length} days
-                      </Text>
+                    </Table.ColumnHeader>
+                  ))}
+                </Table.Row>
+                <Table.Row>
+                  {visible.map((c) => (
+                    <Table.ColumnHeader
+                      key={c.key}
+                      scope="col"
+                      textAlign="center"
+                      p="1"
+                      whiteSpace="normal"
+                      overflowWrap="anywhere"
+                      verticalAlign="top"
+                    >
+                      <Stack gap="1" align="center" minW="0">
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          px="1"
+                          py="1"
+                          w="full"
+                          minW="0"
+                          h="auto"
+                          minH="8"
+                          lineHeight="short"
+                          whiteSpace="normal"
+                          onClick={() => choose(c.key)}
+                        >
+                          Cycle {cycles.indexOf(c) + 1}
+                        </Button>
+                        <Text
+                          fontSize="xs"
+                          color="fg.muted"
+                          lineHeight="short"
+                          overflowWrap="anywhere"
+                        >
+                          {timelineDate(c.startLocalDate)} · {c.days.length} days
+                        </Text>
+                      </Stack>
                     </Table.ColumnHeader>
                   ))}
                 </Table.Row>

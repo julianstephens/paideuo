@@ -252,8 +252,8 @@ for (const width of [1440, 390]) {
         const chunk = items.slice(i * 8, (i + 1) * 8);
         return {
           key: "cycle-" + i,
-          phaseKey: "phase-1",
-          phaseName: "Foundation",
+          phaseKey: i < 4 ? "phase-1" : "phase-2",
+          phaseName: i < 4 ? "Movement and Work Capacity" : "Project Specificity and Performance",
           startLocalDate: chunk[0].plannedLocalDate,
           endLocalDate: chunk.at(-1).plannedLocalDate,
           days: chunk.map((w) => ({
@@ -330,6 +330,70 @@ for (const width of [1440, 390]) {
     await page.getByRole("heading", { name: "Program timeline" }).waitFor();
     const programMatrix = page.getByRole("table", { name: "Program matrix" });
     await programMatrix.waitFor();
+    const phaseButton = programMatrix.getByRole("button", {
+      name: "Movement and Work Capacity",
+      exact: true,
+    });
+    await phaseButton.waitFor();
+    // Long phase titles must fit their controls rather than overlap the next
+    // cycle label or spill outside the scrollable matrix header on mobile.
+    const verifyHeader = async () => {
+      const header = await programMatrix.locator("thead").evaluate((thead) => {
+        const rows = Array.from(thead.rows);
+        const phaseCells = Array.from(rows[0].cells).slice(1);
+        const cycleCells = Array.from(rows[1]?.cells ?? []);
+        const boundsOK = (el, container) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const text = range.getBoundingClientRect();
+          const box = container.getBoundingClientRect();
+          return (
+            text.top >= box.top - 1 &&
+            text.bottom <= box.bottom + 1 &&
+            text.left >= box.left - 1 &&
+            text.right <= box.right + 1
+          );
+        };
+        return {
+          rows: rows.length,
+          span: phaseCells.reduce((n, cell) => n + cell.colSpan, 0),
+          cycles: cycleCells.length,
+          phasesFit: phaseCells.every((cell) =>
+            boundsOK(cell.querySelector("button") ?? cell, cell.querySelector("button") ?? cell),
+          ),
+          cyclesFit: cycleCells.every((cell) => {
+            const button = cell.querySelector("button");
+            const date = cell.querySelector("p");
+            return (
+              button &&
+              date &&
+              boundsOK(button, cell) &&
+              boundsOK(date, cell) &&
+              button.getBoundingClientRect().bottom <= date.getBoundingClientRect().top + 1
+            );
+          }),
+          ordered:
+            rows.length === 2 &&
+            rows[0].getBoundingClientRect().bottom <= rows[1].getBoundingClientRect().top + 1,
+        };
+      });
+      assert.equal(header.rows, 2);
+      assert.ok(header.cycles > 0 && header.span === header.cycles);
+      assert.ok(header.phasesFit && header.cyclesFit && header.ordered);
+    };
+    await verifyHeader();
+    assert.equal(await phaseButton.count(), 1);
+    // At narrow widths the phase band must also survive a page boundary.
+    const nextCycles = page.getByRole("button", { name: "Next cycles", exact: true });
+    if (await nextCycles.isVisible()) {
+      await nextCycles.click();
+      await programMatrix
+        .getByRole("button", { name: "Cycle 1", exact: true })
+        .waitFor({ state: "hidden" });
+      await verifyHeader();
+      await page.getByRole("button", { name: "Previous cycles", exact: true }).click();
+      await phaseButton.waitFor();
+    }
     await programMatrix.getByRole("button", { name: "Cycle 1", exact: true }).click();
     await page.getByRole("table", { name: "Published microcycle day grid" }).waitFor();
     await page.getByRole("button", { name: "Program settings", exact: true }).click();
