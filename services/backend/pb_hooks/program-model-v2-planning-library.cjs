@@ -8,6 +8,7 @@ const tables = Object.freeze({
   trainingGoal: "paideuo_v2_training_goals",
   seasonPlanEntry: "paideuo_v2_season_plan_entries",
   recoveryProtocol: "paideuo_v2_recovery_protocols",
+  progressionRule: "paideuo_v2_progression_rules",
 });
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const fields = (v, required, optional = []) => object(v) && required.every((k) => Object.hasOwn(v, k)) &&
@@ -68,6 +69,7 @@ const validPayload = (kind, p) => {
         p.activities.every((a) => fields(a, ["title"], ["durationMinutes", "instructions"]) &&
           text(a.title, 200) && (a.durationMinutes === undefined || integer(a.durationMinutes, 1, 1440)) &&
           (a.instructions === undefined || text(a.instructions))) && strings(p.assessments);
+    case "progressionRule": return require("./program-model-v2-review-rules.cjs").valid(p);
     default: return false;
   }
 };
@@ -107,6 +109,7 @@ const reader = (db, owner) => {
 };
 const find = (db, table, recordId) => db.findRecordsByFilter(table, "id = {:id}", "id", 2, 0, { id: recordId })[0];
 const validateReferences = (db, owner, kind, p) => {
+  if (kind === "progressionRule") require("./program-model-v2-review-rules.cjs").validateReferences(db, owner, p);
   if (kind === "sessionPrescription")
     require("./program-model-v2-phase-components.cjs").assertReferences(db, owner, [{ days: [{ workouts: [p.prescription] }] }]);
   if (kind === "seasonPlanEntry") {
@@ -164,4 +167,4 @@ const save = (event) => {
   });
   return event.json(replayed ? 200 : 201, { ...result, replayed });
 };
-module.exports = { get, save, reader, fields, key, integer, text, strings, ref, array, kinds };
+module.exports = { get, save, reader, readRows, fields, key, integer, text, strings, ref, array, kinds };

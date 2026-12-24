@@ -44,6 +44,20 @@ KNOWN = {
     "1760000100_v2_health_connect_recordings.js": (
         "paideuo_v2_health_connect_recordings", "idx_v2_health_recording",
     ),
+    "1760000106_v2_legacy_retirement_boundary.js": tuple(
+        "pmv2_retire_" + table + "_" + action
+        for table in ("paideuo_blocks", "paideuo_program_weeks", "paideuo_session_slots",
+                      "paideuo_session_prescriptions", "paideuo_training_components", "paideuo_program_schedules",
+                      "paideuo_schedule_revision_receipts", "paideuo_scheduled_sessions", "paideuo_session_completions",
+                      "paideuo_workout_component_results", "paideuo_v2_cutover_authority", "paideuo_v2_legacy_history",
+                      "paideuo_v2_legacy_execution_identities", "paideuo_v2_legacy_occurrence_evidence")
+        for action in ("insert", "update", "delete")
+    ),
+    "1760000105_v2_review_loop.js": tuple(
+        name for kind in ("progression_rules", "training_period_reviews", "review_decisions", "goal_assessments")
+        for name in ("paideuo_v2_" + kind, "idx_v2_" + kind + "_version",
+                     "idx_v2_" + kind + "_operation", "pmv2_" + kind + "_update", "pmv2_" + kind + "_delete")
+    ),
     "1760000104_v2_athlete_planning.js": tuple(
         name for kind in ("session_prescriptions", "training_goals", "season_plan_entries", "recovery_protocols")
         for name in ("paideuo_v2_" + kind, "idx_v2_" + kind + "_version",

@@ -31,10 +31,29 @@ const programIds = (db, table, record) => {
   if (table === "paideuo_programs") return [record.id];
   return edges[table].flatMap(([field, parent]) => {
     const id = record.getString(field);
-    return id ? programIds(db, parent, db.findRecordById(parent, id)) : [];
+    if (!id) return [];
+    // PocketBase can run dependent delete hooks after their parent has
+    // already been removed. A missing intermediate row is not a surviving
+    // relationship to a program. Check every remaining path, matching the
+    // independent SQL fences' EXISTS predicates. Do not swallow query errors.
+    // Direct program IDs remain checkable without fetching the parent.
+    if (parent === "paideuo_programs") return [id];
+    const records = db.findRecordsByFilter(parent, "id = {:id}", "", 1, 0, { id });
+    return records.flatMap((r) => programIds(db, parent, r));
   });
 };
 const guard = (db, table, record, original = null) => {
+  // Native drafts never need the V1 child collections. Return a useful HTTP
+  // conflict before the independent SQL fence blocks internal/older writers.
+  if (typeof db.hasTable === "function" && table !== "paideuo_programs" &&
+      db.hasTable("paideuo_v2_schedule_anchors") && db.hasTable("paideuo_v2_revisions")) {
+    const retirement = require("./program-model-v2-legacy-retirement.cjs");
+    if (Object.hasOwn(retirement.programPaths, table)) {
+      const ids = new Set([...programIds(db, table, record),
+        ...(original ? programIds(db, table, original) : [])]);
+      for (const programId of ids) retirement.assertLegacyWritable(db, programId);
+    }
+  }
   // Restored V1 databases may not yet have applied the V2 schema migration.
   // The SQLite fences independently protect an activated copy.
   try {
@@ -102,3 +121,4 @@ const triggerStatements = () =>
     }),
   );
 module.exports = { edges, guard, triggerStatements };
+

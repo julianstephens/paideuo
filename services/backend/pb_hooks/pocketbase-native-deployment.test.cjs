@@ -103,14 +103,14 @@ test("future forward migrations require no workflow configuration update", (t) =
   const f = fixture(t);
   f.activated();
   for (const name of expected) writeFileSync(join(f.home, name), "");
-  writeFileSync(join(f.home, "1760000105_future_change.js"), "");
+  writeFileSync(join(f.home, "1760000107_future_change.js"), "");
   writeFileSync(join(f.home, "1760000001_prefix_collections.js"), "");
   const result = f.plan(f.home);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.stdout.trim().split("\n"), [
     "native",
     ...expected,
-    "1760000105_future_change.js",
+    "1760000107_future_change.js",
   ]);
 });
 
@@ -245,6 +245,49 @@ test("planning library migration rejects partial schema and recognizes exact app
       f.db.exec("CREATE INDEX idx_v2_" + kind + "_" + field + " ON " + name + "(id)");
     for (const action of ["UPDATE", "DELETE"])
       f.db.exec("CREATE TRIGGER pmv2_" + kind + "_" + action.toLowerCase() + " BEFORE " + action + " ON " + name + " BEGIN SELECT 1; END");
+  }
+  const result = f.plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes(migration));
+});
+
+test("review loop migration rejects partial schema and recognizes exact applied schema", (t) => {
+  const f = fixture(t);
+  f.activated();
+  const migration = "1760000105_v2_review_loop.js";
+  f.collection("paideuo_v2_progression_rules");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000105/);
+  f.journal(migration);
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000105/);
+  for (const kind of ["progression_rules", "training_period_reviews", "review_decisions", "goal_assessments"]) {
+    const name = "paideuo_v2_" + kind;
+    if (kind !== "progression_rules") f.collection(name);
+    for (const field of ["version", "operation"])
+      f.db.exec("CREATE INDEX idx_v2_" + kind + "_" + field + " ON " + name + "(id)");
+    for (const action of ["UPDATE", "DELETE"])
+      f.db.exec("CREATE TRIGGER pmv2_" + kind + "_" + action.toLowerCase() + " BEFORE " + action + " ON " + name + " BEGIN SELECT 1; END");
+  }
+  const result = f.plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes(migration));
+});
+
+test("legacy retirement migration requires the full set of fences", (t) => {
+  const f = fixture(t);
+  f.activated();
+  const migration = "1760000106_v2_legacy_retirement_boundary.js";
+  const { programPaths } = require("./program-model-v2-legacy-retirement.cjs");
+  const tables = Object.keys(programPaths);
+  const fence = (table, action) => f.db.exec("CREATE TRIGGER pmv2_retire_" + table + "_" + action +
+    " BEFORE " + action.toUpperCase() + " ON " + table + " BEGIN SELECT 1; END");
+  fence("paideuo_v2_cutover_authority", "insert");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000106/);
+  f.journal(migration);
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000106/);
+  for (const table of tables) {
+    if (table !== "paideuo_v2_cutover_authority") f.collection(table);
+    for (const action of ["insert", "update", "delete"])
+      if (table !== "paideuo_v2_cutover_authority" || action !== "insert") fence(table, action);
   }
   const result = f.plan();
   assert.equal(result.status, 0, result.stderr);

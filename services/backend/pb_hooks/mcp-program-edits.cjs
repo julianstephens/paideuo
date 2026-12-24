@@ -91,8 +91,12 @@ const add = (name, description, method, path, properties = {}, required = [], op
     destructiveHint: !readOnly && (method !== "POST" || options.destructive === true),
     openWorldHint: false,
   };
+  // Keep compatibility operations discoverable for unconverted programs, but
+  // direct native authoring toward the one selected structural representation.
+  const legacy = !options.templates && !options.handler && name !== "edit_program";
+  const guidance = legacy ? "Legacy weekly-format compatibility only. For native programs use get_program_structural_revision and the structural draft preview/commit operations. " : "";
   operations.set(name, {
-    tool: { name, description, annotations, inputSchema },
+    tool: { name, description: guidance + description, annotations, inputSchema },
     method,
     path,
     pathKeys,

@@ -557,3 +557,25 @@ routerAdd(
   (event) => require(__hooks + "/program-model-v2-planning-library.cjs").save(event),
   $apis.requireAuth("paideuo_users"),
 );
+
+routerAdd("GET", "/api/paideuo/programs/{programId}/v2/period-reviews",
+  (event) => require(__hooks + "/program-model-v2-period-reviews.cjs").list(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/programs/{programId}/v2/period-reviews/preview",
+  (event) => require(__hooks + "/program-model-v2-period-reviews.cjs").preview(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/programs/{programId}/v2/period-reviews/save",
+  (event) => require(__hooks + "/program-model-v2-period-reviews.cjs").save(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/programs/{programId}/v2/review-decisions/propose",
+  (event) => require(__hooks + "/program-model-v2-period-reviews.cjs").propose(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/programs/{programId}/v2/review-decisions/apply",
+  (event) => require(__hooks + "/program-model-v2-period-reviews.cjs").apply(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/programs/{programId}/v2/review-decisions/dismiss",
+  (event) => require(__hooks + "/program-model-v2-period-reviews.cjs").dismiss(event), $apis.requireAuth("paideuo_users"));
+routerAdd("GET", "/api/paideuo/v2/goal-assessments",
+  (event) => require(__hooks + "/program-model-v2-goal-assessments.cjs").list(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/v2/goal-assessments/preview",
+  (event) => require(__hooks + "/program-model-v2-goal-assessments.cjs").preview(event), $apis.requireAuth("paideuo_users"));
+routerAdd("POST", "/api/paideuo/v2/goal-assessments/save",
+  (event) => require(__hooks + "/program-model-v2-goal-assessments.cjs").save(event), $apis.requireAuth("paideuo_users"));
+
+routerAdd("GET", "/api/paideuo/v2/legacy-retirement",
+  (event) => require(__hooks + "/program-model-v2-legacy-retirement.cjs").read(event), $apis.requireAuth("paideuo_users"));

@@ -104,7 +104,7 @@ const tools = [
     name: "get_program",
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
-      "Get an owned weekly-format program with blocks, weeks, slots and prescriptions. For native cycle-based programs, use get_v2_program_graph or export_v2_program_revision_state.",
+      "Get an owned weekly-format program with blocks, weeks, slots and prescriptions. For native cycle-based programs, use get_program_structural_revision for the current graph, or get_v2_program_graph only for genesis evidence.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" }, externalId: { type: "string" } },
@@ -1012,3 +1012,4 @@ const discover = (event, oauthScope) => {
 };
 
 module.exports = { tools, principalForEvent, callTool, handle, discover };
+

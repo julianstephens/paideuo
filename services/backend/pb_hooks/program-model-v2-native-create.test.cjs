@@ -68,7 +68,8 @@ const setup = () => {
           (!params.programId ||
             (name === "paideuo_programs" ? row.id : row.getString("program")) ===
               params.programId) &&
-          (!params.operationId || row.getString("operation_id") === params.operationId),
+          (!params.operationId || row.getString("operation_id") === params.operationId) &&
+          (!params.definitionId || row.getString("definition_id") === params.definitionId),
       ),
     findRecordById: (name, id) => table(name).find((row) => row.id === id),
     delete(row) {
@@ -2482,4 +2483,164 @@ test("athlete planning versions pin shared sessions, protect owner boundaries, a
     expectedPublicationVersion: selected.publicationVersion, expectedAuthorityBasis: selected.authorityBasis, effectiveLocalDate: "2027-02-04" });
   assert.throws(() => require("./program-model-v2-structural-revision.cjs").preview(
     hierarchyEvent(f, programId, { draftId: draft.draftId }), "2027-02-01"), /historical microcycle/);
+});
+
+test("P2 review evidence, recommendation, goal history and confirmed structural decision are versioned and atomic", () => {
+  const f = setup(), id = phaseCreate(f).data.id;
+  append(f, id, { ...phaseCommand, microcycleDays: 3, repeatCount: 2 }, 1);
+  const key = "session-12345678-0000-4000-8000-000000000001";
+  const trackKey = "track-12345678-0000-4000-8000-000000000001";
+  const command = {
+    phaseKey: "phase-1",
+    days: [
+      { dayIndex: 1, kind: "training", protectedRest: false, workouts: [{
+        key, type: "workout", title: "Technique", notes: "",
+        components: [{ key: "component-12345678-0000-4000-8000-000000000001", title: "Warm-up", durationMinutes: 15 }],
+      }] },
+      { dayIndex: 2, kind: "rest", protectedRest: true, workouts: [] },
+    ],
+    tracks: [{ key: trackKey, name: "Climbing", workoutKeys: [key] }],
+  };
+  const pattern = phased.previewPattern(hierarchyEvent(f, id, command)).data;
+  phased.confirmPattern(hierarchyEvent(f, id, {
+    ...command, operationId: "phase-pattern:12345678-0000-4000-8000-000000000001", previewHash: pattern.previewHash,
+  }));
+  const review = phased.previewSchedule(hierarchyEvent(f, id, { cycleIndex: 1 })).data;
+  require("./program-model-v2-phase-publication.cjs").confirm(hierarchyEvent(f, id, {
+    expectedPreviewHash: review.publicationPreviewHash, operationId: "phase-publish:12345678-0000-4000-8000-000000000001",
+  }));
+  const activation = require("./program-model-v2-native-activation.cjs");
+  const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
+  global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
+  global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
+  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => {
+    row.sql = triggerSql.get(name);
+  } }) }) });
+  const activationPreview = activation.preview(hierarchyEvent(f, id, {})).data;
+  activation.confirm(hierarchyEvent(f, id, {
+    operationId: "activate-structure", expectedBasisHash: activationPreview.basisHash, expectedAuthorityVersion: 0,
+  }));
+  const structural = require("./program-model-v2-structural-revision.cjs");
+  const mcp = require("./mcp-v2-program.cjs"), principal = { ownerId: "owner1" };
+  const base = mcp.run({ app: f.app }, principal, "get_program_structural_revision", { programId: id }).value;
+  const model = structuredClone(base.model);
+  // Keep the first microcycle and identity; give the second instance a new
+  // independent four-day definition and a protected-rest day.
+  model.cycles.find((c) => c.key === "phase-1").durationDays = 7;
+  model.cycles.push({ key: "unique-variant", kind: "micro", parentKey: "phase-1", durationDays: 4, position: 2 });
+  const second = model.instances.find((i) => i.key === "phase-1-micro-2");
+  second.cycleKey = "unique-variant";
+  second.endRelativeDayExclusive = 8;
+  model.instances.find((i) => i.key === "phase-1-1").endRelativeDayExclusive = 8;
+  model.relativeDays.push({ cycleKey: "unique-variant", dayIndex: 1, kind: "rest", protectedRest: true, prescriptions: [] });
+  const variantTrack = "track-12345678-0000-4000-8000-000000000002";
+  const variantSession = "session-12345678-0000-4000-8000-000000000002";
+  model.relativeDays.push({ cycleKey: "unique-variant", dayIndex: 2, kind: "training", protectedRest: false,
+    prescriptions: [{ key: variantSession, type: "workout", binding: { trackKey: variantTrack, ruleKey: variantSession } }] });
+  model.tracks.push({ key: variantTrack, name: "Variant", scopeCycleKey: "unique-variant", temporalBasis: "cycle_relative",
+    range: { mode: "inherit" }, recurrence: { kind: "each_cycle_instance", dayIndices: [2] },
+    prescriptionRules: [{ key: variantSession, version: 1, when: { dayIndex: 2 },
+      snapshot: { ...model.tracks[0].prescriptionRules[0].snapshot, title: "Variant workout" } }],
+  });
+  const body = {
+    operationId: "save-structure", expectedPublicationVersion: base.publicationVersion,
+    expectedAuthorityBasis: base.authorityBasis, effectiveLocalDate: "2027-01-07", model,
+  };
+  const saved = mcp.run({ app: f.app }, principal, "save_program_structural_draft", { programId: id, ...body }).value;
+  assert.equal(structural.save(hierarchyEvent(f, id, body)).data.replayed, true);
+  assert.throws(() => structural.save(hierarchyEvent(f, id, { ...body, effectiveLocalDate: "2027-01-06" })), { status: 409 });
+  assert.throws(() => structural.preview(hierarchyEvent(f, id, { draftId: saved.draftId }, "owner2"), "2027-01-05"), NotFoundError);
+
+  const calendarPath = require.resolve("./calendar-sessions.js"), originalCalendar = require.cache[calendarPath];
+  require.cache[calendarPath] = { exports: { calendarTodayIn: () => "2027-01-05" } };
+  const Module = require("node:module"), fs = require("node:fs"), path = require("node:path");
+  const loaded = [];
+  const load = (filename) => {
+    if (require.cache[filename]) return require.cache[filename].exports;
+    const source = new Module(filename, module);
+    source.filename = filename;
+    source.paths = Module._nodeModulePaths(__dirname);
+    source.require = (id) => id.endsWith(".js") && id.startsWith(__dirname) ? load(id) : require(id);
+    require.cache[filename] = source;
+    loaded.push(filename);
+    source._compile(fs.readFileSync(filename, "utf8"), filename);
+    return source.exports;
+  };
+  try {
+    for (const filename of ["metrics.js", "daily-check-ins.js"]) load(path.join(__dirname, filename));
+    const call = (tool, args) => mcp.run({ app: f.app }, principal, tool, args).value;
+    const reference = ({ key, version, contentHash }) => ({ key, version, contentHash });
+    const field = { key: "addedLoad", type: "number", unit: "kg" };
+    const def = new Record(f.app.findCollectionByNameOrId("paideuo_performance_definitions"), {
+      owner: "owner1", source: "athlete", version: 1, fields: [field],
+    });
+    f.app.save(def);
+    const metric = new Record(f.app.findCollectionByNameOrId("paideuo_performance_records"), {
+      owner: "owner1", definition_id: def.id, definition_version: 1, definition_snapshot: { id: def.id, version: 1, fields: [field] },
+      recorded_at: "2027-01-04T12:00:00Z", local_date: "2027-01-04", values: { addedLoad: 25 }, revision: 1,
+    });
+    f.app.save(metric);
+    const saveEntity = (kind, key, payload) => call("save_athlete_planning_entity", { kind, key, expectedVersion: 0, operationId: key, payload });
+    const rule = saveEntity("progressionRule", "rule-load", {
+      title: "Increase load", programId: id, status: "active",
+      metric: { kind: "performance", metricDefinitionId: def.id, fieldKey: field.key, unit: "kg" },
+      criterion: { comparison: "at_least", threshold: 20, aggregation: "all", minimumSamples: 1 },
+      recommendation: { scope: "program", action: "increase", description: "Consider a revised block." },
+    });
+    const goal = saveEntity("trainingGoal", "goal-load", {
+      title: "Added load", category: "strength", targetDate: "2027-01-06",
+      target: { kind: "numeric", comparison: "at_least", value: 20, unit: "kg", fieldKey: field.key },
+      metricDefinitionId: def.id, status: "active", evidenceReferences: [metric.id],
+    });
+    const goalPreview = call("preview_goal_assessment", { goal: reference(goal) });
+    assert.equal(goalPreview.status, "met");
+    assert.equal(goalPreview.metByDeadline, true);
+    const goalBody = { goal: reference(goal), expectedVersion: 0, expectedEvidenceHash: goalPreview.evidenceHash,
+      operationId: "assess-goal", interpretation: "Threshold reached." };
+    const firstGoal = call("save_goal_assessment", goalBody);
+    assert.equal(call("save_goal_assessment", goalBody).replayed, true);
+    const service = require("./program-model-v2-period-reviews.cjs");
+    const list = call("list_training_period_reviews", { programId: id });
+    assert.deepEqual(new Set(list.periods.map((p) => p.selector.kind)), new Set(["program", "calendarWeek", "microcycle", "mesocycle"]));
+    const period = { kind: "microcycle", cycleInstanceKey: "phase-1-micro-1" };
+    const read = () => call("preview_training_period_review", { programId: id, period });
+    const preview = read();
+    assert.deepEqual(preview, service.preview(hierarchyEvent(f, id, { period })).data);
+    assert.equal(preview.evidence.progression[0].status, "eligible");
+    assert.equal(preview.evidence.publicationVersion, 1);
+    assert.throws(() => service.preview(hierarchyEvent(f, id, { period }, "owner2")), NotFoundError);
+    const body = { period, expectedVersion: 0, expectedEvidenceHash: preview.evidenceHash, operationId: "save-review",
+      notes: { worked: "Technique", didNotWork: "", recoveryObservations: "", adjustments: "Consider a variant." } };
+    const savedReview = call("save_training_period_review", { programId: id, ...body });
+    assert.equal(service.save(hierarchyEvent(f, id, body)).data.replayed, true);
+    assert.throws(() => service.save(hierarchyEvent(f, id, { ...body, operationId: "stale-review" })), { status: 409 });
+    const propose = { programId: id, key: "decision-load", expectedVersion: 0, operationId: "propose-review",
+      review: reference(savedReview), interpretation: "Threshold reached.", progressionRule: reference(rule),
+      proposal: { kind: "structural", draftId: saved.draftId } };
+    const decision = call("propose_review_decision", propose);
+    assert.equal(decision.payload.status, "proposed");
+    assert.equal(structural.get(hierarchyEvent(f, id, {})).data.publicationVersion, 1);
+    const apply = { programId: id, key: decision.key, expectedVersion: 1, operationId: "approve-review",
+      decision: reference(decision), confirm: true };
+    f.app.failTable = "paideuo_v2_review_decisions";
+    assert.throws(() => call("apply_review_decision", apply), /injected save failure/);
+    f.app.failTable = "";
+    assert.equal(structural.get(hierarchyEvent(f, id, {})).data.publicationVersion, 1);
+    const applied = call("apply_review_decision", apply);
+    assert.equal(applied.payload.status, "applied");
+    assert.equal(applied.payload.resultingRevision.publicationVersion, 2);
+    assert.ok(applied.payload.resultingRevision.revisionReceiptId);
+    assert.equal(call("apply_review_decision", apply).replayed, true);
+    assert.equal(structural.get(hierarchyEvent(f, id, {})).data.publicationVersion, 2);
+    assert.deepEqual(service.list(hierarchyEvent(f, id, {})).data.reviews[0].latest.payload, savedReview.payload);
+    metric.set("values", { addedLoad: 15 }); metric.set("revision", 2);
+    assert.throws(() => call("save_goal_assessment", { ...goalBody, expectedVersion: 1, operationId: "stale-goal" }), { status: 409 });
+    const nextGoal = call("preview_goal_assessment", { goal: reference(goal) });
+    assert.equal(nextGoal.status, "not_met");
+    call("save_goal_assessment", { ...goalBody, expectedVersion: 1, operationId: "correct-goal", expectedEvidenceHash: nextGoal.evidenceHash });
+    const history = call("list_goal_assessments", {}).assessments[0].versions;
+    assert.equal(history.length, 2);
+    assert.deepEqual(history[0].payload, firstGoal.payload);
+    assert.equal(history[1].payload.latest.revision, 2);
+  } finally { for (const filename of loaded) delete require.cache[filename]; if (originalCalendar) require.cache[calendarPath] = originalCalendar; else delete require.cache[calendarPath]; }
 });
