@@ -2424,7 +2424,8 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "+ Add training track" }).click();
-  await dialog.getByLabel("Track name").fill("Climbing");
+  const trackName = dialog.getByLabel("Track name");
+  await trackName.fill("Climbing");
   const drawer = page.locator("[data-track-drawer]");
   await drawer.waitFor();
   assert.equal(
@@ -2436,13 +2437,24 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
     "rgb(17, 18, 20)",
   );
   assert.equal(
-    await dialog.getByLabel("Track name").evaluate((el) => getComputedStyle(el).backgroundColor),
+    await trackName.evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(11, 12, 13)",
   );
-  assert.equal(
-    await dialog.getByLabel("Track name").evaluate((el) => getComputedStyle(el).borderTopColor),
-    "rgb(139, 158, 181)",
+  // Filling the input focuses it, so the focus ring replaces its ordinary
+  // control border. Verify both states and allow the CSS transition to settle.
+  const trackNameElement = await trackName.elementHandle();
+  await page.waitForFunction(
+    (el) =>
+      document.activeElement === el && getComputedStyle(el).borderTopColor === "rgb(112, 229, 206)",
+    trackNameElement,
   );
+  await dialog.getByRole("button", { name: "Violet track color" }).focus();
+  await page.waitForFunction(
+    (el) =>
+      document.activeElement !== el && getComputedStyle(el).borderTopColor === "rgb(139, 158, 181)",
+    trackNameElement,
+  );
+  await trackNameElement.dispose();
   assert.equal(
     await dialog
       .getByRole("button", { name: "Violet track color" })
