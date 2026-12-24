@@ -18,6 +18,7 @@ import {
   type AnnualV2Program,
   type Span,
 } from "./annualPlan";
+import { GoalAssessmentDialog } from "../reviews/GoalAssessmentDialog";
 import { GoalEditor, SeasonEditor, human } from "./SeasonEditors";
 import { useSeasonWorkspace } from "./seasonApi";
 import { goalTargetText, resolveGoal, type Version } from "./seasonModel";
@@ -78,6 +79,7 @@ export const SeasonTimeline = ({
   programListReady: boolean;
 }) => {
   const workspace = useSeasonWorkspace();
+  const [assessment, setAssessment] = useState<Version<"trainingGoal">>();
   const [selection, setSelection] = useState<Selection>();
   const [editor, setEditor] = useState<
     | { type: "goal"; version?: Version<"trainingGoal"> }
@@ -443,14 +445,24 @@ export const SeasonTimeline = ({
                   {human(g.payload.category)} · v{g.version}
                 </Text>
               </Stack>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={workspace.isError}
-                onClick={() => setEditor({ type: "goal", version: g })}
-              >
-                Edit ›
-              </Button>
+              <Flex gap="1" wrap="wrap" justify="end">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={workspace.isError}
+                  onClick={() => setAssessment(g)}
+                >
+                  Assess
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={workspace.isError}
+                  onClick={() => setEditor({ type: "goal", version: g })}
+                >
+                  Edit ›
+                </Button>
+              </Flex>
             </Flex>
           ))}
           {workspace.isSuccess && !eligibleGoals.length && (
@@ -521,6 +533,9 @@ export const SeasonTimeline = ({
               >
                 Edit goal
               </Button>
+              <Button size="sm" colorPalette="teal" onClick={() => setAssessment(selectedGoal)}>
+                Assess goal
+              </Button>
             </>
           ) : selectedProgram ? (
             <>
@@ -569,6 +584,14 @@ export const SeasonTimeline = ({
           )}
         </Panel>
       </Grid>
+      {assessment && (
+        <GoalAssessmentDialog
+          goal={assessment}
+          owner={ownerId}
+          programs={programs}
+          onClose={() => setAssessment(undefined)}
+        />
+      )}
       {(editor?.type === "goal" || (goalRequested && workspace.isSuccess)) && (
         <GoalEditor
           owner={ownerId}

@@ -295,7 +295,14 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           <Disclosure label="Program analysis and nutrition">
             {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
             <ProgramTargets ownerId={ownerId} program={program} />
-            <SavedReviews ownerId={ownerId} programId={program.id} />
+            <Link asChild>
+              <RouterLink to={workspacePath(program.id, { view: "reviews" })}>
+                Open period reviews
+              </RouterLink>
+            </Link>
+            <Disclosure label="Earlier weekly review history">
+              <SavedReviews ownerId={ownerId} programId={program.id} />
+            </Disclosure>
           </Disclosure>
         )}
       </Stack>

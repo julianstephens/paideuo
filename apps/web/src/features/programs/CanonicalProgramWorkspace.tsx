@@ -1,6 +1,8 @@
 import { Badge, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
+import { PeriodReviewWorkspace } from "../reviews/PeriodReviewWorkspace";
+import { ProgressionRules } from "../reviews/ProgressionRules";
 import { GoalBindings } from "../annual-plan/GoalBindings";
 import { Notice, Panel } from "../../components/ui";
 import { todayInTimezone } from "../calendar/dates";
@@ -117,7 +119,8 @@ export const CanonicalProgramWorkspace = ({
       ? status + " · Published v" + workspace.publicationVersion
       : "Draft";
   const missing =
-    (!!selectedId && !draft) || (!!requestedPhase && !phase) || (!!requestedCycle && !cycle);
+    (!!selectedId && !draft) ||
+    (view !== "reviews" && ((!!requestedPhase && !phase) || (!!requestedCycle && !cycle)));
   const calendarPlan = compatibilityPlan ?? {
     programId: program.id,
     revision: workspace.draftRevision ?? 0,
@@ -186,6 +189,26 @@ export const CanonicalProgramWorkspace = ({
         <Action to={basePath({ view: "drafts" })} primary={view === "drafts"}>
           Drafts ({currentDrafts.length})
         </Action>
+        {isPublished && (
+          <Action
+            to={basePath({
+              view: "reviews",
+              ...(requestedCycle
+                ? { cycle: requestedCycle }
+                : requestedPhase
+                  ? { phase: requestedPhase }
+                  : {}),
+            })}
+            primary={view === "reviews"}
+          >
+            Reviews
+          </Action>
+        )}
+        {!isPublished && !draft && (
+          <Action to={basePath({ view: "progression" })} primary={view === "progression"}>
+            Progression
+          </Action>
+        )}
         {isPublished && <Action to={basePath({ view: "history" })}>History</Action>}
         {onActivate && !draft && (
           <Button size="sm" colorPalette="teal" onClick={onActivate}>
@@ -255,6 +278,22 @@ export const CanonicalProgramWorkspace = ({
           </Notice>
           <Action to={basePath()}>Back to program overview</Action>
         </Panel>
+      ) : view === "reviews" && isPublished ? (
+        <PeriodReviewWorkspace
+          key={program.id + ":" + (requestedCycle ?? requestedPhase ?? "")}
+          owner={ownerId}
+          programId={program.id}
+          workspace={workspace}
+          workouts={workouts}
+          completed={completedIds}
+          closed={closed}
+          cycle={requestedCycle}
+          phase={requestedPhase}
+          today={today}
+          onRefresh={onRefresh}
+        />
+      ) : view === "progression" && !draft ? (
+        <ProgressionRules owner={ownerId} programId={program.id} closed={closed} />
       ) : view === "drafts" ? (
         <Panel gap="3">
           <Flex justify="space-between" align="center" wrap="wrap" gap="2">
@@ -379,7 +418,12 @@ export const CanonicalProgramWorkspace = ({
                 {span(anchor, phase)} · {duration(phase)} days
               </Text>
             </Stack>
-            <Action to={path({ view: "matrix" })}>Open program matrix</Action>
+            <Flex gap="2" wrap="wrap">
+              <Action to={path({ view: "matrix" })}>Open program matrix</Action>
+              {isPublished && (
+                <Action to={basePath({ view: "reviews", phase: phase.key })}>Review phase</Action>
+              )}
+            </Flex>
           </Flex>
           <Heading size="sm">Training emphasis</Heading>
           <Text color="fg.muted">
@@ -434,6 +478,9 @@ export const CanonicalProgramWorkspace = ({
               </Heading>
               <Text fontSize="sm">{current ? span(anchor, current) : "No cycle dated today"}</Text>
               {current && <Action to={path({ cycle: current.key })}>Open cycle</Action>}
+              {current && isPublished && (
+                <Action to={basePath({ view: "reviews", cycle: current.key })}>Review cycle</Action>
+              )}
             </Panel>
             <Panel gap="1">
               <Text color="fg.muted" fontSize="xs">
