@@ -1,6 +1,6 @@
 /* oxlint-disable import/no-commonjs */
-// Offline maintenance only. Run on the stopped candidate via a temporary
-// PocketBase migration. Never expose this helper as an authenticated endpoint.
+// Stopped-database maintenance only. Run from the release migration or an
+// isolated rehearsal. Never expose this helper as an authenticated endpoint.
 const { serialize } = require("./program-model-v2-domain.cjs");
 const records = require("./program-model-v2-recorded-workouts.cjs");
 const phase = require("./program-model-v2-phase-plan.cjs");
@@ -400,8 +400,8 @@ const convert = (db, { programId, restStart, restEnd }) => {
   const schedule = schedules[0],
     timezone = entry.workspace.anchor.timezone;
   const sessions = rows(db, "paideuo_scheduled_sessions", "schedule = {:id}", { id: schedule.id });
-  // No fabricated reconciliation: the command additionally requires a manual
-  // stopped/synced confirmation; persisted download authority or unconverted
+  // No fabricated reconciliation: release operators must sync devices before
+  // deployment; persisted download authority or unconverted
   // evidence is a hard blocker.
   for (const suffix of [
     "download_authority",
@@ -667,4 +667,50 @@ const convert = (db, { programId, restStart, restEnd }) => {
     protectedRestDays: rest.length,
   };
 };
-module.exports = { convert, makePatterns, workout, parity };
+// The release migration is journaled by PocketBase. Handle a previously
+// converted stopped-copy candidate without trying to republish its workouts.
+// A partially converted target is not a fresh program: fail before mutation.
+const convertRelease = (db, spec) => {
+  const { programId, restStart, restEnd } = spec;
+  const cutover = programRows(db, "cutover_authority", programId);
+  if (cutover.length === 1) return convert(db, spec);
+  assert(!cutover.length, "multiple cutover authorities");
+  const owner = db.findRecordById("paideuo_programs", programId).getString("owner");
+  assert(programRows(db, "native_authority", programId).length === 1, "missing native authority");
+  for (const suffix of [
+    "legacy_history",
+    "legacy_execution_identities",
+    "legacy_occurrence_evidence",
+  ])
+    assert(!programRows(db, suffix, programId).length, "obsolete program evidence");
+  for (const table of ["paideuo_program_schedules", "paideuo_blocks"])
+    assert(
+      !rows(db, table, "program = {:programId}", { programId }).length,
+      "obsolete program hierarchy",
+    );
+  const selection = require("./program-model-v2-native-read.cjs").read(db, programId, owner);
+  assert(selection, "native authority verification");
+  assert(
+    require("./program-model-v2-native-read.cjs").ready(selection, programId),
+    "native record verification",
+  );
+  // This also verifies imported recorded-workout hashes and disjoint IDs.
+  const calendar = require("./program-model-v2-native-calendar.cjs").read(db, { owner, programId });
+  const workspace = require("./program-model-v2-published-workspace.cjs").workspace(
+    db,
+    programId,
+    owner,
+    selection.plan,
+  );
+  const rest = workspace.cycles
+    .flatMap((c) => c.days)
+    .filter((d) => d.date >= restStart && d.date <= restEnd);
+  assert(
+    rest.length === 7 &&
+      rest.every((d) => d.kind === "rest" && d.protectedRest) &&
+      !calendar.some((c) => c.scheduledDate >= restStart && c.scheduledDate <= restEnd),
+    "protected rest verification",
+  );
+  return { programId, alreadyNative: true };
+};
+module.exports = { convert, convertRelease, makePatterns, workout, parity };

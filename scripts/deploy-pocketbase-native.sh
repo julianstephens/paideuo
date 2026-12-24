@@ -31,6 +31,7 @@ docker_plan() {
       fi ;;
     *) echo "Could not determine PocketBase container state" >&2; return 1 ;;
   esac
+  if [[ "${2:-}" == verify ]]; then options+=(--verify); fi
   docker run --rm --network none --volumes-from "$container":ro \
     --mount "type=bind,src=$stage,dst=/release,readonly" \
     "$helper" python /release/pocketbase-deployment-plan.py "$data/data.db" /release/migrations "${options[@]}"
@@ -55,9 +56,16 @@ if [[ "$plan" == native ]]; then
 fi
 
 # Stage only journal-pending migrations. The original cutover and retired storage
-# migrations must never be replayed. No live hooks/integrations run during migrate.
-mkdir -p "$stage/pending" "$stage/empty-hooks"
-chmod 755 "$stage" "$stage/pending" "$stage/empty-hooks"
+# migrations must never be replayed. Stage library modules for data migrations,
+# but never register live hooks, routes, cron jobs or integrations during migrate.
+mkdir -p "$stage/pending" "$stage/migration-hooks"
+chmod 755 "$stage" "$stage/pending" "$stage/migration-hooks"
+for file in "$stage/hooks/"*.js "$stage/hooks/"*.cjs; do
+  [[ -f "$file" ]] || continue
+  case "$file" in *.pb.js|*.test.*) continue ;; esac
+  cp "$file" "$stage/migration-hooks/"
+  chmod 644 "$stage/migration-hooks/${file##*/}"
+done
 while IFS= read -r name; do
   [[ "$name" =~ ^[0-9]{10}_[a-zA-Z0-9_]+\.js$ ]]
   cp "$stage/migrations/$name" "$stage/pending/$name"
@@ -141,8 +149,8 @@ if ! docker run --rm --name "$migration_container" --network none --volumes-from
     --mount "type=bind,src=$stage,dst=/release,readonly" \
     --entrypoint "$binary" "$image" migrate up \
     --dir="$data" --migrationsDir=/release/pending \
-    --hooksDir=/release/empty-hooks --automigrate=false > "$backup/migrate.log" 2>&1 ||
-    ! after=$(docker_plan stopped) || [[ "$after" != native ]]; then
+    --hooksDir=/release/migration-hooks --automigrate=false > "$backup/migrate.log" 2>&1 ||
+    ! after=$(docker_plan stopped verify) || [[ "$after" != native ]]; then
   echo "Native migration failed; restoring stopped database backup" >&2
   restore_database
   [[ $(docker_plan stopped) == "$plan" ]]

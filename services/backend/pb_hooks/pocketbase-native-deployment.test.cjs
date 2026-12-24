@@ -103,14 +103,14 @@ test("future forward migrations require no workflow configuration update", (t) =
   const f = fixture(t);
   f.activated();
   for (const name of expected) writeFileSync(join(f.home, name), "");
-  writeFileSync(join(f.home, "1760000102_future_change.js"), "");
+  writeFileSync(join(f.home, "1760000103_future_change.js"), "");
   writeFileSync(join(f.home, "1760000001_prefix_collections.js"), "");
   const result = f.plan(f.home);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.stdout.trim().split("\n"), [
     "native",
     ...expected,
-    "1760000102_future_change.js",
+    "1760000103_future_change.js",
   ]);
 });
 

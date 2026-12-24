@@ -562,7 +562,14 @@ export const schemaMigrationPlan = (path, available) => {
       .prepare("SELECT 1 FROM _migrations WHERE file='1760000001_prefix_collections.js'")
       .get();
     if (!prefixed || appliedPrefix)
-      return { mode: "repository_history", files: [...available].sort() };
+      return {
+        mode: "repository_history",
+        // Do not run the production data conversion before the original
+        // cutover has imported and activated its source authority.
+        files: available
+          .filter((file) => file !== "1760000102_gpp_native_record_conversion.js")
+          .sort(),
+      };
     assert(
       restoredV2Migrations.every((file) => available.includes(file)),
       "Reviewed V2 schema migration set is incomplete.",
