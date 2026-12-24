@@ -18,6 +18,8 @@ import {
   instanceName,
   microcycles,
   sourceDays,
+  trackIdentity,
+  trackDisplayName,
   type StructuralModel,
 } from "./structuralWorkspaceModel";
 
@@ -32,6 +34,7 @@ type Props = {
   onPhase: (key: string) => void;
   onAddTrack: () => void;
   onTrack: (cycle: string, track: string) => void;
+  onProgramTrack: (key: string) => void;
   onChange: (model: StructuralModel) => void;
 };
 export const StructuralProgramMatrix = ({
@@ -43,6 +46,7 @@ export const StructuralProgramMatrix = ({
   onPhase,
   onAddTrack,
   onTrack,
+  onProgramTrack,
   onChange,
 }: Props) => {
   const cycles = microcycles(model);
@@ -51,15 +55,23 @@ export const StructuralProgramMatrix = ({
   );
   const trackNames = [
     ...new Set([
-      ...model.tracks.map((t) => t.name ?? t.key),
-      ...data.flatMap((ss) => ss.map((s) => s.track)),
+      ...(model.planning?.trainingTracks ?? []).map((t) => t.key),
+      ...model.tracks.map((t) => trackIdentity(model, t.key)),
+      ...data.flatMap((ss) => ss.map((s) => trackIdentity(model, s.trackKey))),
     ]),
   ];
-  const palette = trackColorMap(trackNames);
+  const name = (key: string) =>
+    model.planning?.trainingTracks?.find((t) => t.key === key)?.name ??
+    trackDisplayName(model, key === "unassigned" ? undefined : key);
+  const palette = trackColorMap(trackNames.map(name));
   const rows = trackNames.flatMap((track) =>
     [
       ...new Set(
-        data.flatMap((ss) => ss.filter((s) => s.track === track).map((s) => s.prescription.title)),
+        data.flatMap((ss) =>
+          ss
+            .filter((s) => trackIdentity(model, s.trackKey) === track)
+            .map((s) => s.prescription.title),
+        ),
       ),
     ].map((title) => ({ track, title })),
   );
@@ -76,7 +88,7 @@ export const StructuralProgramMatrix = ({
   const visible = cycles.slice(page, page + 8);
   const sessions = (cell: Cell) =>
     (data[cycles.findIndex((c) => c.key === cell.cycle)] ?? []).filter(
-      (s) => s.track === cell.track && s.prescription.title === cell.title,
+      (s) => trackIdentity(model, s.trackKey) === cell.track && s.prescription.title === cell.title,
     );
   const selection = selected.filter((c) => sessions(c).length);
   const assignments = selection.flatMap((c) => sessions(c).map((s) => ({ ...s, cycle: c.cycle })));
@@ -130,10 +142,14 @@ export const StructuralProgramMatrix = ({
           if (assignments.some((a) => a.cycle === target.key))
             throw Error("Choose a destination outside the selected source cycles.");
           const tracks = model.tracks.filter(
-            (t) => t.scopeCycleKey === target.cycleKey && (t.name ?? t.key) === s.track,
+            (t) =>
+              t.scopeCycleKey === target.cycleKey &&
+              trackIdentity(model, t.key) === trackIdentity(model, s.trackKey),
           );
           if (tracks.length !== 1)
-            throw Error("Destination must have exactly one matching track named " + s.track + ".");
+            throw Error(
+              "Destination must have exactly one explicitly matching track for " + s.track + ".",
+            );
           next = editStructuralModel(next, basis, {
             kind: "copySession",
             instance: target.key,
@@ -269,15 +285,16 @@ export const StructuralProgramMatrix = ({
           </Table.Header>
           <Table.Body>
             {trackNames.flatMap((track) => {
-              const color = colorForTrack(palette, track);
+              const color = colorForTrack(palette, name(track));
               const matching = cycles.filter((c) =>
                 model.tracks.some(
-                  (t) => t.scopeCycleKey === c.cycleKey && (t.name ?? t.key) === track,
+                  (t) => t.scopeCycleKey === c.cycleKey && trackIdentity(model, t.key) === track,
                 ),
               );
               const target = matching.find((c) => c.key === activeCycle) ?? matching[0];
               const t = model.tracks.find(
-                (t) => t.scopeCycleKey === target?.cycleKey && (t.name ?? t.key) === track,
+                (t) =>
+                  t.scopeCycleKey === target?.cycleKey && trackIdentity(model, t.key) === track,
               );
               return [
                 <Table.Row key={track}>
@@ -291,11 +308,24 @@ export const StructuralProgramMatrix = ({
                       <Button
                         size="xs"
                         variant="ghost"
-                        disabled={!t || !target}
-                        onClick={() => target && t && onTrack(target.key, t.key)}
+                        disabled={
+                          locked ||
+                          (!t && !model.planning?.trainingTracks?.some((x) => x.key === track))
+                        }
+                        onClick={() =>
+                          model.planning?.trainingTracks?.some((x) => x.key === track)
+                            ? onProgramTrack(track)
+                            : target && t && onTrack(target.key, t.key)
+                        }
                       >
-                        {track}
+                        {name(track)}
                       </Button>
+                      {track !== "unassigned" &&
+                        !model.planning?.trainingTracks?.some((x) => x.key === track) && (
+                          <Text fontSize="2xs" color="fg.muted">
+                            Pattern-local
+                          </Text>
+                        )}
                       {target && (
                         <Button
                           size="xs"

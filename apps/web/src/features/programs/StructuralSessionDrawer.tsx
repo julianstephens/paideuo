@@ -33,6 +33,8 @@ type Props = {
   context: string;
   scopeDates: { key: string; date: string; duration: number | null }[];
   selectedCycle: string;
+  placementSummary?: string;
+  onOpenPlacement?: () => void;
   onClose: () => void;
   onApply: (value: SourcePrescription, track: string, scope: EditScope) => void;
 };
@@ -85,6 +87,8 @@ export const StructuralSessionDrawer = ({
   context,
   scopeDates,
   selectedCycle,
+  placementSummary,
+  onOpenPlacement,
   onClose,
   onApply,
 }: Props) => {
@@ -521,7 +525,7 @@ export const StructuralSessionDrawer = ({
                   </Button>
                   {select(
                     value.trainingPeriod ?? "",
-                    "Time window",
+                    "Training period (AM/PM)",
                     [
                       { value: "", label: "Any time" },
                       { value: "am", label: "AM" },
@@ -530,8 +534,18 @@ export const StructuralSessionDrawer = ({
                     (v) => patch({ trainingPeriod: v || undefined }),
                   )}
                   <Text fontSize="sm" color="fg.muted">
-                    Placement · Fixed relative day
+                    Placement · {placementSummary ?? "No explicit time reserved"}
                   </Text>
+                  {onOpenPlacement && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={JSON.stringify(value) !== JSON.stringify(initial)}
+                      onClick={onOpenPlacement}
+                    >
+                      Edit placement
+                    </Button>
+                  )}
                   {select(
                     scope,
                     "Apply changes to",

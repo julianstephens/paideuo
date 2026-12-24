@@ -538,7 +538,15 @@ const forkPattern = (m: StructuralModel, i: CycleInstance, b: EditBasis, keys: K
   );
   const oldTracks = m.tracks.filter((t) => t.scopeCycleKey === c.key);
   requireEdit(
-    !graphRefs(m, c.key) && oldTracks.every((t) => !graphRefs(m, t.key)),
+    !graphRefs(m, c.key) &&
+      oldTracks.every(
+        (t) =>
+          !Object.entries(m.planning ?? {}).some(
+            ([section, refs]) =>
+              section !== "trackPhaseBindings" &&
+              refs?.some((r) => r.trackKey === t.key || r.trackKeys?.includes(t.key)),
+          ),
+      ),
     "This pattern has planning bindings. Change the shared pattern or edit its bindings separately.",
   );
   const oldDays = m.relativeDays.filter((d) => d.cycleKey === c.key);
@@ -555,6 +563,8 @@ const forkPattern = (m: StructuralModel, i: CycleInstance, b: EditBasis, keys: K
         exceptions: [],
       };
       m.tracks.push(fresh);
+      const binding = m.planning?.trackPhaseBindings?.find((b) => b.trackKeys.includes(t.key));
+      if (binding) binding.trackKeys.push(fresh.key);
       return [t.key, fresh] as const;
     }),
   );

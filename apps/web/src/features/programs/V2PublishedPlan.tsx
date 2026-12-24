@@ -90,12 +90,14 @@ export const V2PublishedPlan = ({
   initialView = "Program",
   initialHistory = false,
   navigationPath,
+  sourceDay,
 }: {
   programId: string;
   ownerId: string;
   initialView?: ProgramWorkspaceView;
   initialHistory?: boolean;
   navigationPath?: (selection?: Parameters<typeof workspacePath>[1]) => string;
+  sourceDay?: (date: string) => { label: string; edit?: string } | undefined;
 }) => {
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
@@ -390,6 +392,7 @@ export const V2PublishedPlan = ({
                 {view.items.map((workout) => {
                   const opened = expandedId === workout.executionId;
                   const isCompleted = enabled && completed.has(workout.executionId);
+                  const source = opened ? sourceDay?.(workout.plannedLocalDate) : undefined;
                   const status = isCompleted
                     ? "Completed"
                     : !enabled
@@ -446,6 +449,25 @@ export const V2PublishedPlan = ({
                       {opened && (
                         <Box mt="2">
                           <WorkoutDetails workout={workout} />
+                          {source && (
+                            <Stack gap="2" mt="3">
+                              <Text fontSize="sm">Source · {source.label}</Text>
+                              {source.edit && !isCompleted ? (
+                                <Button
+                                  alignSelf="start"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void navigate(source.edit!)}
+                                >
+                                  Adjust future placement
+                                </Button>
+                              ) : (
+                                <Text fontSize="xs" color="fg.muted">
+                                  The occurrence or its shared source pattern is protected.
+                                </Text>
+                              )}
+                            </Stack>
+                          )}
                         </Box>
                       )}
                     </Box>

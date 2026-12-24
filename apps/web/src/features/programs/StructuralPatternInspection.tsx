@@ -2,10 +2,13 @@ import { Box, Button, Flex, Heading, Stack, Table, Text } from "@chakra-ui/react
 import { useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 import { Notice, Panel } from "../../components/ui";
+import { clockMinutes, clockText, dayPolicy, sessionPlacement } from "./programPlanningModel";
 import {
   instanceDates,
   instanceName,
   sourceDays,
+  trackIdentity,
+  trackDisplayName,
   type workspacePath,
   type CycleInstance,
   type StructuralAnchor,
@@ -108,7 +111,15 @@ export const SourceMatrix = ({
   const page = Math.min(offset, Math.max(0, cycles.length - 1));
   const visible = cycles.slice(page, page + 8);
   const data = cycles.map((c) => sourceDays(model, c).flatMap((d) => d.sessions));
-  const tracks = [...new Set(data.flatMap((sessions) => sessions.map((s) => s.track)))];
+  const tracks = [
+    ...new Set([
+      ...(model.planning?.trainingTracks?.map((t) => t.key) ?? []),
+      ...data.flatMap((sessions) => sessions.map((s) => trackIdentity(model, s.trackKey))),
+    ]),
+  ];
+  const name = (key: string) =>
+    model.planning?.trainingTracks?.find((t) => t.key === key)?.name ??
+    (key === "unassigned" ? "Unassigned" : trackDisplayName(model, key));
   return (
     <Panel gap="3" minW="0">
       <Heading size="md">Program timeline</Heading>
@@ -163,13 +174,15 @@ export const SourceMatrix = ({
                 {tracks.flatMap((track) => [
                   <Table.Row key={track}>
                     <Table.Cell colSpan={visible.length + 1} bg="bg.subtle" fontWeight="semibold">
-                      {track}
+                      {name(track)}
                     </Table.Cell>
                   </Table.Row>,
                   ...[
                     ...new Set(
                       data.flatMap((items) =>
-                        items.filter((s) => s.track === track).map((s) => s.prescription.title),
+                        items
+                          .filter((s) => trackIdentity(model, s.trackKey) === track)
+                          .map((s) => s.prescription.title),
                       ),
                     ),
                   ].map((title) => (
@@ -178,7 +191,9 @@ export const SourceMatrix = ({
                       {visible.map((c, i) => (
                         <Table.Cell key={c.key} textAlign="center">
                           {data[page + i].filter(
-                            (s) => s.track === track && s.prescription.title === title,
+                            (s) =>
+                              trackIdentity(model, s.trackKey) === track &&
+                              s.prescription.title === title,
                           ).length || "—"}
                         </Table.Cell>
                       ))}
@@ -224,9 +239,26 @@ export const CycleGrid = ({
   const [offset, setOffset] = useState(0);
   const page = Math.min(offset, Math.max(0, days.length - 1));
   const visible = days.slice(page, page + 8);
-  const tracks = [...new Set(days.flatMap((d) => d.sessions.map((s) => s.track)))];
+  const tracks = [
+    ...new Set([
+      ...model.tracks
+        .filter((t) => t.scopeCycleKey === cycle.cycleKey)
+        .map((t) => trackIdentity(model, t.key)),
+      ...days.flatMap((d) => d.sessions.map((s) => trackIdentity(model, s.trackKey))),
+    ]),
+  ];
+  const name = (key: string) =>
+    model.planning?.trainingTracks?.find((t) => t.key === key)?.name ??
+    (key === "unassigned" ? "Unassigned" : trackDisplayName(model, key));
   const selected = days.find((d) => String(d.index) === day);
   const selectedSession = selected?.sessions.find((s) => s.key === session);
+  const policy = selected && dayPolicy(model, cycle.cycleKey, selected.index);
+  const reserved =
+    selected?.sessions.reduce(
+      (n, s) =>
+        n + (sessionPlacement(model, cycle.cycleKey, selected.index, s.key)?.durationMinutes ?? 0),
+      0,
+    ) ?? 0;
   return (
     <Panel gap="3" minW="0">
       <Flex justify="space-between" align="center" gap="2" wrap="wrap">
@@ -279,12 +311,12 @@ export const CycleGrid = ({
           <Table.Body>
             {tracks.map((track) => (
               <Table.Row key={track}>
-                <Table.Cell fontWeight="medium">{track}</Table.Cell>
+                <Table.Cell fontWeight="medium">{name(track)}</Table.Cell>
                 {visible.map((d) => (
                   <Table.Cell key={d.index}>
                     <Stack gap="1">
                       {d.sessions
-                        .filter((s) => s.track === track)
+                        .filter((s) => trackIdentity(model, s.trackKey) === track)
                         .map((s) => (
                           <Action
                             key={s.key}
@@ -310,12 +342,53 @@ export const CycleGrid = ({
             </Heading>
             <Action to={path({ cycle: cycle.key })}>Close day</Action>
           </Flex>
+          {policy && (
+            <Panel gap="1">
+              <Heading size="sm">Availability and recovery</Heading>
+              <Text fontSize="sm">
+                {reserved} min reserved
+                {policy.maxDurationMinutes !== undefined
+                  ? " of " + policy.maxDurationMinutes + " min available"
+                  : ""}{" "}
+                · {policy.flexibility === "fixed" ? "Fixed day" : "Flexible day"}
+              </Text>
+              {policy.windows.map((w) => (
+                <Text key={w.key} fontSize="sm">
+                  {w.startLocalTime}–{w.endLocalTime}
+                  {w.location ? " · " + w.location : ""}
+                  {w.equipment?.length ? " · " + w.equipment.join(", ") : ""}
+                </Text>
+              ))}
+              {policy.recoveryProtocol && (
+                <Text fontSize="sm">
+                  Recovery protocol · {policy.recoveryProtocol.key} · v
+                  {policy.recoveryProtocol.version}
+                </Text>
+              )}
+            </Panel>
+          )}
           {!selected.sessions.length && <Text color="fg.muted">No sessions assigned.</Text>}
           {selected.sessions.map((s) => (
             <Flex key={s.key} align="center" justify="space-between" gap="2" wrap="wrap">
-              <Text>
-                {s.track} · {s.prescription.title}
-              </Text>
+              <Stack gap="0">
+                <Text>
+                  {s.track} · {s.prescription.title}
+                </Text>
+                {(() => {
+                  const p = sessionPlacement(model, cycle.cycleKey, selected.index, s.key);
+                  return p ? (
+                    <Text fontSize="xs">
+                      {p.startLocalTime}–
+                      {clockText(clockMinutes(p.startLocalTime) + p.durationMinutes)} ·{" "}
+                      {p.location ?? "No location specified"} · {p.durationMinutes} min
+                    </Text>
+                  ) : policy ? (
+                    <Text fontSize="xs" color="fg.muted">
+                      No explicit placement
+                    </Text>
+                  ) : null;
+                })()}
+              </Stack>
               <Action to={path({ cycle: cycle.key, day: String(selected.index), session: s.key })}>
                 Inspect session
               </Action>

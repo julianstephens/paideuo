@@ -2437,6 +2437,8 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("region", { name: "Draft microcycle matrix" }).waitFor();
   await page.getByRole("button", { name: "Add session to Climbing, Day 1", exact: true }).click();
   await dialog.getByLabel("Session name").fill("Volume");
+  await dialog.getByLabel("Duration target (min)").fill("30");
+  await dialog.getByLabel("Maximum duration (min)").fill("30");
   await dialog.getByRole("button", { name: "Continue to placement" }).click();
   await dialog.getByText("2 affected assignments", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Apply to draft" }).click();
@@ -2472,6 +2474,39 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByRole("button", { name: "Apply to draft" }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Limit, Cycle 1, 0 assignments", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Climbing", exact: true }).click();
+  await dialog.getByLabel("Track focus").fill("Build climbing capacity");
+  await dialog.getByRole("button", { name: "Apply to working copy" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Cycle 1 · 9 days", exact: true }).click();
+  await page.getByRole("button", { name: "Open Day 1 planner" }).click();
+  await page.getByRole("button", { name: "Edit day availability" }).click();
+  await dialog.getByLabel("Apply changes to").selectOption("pattern");
+  await dialog.getByLabel("Set explicit day availability and recovery policy").check();
+  await dialog.getByLabel("Daily budget (minutes)").fill("90");
+  await dialog.getByRole("button", { name: "+ Add window" }).click();
+  await dialog.getByLabel("Location").fill("Gym");
+  await dialog.getByRole("button", { name: "Preview changes" }).click();
+  await dialog
+    .getByText("Placement issues to resolve before publication", { exact: true })
+    .waitFor();
+  await dialog.getByRole("button", { name: "Apply to draft" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Place session", exact: true }).click();
+  await dialog.getByRole("button", { name: "Preview placement" }).click();
+  await dialog
+    .getByLabel("Keep incomplete draft; resolve remaining placement issues before publication.")
+    .check();
+  await dialog.getByRole("button", { name: "Apply to draft" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Back to cycle" }).click();
+  await page.getByRole("button", { name: "Next cycle ›" }).click();
+  await page.getByRole("button", { name: "Open Day 1 planner" }).click();
+  await page.getByRole("button", { name: "Place session", exact: true }).click();
+  await dialog.getByRole("button", { name: "Preview placement" }).click();
+  await dialog.getByText("No explicit placement conflicts found.", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Apply to draft" }).click();
+  await dialog.waitFor({ state: "hidden" });
   assert.equal(saved, null);
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -2480,6 +2515,12 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByRole("button", { name: "Save draft copy" }).click();
   await page.getByRole("link", { name: "Review proposed changes" }).waitFor();
   assert.equal(saved.model.tracks[0].prescriptionRules.length, 2);
+  assert.equal(saved.model.planning.trainingTracks[0].objective, "Build climbing capacity");
+  assert.equal(saved.model.planning.trackPhaseBindings[0].trackKeys[0], saved.model.tracks[0].key);
+  assert.equal(saved.model.planning.dayPolicies[0].maxDurationMinutes, 90);
+  assert.equal(saved.model.planning.dayPolicies[0].windows[0].location, "Gym");
+  assert.equal(saved.model.planning.placements.length, 2);
+  assert.ok(saved.model.planning.placements.every((p) => p.durationMinutes === 30));
   assert.equal(commits, 0);
   await page.getByRole("link", { name: "Review proposed changes" }).click();
   await page.getByRole("button", { name: "Preview changes" }).click();
