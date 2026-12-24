@@ -141,7 +141,7 @@ test(
       const historical = await seedProgram(
         pb,
         historyProgram,
-        historyBlocks.slice(0, 1),
+        historyBlocks,
         date(-90),
         "UTC",
         reused,
