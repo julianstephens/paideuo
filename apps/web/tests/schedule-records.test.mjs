@@ -2516,9 +2516,25 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "+ Add training track" }).click();
   const trackName = dialog.getByLabel("Track name");
-  await trackName.fill("Climbing");
   const drawer = page.locator("[data-track-drawer]");
   await drawer.waitFor();
+  // The drawer's modal focus scope activates asynchronously. Wait for its
+  // initial focus and final position before interacting with the input so
+  // opening the drawer cannot steal focus from a subsequent fill.
+  await page.waitForFunction(() => {
+    const panel = document.querySelector("[data-track-drawer]");
+    const bounds = panel?.getBoundingClientRect();
+    return (
+      bounds &&
+      Math.abs(bounds.right - innerWidth) <= 2 &&
+      bounds.width <= 522 &&
+      bounds.width >= 500 &&
+      bounds.top >= 60 &&
+      panel.contains(document.activeElement)
+    );
+  });
+  await trackName.click();
+  await trackName.fill("Climbing");
   assert.equal(
     await page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(0, 0, 0)",
@@ -2558,16 +2574,6 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
       .evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(112, 229, 206)",
   );
-  await page.waitForFunction(() => {
-    const bounds = document.querySelector("[data-track-drawer]")?.getBoundingClientRect();
-    return (
-      bounds &&
-      Math.abs(bounds.right - innerWidth) <= 2 &&
-      bounds.width <= 522 &&
-      bounds.width >= 500 &&
-      bounds.top >= 60
-    );
-  });
   assert.equal(
     await dialog.getByLabel("Track scope").count(),
     0,
