@@ -4516,8 +4516,8 @@ test(
       assert.equal(structuralNativeWorkspace.cycles[0].days.length, 4);
       assert.deepEqual(structuralNativeWorkspace.cycles[0].assignments[0].sourcePrescription, reference);
       assert.equal(structuralNativeWorkspace.cycles[0].assignments[0].sourcePlacement.durationMinutes, 30);
-      const direct = await http("GET", "/api/collections/paideuo_v2_session_prescriptions/records", undefined, ownerToken);
-      assert.notEqual(direct.status, 200);
+      const directPlanningRecords = await http("GET", "/api/collections/paideuo_v2_session_prescriptions/records", undefined, ownerToken);
+      assert.notEqual(directPlanningRecords.status, 200);
       assert.equal((await http("GET", structuralNativeRoot + "/runtime", undefined, ownerToken)).data.enabled, false);
 
       // Roll back through the first V2 migration on this disposable DB, including
