@@ -7919,7 +7919,10 @@ for (const useCollectionsExport of [false, true]) {
           // coverage range or consume a queued export before the assertions.
           const healthHook = path.join(hooksDir, "google-health.pb.js");
           let healthSource = fs.readFileSync(healthHook, "utf8");
-          for (const moduleName of ["google-health-recovery.js", "google-health-weight-export.js"]) {
+          for (const moduleName of [
+            "google-health-recovery.js",
+            "google-health-weight-export.js",
+          ]) {
             const callback = `require(__hooks + "/${moduleName}").runDue($app);`;
             assert.ok(healthSource.includes(callback), `Expected periodic callback: ${moduleName}`);
             healthSource = healthSource.replace(callback, "// Driven explicitly by this fixture.");
