@@ -260,9 +260,21 @@ password as you type. For unattended runs, set `TEST_EMAIL` and `TEST_PASSWORD`
 in your shell or the root `.env` file. If PocketBase rejects those credentials
 in an interactive terminal, the script asks you to sign in again.
 
-The script publishes and activates two native v2 climbing programs. Each has two
-training phases and eight weekly cycles. The earlier program includes workout
-results with varied durations, effort ratings, and notes, plus three unlogged
+Use a dedicated test account: these are synthetic training records, not a recommended
+training or nutrition plan. The script publishes and activates two native V2 climbing
+programs via structural draft save, preview, commit, and publication confirmation.
+Each spans 56 days and two phases; the current program has 6-, 7-, and 9-day
+microcycles, while the previous foundation cycle has weekly microcycles. Four
+program-level tracks have explicit phase bindings, protected rest days with a
+recovery protocol, AM/PM placements, optional mobility, and immutable reusable
+session prescriptions. A separate unpublished sandbox lets you exercise structural
+editing without replacing the active plan.
+
+The seed also creates training goals, season benchmark entries, progression rules,
+and period reviews with goal assessments. A future optional session adjustment is
+proposed when its preview is allowed; it is never applied automatically.
+The earlier and in-progress programs include sample workout results with varied
+durations, effort ratings, component timing, logged strength sets, and unlogged
 sessions. Daily check-ins cover the earlier cycle and recent days, with varied
 sleep, soreness, readiness, nutrition, and occasional gaps. Both programs get
 sample base macro plans. Effective macro targets and overrides currently require
@@ -275,13 +287,15 @@ also include a dinner substitution. The current day includes a breakfast log, an
 Reruns preserve existing macro plans. Meal and log IDs stay stable on reruns so
 the script preserves edits and avoids duplicate entries.
 
-The active schedule defaults to the current week's Monday in the local
+The active schedule defaults to two Mondays before the current week in the local
 timezone. Set `SEED_START_DATE` to a Monday in `YYYY-MM-DD` format or
 `SEED_TIMEZONE` to an IANA timezone to override the defaults for a new
-schedule. Reruns reuse existing v2 anchors and publications and fill in missing
-history while preserving existing check-ins and workout results. The v2 fixtures
-have distinct names from the legacy fixtures. The script prints calendar and
-program routes for both cycles.
+schedule. Reruns reuse existing V2 anchors and publications, exact original
+library versions, and existing review records. They fill in missing synthetic
+history without replacing logged results or check-ins. Previously published
+fixtures from the old seeder remain intact; use a fresh test account to see
+the new authoring graph. The script prints program routes for all three
+fixtures and calendar routes for both published cycles.
 
 The default PocketBase URL is `http://127.0.0.1:8090`. Set `POCKETBASE_URL` to
 use another instance.
