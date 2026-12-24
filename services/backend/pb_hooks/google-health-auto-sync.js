@@ -5,6 +5,8 @@ const checks = "paideuo_google_health_workout_checks";
 const minute = 60000;
 const retryOffsets = [2, 6, 14, 30, 60];
 const retryable = ["empty", "request_failed", "incomplete"];
+const cursorKey = "paideuo:google-health:auto-sync:cursor";
+const batchSize = 8;
 
 const preferences = (connection) =>
   JSON.parse(connection?.getString("auto_sync") || "null") ?? { enabled: false, delayMinutes: 5 };
@@ -114,27 +116,50 @@ const expired = (record, now) => now >= record.getInt("auto_start_at") + 61 * mi
 const runDue = (db) => {
   if (!configuration()) return;
   const { syncWorkout } = require("./google-health-workout-check.js");
-  const due = db.findRecordsByFilter(
-    checks,
-    "auto_next_at > 0 && auto_next_at <= {:now}",
-    "auto_next_at,id",
-    8,
-    0,
-    { now: Date.now() },
-  );
-  const deadline = Date.now() + 30000;
+  const store = db.store();
+  const now = Date.now();
+  const findDue = (cursor) =>
+    db.findRecordsByFilter(
+      checks,
+      "auto_next_at > 0 && auto_next_at <= {:now}" +
+        (cursor ? " && (auto_next_at > {:at} || (auto_next_at = {:at} && id > {:id}))" : ""),
+      "auto_next_at,id",
+      batchSize,
+      0,
+      cursor ? { now, at: cursor.at, id: cursor.id } : { now },
+    );
+  const cursor = JSON.parse(store.get(cursorKey) ?? "null");
+  let due = findDue(cursor);
+  if (cursor && !due.length) {
+    store.remove(cursorKey);
+    due = findDue(null);
+  }
+  const deadline = now + 30000;
   for (const job of due) {
-    if (Date.now() >= deadline) break;
+    if (Date.now() >= deadline) return;
+    // Advance even if a legacy job is read-only and its retry time cannot be updated.
+    store.set(cursorKey, JSON.stringify({ at: job.getInt("auto_next_at"), id: job.id }));
+    let stage = "load_connection";
     try {
       const connection = db.findRecordById(
         "paideuo_google_health_connections",
         job.getString("connection"),
       );
-      syncWorkout(db, connection.getString("owner"), job.getString("session"), job.id);
+      stage = "claim";
+      syncWorkout(db, connection.getString("owner"), job.getString("session"), job.id, () => {
+        stage = "commit";
+      });
     } catch {
-      db.logger().error("Unable to process a Google Health automatic sync job");
+      db.logger().error(
+        "Unable to process a Google Health automatic sync job",
+        "jobId",
+        job.id,
+        "stage",
+        stage,
+      );
     }
   }
+  if (due.length < batchSize) store.remove(cursorKey);
 };
 
 module.exports = {

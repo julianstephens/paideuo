@@ -80,7 +80,7 @@ const status = (event) => {
   });
 };
 
-const syncWorkout = (db, owner, id, jobId) => {
+const syncWorkout = (db, owner, id, jobId, onCommit) => {
   const config = configuration();
   const attemptedAt = Date.now();
   let window;
@@ -168,6 +168,7 @@ const syncWorkout = (db, owner, id, jobId) => {
   let summary;
   let savedRecording;
   let nextSyncAt;
+  onCommit?.();
   ingestion.commit(db, owner, claim, (tx) => {
     const connection = forOwner(tx, owner);
 
