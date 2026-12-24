@@ -5436,18 +5436,27 @@ for (const restored of [false, true])
               db.close();
             }
             assert.ok(before.length && oldFences.length);
-            copyFileSync(
-              join(migrations, "1760000075_v2_native_authority.js"),
-              join(cutoverServeMigrations, "1760000075_v2_native_authority.js"),
-            );
-            copyFileSync(
-              join(migrations, "1760000076_v2_publication_selection_ledger.js"),
-              join(cutoverServeMigrations, "1760000076_v2_publication_selection_ledger.js"),
-            );
-            copyFileSync(
-              join(migrations, "1760000099_program_display_metadata.js"),
-              join(cutoverServeMigrations, "1760000099_program_display_metadata.js"),
-            );
+            const plan = () => {
+              const result = spawnSync(
+                "python3",
+                [
+                  join(root, "scripts/pocketbase-deployment-plan.py"),
+                  join(cutoverDir, "data.db"),
+                  migrations,
+                ],
+                { encoding: "utf8" },
+              );
+              assert.equal(result.status, 0, result.stderr);
+              return result.stdout.trim().split("\n");
+            };
+            const [mode, ...pending] = plan();
+            assert.equal(mode, "native");
+            assert.ok(pending.includes("1760000075_v2_native_authority.js"));
+            assert.ok(pending.includes("1760000076_v2_publication_selection_ledger.js"));
+            assert.ok(pending.includes("1760000100_v2_health_connect_recordings.js"));
+            assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
+            for (const name of pending)
+              copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));
             const upgraded = spawnSync(
               "pocketbase",
               [
@@ -5460,6 +5469,7 @@ for (const restored of [false, true])
               { cwd: root, encoding: "utf8", timeout: 30000 },
             );
             assert.equal(upgraded.status, 0, upgraded.stdout + upgraded.stderr);
+            assert.deepEqual(plan(), ["native"], "subsequent releases require no migrations");
             const checked = new DatabaseSync(join(cutoverDir, "data.db"), { readOnly: true });
             try {
               assert.deepEqual(

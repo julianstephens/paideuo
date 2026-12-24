@@ -15,13 +15,17 @@ on:
         type: boolean
         default: false
       skip_schema_sync:
-        description: Skip PocketBase collection import for an already migrated database
+        description: Skip legacy collection import (native migrations still run)
         type: boolean
         default: false
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
 
 permissions:
   id-token: write
@@ -243,6 +247,8 @@ jobs:
             services/backend/pb_hooks/**
             services/backend/paideuo-collections.json
             scripts/sync-pocketbase-collections.mjs
+            scripts/deploy-pocketbase-native.sh
+            scripts/pocketbase-deployment-plan.py
             services/backend/pb_migrations/**
             .github/workflows/release.yml
 
@@ -260,15 +266,45 @@ jobs:
         with:
           node-version: 24
 
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PB_DEPLOY_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.PB_DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      # Check live migration state on every release, not just when a tag
+      # comparison detects a changed migration file. Native V2 does not use the
+      # legacy schema import bypass or require schema API credentials.
+      - name: Apply pending native PocketBase migrations
+        id: native
+        shell: bash
+        env:
+          PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
+          PB_DEPLOY_HOST: ${{ secrets.PB_DEPLOY_HOST }}
+          PB_CONTAINER_NAME: ${{ secrets.PB_CONTAINER_NAME }}
+        run: |
+          set -euo pipefail
+          [[ "$PB_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]
+          host="$PB_DEPLOY_USER@$PB_DEPLOY_HOST"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          cp scripts/deploy-pocketbase-native.sh scripts/pocketbase-deployment-plan.py "$stage/"
+          cp -R services/backend/pb_migrations "$stage/migrations"
+          cp -R services/backend/pb_hooks "$stage/hooks"
+          mode=$(tar -cf - -C "$stage" . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$host"             "set -eu; stage=\$(mktemp -d); trap 'rm -rf \"\$stage\"' EXIT; tar -xf - -C \"\$stage\"; bash \"\$stage/deploy-pocketbase-native.sh\" '$PB_CONTAINER_NAME' \"\$stage\"")
+          case "$mode" in legacy|native|native_deployed) ;; *) echo "Unexpected deployment result" >&2; exit 1;; esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
       # Merge this repository's paideuo_* schema with live definitions.
       # Other projects' collections are excluded from the import payload.
       # Preserve fields and indexes present only on the server.
       - name: Report explicit schema synchronization bypass
-        if: inputs.skip_schema_sync == true || vars.PB_SKIP_SCHEMA_SYNC == 'true'
-        run: echo "PocketBase collection import explicitly skipped; deploying hooks without changing schema."
+        if: steps.native.outputs.mode == 'legacy' && (inputs.skip_schema_sync == true || vars.PB_SKIP_SCHEMA_SYNC == 'true')
+        run: echo "Legacy PocketBase collection import explicitly skipped."
 
       - name: Merge Paideuo collections into shared PocketBase
-        if: (steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true) && inputs.skip_schema_sync != true && vars.PB_SKIP_SCHEMA_SYNC != 'true'
+        if: steps.native.outputs.mode == 'legacy' && (steps.schema.outputs.any_changed == 'true' || inputs.force_deploy_hooks == true) && inputs.skip_schema_sync != true && vars.PB_SKIP_SCHEMA_SYNC != 'true'
         env:
           PB_SCHEMA_URL: ${{ vars.PB_SCHEMA_URL || 'https://pocketbase.cyborgdev.cloud' }}
           PB_SUPERUSER_EMAIL: ${{ secrets.PB_SUPERUSER_EMAIL }}
@@ -278,15 +314,8 @@ jobs:
         run: |
           node scripts/sync-pocketbase-collections.mjs
 
-      - name: Setup SSH key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.PB_DEPLOY_PRIVATE_KEY }}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "${{ secrets.PB_DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
-
       - name: Synchronize PocketBase hooks
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
+        if: steps.native.outputs.mode != 'native_deployed' && (inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true')
         shell: bash
         env:
           PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
@@ -301,7 +330,7 @@ jobs:
           echo "PocketBase hooks synchronized to $PB_CONTAINER_NAME"
 
       - name: Restart PocketBase to reload hooks
-        if: inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true'
+        if: steps.native.outputs.mode != 'native_deployed' && (inputs.force_deploy_hooks == true || steps.detect.outputs.any_changed == 'true')
         shell: bash
         env:
           PB_DEPLOY_USER: ${{ secrets.PB_DEPLOY_USER }}
