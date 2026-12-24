@@ -18,3 +18,4 @@ screenshots/mockups/*
 !screenshots/mockups/WEB/
 !scripts/screenshots/
 *:Zone.Identifier
+tmp/
