@@ -35,6 +35,17 @@ const programIds = (db, table, record) => {
   });
 };
 const guard = (db, table, record, original = null) => {
+  // Native drafts never need the V1 child collections. Return a useful HTTP
+  // conflict before the independent SQL fence blocks internal/older writers.
+  if (typeof db.hasTable === "function" && table !== "paideuo_programs" &&
+      db.hasTable("paideuo_v2_schedule_anchors") && db.hasTable("paideuo_v2_revisions")) {
+    const retirement = require("./program-model-v2-legacy-retirement.cjs");
+    if (Object.hasOwn(retirement.programPaths, table)) {
+      const ids = new Set([...programIds(db, table, record),
+        ...(original ? programIds(db, table, original) : [])]);
+      for (const programId of ids) retirement.assertLegacyWritable(db, programId);
+    }
+  }
   // Restored V1 databases may not yet have applied the V2 schema migration.
   // The SQLite fences independently protect an activated copy.
   try {
@@ -102,3 +113,4 @@ const triggerStatements = () =>
     }),
   );
 module.exports = { edges, guard, triggerStatements };
+

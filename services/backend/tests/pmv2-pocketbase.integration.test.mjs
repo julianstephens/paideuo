@@ -4469,6 +4469,21 @@ test(
         assert.equal(restAssessments.data.assessments.find((g) => g.key === goal.key).latest.contentHash, saved.contentHash);
       }
 
+      const retirementDraft = await author("create_native_program", {
+        name: "Retirement boundary draft", startLocalDate: "2027-08-01",
+        timezone: "America/New_York", microcycleDays: 3, repeatCount: 1,
+        operationId: "a7455673-1fb0-4bb3-8ab2-d947170feaea",
+      });
+      const retirementPath = "/api/paideuo/v2/legacy-retirement";
+      const retirementStatus = await http("GET", retirementPath, undefined, ownerToken);
+      assert.equal(retirementStatus.status, 200, JSON.stringify(retirementStatus.data));
+      assert.deepEqual(retirementStatus.data, await author("get_legacy_retirement_status", {}, mcpReader));
+      assert.equal(retirementStatus.data.programs.find((p) => p.programId === retirementDraft.id).disposition, "retired_for_program");
+      assert.equal(retirementStatus.data.physicalRemovalReady, false);
+      const foreignRetirement = await http("GET", retirementPath, undefined, otherToken);
+      assert.equal(foreignRetirement.status, 200);
+      assert.ok(!foreignRetirement.data.programs.some((p) => p.programId === retirementDraft.id));
+
       // A formerly single-cycle native program can publish the *committed*
       // canonical graph, including a changed horizon, without enabling execution.
       const structuralNative = await author("create_native_program", {
@@ -4601,6 +4616,13 @@ test(
       const firstV2 = appliedBefore.indexOf("1760000056_program_model_v2.js");
       assert.ok(firstV2 >= 0, "V2 migration was not registered: " + JSON.stringify(appliedBefore));
       const rollbackSteps = firstV2 + 1;
+      const retirementDb = new DatabaseSync(join(dir, "data.db"));
+      try {
+        assert.throws(() => retirementDb.prepare("INSERT INTO paideuo_blocks (id,program) VALUES (?,?)").run("retiretest00001", retirementDraft.id), /Legacy program writes are retired/);
+        assert.equal(retirementDb.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name LIKE 'pmv2_retire_%'").get().n, 42);
+      } finally {
+        retirementDb.close();
+      }
       const protectedRollback = spawnSync(
         "pocketbase",
         ["migrate", "down", String(rollbackSteps), "--dir=" + dir, "--migrationsDir=" + migrations],
@@ -4793,6 +4815,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000103_v2_structural_revision_drafts.js"));
           rmSync(join(seedMigrations, "1760000104_v2_athlete_planning.js"));
           rmSync(join(seedMigrations, "1760000105_v2_review_loop.js"));
+          rmSync(join(seedMigrations, "1760000106_v2_legacy_retirement_boundary.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -5662,6 +5685,7 @@ for (const restored of [false, true])
             assert.ok(pending.includes("1760000103_v2_structural_revision_drafts.js"));
             assert.ok(pending.includes("1760000104_v2_athlete_planning.js"));
             assert.ok(pending.includes("1760000105_v2_review_loop.js"));
+            assert.ok(pending.includes("1760000106_v2_legacy_retirement_boundary.js"));
             assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
             for (const name of pending)
               copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));

@@ -39,3 +39,21 @@ GET `/api/paideuo/v2/goal-assessments` / `list_goal_assessments` reads saved his
 ## Persistence and deployment
 
 Migration `1760000105_v2_review_loop.js` adds four private collections with owner/version and owner/operation unique indexes and SQL update/delete fences. The deployment schema inspector recognizes the complete migration and rejects partially applied schema. Down migration refuses to discard nonempty review history: restore a verified stopped backup instead.
+
+## Legacy retirement boundary
+
+Migration `1760000106_v2_legacy_retirement_boundary.js` adds independent SQL write fences for the native genesis, canonical draft and native publication paths, including before activation. Both old and new relationship paths are checked on updates. The application model guard returns a 409 for legacy program writes through the REST/MCP compatibility handlers. Existing cutover and native activation fences are unchanged.
+
+The following families are retired as writable sources for native programs:
+
+- V1 hierarchy: `paideuo_blocks`, `paideuo_program_weeks`, `paideuo_session_slots`, `paideuo_session_prescriptions`, `paideuo_training_components`.
+- V1 scheduling and execution: `paideuo_program_schedules`, `paideuo_schedule_revision_receipts`, `paideuo_scheduled_sessions`, `paideuo_session_completions`, `paideuo_workout_component_results`.
+- Migration-only authority/evidence: `paideuo_v2_cutover_authority`, `paideuo_v2_legacy_history`, `paideuo_v2_legacy_execution_identities`, `paideuo_v2_legacy_occurrence_evidence`.
+
+Native programs use the canonical structural graph, immutable selected publications, native execution results and recorded workouts. The migration does not delete or rewrite any existing records. Older migrated programs still need cutover evidence; standalone workouts (including associated completions, component evidence and health recordings) still use the legacy session family. An existing native program with residual legacy rows is a reconciliation case, not permission to delete them.
+
+GET `/api/paideuo/v2/legacy-retirement` / `get_legacy_retirement_status` returns an authenticated owner's program-by-program authority, counts for each retired family, residual legacy records, separate standalone workout counts, and explicit blockers. It reports program-level retirement independently from global removal readiness. A zero owner-scoped count is not proof of installation-wide safety.
+
+Transitional types `DraftWorkout`, `TrackDraft`, `TrackWorkout`, `V2PlanRead`, `PhaseWorkout`, `PhasePattern`, and `PhasePlan` are web-side representations. The canonical structural API is the backend editing authority; older phase/track routes remain compatibility inputs until a canonical structural draft has been selected, then existing guards prevent further compatibility edits. MCP discovery directs agents to the canonical structural read/save/preview/commit path instead of the old week/phase editor.
+
+Physical collection removal and removal of deprecated client types require a subsequent verified cutover: migrate every remaining legacy or standalone consumer; reconcile session identity, historical completions, component results, measurements, health/heart-rate recordings, review links and schema references; verify parity against a stopped backup; then remove obsolete compatibility contracts and collections in dependency order. No physical drop or client change is part of this backend-only PR.

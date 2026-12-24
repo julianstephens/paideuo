@@ -576,3 +576,6 @@ routerAdd("POST", "/api/paideuo/v2/goal-assessments/preview",
   (event) => require(__hooks + "/program-model-v2-goal-assessments.cjs").preview(event), $apis.requireAuth("paideuo_users"));
 routerAdd("POST", "/api/paideuo/v2/goal-assessments/save",
   (event) => require(__hooks + "/program-model-v2-goal-assessments.cjs").save(event), $apis.requireAuth("paideuo_users"));
+
+routerAdd("GET", "/api/paideuo/v2/legacy-retirement",
+  (event) => require(__hooks + "/program-model-v2-legacy-retirement.cjs").read(event), $apis.requireAuth("paideuo_users"));

@@ -264,7 +264,7 @@ add(
 const pair = (suffix, description, properties, required, prefix, hook) => {
   add(
     "preview_program_" + suffix,
-    description + " Preview only; return the canonical command and preview hash.",
+    "Compatibility authoring before selection of a canonical structural draft. Prefer get_program_structural_revision and save_program_structural_draft. " + description + " Preview only; return the canonical command and preview hash.",
     { programId: id, ...properties },
     ["programId", ...required],
     true,
@@ -273,7 +273,7 @@ const pair = (suffix, description, properties, required, prefix, hook) => {
   );
   add(
     "confirm_program_" + suffix,
-    "Confirm the exact reviewed " +
+    "Compatibility authoring before selection of a canonical structural draft. Prefer commit_program_structural_revision. Confirm the exact reviewed " +
       suffix.replaceAll("_", " ") +
       " preview using its canonical command, preview hash and stable operation ID. Retry unchanged after an uncertain outcome.",
     { programId: id, ...properties, previewHash, operationId: editOperation(prefix) },
@@ -300,7 +300,7 @@ add(
 );
 add(
   "get_program_phase_plan",
-  "Read the owned draft's ordered mesocycles and derived dates.",
+  "Read the compatibility phased draft before selection of a canonical structural draft. Use get_program_structural_revision for the current canonical graph.",
   { programId: id },
   ["programId"],
   true,
@@ -544,7 +544,7 @@ const phasePattern = {
 };
 add(
   "preview_program_phase_pattern",
-  "Preview the complete day, session and track pattern for one phase.",
+  "Compatibility authoring before selection of a canonical structural draft. Prefer save_program_structural_draft. Preview the complete day, session and track pattern for one phase.",
   { programId: id, ...phasePattern },
   ["programId", "phaseKey", "days", "tracks"],
   true,
@@ -553,7 +553,7 @@ add(
 );
 add(
   "confirm_program_phase_pattern",
-  "Save the exact reviewed phase pattern atomically. Omitted days or tracks are removed only from this phase.",
+  "Compatibility authoring before selection of a canonical structural draft. Prefer commit_program_structural_revision. Save the exact reviewed phase pattern atomically. Omitted days or tracks are removed only from this phase.",
   { programId: id, ...phasePattern, previewHash, operationId: editOperation("phase-pattern") },
   ["programId", "phaseKey", "days", "tracks", "previewHash", "operationId"],
   false,
@@ -777,6 +777,8 @@ add("save_goal_assessment", "Record a reviewed goal evidence assessment. Supply 
     interpretation: reviewText, attestation: { enum: ["achieved", "not_achieved", "uncertain"] },
     reviewReferences: { type: "array", maxItems: 100, items: reviewRef } },
   ["goal", "expectedVersion", "expectedEvidenceHash", "operationId", "interpretation"], false, goalHook, "save");
+add("get_legacy_retirement_status", "Read owned programs' legacy retirement status, residual legacy records, standalone workout dependencies and canonical structural authoring guidance. Never deletes or migrates data.",
+  {}, [], true, "program-model-v2-legacy-retirement.cjs", "read");
 const tools = [
   ...Array.from(authoring.values(), (entry) => entry.tool),
   contract(
