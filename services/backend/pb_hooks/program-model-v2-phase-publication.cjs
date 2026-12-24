@@ -100,13 +100,18 @@ const evaluateCanonical = (structure, stateHash, db, owner) => {
   let candidates = [];
   if (!blockers.length) {
     const projection = projectSchedule({ program: { key: model.programKey, ...anchor }, model });
+    const planning = require("./program-model-v2-athlete-planning.cjs");
+    blockers.push(...planning.assess(model, projection));
+    const slots = new Map(planning.data(model).placements.map((p) => [planning.assignmentKey(p), p]));
+    const bindings = new Map(projection.relativeDayBindings.map((b) => [b.contributionIdentity, b]));
+    const placement = (c) => bindings.has(c.identity) ? slots.get(planning.assignmentKey(bindings.get(c.identity))) : undefined;
     const composition = {
       status: "configured", revision: 1,
       ready: !projection.conflicts.length && !projection.unknown.length, conflicts: [], unknown: [],
       workouts: projection.prescriptionContributions.map((c) => ({
-        hostIdentity: c.identity, plannedLocalDate: c.plannedLocalDate, windowKey: null,
+        hostIdentity: c.identity, plannedLocalDate: c.plannedLocalDate, windowKey: placement(c)?.windowKey ?? null,
         members: [{ contributionIdentity: c.identity, order: 0,
-          required: !c.prescriptionSnapshot.optional, durationMinutes: c.prescriptionSnapshot.plannedDurationMin, equipment: [] }],
+          required: !c.prescriptionSnapshot.optional, durationMinutes: placement(c)?.durationMinutes ?? c.prescriptionSnapshot.plannedDurationMin, equipment: placement(c)?.equipment ?? [] }],
       })),
     };
     const preflight = publicationPreflight({ composition, projection, anchor, programStatus: "draft" });
@@ -115,7 +120,7 @@ const evaluateCanonical = (structure, stateHash, db, owner) => {
     else if (new Set(projection.relativeDayBindings.map((b) => b.contributionIdentity)).size !== projection.prescriptionContributions.length ||
         preflight.candidates.length !== projection.prescriptionContributions.length)
       block("assignment_mismatch", "The scheduler did not account for every assigned session.");
-    else candidates = preflight.candidates;
+    else if (!blockers.length) candidates = preflight.candidates;
   }
   const publicationPreviewHash = hash({ kind: "phase_publication", policy, stateHash, anchor, candidates, blockers });
   return { publicationPreviewHash, publicationReady: !blockers.length, blockers, policy, anchor, candidates };

@@ -225,8 +225,11 @@ const selectedStructure = (db, programId, owner, selectionId) => {
           selectedPublicationIds: result.selectedPublicationIds,
           ...(result.structureHash ? { structureHash: result.structureHash } : {}),
         })) fail("Historical structural selection basis mismatch.");
-    if (state?.structure || result.structureHash)
-      return loadSuccessor(db, programId, owner, chain[i]).structure;
+    if (state?.structure || result.structureHash) {
+      const structure = loadSuccessor(db, programId, owner, chain[i]).structure;
+      require("./program-model-v2-athlete-planning.cjs").assertReferences(db, owner, structure.model);
+      return structure;
+    }
   }
   // The initial canonical draft is the selected genesis if no structural
   // successor has superseded it, including after occurrence-only revisions.

@@ -157,6 +157,14 @@ export const schemas = {
       ]),
       grade: object({ min: text, max: text }, []),
       angle_degrees: number,
+      climbing: object({
+        problemCount: { ...integer, minimum: 1, maximum: 1000 },
+        maxAttemptsPerProblem: { ...integer, minimum: 1, maximum: 1000 },
+        maxTotalAttempts: { ...integer, minimum: 1, maximum: 10000 },
+        restSeconds: { ...integer, minimum: 0, maximum: 86400 },
+        selectionCriteria: { ...text, minLength: 1, maxLength: 2000 },
+        stoppingConditions: { ...array({ ...text, minLength: 1, maxLength: 500 }), maxItems: 30 },
+      }, []),
       work_seconds: number,
       rest_seconds: number,
       requiredMeasurements: array(
@@ -521,3 +529,4 @@ export const paths = {
     ),
   },
 };
+

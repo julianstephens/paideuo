@@ -2638,6 +2638,18 @@ export interface components {
                 max?: string;
             };
             angle_degrees?: number;
+            climbing?: {
+                /** Format: int64 */
+                problemCount?: number;
+                /** Format: int64 */
+                maxAttemptsPerProblem?: number;
+                /** Format: int64 */
+                maxTotalAttempts?: number;
+                /** Format: int64 */
+                restSeconds?: number;
+                selectionCriteria?: string;
+                stoppingConditions?: string[];
+            };
             work_seconds?: number;
             rest_seconds?: number;
             requiredMeasurements?: ("duration" | "sets" | "reps" | "load" | "rpe" | "aerobicWatts" | "aerobicTalk")[];

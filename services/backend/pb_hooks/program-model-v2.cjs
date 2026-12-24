@@ -146,6 +146,8 @@ const snapshot = (db, programId, owner) => {
 };
 
 const createDraft = (db, programId, owner, model, operationId, fingerprint) => {
+  if (model.planning !== undefined)
+    throw new BadRequestError("Athlete planning requires canonical structural authoring; legacy imports cannot preserve its references.");
   const common = { owner, program: programId };
   const ids = {
     cycles: new Map(),

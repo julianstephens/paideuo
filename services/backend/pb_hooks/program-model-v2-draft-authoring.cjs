@@ -124,6 +124,7 @@ const replay = (db, programId, owner, source, originalAnchor) => {
     const saved = require("./program-model-v2-structural-revision.cjs").readDraft(db, programId, owner, input.draftId).draft;
     if (hash(saved) !== draftHash || saved.expectedPublicationVersion !== 0 || saved.expectedAuthorityBasis !== basis) fail();
     const next = proposal(structure, saved);
+    require("./program-model-v2-athlete-planning.cjs").assertReferences(db, owner, next.model);
     const preview = previewProof(basis, draftRevision, saved, next);
     if (input.previewHash !== preview || input.previewId !== "structure-preview:" + preview) fail();
     basis = proofFor(basis, next, ++draftRevision, input, draftHash);
@@ -149,6 +150,7 @@ const inspect = (db, programId, owner, current, draft) => {
   if (draft.expectedPublicationVersion !== 0 || draft.expectedAuthorityBasis !== current.basis.basisHash)
     fail("The unpublished authoring graph changed; start a fresh structural draft.");
   const structure = proposal(current.structure, draft);
+  require("./program-model-v2-athlete-planning.cjs").assertReferences(db, owner, structure.model);
   if (same(structure.model, proposal(current.structure, { model: current.structure.model, effectiveLocalDate: current.structure.anchor.startLocalDate }).model) &&
       structure.anchor.startLocalDate === current.structure.anchor.startLocalDate) bad("Make a structural change first.");
   const previewHash = previewProof(current.basis.basisHash, current.draftRevision, draft, structure);
@@ -222,6 +224,7 @@ const publicationProof = (current) => ({ originalAnchor: current.originalAnchor,
 // not a reconstruction of equal-length repeating phases.
 const scheduleReview = (current, cycleIndex) => {
   const { model, anchor } = current.structure;
+  const planning = require("./program-model-v2-athlete-planning.cjs");
   const defs = new Map(model.cycles.map((c) => [c.key, c]));
   const instances = model.instances.filter((i) => defs.get(i.cycleKey)?.kind === "micro")
     .sort((a, b) => a.startRelativeDay - b.startRelativeDay);
@@ -238,26 +241,31 @@ const scheduleReview = (current, cycleIndex) => {
       const d = model.relativeDays.find((x) => x.cycleKey === c.key && x.dayIndex === dayIndex);
       counts.days++;
       if (d?.protectedRest) counts.protectedRestDays++;
+      const metadata = model.planning ? planning.dayMetadata(model, c.key, dayIndex) : null;
       const sessions = [];
       for (const p of d?.prescriptions ?? []) {
         if (p.type !== "workout") continue;
-        let prescription = p.prescription, track = null;
+        let prescription = p.prescription, track = null, sourceLink = metadata?.links.find((r) => r.assignmentKey === p.key), programTrack = null;
         if (p.binding) {
           if (p.binding.activeOrdinals && !p.binding.activeOrdinals.includes(i.ordinal)) continue;
           const t = model.tracks.find((x) => x.key === p.binding.trackKey);
           const ruleKey = p.binding.variants?.find((v) => v.ordinals.includes(i.ordinal))?.ruleKey ?? p.binding.ruleKey;
           prescription = t.prescriptionRules.find((r) => r.key === ruleKey)?.snapshot;
           track = t.name || t.key;
+          sourceLink = metadata?.links.find((r) => r.trackKey === t.key && r.ruleKey === ruleKey);
+          programTrack = metadata?.trackPhaseBindings.find((b) => b.trackKeys.includes(t.key))?.trainingTrackKey ?? null;
           counts.assignments++;
         } else counts.unassigned++;
         if (!prescription) fail();
         sessions.push({ key: p.key, title: prescription.title, track, priority: prescription.optional ? "optional" : "required",
           ...(prescription.trainingPeriod ? { trainingPeriod: prescription.trainingPeriod } : {}),
           durationMinutes: prescription.plannedDurationMin ?? null,
+          ...(metadata ? { placement: metadata.placements.find((a) => a.assignmentKey === p.key) ?? null,
+            prescriptionReference: sourceLink?.prescription ?? null, trainingTrackKey: programTrack } : {}),
           ...(prescription.plannedDurationMax !== undefined && prescription.plannedDurationMax !== prescription.plannedDurationMin ?
             { durationMaxMinutes: prescription.plannedDurationMax } : {}) });
       }
-      return { date, dayIndex, kind: d?.kind ?? "unplanned", protectedRest: d?.protectedRest ?? false, sessions };
+      return { date, dayIndex, kind: d?.kind ?? "unplanned", protectedRest: d?.protectedRest ?? false, sessions, ...(metadata ? { dayPolicy: metadata.policy } : {}) };
     });
     if (index + 1 === cycleIndex) cycle = { index: cycleIndex, phaseKey: phase?.key ?? c.key,
       phaseName: phase?.objectives?.[0] ?? phase?.key ?? c.key, ordinal: i.ordinal,

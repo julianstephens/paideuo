@@ -716,6 +716,24 @@ const assess = (
     peers.push(item);
     targetDates.set(item.plannedLocalDate, peers);
   }
+  // The occurrence editor has no time/window input. It cannot safely move,
+  // insert or re-prescribe work on governed days; use a reviewed structural
+  // revision to edit the placement and prescription together. Skips remove
+  // capacity demand and do not rewrite the original planned placement.
+  const chosen = require("./program-model-v2-selected-publication.cjs").selectedStructure(db, programId, owner, selection.selectionId);
+  if (chosen?.model.planning?.dayPolicies?.length) {
+    const workspace = require("./program-model-v2-published-workspace.cjs").build(chosen.model, chosen.anchor, selection.plan, selection.authorityVersion);
+    const governed = new Set(workspace.cycles.flatMap((c) => c.days.filter((d) => d.dayPolicy).map((d) => d.date)));
+    const old = new Map(selection.plan.items.map((item) => [item.executionId, item]));
+    for (const item of proposed) {
+      const prior = old.get(origin(item));
+      if ((!prior || serialize(item.members) !== serialize(prior.members) || item.plannedLocalDate !== prior.plannedLocalDate) &&
+          (governed.has(item.plannedLocalDate) || governed.has(prior?.plannedLocalDate))) {
+        conflicts.push({ code: "explicit_session_placement_required", severity: "hard",
+          executionId: item.executionId, message: "Review the governed day and session placement through structural editing." });
+      }
+    }
+  }
   if (!proposed.length) {
     conflicts.push({
       code: "empty_successor_publication",
@@ -1118,3 +1136,4 @@ const list = (event) => {
   return event.json(200, result);
 };
 module.exports = { preview, commit, assess, list, commitAssessed, downloadEvents, todayFor };
+

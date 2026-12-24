@@ -4447,6 +4447,46 @@ test(
         prescriptionRules: [{ key: "canonical-workout", version: 1, when: { dayIndex: 1 },
           snapshot: phaseInventory.data.items[0].members[0].prescriptionSnapshot }],
       }];
+      // Create an independent reusable prescription, then pin a prior version
+      // through canonical structural authority. REST and MCP share one ledger.
+      const workoutSnapshot = structuredClone(structuralNativeModel.tracks[0].prescriptionRules[0].snapshot);
+      delete workoutSnapshot.trainingPeriod;
+      workoutSnapshot.plannedDurationMin = 30;
+      workoutSnapshot.plannedDurationMax = 30;
+      workoutSnapshot.components[0].targets = {
+        ...workoutSnapshot.components[0].targets,
+        climbing: { problemCount: 4, maxAttemptsPerProblem: 3, restSeconds: 120,
+          selectionCriteria: "Controlled movement", stoppingConditions: ["Loss of control"] },
+      };
+      structuralNativeModel.tracks[0].prescriptionRules[0].snapshot = workoutSnapshot;
+      const libraryRoot = "/api/paideuo/v2/planning-workspace";
+      const createPrescription = {
+        kind: "sessionPrescription", key: "reusable-board", expectedVersion: 0, operationId: "create-board",
+        payload: { title: workoutSnapshot.title, status: "active", prescription: workoutSnapshot },
+      };
+      const createdPrescription = await http("POST", libraryRoot + "/save", createPrescription, ownerToken);
+      assert.equal(createdPrescription.status, 201, JSON.stringify(createdPrescription.data));
+      const reused = await author("save_athlete_planning_entity", createPrescription);
+      assert.equal(reused.replayed, true);
+      const newPrescription = await author("save_athlete_planning_entity", {
+        ...createPrescription, expectedVersion: 1, operationId: "change-board",
+        payload: { ...createPrescription.payload, prescription: { ...workoutSnapshot, notes: "New version" } },
+      });
+      assert.equal(newPrescription.version, 2);
+      const library = await author("get_athlete_planning_workspace", {}, mcpReader);
+      assert.deepEqual((await http("GET", libraryRoot, undefined, ownerToken)).data, library);
+      assert.equal(library.sessionPrescription[0].versions.length, 2);
+      assert.deepEqual((await http("GET", libraryRoot, undefined, otherToken)).data.sessionPrescription, []);
+      const reference = { key: reused.key, version: reused.version, contentHash: reused.contentHash };
+      structuralNativeModel.planning = {
+        prescriptionLinks: [{ trackKey: "canonical-track", ruleKey: "canonical-workout", prescription: reference }],
+        dayPolicies: [{ cycleKey: structuralCycle, dayIndex: 1, flexibility: "fixed", windows: [
+          { key: "am", startLocalTime: "07:00", endLocalTime: "08:00", equipment: ["board"] },
+        ] }],
+        placements: [{ cycleKey: structuralCycle, dayIndex: 1, assignmentKey: "canonical-workout",
+          windowKey: "am", startLocalTime: "07:00", order: 1, durationMinutes: 30,
+          flexibility: "fixed", equipment: ["board"] }],
+      };
       const structuralNativeSaved = await author("save_program_structural_draft", {
         programId: structuralNativeId, model: structuralNativeModel, operationId: "canonical-native-save",
         expectedPublicationVersion: 0, expectedAuthorityBasis: structuralNativeBase.authorityBasis,
@@ -4474,6 +4514,10 @@ test(
       assert.equal(structuralNativeWorkspace.anchor.startLocalDate, "2027-07-02");
       assert.equal(structuralNativeWorkspace.anchor.endLocalDate, "2027-07-05");
       assert.equal(structuralNativeWorkspace.cycles[0].days.length, 4);
+      assert.deepEqual(structuralNativeWorkspace.cycles[0].assignments[0].sourcePrescription, reference);
+      assert.equal(structuralNativeWorkspace.cycles[0].assignments[0].sourcePlacement.durationMinutes, 30);
+      const directPlanningRecords = await http("GET", "/api/collections/paideuo_v2_session_prescriptions/records", undefined, ownerToken);
+      assert.notEqual(directPlanningRecords.status, 200);
       assert.equal((await http("GET", structuralNativeRoot + "/runtime", undefined, ownerToken)).data.enabled, false);
 
       // Roll back through the first V2 migration on this disposable DB, including
@@ -4519,8 +4563,11 @@ test(
         protectedRollback.stdout + protectedRollback.stderr,
         /Restore the verified stopped backup instead|Native V2 publication selection history exists/,
       );
-      const protectedDb = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
+      const protectedDb = new DatabaseSync(join(dir, "data.db"));
       try {
+        assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_session_prescriptions").get().n, 2);
+        assert.throws(() => protectedDb.exec("UPDATE paideuo_v2_session_prescriptions SET entity_key = 'forged'"), /Planning revision is immutable/);
+        assert.throws(() => protectedDb.exec("DELETE FROM paideuo_v2_session_prescriptions"), /Planning revision is immutable/);
         assert.equal(
           protectedDb
             .prepare(
@@ -4692,6 +4739,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000101_v2_recorded_workouts.js"));
           rmSync(join(seedMigrations, "1760000102_gpp_native_record_conversion.js"));
           rmSync(join(seedMigrations, "1760000103_v2_structural_revision_drafts.js"));
+          rmSync(join(seedMigrations, "1760000104_v2_athlete_planning.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -5559,6 +5607,7 @@ for (const restored of [false, true])
             assert.ok(pending.includes("1760000076_v2_publication_selection_ledger.js"));
             assert.ok(pending.includes("1760000100_v2_health_connect_recordings.js"));
             assert.ok(pending.includes("1760000103_v2_structural_revision_drafts.js"));
+            assert.ok(pending.includes("1760000104_v2_athlete_planning.js"));
             assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
             for (const name of pending)
               copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));

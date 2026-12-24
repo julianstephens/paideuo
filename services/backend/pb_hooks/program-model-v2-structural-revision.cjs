@@ -8,6 +8,7 @@ const { validProjection } = require("./program-model-v2-consumer-contract.cjs");
 const { validatePublishedExecution } = require("./program-model-v2-published-execution-contract.cjs");
 const native = require("./program-model-v2-native-read.cjs");
 const successor = require("./program-model-v2-successor-revision.cjs");
+const planning = require("./program-model-v2-athlete-planning.cjs");
 const draftTable = "paideuo_v2_structural_revision_drafts";
 const hash = (value) => $security.sha256(serialize(value));
 const same = (a, b) => serialize(a) === serialize(b);
@@ -31,7 +32,7 @@ const selectedStructure = (db, programId, owner, selection) =>
 const baseline = (db, programId, owner, selection) => {
   if (selection.authorityVersion === 0) return selection.structure;
   const structural = selectedStructure(db, programId, owner, selection);
-  if (structural) return structural;
+  if (structural) { planning.assertReferences(db, owner, structural.model); return structural; }
   const anchors = rows(db, "paideuo_v2_schedule_anchors", programId);
   if (anchors.length !== 1 || anchors[0].getString("owner") !== owner)
     fail("Missing verified program anchor.");
@@ -56,11 +57,12 @@ const micros = (model) => {
 };
 const dayAt = (model, instance, day) => {
   const d = model.relativeDays.find((item) => item.cycleKey === instance.cycleKey && item.dayIndex === day);
-  return { kind: d?.kind ?? "unspecified", protectedRest: d?.protectedRest === true, recoveryAssignment: d?.recoveryAssignment ?? null };
+  return { kind: d?.kind ?? "unspecified", protectedRest: d?.protectedRest === true, recoveryAssignment: d?.recoveryAssignment ?? null,
+    planning: planning.dayMetadata(model, instance.cycleKey, day) };
 };
 const normalize = (model, base, draftStart) => {
   const unpublished = draftStart !== undefined;
-  if (!exact(model, ["modelVersion", "programKey", "timezone", "cycles", "instances", "relativeDays", "tracks", "contributions"]) ||
+  if (!exact(model, ["modelVersion", "programKey", "timezone", "cycles", "instances", "relativeDays", "tracks", "contributions", ...(model?.planning !== undefined ? ["planning"] : [])]) ||
       model.programKey !== base.model.programKey || (!unpublished && model.timezone !== base.anchor.timezone) ||
       (unpublished && !require("./program-model-v2-timezones.cjs").validTimezone(model.timezone)) ||
       !Array.isArray(model.cycles) || model.cycles.length > 1560 ||
@@ -115,6 +117,23 @@ const normalize = (model, base, draftStart) => {
   for (const instance of versioned.instances)
     instance.definitionRevision = versioned.cycles.find((c) => c.key === instance.cycleKey).revision;
   if (unpublished) require("./program-model-v2-draft-authoring.cjs").normalizeIntentions(versioned, anchor);
+  planning.validate(versioned);
+  const oldLinks = new Map(planning.data(base.model).prescriptionLinks.filter((r) => r.trackKey !== undefined)
+    .map((r) => [planning.ruleKey(r), r]));
+  const nextLinks = new Map(planning.data(versioned).prescriptionLinks.filter((r) => r.trackKey !== undefined)
+    .map((r) => [planning.ruleKey(r), r]));
+  for (const t of versioned.tracks) {
+    const previous = base.model.tracks.find((x) => x.key === t.key);
+    for (const rule of t.prescriptionRules ?? []) {
+      const identity = planning.ruleKey({ trackKey: t.key, ruleKey: rule.key });
+      const prior = previous?.prescriptionRules?.find((r) => r.key === rule.key);
+      if (prior && (oldLinks.has(identity) || nextLinks.has(identity)) &&
+          (rule.version < prior.version ||
+            ((!same(prior.snapshot, rule.snapshot) || !same(oldLinks.get(identity) ?? null, nextLinks.get(identity) ?? null)) &&
+              rule.version <= prior.version)))
+        bad("Updating or detaching a reusable prescription requires a new rule version.");
+    }
+  }
   return { model: versioned, anchor };
 };
 const projection = (structure) => projectSchedule({
@@ -147,6 +166,7 @@ const inspect = (db, programId, owner, selection, draft, todayOverride) => {
     fail("The selected publication changed; start a fresh structural draft.");
   const base = baseline(db, programId, owner, selection);
   const structure = normalize(draft.model, base);
+  planning.assertReferences(db, owner, structure.model);
   structure.effectiveLocalDate = draft.effectiveLocalDate;
   structure.basePublicationVersion = selection.authorityVersion;
   structure.baseAuthorityBasis = selection.basis.basisHash;
@@ -159,6 +179,8 @@ const inspect = (db, programId, owner, selection, draft, todayOverride) => {
   if (!same(historyPrefix(base, effective), historyPrefix(structure, effective)))
     fail("A structural revision cannot change historical microcycle identities, boundaries or rest days.");
   const before = projection(base), after = projection(structure);
+  const placementBlockers = planning.assess(structure.model, after);
+  if (placementBlockers.length) fail(placementBlockers[0].message);
   if (after.conflicts.length || after.unknown.length ||
       new Set(after.relativeDayBindings.map((b) => b.contributionIdentity)).size !== after.prescriptionContributions.length)
     fail("The proposed graph has unresolved scheduling conflicts or unassigned contributions.");
@@ -221,7 +243,9 @@ const inspect = (db, programId, owner, selection, draft, todayOverride) => {
         const cycle = micros(value.model).find((i) =>
           addCivilDays(value.anchor.startLocalDate, i.startRelativeDay - 1) <= item.plannedLocalDate &&
           addCivilDays(value.anchor.startLocalDate, i.endRelativeDayExclusive - 2) >= item.plannedLocalDate);
-        return cycle ? [cycle.key, cycle.startRelativeDay, cycle.endRelativeDayExclusive] : null;
+        return cycle ? [cycle.key, cycle.startRelativeDay, cycle.endRelativeDayExclusive,
+          planning.dayMetadata(value.model, cycle.cycleKey,
+            Math.round((Date.parse(item.plannedLocalDate) - Date.parse(addCivilDays(value.anchor.startLocalDate, cycle.startRelativeDay - 1))) / 86400000) + 1)] : null;
       };
       if ((selection.completed.has(item.executionId) || inspectExecution(events, item.executionId).protected) &&
           !same(boundary(base), boundary(structure))) block("protected_execution_cycle_boundary", item);
@@ -284,6 +308,17 @@ const inspect = (db, programId, owner, selection, draft, todayOverride) => {
       { items: candidate }, selection.authorityVersion + 1);
     const protectedDates = new Set(workspace.cycles.flatMap((c) => c.days.filter((d) => d.protectedRest).map((d) => d.date)));
     if (candidate.some((item) => protectedDates.has(item.plannedLocalDate))) fail("Protected rest collision.");
+    const governed = new Set(workspace.cycles.flatMap((c) => c.days.filter((d) => d.dayPolicy).map((d) => d.date)));
+    const proposedSources = new Map(after.prescriptionContributions.map((c) => [c.identity, c]));
+    for (const cycle of workspace.cycles) for (const assignment of cycle.assignments) {
+      if (!governed.has(assignment.date) && !governed.has(assignment.sourceDate)) continue;
+      const member = candidate.find((item) => item.executionId === assignment.executionId)?.members
+        .find((m) => m.contributionIdentity === assignment.contributionIdentity);
+      const source = proposedSources.get(assignment.contributionIdentity);
+      if (assignment.sourceDate !== assignment.date || !assignment.sourcePlacement ||
+          !source || !same(member?.prescriptionSnapshot, source.prescriptionSnapshot))
+        fail("A prior occurrence override must be reconciled before applying a governed day policy.");
+    }
   } catch { conflicts.push({ code: "workspace_reconciliation", severity: "hard", message: "Proposed cycle boundaries do not account for the selected workouts." }); }
   if (!changes.length && same(normalize(base.model, base).model, structure.model)) bad("Make a structural change first.");
   changes.unshift({ kind: "structure", identity: programId, before: { anchor: base.anchor,
@@ -337,6 +372,7 @@ const save = (event) => {
     if (selection.authorityVersion !== input.expectedPublicationVersion || selection.basis.basisHash !== input.expectedAuthorityBasis)
       fail("Selected publication changed.");
     const normalized = normalize(input.model, baseline(db, programId, owner, selection), selection.authorityVersion === 0 ? input.effectiveLocalDate : undefined);
+    planning.assertReferences(db, owner, normalized.model);
     if (selection.authorityVersion === 0) require("./program-model-v2-draft-authoring.cjs").assertReferences(db, owner, normalized.model);
     result = new Record(db.findCollectionByNameOrId(draftTable), {
       owner, program: programId, operation_id: input.operationId, draft: input, draft_hash: fingerprint,
