@@ -83,3 +83,57 @@ The source-baseline variable is an operator assertion of completed review and
 application; it is not automatic database attestation. Do not advance it just
 to bypass a release failure. A rollback after accepting new writes requires
 reconciliation of those writes; restoring an old backup alone loses data.
+
+## V2.0 reviewed forward upgrade
+
+The release now requires the native-schema bypass and verifies the live
+collection schema over the authenticated PocketBase API before building or
+deploying release artifacts. It does not perform a collection import. The API
+check cannot inspect raw SQLite indexes or fences; the stopped-copy rehearsal
+is required independently. It also cannot prove that the public origin and
+SSH target are the same server; verify that mapping in the deployment record.
+
+For this release, the reviewed forward sequence is 0075–0079, 0099 and 0100.
+The following helper accepts only those exact migration file hashes, requires
+an activated V2 database and consistent forward migration journal, stages only
+the pending suffix, and checks existing records, schema objects, authority
+fences, retired observation storage and publication uniqueness indexes:
+
+```sh
+node scripts/pmv2-forward-upgrade.mjs --disposable-stopped-copy \
+  /path/to/restored/pb_data /path/to/production-compatible/pocketbase
+```
+
+Run this only on a disposable, independently restored and stopped copy, never
+on the only production data directory. The flag is an operator assertion, not
+proof the directory is disposable or that all writers are stopped. Preserve
+the backup. An interrupted or failed run may leave partially applied changes:
+discard the copy. Capture the successful output, review the listed migration
+hashes, and retain the exact release SHA. Once rehearsed, follow the stopped
+production upgrade and rollback steps above with the identical reviewed
+migration set; the helper is deliberately not invoked by the deployment job.
+
+## V2.0 release acceptance record
+
+Record the release SHA, backup and rehearsal result, deployed hook manifest,
+live-schema and protected-route result, web version, Android APK version and
+device/OS. The following checks require a signed-in test account and a physical
+Android device; automated CI is not a substitute.
+
+- Web: create or reuse a native draft, publish and activate, verify selected
+  revision, calendar and full-day prescription; check retained migrated history.
+- Android: verify Today and Training Menu agree with the selected day and AM/PM
+  ordering, download a native session, go offline, complete and restart the app.
+- Reconnect: synchronize exactly once, retry the receipt, verify completed
+  prescription and execution evidence in Android and web. Confirm no duplicates.
+- Verify supported heart-rate capture/import and review, including missing-data
+  behavior; verify a standalone workout and migrated workout remain readable.
+- Review native workload/analysis and history with the correct program scope;
+  do not treat deferred native aerobic benchmark history, advanced workload
+  attribution or explicit recovery outcomes as implemented acceptance criteria.
+- Confirm no legacy collection import or retired storage resurrection occurred,
+  and keep rollback backup until sign-off.
+
+Any failure in existing V1 functionality or device execution is a release
+blocker. Record deferred capabilities separately; do not close production or
+physical-device acceptance issues solely because the PR checks passed.
