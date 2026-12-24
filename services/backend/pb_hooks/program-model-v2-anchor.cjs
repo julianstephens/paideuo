@@ -64,6 +64,13 @@ const read = (event) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   own(event.app, programId, owner);
+  const authoring = require("./program-model-v2-draft-authoring.cjs");
+  if (authoring.hasCanonical(event.app, programId) &&
+      !require("./program-model-v2-revision-publication.cjs").hasPublication(event.app, programId)) {
+    let structure;
+    event.app.runInTransaction((db) => { structure = authoring.selection(db, programId, owner).structure; });
+    return event.json(200, structure.anchor);
+  }
   const row = active(event.app, programId, owner);
   if (!row) throw new NotFoundError("V2 schedule anchor has not been established.");
   let anchor = publicAnchor(row);
@@ -173,3 +180,4 @@ const create = (event) => {
   });
 };
 module.exports = { create, read, publicAnchor, active, establish };
+

@@ -30,6 +30,7 @@ const stageDraft = (event) => {
       owner,
     });
     if (!program) throw new NotFoundError("Program not found.");
+    require("./program-model-v2-draft-authoring.cjs").assertCompatibility(tx, programId);
     const revisions = rows(
       tx,
       "paideuo_v2_revisions",
@@ -122,3 +123,4 @@ const writeStage = (tx, programId, owner, input, evaluated, phasePublication) =>
   return result;
 };
 module.exports = { stageDraft, writeStage };
+

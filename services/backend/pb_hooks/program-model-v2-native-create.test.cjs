@@ -2214,3 +2214,132 @@ test("structural draft versions cycle boundaries, commits through native authori
   receipt.set("after_state", state);
   assert.throws(() => structural.preview(hierarchyEvent(f, id, { draftId: saved.draftId }), "2027-01-05"), { status: 409 });
 });
+
+test("unpublished canonical structural drafts preserve intentions, allow variable cycles, and publish through the same authority", () => {
+  const f = setup(), id = phaseCreate(f).data.id;
+  const structural = require("./program-model-v2-structural-revision.cjs");
+  const mcp = require("./mcp-v2-program.cjs"), principal = { ownerId: "owner1" };
+  const call = (tool, args) => mcp.run({ app: f.app }, principal, tool, { programId: id, ...args }).value;
+  const get = () => call("get_program_structural_revision", {});
+  const save = (model, op, start = "2027-02-01") => {
+    const b = get();
+    return call("save_program_structural_draft", { model, operationId: op, expectedPublicationVersion: 0,
+      expectedAuthorityBasis: b.authorityBasis, effectiveLocalDate: start });
+  };
+  const review = (d) => call("preview_program_structural_revision", { draftId: d.draftId });
+  const confirmation = (d, op) => {
+    const p = review(d);
+    return { draftId: d.draftId, operationId: op, previewHash: p.previewHash, previewId: p.previewId };
+  };
+  const initial = get();
+  assert.equal(initial.publicationVersion, 0);
+  assert.equal(initial.anchor.endLocalDate, null);
+  append(f, id, { ...phaseCommand, microcycleDays: 3, repeatCount: 2 }, 1);
+  const key = "session-12345678-0000-4000-8000-000000000001";
+  const pattern = { phaseKey: "phase-1", days: [{ dayIndex: 1, kind: "training", protectedRest: false,
+    workouts: [{ key, type: "workout", title: "Unassigned technique", notes: "Preserve this note" }] }], tracks: [] };
+  const p = phased.previewPattern(hierarchyEvent(f, id, pattern)).data;
+  phased.confirmPattern(hierarchyEvent(f, id, { ...pattern, previewHash: p.previewHash,
+    operationId: "phase-pattern:12345678-0000-4000-8000-000000000001" }));
+  const before = get();
+  assert.equal(before.model.relativeDays.find((d) => d.dayIndex === 1).prescriptions[0].prescription.notes, "Preserve this note");
+  const model = structuredClone(before.model);
+  model.cycles.find((c) => c.key === "phase-1").durationDays = 7;
+  model.cycles.push({ key: "variant", kind: "micro", parentKey: "phase-1", durationDays: 4, position: 2 });
+  const repeat = model.instances.find((i) => i.key === "phase-1-micro-2");
+  repeat.cycleKey = "variant"; repeat.endRelativeDayExclusive = 8;
+  model.instances.find((i) => i.key === "phase-1-1").endRelativeDayExclusive = 8;
+  model.relativeDays.push({ cycleKey: "variant", dayIndex: 1, kind: "rest", protectedRest: true, prescriptions: [] });
+  const draft = save(model, "unpublished-save"), stale = save(model, "unpublished-stale");
+  const preview = review(draft);
+  assert.equal(preview.commitEnabled, true);
+  assert.equal(preview.proposedPublicationVersion, 0);
+  assert.ok(preview.publicationBlockers.some((b) => b.code === "unassigned_sessions"));
+  assert.ok(preview.publicationBlockers.some((b) => b.code === "missing_components"));
+  const confirm = confirmation(draft, "unpublished-commit");
+  f.app.failTable = "paideuo_v2_revisions";
+  assert.throws(() => structural.commit(hierarchyEvent(f, id, confirm)), /injected save failure/);
+  f.app.failTable = "";
+  const result = call("commit_program_structural_revision", confirm);
+  assert.equal(result.draftRevision, 1);
+  assert.equal(result.publicationVersion, 0);
+  assert.equal(structural.commit(hierarchyEvent(f, id, confirm)).data.replayed, true);
+  assert.throws(() => review(stale), { status: 409 });
+  assert.throws(() => phased.previewPattern(hierarchyEvent(f, id, pattern)), { status: 409 });
+  assert.equal(f.table("paideuo_v2_cycles").length, 2);
+  for (const table of ["schedule_anchors", "execution_staging", "execution_reservations", "published_executions", "native_authority"])
+    assert.equal(f.table("paideuo_v2_" + table).length, 0, table);
+  const graph = get().model;
+  const intent = graph.relativeDays.find((d) => d.cycleKey === "phase-1-micro").prescriptions[0];
+  const snapshot = intent.prescription;
+  snapshot.components = [{ key: "warm", name: "Warm-up", instructions: "", durationMin: 15, durationMax: 15, classification: "other" }];
+  delete intent.prescription;
+  intent.binding = { trackKey: "technique", ruleKey: key };
+  graph.tracks.push({ key: "technique", name: "Technique", scopeCycleKey: "phase-1-micro",
+    temporalBasis: "cycle_relative", range: { mode: "inherit" }, recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
+    prescriptionRules: [{ key, version: 1, when: { dayIndex: 1 }, snapshot }] });
+  const ready = save(graph, "ready-save");
+  call("commit_program_structural_revision", confirmation(ready, "ready-commit"));
+  const committedGraph = get().model;
+  const committedState = get();
+  const audit = require("./program-model-v2-revision-export.cjs").read(hierarchyEvent(f, id, {})).data;
+  assert.deepEqual(audit.model, committedGraph);
+  assert.equal(audit.stateHash, committedState.authorityBasis);
+  const reuse = require("./program-model-v2-session-reuse.cjs");
+  const canonical = require("./program-model-v2-draft-authoring.cjs").selection(f.app, id, "owner1");
+  const template = reuse.templateFromCanonical(f.app, "owner1", canonical, { cycleKey: "phase-1-micro",
+    sessionKey: key, stateHash: committedState.authorityBasis, name: "Technique template" });
+  assert.equal(template.name, "Technique template");
+  assert.equal(template.description, "Preserve this note");
+  assert.equal(template.components[0].name, "Warm-up");
+  assert.throws(() => reuse.templateFromCanonical(f.app, "owner1", canonical, { cycleKey: "phase-1-micro",
+    sessionKey: key, stateHash: "0".repeat(64), name: "Stale" }), { status: 409 });
+  const schedule = call("preview_program_phase_schedule", { cycleIndex: 2 });
+  assert.equal(schedule.cycle.days.length, 4);
+  assert.equal(schedule.cycle.days[0].protectedRest, true);
+  assert.equal(schedule.publicationReady, true, JSON.stringify(schedule.blockers));
+  const pub = call("confirm_program_phase_publication", { expectedPreviewHash: schedule.publicationPreviewHash,
+    operationId: "phase-publish:12345678-0000-4000-8000-000000000001" });
+  assert.equal(pub.publishedCount, 1);
+  assert.equal(structural.commit(hierarchyEvent(f, id, confirm)).data.replayed, true);
+  const workspace = require("./program-model-v2-published-workspace.cjs").read(hierarchyEvent(f, id, {})).data;
+  assert.deepEqual(workspace.cycles.map((c) => c.days.length), [3, 4]);
+  assert.equal(workspace.anchor.startLocalDate, "2027-02-01");
+  assert.equal(workspace.anchor.endLocalDate, "2027-02-07");
+  assert.equal(f.table("paideuo_v2_native_authority").length, 0);
+  assert.throws(() => get(), { status: 409 });
+  const activation = require("./program-model-v2-native-activation.cjs");
+  const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
+  global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
+  global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
+  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => { row.sql = triggerSql.get(name); } }) }) });
+  const activated = activation.preview(hierarchyEvent(f, id, {})).data;
+  activation.confirm(hierarchyEvent(f, id, { operationId: "initial-canonical-selection",
+    expectedBasisHash: activated.basisHash, expectedAuthorityVersion: 0 }));
+  assert.equal(get().publicationVersion, 1);
+  assert.deepEqual(get().model, committedGraph);
+  const receipt = f.table("paideuo_v2_revisions").find((r) => r.getString("operation_id") === "ready-commit");
+  receipt.get("after_state").result.authorityBasis = "0".repeat(64);
+  assert.throws(() => get(), { status: 409 });
+});
+
+test("single-cycle native drafts can enter canonical structural authoring and be deleted before publication", () => {
+  const f = setup(), id = f.call().data.id;
+  const structural = require("./program-model-v2-structural-revision.cjs");
+  const read = () => structural.get(hierarchyEvent(f, id, {})).data;
+  const base = read();
+  assert.equal(base.publicationVersion, 0);
+  assert.equal(base.model.instances.length, 2);
+  const model = structuredClone(base.model);
+  model.relativeDays.push({ cycleKey: model.cycles[0].key, dayIndex: 1, kind: "rest", protectedRest: true, prescriptions: [] });
+  const saved = structural.save(hierarchyEvent(f, id, { operationId: "single-save", expectedPublicationVersion: 0,
+    expectedAuthorityBasis: base.authorityBasis, effectiveLocalDate: "2027-01-05", model })).data;
+  const preview = structural.preview(hierarchyEvent(f, id, { draftId: saved.draftId })).data;
+  structural.commit(hierarchyEvent(f, id, { draftId: saved.draftId, operationId: "single-commit",
+    previewId: preview.previewId, previewHash: preview.previewHash }));
+  assert.equal(read().anchor.startLocalDate, "2027-01-05");
+  assert.equal(require("./program-model-v2-anchor.cjs").read(hierarchyEvent(f, id, {})).data.startLocalDate, "2027-01-05");
+  require("./program-model-v2-lifecycle.cjs").remove(f.app, id, "owner1");
+  assert.equal(f.table("paideuo_v2_structural_revision_drafts").length, 0);
+  assert.equal(f.table("paideuo_programs").length, 0);
+});

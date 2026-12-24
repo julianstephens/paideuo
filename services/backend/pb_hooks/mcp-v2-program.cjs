@@ -309,7 +309,7 @@ add(
 );
 add(
   "preview_program_phase_schedule",
-  "Review one cycle of the saved phased draft calendar and publication blockers. This does not stage, publish or activate workouts.",
+  "Review one cycle of the saved native draft calendar and publication blockers. This does not stage, publish or activate workouts.",
   { programId: id, cycleIndex: { type: "integer", minimum: 1, maximum: 520 } },
   ["programId", "cycleIndex"],
   true,
@@ -318,7 +318,7 @@ add(
 );
 add(
   "confirm_program_phase_publication",
-  "Publish the complete saved fixed-day phased draft as immutable workout snapshots; does not activate execution.",
+  "Publish the complete saved canonical or phased fixed-day draft as immutable workout snapshots; does not activate execution.",
   { programId: id, expectedPreviewHash: previewHash, operationId: editOperation("phase-publish") },
   ["programId", "expectedPreviewHash", "operationId"],
   false,
@@ -700,16 +700,16 @@ const structuralGraph = {
     contributions: { type: "array", maxItems: 0 },
   },
 };
-add("get_program_structural_revision", "Read the selected canonical authoring graph, versioned anchor and saved structural drafts.",
+add("get_program_structural_revision", "Read the canonical unpublished or selected authoring graph, versioned anchor and saved structural drafts. Publication version 0 is unpublished.",
   { programId: id }, ["programId"], true, "program-model-v2-structural-revision.cjs", "get");
-add("save_program_structural_draft", "Save an immutable successor draft from a complete canonical fixed-day graph. Does not change selected authority.",
-  { programId: id, operationId, expectedPublicationVersion: { type: "integer", minimum: 1 },
+add("save_program_structural_draft", "Save an immutable draft from a complete canonical fixed-day graph. For publication version 0, effectiveLocalDate is the proposed program start; otherwise it is a future microcycle boundary. Does not change authority.",
+  { programId: id, operationId, expectedPublicationVersion: { type: "integer", minimum: 0 },
     expectedAuthorityBasis: previewHash, effectiveLocalDate: { type: "string", format: "date" }, model: structuralGraph },
   ["programId", "operationId", "expectedPublicationVersion", "expectedAuthorityBasis", "effectiveLocalDate", "model"],
   false, "program-model-v2-structural-revision.cjs", "save");
-add("preview_program_structural_revision", "Preview a saved successor draft, including cycle boundaries, execution changes and hard conflicts.",
+add("preview_program_structural_revision", "Preview a saved structural draft. Unpublished graph changes can be committed with publication blockers; selected revisions must preserve protected execution.",
   { programId: id, draftId: id }, ["programId", "draftId"], true, "program-model-v2-structural-revision.cjs", "preview");
-add("commit_program_structural_revision", "Atomically select an exact preview of a structural draft. Preserves historical and protected execution evidence.",
+add("commit_program_structural_revision", "Atomically commit an exact structural preview. Version 0 commits only the unpublished graph; selected revisions preserve historical and protected execution evidence.",
   { programId: id, draftId: id, operationId, previewId: { type: "string" }, previewHash },
   ["programId", "draftId", "operationId", "previewId", "previewHash"], false, "program-model-v2-structural-revision.cjs", "commit");
 const tools = [
@@ -841,3 +841,4 @@ const run = (event, principal, name, args) => {
     : interchange.importDraft(request);
 };
 module.exports = { tools, readOnly, names, run, executionOperations };
+

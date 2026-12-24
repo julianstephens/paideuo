@@ -160,8 +160,9 @@ const workspace = (db, programId, owner, published) => {
     const proof = snapshot.revisions.find(
       (r) => r.kind === "stage" && r.after_state?.phasePublication,
     )?.after_state.phasePublication;
-    let phaseNames;
-    if (proof) {
+    let phaseNames, initialStructure;
+    if (proof?.canonicalDraft) initialStructure = require("./program-model-v2-draft-authoring.cjs").published(db, programId, owner, proof, anchor);
+    else if (proof) {
       // Reconcile the original phase receipts and physical graph against
       // the state hash captured in the publication transaction.
       const source = {
@@ -180,7 +181,7 @@ const workspace = (db, programId, owner, published) => {
         fail();
       phaseNames = new Map(audited.state.phases.map((p) => [p.key, p.name]));
     }
-    const structure = selected && require("./program-model-v2-selected-publication.cjs").selectedStructure(db, programId, owner, selected.selectionId);
+    const structure = (selected && require("./program-model-v2-selected-publication.cjs").selectedStructure(db, programId, owner, selected.selectionId)) || initialStructure;
     const result = build(
       structure?.model ?? hydrateV2Graph(snapshot, programId),
       structure?.anchor ?? anchor,
@@ -261,3 +262,4 @@ const read = (event) => {
   return event.json(200, result);
 };
 module.exports = { build, read, workspace };
+

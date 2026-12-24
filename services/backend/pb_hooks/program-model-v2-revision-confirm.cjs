@@ -60,6 +60,7 @@ const confirmDraft = (event, todayOverride) => {
     // A source row can remain draft after sealing. Never mutate it via the
     // legacy draft endpoint; identical historical receipt replay above is safe.
     require(__hooks + "/program-model-v2-revision-publication.cjs").assertDraftOnly(tx, programId);
+    require("./program-model-v2-draft-authoring.cjs").assertCompatibility(tx, programId);
     if (input.undoOf) {
       // Compensation is only supported for the most recent draft placement
       // revision of this contribution. A newer move must not be overwritten
@@ -233,3 +234,4 @@ const confirmDraft = (event, todayOverride) => {
   return event.json(replayed ? 200 : 201, { ...result, replayed });
 };
 module.exports = { confirmDraft };
+

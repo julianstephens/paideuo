@@ -222,6 +222,8 @@ const isNativeCreated = (db, programId, owner) => {
   if (!anchorsExist || !revisionsExist)
     throw new ApiError(409, "V2 draft schema is incomplete; apply the required migrations.");
   if (require("./program-model-v2-phase-plan.cjs").hasDetails(db, programId, owner)) return true;
+  if (find(db, "paideuo_v2_revisions", "program = {:programId} && owner = {:owner}", { programId, owner })
+    .some((r) => r.getString("kind") === "stage" && JSON.parse(r.getString("after_state") || "null")?.phasePublication?.canonicalDraft)) return true;
   return find(db, "paideuo_v2_schedule_anchors", "program = {:programId} && owner = {:owner}", {
     programId,
     owner,
@@ -248,3 +250,4 @@ const isNativeCreated = (db, programId, owner) => {
   });
 };
 module.exports = { create, normalize, normalizeDetails, modelFor, isNativeCreated };
+

@@ -129,4 +129,42 @@ const templateFromSession = (db, owner, state, command) => {
     }),
   };
 };
-module.exports = { preview, previewRoutine, templateFromSession };
+// Canonical sessions may be unassigned or have repeat-specific rule variants.
+// Require an explicit rule when a session has several distinct prescriptions.
+const templateFromCanonical = (db, owner, current, command) => {
+  if (command.stateHash !== current.basis.basisHash)
+    throw new ApiError(409, "The program changed. Reopen the saved session before copying.");
+  const model = current.structure.model;
+  const matches = model.relativeDays.filter((d) => d.cycleKey === command.cycleKey)
+    .flatMap((d) => (d.prescriptions ?? []).filter((p) => p.type === "workout" && p.key === command.sessionKey));
+  if (matches.length !== 1) throw new NotFoundError("Saved session not found or ambiguous.");
+  const session = matches[0];
+  let prescription = session.prescription;
+  if (session.binding) {
+    const keys = [session.binding.ruleKey, ...(session.binding.variants ?? []).map((v) => v.ruleKey)];
+    const key = command.ruleKey ?? (keys.length === 1 ? keys[0] : null);
+    if (!keys.includes(key)) fail("an explicit repeat-specific prescription");
+    prescription = model.tracks.find((t) => t.key === session.binding.trackKey)
+      ?.prescriptionRules.find((r) => r.key === key)?.snapshot;
+  } else if (command.ruleKey !== undefined) fail("an unassigned session's prescription");
+  if (!prescription || prescription.rest || prescription.sessionType === "rest") fail("the session type");
+  if (prescription.description && prescription.notes && prescription.description !== prescription.notes)
+    fail("distinct description and notes");
+  const components = aliasRoutines(copyComponents(prescription.components));
+  assertReferences(db, owner, [{ days: [{ workouts: [{ components }] }] }]);
+  return {
+    name: text(command.name, 100, "the template name", true),
+    description: prescription.notes || prescription.description,
+    sessionType: prescription.sessionType, optional: prescription.optional ?? false,
+    requiredMeasurements: prescription.requiredMeasurements ?? [],
+    plannedDurationMin: prescription.plannedDurationMin, plannedDurationMax: prescription.plannedDurationMax,
+    plannedIntensity: prescription.plannedIntensity,
+    ...(prescription.plannedRpeMin !== undefined ? { plannedRpeMin: prescription.plannedRpeMin } : {}),
+    ...(prescription.plannedRpeMax !== undefined ? { plannedRpeMax: prescription.plannedRpeMax } : {}),
+    components: components.map((component) => {
+      const result = toPrescription(component); delete result.key; return result;
+    }),
+  };
+};
+module.exports = { preview, previewRoutine, templateFromSession, templateFromCanonical };
+

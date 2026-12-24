@@ -340,6 +340,7 @@ const draft = (event) => {
 };
 
 const assessPreview = (db, programId, owner, body = {}) => {
+  require("./program-model-v2-draft-authoring.cjs").assertCompatibility(db, programId);
   const { active, publicAnchor } = require(__hooks + "/program-model-v2-anchor.cjs");
   const anchor = active(db, programId, owner);
   const anchored = anchor ? publicAnchor(anchor) : null;
@@ -544,3 +545,4 @@ const preview = (event) => {
 
 // oxlint-disable-next-line import/no-commonjs
 module.exports = { read, draft, preview, snapshot, assessPreview, createDraft };
+

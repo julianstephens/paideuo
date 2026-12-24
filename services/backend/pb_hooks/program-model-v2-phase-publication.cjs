@@ -41,6 +41,8 @@ const blockedTables = [
   "paideuo_v2_legacy_execution_identities",
   "paideuo_v2_legacy_history",
   "paideuo_v2_execution_results",
+  "paideuo_v2_recorded_workouts",
+  "paideuo_v2_download_authority",
   "paideuo_v2_execution_staging",
   "paideuo_v2_execution_reservations",
   "paideuo_v2_published_executions",
@@ -50,10 +52,10 @@ const blockedTables = [
   "paideuo_v2_contributions",
   "paideuo_v2_compositions",
 ];
-const checkFresh = (db, programId, owner) => {
+const checkFresh = (db, programId, owner, allowAnchor = false) => {
   if (
     own(db, programId, owner).getString("status") !== "draft" ||
-    blockedTables.some((t) => rows(db, t, programId).length)
+    blockedTables.some((t) => (!allowAnchor || t !== "paideuo_v2_schedule_anchors") && rows(db, t, programId).length)
   )
     fail();
   for (const table of [
@@ -76,121 +78,63 @@ const prescription = (w) => ({
   optional: w.priority === "optional",
   components: (w.components ?? []).map(toPrescription),
 });
-const evaluate = ({ state, model }, db, owner) => {
-  const blockers = [],
-    block = (code, message) => blockers.push({ code, message });
-  if (!state.phases.length) block("no_phases", "Add a training phase before publication.");
-  const sessions = new Map();
-  let unassigned = 0,
-    missingComponents = 0,
-    expectedAssignments = 0;
-  for (const p of state.phases) {
-    const pattern = state.patterns[p.key] ?? { days: [], tracks: [] };
-    const assigned = new Set(pattern.tracks.flatMap((t) => t.workoutKeys));
-    for (const t of pattern.tracks)
-      for (const key of t.workoutKeys)
-        expectedAssignments +=
-          t.repeatAssignments?.find((a) => a.workoutKey === key)?.ordinals.length ?? p.repeatCount;
-    for (const d of pattern.days)
-      for (const w of d.workouts) {
-        sessions.set(w.key, w);
-        if (!assigned.has(w.key)) unassigned++;
-        if (!w.components?.length) missingComponents++;
-      }
-  }
-  if (!sessions.size) block("no_assignments", "Assign at least one session to a training track.");
-  if (unassigned) block("unassigned_sessions", "Assign all planned sessions to training tracks.");
-  if (missingComponents)
-    block(
-      "missing_components",
-      missingComponents +
-        " session" +
-        (missingComponents === 1 ? " needs" : "s need") +
-        " at least one component before publication.",
-    );
-  const referenceError = referenceProblem(db, owner, Object.values(state.patterns));
+// One compiler for both compatibility phase drafts and canonical revisions.
+const evaluateCanonical = (structure, stateHash, db, owner) => {
+  const { model } = structure, { startLocalDate, endLocalDate, timezone } = structure.anchor;
+  const anchor = { startLocalDate, endLocalDate, timezone };
+  const blockers = [], block = (code, message) => blockers.push({ code, message });
+  if (!model.instances.length) block("no_phases", "Add a training cycle before publication.");
+  const intentions = model.relativeDays.flatMap((d) => (d.prescriptions ?? []).filter((p) => p.type === "workout"));
+  const snapshots = [...model.tracks.flatMap((t) => t.prescriptionRules.map((r) => r.snapshot)),
+    ...intentions.filter((p) => !p.binding).map((p) => p.prescription)];
+  if (!intentions.length) block("no_assignments", "Assign at least one session to a training track.");
+  if (intentions.some((p) => !p.binding)) block("unassigned_sessions", "Assign all planned sessions to training tracks.");
+  if (snapshots.some((p) => !p?.components?.length))
+    block("missing_components", "Every session needs at least one component before publication.");
+  if (snapshots.some((p) => p?.rest === true || p?.sessionType === "rest" ||
+      !validProjection({ prescription: p, completion: null, componentResults: [] })))
+    block("invalid_prescription", "A prescription does not satisfy the execution contract.");
+  const referenceError = referenceProblem(db, owner, [{ days: [{ workouts: snapshots.filter(Boolean) }] }]);
   if (referenceError) block("invalid_exercise_reference", referenceError);
-  const anchor = {
-    startLocalDate: state.startLocalDate,
-    endLocalDate: state.endLocalDate,
-    timezone: state.timezone,
-  };
   const policy = "fixed_day_independent_v1";
   let candidates = [];
   if (!blockers.length) {
-    // Compile an execution snapshot from the authored freeform components,
-    // without altering the original day rows, track rules or ledger receipts.
-    const compiled = {
-      ...model,
-      tracks: model.tracks.map((t) => ({
-        ...t,
-        prescriptionRules: t.prescriptionRules.map((r) => {
-          const w = sessions.get(r.key);
-          if (!w) fail();
-          const snapshot = prescription(w);
-          if (!validProjection({ prescription: snapshot, completion: null, componentResults: [] }))
-            fail("A component does not satisfy the execution prescription contract.");
-          return { ...r, snapshot, schedulingPolicy: "fixed" };
-        }),
-      })),
-    };
-    const projection = projectSchedule({
-      program: { key: state.programId, ...anchor },
-      model: compiled,
-    });
-    // Each matrix session is explicitly independently placed by the author.
-    // No time window or equipment allocation is asserted for this fixed-day mode.
+    const projection = projectSchedule({ program: { key: model.programKey, ...anchor }, model });
     const composition = {
-      status: "configured",
-      revision: 1,
-      ready: !projection.conflicts.length && !projection.unknown.length,
-      conflicts: [],
-      unknown: [],
+      status: "configured", revision: 1,
+      ready: !projection.conflicts.length && !projection.unknown.length, conflicts: [], unknown: [],
       workouts: projection.prescriptionContributions.map((c) => ({
-        hostIdentity: c.identity,
-        plannedLocalDate: c.plannedLocalDate,
-        windowKey: null,
-        members: [
-          {
-            contributionIdentity: c.identity,
-            order: 0,
-            required: !c.prescriptionSnapshot.optional,
-            durationMinutes: c.prescriptionSnapshot.plannedDurationMin,
-            equipment: [],
-          },
-        ],
+        hostIdentity: c.identity, plannedLocalDate: c.plannedLocalDate, windowKey: null,
+        members: [{ contributionIdentity: c.identity, order: 0,
+          required: !c.prescriptionSnapshot.optional, durationMinutes: c.prescriptionSnapshot.plannedDurationMin, equipment: [] }],
       })),
     };
-    const preflight = publicationPreflight({
-      composition,
-      projection,
-      anchor,
-      programStatus: "draft",
-    });
-    if (!preflight.ready)
-      block("scheduler_conflicts", "The scheduler could not validate all fixed-day assignments.");
-    else if (!preflight.candidates.length)
-      block("no_assignments", "Assign at least one session to a training track.");
-    else if (preflight.candidates.length !== expectedAssignments)
+    const preflight = publicationPreflight({ composition, projection, anchor, programStatus: "draft" });
+    if (!preflight.ready) block("scheduler_conflicts", "The scheduler could not validate all fixed-day assignments.");
+    else if (!preflight.candidates.length) block("no_assignments", "Assign at least one session to a training track.");
+    else if (new Set(projection.relativeDayBindings.map((b) => b.contributionIdentity)).size !== projection.prescriptionContributions.length ||
+        preflight.candidates.length !== projection.prescriptionContributions.length)
       block("assignment_mismatch", "The scheduler did not account for every assigned session.");
     else candidates = preflight.candidates;
   }
-  const publicationPreviewHash = hash({
-    kind: "phase_publication",
-    policy,
-    stateHash: state.stateHash,
-    anchor,
-    candidates,
-    blockers,
-  });
-  return {
-    publicationPreviewHash,
-    publicationReady: !blockers.length,
-    blockers,
-    policy,
-    anchor,
-    candidates,
-  };
+  const publicationPreviewHash = hash({ kind: "phase_publication", policy, stateHash, anchor, candidates, blockers });
+  return { publicationPreviewHash, publicationReady: !blockers.length, blockers, policy, anchor, candidates };
+};
+const evaluate = ({ state, model }, db, owner) => evaluateCanonical({
+  model: require("./program-model-v2-draft-authoring.cjs").toCanonical(model),
+  anchor: { startLocalDate: state.startLocalDate, endLocalDate: state.endLocalDate, timezone: state.timezone },
+}, state.stateHash, db, owner);
+const currentDraft = (db, programId, owner) => {
+  const authoring = require("./program-model-v2-draft-authoring.cjs");
+  if (authoring.hasCanonical(db, programId) ||
+      !require("./program-model-v2-phase-plan.cjs").hasDetails(db, programId, owner)) {
+    const canonical = authoring.selection(db, programId, owner);
+    return { canonical, stateHash: canonical.basis.basisHash,
+      preview: evaluateCanonical(canonical.structure, canonical.basis.basisHash, db, owner) };
+  }
+  checkFresh(db, programId, owner);
+  const draft = require("./program-model-v2-phase-plan.cjs").owned(db, programId, owner);
+  return { draft, stateHash: draft.state.stateHash, preview: evaluate(draft, db, owner) };
 };
 const confirm = (event) => {
   const programId = event.request.pathValue("programId"),
@@ -242,6 +186,9 @@ const confirm = (event) => {
         })
       )
         fail();
+      if (proof.canonicalDraft)
+        require("./program-model-v2-draft-authoring.cjs").published(tx, programId, owner, proof,
+          require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]));
       const inventory = require("./program-model-v2-published-consumer.cjs").inventory(
         tx,
         programId,
@@ -251,7 +198,6 @@ const confirm = (event) => {
       response = { ...result, replayed: true };
       return;
     }
-    checkFresh(tx, programId, owner);
     if (
       revisions.some((r) =>
         [stageOperation, reserveOperation, input.operationId + ":anchor"].includes(
@@ -260,13 +206,15 @@ const confirm = (event) => {
       )
     )
       fail();
-    const draft = require("./program-model-v2-phase-plan.cjs").owned(tx, programId, owner);
-    const preview = evaluate(draft, tx, owner);
+    const { canonical, stateHash, preview } = currentDraft(tx, programId, owner);
     if (!preview.publicationReady || preview.publicationPreviewHash !== input.expectedPreviewHash)
       fail("Publication preview is stale or blocked.");
     const { anchor } = preview,
       anchorOperation = input.operationId + ":anchor";
-    const anchorRow = new Record(tx.findCollectionByNameOrId("paideuo_v2_schedule_anchors"), {
+    // Legacy single-cycle drafts have an initial anchor. Replace its fields
+    // only inside this first-publication transaction, binding the original
+    // anchor to the canonical genesis proof. No publication existed before.
+    const anchorFields = {
       owner,
       program: programId,
       start_local_date: anchor.startLocalDate,
@@ -275,7 +223,10 @@ const confirm = (event) => {
       revision: 1,
       operation_id: anchorOperation,
       request_hash: hash({ ...anchor, operationId: anchorOperation }),
-    });
+    };
+    const existingAnchor = canonical?.originalAnchor && rows(tx, "paideuo_v2_schedule_anchors", programId)[0];
+    const anchorRow = existingAnchor || new Record(tx.findCollectionByNameOrId("paideuo_v2_schedule_anchors"), anchorFields);
+    if (existingAnchor) for (const [key, value] of Object.entries(anchorFields)) anchorRow.set(key, value);
     tx.save(anchorRow);
     const stageInput = {
       operationId: stageOperation,
@@ -290,7 +241,8 @@ const confirm = (event) => {
       {
         requestHash,
         previewHash: preview.publicationPreviewHash,
-        stateHash: draft.state.stateHash,
+        stateHash,
+        ...(canonical ? { canonicalDraft: require("./program-model-v2-draft-authoring.cjs").publicationProof(canonical) } : {}),
         policy: preview.policy,
         anchor,
         anchorId: anchorRow.id,
@@ -308,6 +260,13 @@ const confirm = (event) => {
       operationId: input.operationId,
       expectedFingerprint: fingerprint,
     }).result;
+    if (canonical) {
+      const graph = require("./program-model-v2-draft-authoring.cjs").published(tx, programId, owner,
+        { stateHash, canonicalDraft: require("./program-model-v2-draft-authoring.cjs").publicationProof(canonical), anchor },
+        require("./program-model-v2-anchor.cjs").publicAnchor(anchorRow));
+      const inventory = require("./program-model-v2-published-consumer.cjs").inventory(tx, programId, owner);
+      require("./program-model-v2-published-workspace.cjs").build(graph.model, graph.anchor, inventory, 1);
+    }
     // Verify the actual immutable publication through the ordinary production
     // authority reader before committing. Selection/activation is separate.
     const { basis } = require("./program-model-v2-native-authority.cjs").inspectInitial(
@@ -324,4 +283,5 @@ const confirm = (event) => {
   });
   return event.json(response.replayed ? 200 : 201, response);
 };
-module.exports = { evaluate, checkFresh, confirm, prescription };
+module.exports = { evaluate, evaluateCanonical, currentDraft, checkFresh, confirm, prescription };
+

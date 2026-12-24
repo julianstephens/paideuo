@@ -23,6 +23,8 @@ const identity = (row, tracks) => {
 };
 const audit = (source, programId) => {
   const revisions = source.revisions;
+  if (revisions.some((r) => r.after_state?.kind === "native_canonical_draft"))
+    throw new ApiError(409, "Canonical structural drafts require canonical graph interchange.");
   if (
     Array.isArray(revisions) &&
     revisions.some((r) => r.operation_id.startsWith("phase-details:"))
@@ -250,6 +252,17 @@ const read = (event) => {
   event.app.runInTransaction((db) => {
     const owner = event.auth.id,
       source = draftSource(db, programId, owner);
+    const authoring = require("./program-model-v2-draft-authoring.cjs");
+    if (authoring.hasCanonical(db, programId)) {
+      const current = authoring.selection(db, programId, owner);
+      result = {
+        schemaVersion: 2, kind: "v2_program_revision_state", programId, importable: false,
+        ...current.structure, draftRevision: current.draftRevision, stateHash: current.basis.basisHash,
+        receipts: source.revisions.map((r) => ({ operationId: r.operation_id, requestHash: r.request_hash, kind: r.kind })),
+        revisionCount: source.revisions.length, executionEnabled: false, completionEnabled: false, offlineSyncAuthority: "unverified",
+      };
+      return;
+    }
     const anchors = rows(db, "paideuo_v2_schedule_anchors", programId, owner);
     if (anchors.length > 1) throw new ApiError(409, "V2 schedule anchor requires reconciliation.");
     const anchor = anchors.length
@@ -293,3 +306,4 @@ const read = (event) => {
   return event.json(200, result);
 };
 module.exports = { audit, read, draftSource };
+

@@ -190,6 +190,8 @@ const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
     throw new BadRequestError("Only a command and expectedRevision are accepted.");
   if (program.getString("status") === "archived" || program.getString("status") === "completed")
     throw new BadRequestError("Program is not editable.");
+  if (!revisionPublication.hasSelection(event.app, programId))
+    require("./program-model-v2-draft-authoring.cjs").assertCompatibility(event.app, programId);
   const anchorRecord = active(event.app, programId, owner);
   if (!anchorRecord)
     throw new ApiError(409, "Establish a server-owned V2 anchor before previewing revisions.");
@@ -363,3 +365,4 @@ const readOnlyPreview = (event, todayOverride) => {
   return event.json(200, result);
 };
 module.exports = { readOnlyPreview, assessRevision, evidenceFor, protectedDatesFor };
+

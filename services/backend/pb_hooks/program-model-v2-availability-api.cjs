@@ -58,6 +58,7 @@ const save = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
     replayed = false;
   transact((tx) => {
     const program = own(tx, programId, owner);
+    require("./program-model-v2-draft-authoring.cjs").assertCompatibility(tx, programId);
     if (!["draft", "active"].includes(program.getString("status")))
       throw new ApiError(409, "Program is not editable.");
     const [anchor] = find(
@@ -128,3 +129,4 @@ const save = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
   return event.json(replayed ? 200 : 201, { ...result, replayed });
 };
 module.exports = { read, save, visible };
+

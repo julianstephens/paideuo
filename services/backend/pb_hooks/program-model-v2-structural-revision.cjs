@@ -23,12 +23,13 @@ const op = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{
 const rows = (db, table, programId) => db.findRecordsByFilter(table, "program = {:programId}", "id", 0, 0, { programId });
 const select = (db, programId, owner) => {
   const selected = native.read(db, programId, owner);
-  if (!selected) fail("Select a native publication before authoring a successor.");
+  if (!selected) return require("./program-model-v2-draft-authoring.cjs").selection(db, programId, owner);
   return selected;
 };
 const selectedStructure = (db, programId, owner, selection) =>
   require("./program-model-v2-selected-publication.cjs").selectedStructure(db, programId, owner, selection.selectionId);
 const baseline = (db, programId, owner, selection) => {
+  if (selection.authorityVersion === 0) return selection.structure;
   const structural = selectedStructure(db, programId, owner, selection);
   if (structural) return structural;
   const anchors = rows(db, "paideuo_v2_schedule_anchors", programId);
@@ -37,27 +38,15 @@ const baseline = (db, programId, owner, selection) => {
   const anchor = require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]);
   const source = require("./program-model-v2.cjs").snapshot(db, programId, owner);
   const proof = source.revisions.find((r) => r.kind === "stage" && r.after_state?.phasePublication)?.after_state.phasePublication;
-  if (!proof) fail("Structural authoring requires a native fixed-day phase publication.");
+  if (!proof) fail("Structural authoring requires a native fixed-day publication.");
+  if (proof.canonicalDraft) return require("./program-model-v2-draft-authoring.cjs").published(db, programId, owner, proof, anchor);
   const audited = require("./program-model-v2-phase-plan.cjs").audit({
     ...source, revisions: source.revisions.filter((r) => r.kind === "structure_edit"),
   }, programId);
   if (audited.state.stateHash !== proof.stateHash ||
       !same(proof.anchor, { startLocalDate: anchor.startLocalDate, endLocalDate: anchor.endLocalDate, timezone: anchor.timezone }))
     fail("Initial authoring graph differs from publication proof.");
-  const sessions = new Map(Object.values(audited.state.patterns).flatMap((p) =>
-    p.days.flatMap((d) => d.workouts.map((w) => [w.key, w]))));
-  const prescription = require("./program-model-v2-phase-publication.cjs").prescription;
-  const model = copy({
-    ...audited.model,
-    // In the canonical graph the day stores assignment identity and binding,
-    // not a competing copy of the executable prescription.
-    relativeDays: audited.model.relativeDays.map((d) => ({ ...d,
-      prescriptions: d.prescriptions.map((p) => ({ key: p.key, type: p.type, ...(p.binding ? { binding: p.binding } : {}) })),
-    })),
-    tracks: audited.model.tracks.map((t) => ({ ...t, prescriptionRules: t.prescriptionRules.map((r) => ({
-      ...r, snapshot: prescription(sessions.get(r.key)), schedulingPolicy: "fixed",
-    })) })),
-  });
+  const model = require("./program-model-v2-draft-authoring.cjs").toCanonical(audited.model);
   return { model, anchor };
 };
 const micros = (model) => {
@@ -69,9 +58,11 @@ const dayAt = (model, instance, day) => {
   const d = model.relativeDays.find((item) => item.cycleKey === instance.cycleKey && item.dayIndex === day);
   return { kind: d?.kind ?? "unspecified", protectedRest: d?.protectedRest === true, recoveryAssignment: d?.recoveryAssignment ?? null };
 };
-const normalize = (model, base) => {
+const normalize = (model, base, draftStart) => {
+  const unpublished = draftStart !== undefined;
   if (!exact(model, ["modelVersion", "programKey", "timezone", "cycles", "instances", "relativeDays", "tracks", "contributions"]) ||
-      model.programKey !== base.model.programKey || model.timezone !== base.anchor.timezone ||
+      model.programKey !== base.model.programKey || (!unpublished && model.timezone !== base.anchor.timezone) ||
+      (unpublished && !require("./program-model-v2-timezones.cjs").validTimezone(model.timezone)) ||
       !Array.isArray(model.cycles) || model.cycles.length > 1560 ||
       !Array.isArray(model.instances) || model.instances.length > 1560 ||
       !Array.isArray(model.relativeDays) || model.relativeDays.length > 3650 ||
@@ -86,7 +77,7 @@ const normalize = (model, base) => {
   if (model.cycles.some((c) => !model.instances.some((i) => i.cycleKey === c.key)) ||
       model.instances.some((i) => !!definitions.get(i.cycleKey).parentKey !== !!i.parentKey))
     bad("Every cycle definition must be used and every instance must follow the cycle hierarchy.");
-  for (const parent of [null, ...model.instances.filter((i) => definitions.get(i.cycleKey).kind !== "micro")]) {
+  for (const parent of (unpublished && !model.instances.length ? [] : [null, ...model.instances.filter((i) => definitions.get(i.cycleKey).kind !== "micro")])) {
     const siblings = model.instances.filter((i) => (i.parentKey ?? null) === (parent?.key ?? null))
       .sort((a, b) => a.startRelativeDay - b.startRelativeDay);
     const start = parent?.startRelativeDay ?? 1;
@@ -97,20 +88,22 @@ const normalize = (model, base) => {
   }
   if (model.relativeDays.some((d) => definitions.get(d.cycleKey)?.kind !== "micro" ||
       d.prescriptions?.some((p) => p.type === "workout" &&
-        (!exact(p, ["key", "type", "binding"]) || d.kind === "rest"))))
+        ((!exact(p, ["key", "type", "binding"]) && !(unpublished && exact(p, ["key", "type", "prescription"]))) || d.kind === "rest"))))
     bad("A canonical training-day assignment contains only its stable key, type and track/rule binding.");
   if (model.instances.some((i) => i.parentKey && !instances.has(i.parentKey))) bad("Missing cycle parent.");
-  if (!cycles.length || cycles.length > 520 || cycles[0].startRelativeDay !== 1 ||
+  if ((!unpublished && !cycles.length) || cycles.length > 520 || (cycles.length && cycles[0].startRelativeDay !== 1) ||
       cycles.some((i, index) => index && i.startRelativeDay !== cycles[index - 1].endRelativeDayExclusive) ||
-      cycles.at(-1).endRelativeDayExclusive > 3651)
+      (cycles.at(-1)?.endRelativeDayExclusive ?? 1) > 3651)
     bad("Microcycles must cover one contiguous horizon of at most 3650 days.");
   if (model.cycles.some((c) => c.boundaryPolicy && c.boundaryPolicy !== "fixed") ||
       model.tracks.some((t) => t.temporalBasis !== "cycle_relative" || (t.schedulingPolicy ?? "fixed") !== "fixed" ||
         model.cycles.find((c) => c.key === t.scopeCycleKey)?.kind !== "micro" ||
-        t.constraints || Object.keys(t.compositionRule ?? {}).length))
+        t.constraints || Object.keys(t.compositionRule ?? {}).length ||
+        (t.prescriptionRules ?? []).some((r) => (r.schedulingPolicy ?? "fixed") !== "fixed" || r.constraints || r.dependencies?.length)))
     bad("Structural editing currently supports native independent fixed-day tracks.");
-  const anchor = { ...base.anchor, revision: base.anchor.revision + 1,
-    endLocalDate: addCivilDays(base.anchor.startLocalDate, cycles.at(-1).endRelativeDayExclusive - 2) };
+  const startLocalDate = unpublished ? draftStart : base.anchor.startLocalDate;
+  const anchor = { ...base.anchor, startLocalDate, timezone: model.timezone, revision: base.anchor.revision + 1,
+    endLocalDate: cycles.length ? addCivilDays(startLocalDate, cycles.at(-1).endRelativeDayExclusive - 2) : null };
   const previous = new Map(base.model.cycles.map((c) => [c.key, c]));
   const versioned = copy(model);
   for (const cycle of versioned.cycles) {
@@ -121,6 +114,7 @@ const normalize = (model, base) => {
   }
   for (const instance of versioned.instances)
     instance.definitionRevision = versioned.cycles.find((c) => c.key === instance.cycleKey).revision;
+  if (unpublished) require("./program-model-v2-draft-authoring.cjs").normalizeIntentions(versioned, anchor);
   return { model: versioned, anchor };
 };
 const projection = (structure) => projectSchedule({
@@ -147,6 +141,7 @@ const sourceKey = (source) => ({ identity: source.identity, trackKey: source.tra
   plannedLocalDate: source.plannedLocalDate, prescriptionVersion: source.prescriptionVersion,
   prescriptionSnapshot: source.prescriptionSnapshot });
 const inspect = (db, programId, owner, selection, draft, todayOverride) => {
+  if (selection.authorityVersion === 0) return require("./program-model-v2-draft-authoring.cjs").inspect(db, programId, owner, selection, draft);
   if (selection.authorityVersion !== draft.expectedPublicationVersion ||
       selection.basis.basisHash !== draft.expectedAuthorityBasis)
     fail("The selected publication changed; start a fresh structural draft.");
@@ -315,6 +310,7 @@ const get = (event) => {
     const selection = select(db, programId, owner);
     result = { ...baseline(db, programId, owner, selection),
       publicationVersion: selection.authorityVersion, authorityBasis: selection.basis.basisHash,
+      ...(selection.authorityVersion === 0 ? { draftRevision: selection.draftRevision } : {}),
       drafts: rows(db, draftTable, programId).map((r) => {
         if (r.getString("owner") !== owner) fail("Foreign structural draft.");
         return { draftId: r.id, draftHash: r.getString("draft_hash"), ...readDraft(db, programId, owner, r.id).draft };
@@ -325,7 +321,7 @@ const get = (event) => {
 const save = (event) => {
   const input = event.requestInfo().body;
   if (!exact(input, ["operationId", "expectedPublicationVersion", "expectedAuthorityBasis", "effectiveLocalDate", "model"]) ||
-      !op(input.operationId) || !Number.isSafeInteger(input.expectedPublicationVersion) ||
+      !op(input.operationId) || !Number.isSafeInteger(input.expectedPublicationVersion) || input.expectedPublicationVersion < 0 ||
       !digest(input.expectedAuthorityBasis) || !date(input.effectiveLocalDate)) bad("Invalid structural draft request.");
   let result, replayed = false;
   event.app.runInTransaction((db) => {
@@ -340,7 +336,8 @@ const save = (event) => {
     }
     if (selection.authorityVersion !== input.expectedPublicationVersion || selection.basis.basisHash !== input.expectedAuthorityBasis)
       fail("Selected publication changed.");
-    normalize(input.model, baseline(db, programId, owner, selection));
+    const normalized = normalize(input.model, baseline(db, programId, owner, selection), selection.authorityVersion === 0 ? input.effectiveLocalDate : undefined);
+    if (selection.authorityVersion === 0) require("./program-model-v2-draft-authoring.cjs").assertReferences(db, owner, normalized.model);
     result = new Record(db.findCollectionByNameOrId(draftTable), {
       owner, program: programId, operation_id: input.operationId, draft: input, draft_hash: fingerprint,
     });
@@ -359,7 +356,8 @@ const preview = (event, todayOverride) => {
     const { ready, commitEnabled, requiresExplicitConfirmation, publicationVersion, proposedPublicationVersion,
       previewId, previewHash, changes, conflicts, structure } = assessment;
     result = { draftId: body.draftId, ready, commitEnabled, requiresExplicitConfirmation, publicationVersion,
-      proposedPublicationVersion, previewId, previewHash, changes, conflicts, anchor: structure.anchor };
+      proposedPublicationVersion, previewId, previewHash, changes, conflicts, anchor: structure.anchor,
+      ...(publicationVersion === 0 ? { draftRevision: assessment.draftRevision, proposedDraftRevision: assessment.draftRevision + 1, publicationBlockers: assessment.publicationBlockers } : {}) };
   });
   return event.json(200, result);
 };
@@ -368,7 +366,14 @@ const commit = (event, todayOverride) => {
   if (!exact(input, ["draftId", "operationId", "previewId", "previewHash"]) || !op(input.operationId) ||
       !op(input.draftId) || !digest(input.previewHash) || input.previewId !== "structure-preview:" + input.previewHash)
     bad("Confirm an exact structural preview.");
+  // Dispatch by immutable saved-draft mode, not client-provided intent.
+  let unpublished;
+  event.app.runInTransaction((db) => {
+    const programId = event.request.pathValue("programId"), owner = event.auth.id;
+    unpublished = readDraft(db, programId, owner, input.draftId).draft.expectedPublicationVersion === 0;
+  });
+  if (unpublished) return require("./program-model-v2-draft-authoring.cjs").commit(event, input);
   return successor.commitAssessed(event, input, (db, programId, owner) =>
     inspect(db, programId, owner, select(db, programId, owner), readDraft(db, programId, owner, input.draftId).draft, todayOverride));
 };
-module.exports = { get, save, preview, commit, inspect, baseline, normalize, selectedStructure };
+module.exports = { get, save, preview, commit, inspect, baseline, normalize, selectedStructure, readDraft };

@@ -56,6 +56,7 @@ const draftTables = [
   "schedule_anchors",
   "availability",
   "revisions",
+  "structural_revision_drafts",
 ].map((t) => "paideuo_v2_" + t);
 const managed = (db, programId) =>
   [...draftTables, ...blockers].some((t) => rows(db, t, programId).length);
@@ -137,6 +138,7 @@ const remove = (db, programId, owner) => {
     "paideuo_v2_schedule_anchors",
     "paideuo_v2_availability",
     "paideuo_v2_revisions",
+    "paideuo_v2_structural_revision_drafts",
     metadataTable,
   ]) {
     let pending = all.get(table);
@@ -178,3 +180,4 @@ const deleteDraft = (event) => {
   return handle(event, event.request.pathValue("programId"), "delete");
 };
 module.exports = { managed, metadata, edit, remove, handle, deleteDraft };
+

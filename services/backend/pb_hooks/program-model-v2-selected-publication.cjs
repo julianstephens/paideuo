@@ -228,6 +228,18 @@ const selectedStructure = (db, programId, owner, selectionId) => {
     if (state?.structure || result.structureHash)
       return loadSuccessor(db, programId, owner, chain[i]).structure;
   }
+  // The initial canonical draft is the selected genesis if no structural
+  // successor has superseded it, including after occurrence-only revisions.
+  const revisions = read(db, "paideuo_v2_revisions", "program = {:programId}", { programId });
+  const proof = revisions.find((r) => r.getString("kind") === "stage" && parse(r, "after_state")?.phasePublication?.canonicalDraft);
+  if (proof) {
+    if (proof.getString("owner") !== owner) fail();
+    const anchors = read(db, "paideuo_v2_schedule_anchors", "program = {:programId}", { programId });
+    if (anchors.length !== 1 || anchors[0].getString("owner") !== owner) fail();
+    return require("./program-model-v2-draft-authoring.cjs").published(db, programId, owner,
+      parse(proof, "after_state").phasePublication, require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]));
+  }
   return null;
 };
 module.exports = { selectedChain, loadSuccessor, validateSnapshot, selectedStructure };
+

@@ -20,10 +20,18 @@ migrate(
       indexes: ["CREATE UNIQUE INDEX idx_v2_structural_draft_operation ON " + name +
         " (program, operation_id)"],
     }));
-    for (const action of ["UPDATE", "DELETE"])
-      app.db().newQuery("CREATE TRIGGER pmv2_structural_draft_" + action.toLowerCase() +
-        " BEFORE " + action + " ON " + name +
-        " BEGIN SELECT RAISE(ABORT, 'Structural revision draft is immutable'); END").execute();
+    app.db().newQuery("CREATE TRIGGER pmv2_structural_draft_update BEFORE UPDATE ON " + name +
+      " BEGIN SELECT RAISE(ABORT, 'Structural revision draft is immutable'); END").execute();
+    // The lifecycle service may delete a completely unpublished program,
+    // after deleting its authoring receipts. Never delete a draft referenced
+    // by a surviving revision or by staged/published/native evidence.
+    const protectedBy = ["paideuo_v2_revisions", "paideuo_v2_execution_staging",
+      "paideuo_v2_execution_reservations", "paideuo_v2_published_executions",
+      "paideuo_v2_native_authority", "paideuo_v2_cutover_authority", "paideuo_v2_publication_selections"];
+    app.db().newQuery("CREATE TRIGGER pmv2_structural_draft_delete BEFORE DELETE ON " + name +
+      " WHEN NOT EXISTS (SELECT 1 FROM paideuo_programs WHERE id = OLD.program AND status = 'draft') OR " +
+      protectedBy.map((table) => "EXISTS (SELECT 1 FROM " + table + " WHERE program = OLD.program)").join(" OR ") +
+      " BEGIN SELECT RAISE(ABORT, 'Structural revision draft is immutable'); END").execute();
   },
   (app) => {
     const name = "paideuo_v2_structural_revision_drafts";
