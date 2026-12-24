@@ -7914,6 +7914,17 @@ for (const useCollectionsExport of [false, true]) {
           PAIDEUO_GOOGLE_HEALTH_HRV_VALIDATED: "true",
         },
         prepareHooks: (hooksDir) => {
+          // This fixture drives recovery sync and weight export explicitly. Disable the
+          // copied periodic callbacks so a minute boundary cannot replace the requested
+          // coverage range or consume a queued export before the assertions.
+          const healthHook = path.join(hooksDir, "google-health.pb.js");
+          let healthSource = fs.readFileSync(healthHook, "utf8");
+          for (const moduleName of ["google-health-recovery.js", "google-health-weight-export.js"]) {
+            const callback = `require(__hooks + "/${moduleName}").runDue($app);`;
+            assert.ok(healthSource.includes(callback), `Expected periodic callback: ${moduleName}`);
+            healthSource = healthSource.replace(callback, "// Driven explicitly by this fixture.");
+          }
+          fs.writeFileSync(healthHook, healthSource);
           statePath = path.join(hooksDir, "mock-recovery-state.json");
           fs.writeFileSync(
             statePath,
