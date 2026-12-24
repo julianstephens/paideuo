@@ -9,6 +9,9 @@ migrate(
     if (!programs.length) return;
     require(__hooks + "/program-model-v2-record-conversion.cjs").convertRelease(app, {
       programId,
+      // Independently confirmed against this program's authoritative anchor;
+      // migration VMs may not supply the serving VM's timezone validator.
+      expectedTimezone: "America/New_York",
       restStart: "2026-12-21",
       restEnd: "2026-12-27",
     });

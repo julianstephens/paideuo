@@ -120,9 +120,13 @@ const ready = (selection, programName) => {
     projected.every(validProjection) &&
     selection.plan.items.every((item) => {
       const members = [...item.members].sort((a, b) => a.order - b.order);
+      const decision = require("./program-model-v2-migration-context.cjs").timezoneDecision(
+        item.timezone,
+      );
       return (
-        (typeof Timezone === "undefined" ||
-          new Timezone(item.timezone).string() === item.timezone) &&
+        (decision ??
+          (typeof Timezone === "undefined" ||
+            new Timezone(item.timezone).string() === item.timezone)) &&
         members.every(
           (member) =>
             member.prescriptionSnapshot.rest !== true &&

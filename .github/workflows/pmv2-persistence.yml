@@ -9,6 +9,7 @@ on:
       - "services/backend/pb_migrations/**"
       - "scripts/deploy-pocketbase-native.sh"
       - "scripts/pocketbase-deployment-plan.py"
+      - "scripts/pocketbase-migration-diagnostic.sh"
       - "services/backend/pb_hooks/pocketbase-native-deployment.test.cjs"
       - "services/backend/tests/pmv2-*"
   workflow_dispatch:
