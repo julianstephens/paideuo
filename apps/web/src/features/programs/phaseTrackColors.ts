@@ -1,4 +1,5 @@
 // Shared timeline and microcycle palette. Explicit canonical track colors take precedence.
+import { webDarkPalette } from "../../app/webPalette.ts";
 import {
   programTrackForLocal,
   type StructuralModel,
@@ -6,11 +7,41 @@ import {
 } from "./structuralWorkspaceModel.ts";
 type TrackColor = { id: string; light: string; dark: string; accent: string; darkAccent: string };
 const colors = [
-  { id: "teal", light: "#D5EEE8", dark: "#204843", accent: "#176F65", darkAccent: "#77D9CA" },
-  { id: "indigo", light: "#E1E6F6", dark: "#343F5C", accent: "#465BA2", darkAccent: "#A9B9F4" },
-  { id: "amber", light: "#F6E9CE", dark: "#51432C", accent: "#8C5C15", darkAccent: "#E9BD72" },
-  { id: "violet", light: "#EDE1F5", dark: "#463653", accent: "#79519B", darkAccent: "#D5A9F0" },
-  { id: "green", light: "#E1EED5", dark: "#354A32", accent: "#46752D", darkAccent: "#B0D98F" },
+  {
+    id: "teal",
+    light: "#D5EEE8",
+    dark: webDarkPalette.track.teal,
+    accent: "#176F65",
+    darkAccent: webDarkPalette.accent.text,
+  },
+  {
+    id: "indigo",
+    light: "#E1E6F6",
+    dark: webDarkPalette.track.indigo,
+    accent: "#465BA2",
+    darkAccent: "#A9B9F4",
+  },
+  {
+    id: "amber",
+    light: "#F6E9CE",
+    dark: webDarkPalette.track.amber,
+    accent: "#8C5C15",
+    darkAccent: webDarkPalette.status.warning,
+  },
+  {
+    id: "violet",
+    light: "#EDE1F5",
+    dark: webDarkPalette.track.violet,
+    accent: "#79519B",
+    darkAccent: "#D5A9F0",
+  },
+  {
+    id: "green",
+    light: "#E1EED5",
+    dark: webDarkPalette.track.green,
+    accent: "#46752D",
+    darkAccent: "#B0D98F",
+  },
   { id: "rose", light: "#F5DFE6", dark: "#50333F", accent: "#A14666", darkAccent: "#F1A4BD" },
   { id: "blue", light: "#DceCF8", dark: "#29465B", accent: "#286B9C", darkAccent: "#9CCBF1" },
   { id: "coral", light: "#F9E3D9", dark: "#56382F", accent: "#A65032", darkAccent: "#F3AB8F" },
@@ -19,9 +50,9 @@ const colors = [
 export const unassignedColor: TrackColor = {
   id: "neutral",
   light: "#E7E9EC",
-  dark: "#303B40",
+  dark: webDarkPalette.track.neutral,
   accent: "#56636C",
-  darkAccent: "#A9B6BC",
+  darkAccent: webDarkPalette.text.secondary,
 };
 const normalize = (name: string) => name.trim().toLowerCase();
 const preferred = (name: string) =>

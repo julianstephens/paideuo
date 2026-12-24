@@ -5,6 +5,8 @@ import {
   defineRecipe,
   defineSlotRecipe,
 } from "@chakra-ui/react";
+import { dialogAnatomy, drawerAnatomy } from "@chakra-ui/react/anatomy";
+import { webDarkPalette as dark } from "./webPalette.ts";
 
 const fieldTextSize = "md";
 
@@ -48,44 +50,92 @@ export const theme = createSystem(
       semanticTokens: {
         colors: {
           bg: {
-            DEFAULT: color("#ffffff", "#111214"),
-            canvas: color("#f3f5f7", "#000000"),
-            panel: color("#ffffff", "#111214"),
-            chrome: color("#ffffff", "#0b0c0d"),
-            inset: color("#eaedf1", "#1b1d20"),
+            DEFAULT: color("#ffffff", dark.surface.panel),
+            canvas: color("#f3f5f7", dark.surface.canvas),
+            panel: color("#ffffff", dark.surface.panel),
+            chrome: color("#ffffff", dark.surface.chrome),
+            inset: color("#eaedf1", dark.surface.inset),
+            input: color("transparent", dark.surface.input),
+            emptyCell: color("{colors.gray.50}", dark.surface.emptyCell),
+            rest: color("{colors.gray.100}", dark.surface.rest),
+            subtle: color("{colors.gray.50}", dark.surface.input),
+            muted: color("{colors.gray.100}", dark.surface.inset),
+            emphasized: color("{colors.gray.200}", dark.surface.rest),
+            backdrop: color("{colors.blackAlpha.500}", dark.surface.backdrop + "c7"),
+            error: color("{colors.red.50}", dark.status.dangerSurface),
+            warning: color("{colors.orange.50}", dark.status.warningSurface),
+            info: color("{colors.blue.50}", dark.status.infoSurface),
+            success: color("{colors.green.50}", dark.accent.subtle),
           },
           fg: {
-            DEFAULT: color("#161b23", "#f2f5f7"),
-            muted: color("#4e5967", "#aebaca"),
+            DEFAULT: color("#161b23", dark.text.primary),
+            muted: color("#4e5967", dark.text.secondary),
+            subtle: color("{colors.gray.400}", dark.text.muted),
+            disabled: color("#64748b", dark.text.disabled),
+            error: color("{colors.red.500}", dark.status.danger),
+            warning: color("{colors.orange.600}", dark.status.warning),
+            info: color("{colors.blue.600}", dark.data.blue),
+            success: color("{colors.green.600}", dark.accent.text),
           },
           border: {
-            DEFAULT: color("#dce1e7", "#30343a"),
-            control: color("#64748b", "#8b9eb5"),
+            DEFAULT: color("#dce1e7", dark.border.default),
+            control: color("#64748b", dark.border.control),
+            muted: color("{colors.gray.100}", dark.border.default),
+            subtle: color("{colors.gray.50}", dark.border.default),
+            emphasized: color("{colors.gray.300}", dark.border.control),
+            error: color("{colors.red.500}", dark.status.danger),
+            warning: color("{colors.orange.500}", dark.status.warning),
+            info: color("{colors.blue.500}", dark.data.blue),
+            success: color("{colors.green.500}", dark.accent.solid),
           },
-          // Scoped visual-authoring surfaces from Figma; do not change the
-          // application's existing canvas, palette or light-mode defaults.
-          authoring: {
-            panel: color("#ffffff", "#16252d"),
-            raised: color("#eaedf1", "#1c3039"),
-            input: color("#ffffff", "#0d151a"),
-            border: color("#64748b", "#2a434d"),
-            text: color("#161b23", "#f1f7f5"),
-            muted: color("#4e5967", "#a7b7b9"),
-            accent: color("#08665e", "#3be9d0"),
-            accentText: color("#ffffff", "#0d151a"),
-          },
-          focusRing: color("#08756d", "#70e5ce"),
+          focusRing: color("#08756d", dark.accent.solid),
           teal: {
-            solid: color("#08665e", "#70e5ce"),
-            contrast: color("#ffffff", "#102520"),
-            fg: color("#075e56", "#91ecdb"),
-            subtle: color("#d9f2ed", "#203d3b"),
+            solid: color("#08665e", dark.accent.solid),
+            contrast: color("#ffffff", dark.text.onAccent),
+            fg: color("#075e56", dark.accent.text),
+            subtle: color("#d9f2ed", dark.accent.subtle),
             muted: color("#bfe7df", "#2a4b47"),
             border: color("#47867d", "#65958c"),
+            focusRing: color("{colors.teal.500}", dark.accent.solid),
+          },
+          red: {
+            fg: color("{colors.red.700}", dark.status.danger),
+            subtle: color("{colors.red.100}", dark.status.dangerSurface),
+            border: color("{colors.red.500}", dark.status.danger),
+          },
+          orange: {
+            fg: color("{colors.orange.700}", dark.status.warning),
+            subtle: color("{colors.orange.100}", dark.status.warningSurface),
+            border: color("{colors.orange.500}", dark.status.warning),
+          },
+          blue: {
+            fg: color("{colors.blue.700}", dark.data.blue),
+            subtle: color("{colors.blue.100}", dark.status.infoSurface),
+            border: color("{colors.blue.500}", dark.data.blue),
+          },
+          cyan: {
+            fg: color("{colors.cyan.700}", dark.data.cyan),
+          },
+          purple: {
+            fg: color("{colors.purple.700}", dark.data.indigo),
+          },
+          gray: {
+            fg: color("{colors.gray.800}", dark.text.muted),
+            subtle: color("{colors.gray.100}", dark.surface.inset),
+            muted: color("{colors.gray.200}", dark.surface.rest),
+            border: color("{colors.gray.200}", dark.border.default),
           },
         },
       },
       slotRecipes: {
+        drawer: defineSlotRecipe({
+          slots: drawerAnatomy.keys(),
+          base: { backdrop: { bg: "bg.backdrop" } },
+        }),
+        dialog: defineSlotRecipe({
+          slots: dialogAnatomy.keys(),
+          base: { backdrop: { bg: "bg.backdrop" } },
+        }),
         segmentGroup: defineSlotRecipe({
           slots: ["root", "item", "indicator"],
           base: {
@@ -116,7 +166,15 @@ export const theme = createSystem(
                 field: { textStyle: fieldTextSize },
               },
             },
-            variant: { outline: { field: { borderColor: "border.control" } } },
+            variant: {
+              outline: {
+                field: {
+                  bg: "bg.input",
+                  borderColor: "border.control",
+                  _disabled: { _dark: { opacity: 1, color: "fg.disabled" } },
+                },
+              },
+            },
           },
         }),
       },
@@ -133,8 +191,20 @@ export const theme = createSystem(
             variant: {
               outline: {
                 color: "fg",
-                borderColor: "border",
+                borderColor: { base: "border", _dark: "border.control" },
+                bg: { _dark: "bg.panel" },
                 _hover: { bg: "bg.inset" },
+                _disabled: { _dark: { opacity: 1, color: "fg.disabled", bg: "bg.input" } },
+              },
+              solid: {
+                _disabled: {
+                  _dark: {
+                    opacity: 1,
+                    bg: "bg.input",
+                    color: "fg.disabled",
+                    borderColor: "border.control",
+                  },
+                },
               },
             },
           },
@@ -142,13 +212,25 @@ export const theme = createSystem(
         input: defineRecipe({
           variants: {
             size: { md: { minH: { base: "11", md: "10" }, textStyle: fieldTextSize } },
-            variant: { outline: { borderColor: "border.control" } },
+            variant: {
+              outline: {
+                bg: "bg.input",
+                borderColor: "border.control",
+                _disabled: { _dark: { opacity: 1, color: "fg.disabled" } },
+              },
+            },
           },
         }),
         textarea: defineRecipe({
           variants: {
             size: { md: { textStyle: fieldTextSize } },
-            variant: { outline: { borderColor: "border.control" } },
+            variant: {
+              outline: {
+                bg: "bg.input",
+                borderColor: "border.control",
+                _disabled: { _dark: { opacity: 1, color: "fg.disabled" } },
+              },
+            },
           },
         }),
       },

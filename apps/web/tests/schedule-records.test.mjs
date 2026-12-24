@@ -868,8 +868,8 @@ test("details-first workspace appends independent phases and authors a session i
   const sessionDrawer = page.locator("[data-session-drawer]");
   assert.equal(
     await sessionDrawer.evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(22, 37, 45)",
-    "dark authoring drawer uses the Figma panel color",
+    "rgb(17, 18, 20)",
+    "dark authoring drawer uses the revised Figma panel color",
   );
   await page.setViewportSize({ width: 390, height: 844 });
   // Resizing an open drawer changes its responsive styles while the entrance
@@ -2427,6 +2427,34 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByLabel("Track name").fill("Climbing");
   const drawer = page.locator("[data-track-drawer]");
   await drawer.waitFor();
+  assert.equal(
+    await page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(0, 0, 0)",
+  );
+  assert.equal(
+    await drawer.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(17, 18, 20)",
+  );
+  assert.equal(
+    await dialog.getByLabel("Track name").evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(11, 12, 13)",
+  );
+  assert.equal(
+    await dialog.getByLabel("Track name").evaluate((el) => getComputedStyle(el).borderTopColor),
+    "rgb(139, 158, 181)",
+  );
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "Violet track color" })
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(76, 59, 84)",
+  );
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "Save track" })
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(112, 229, 206)",
+  );
   await page.waitForFunction(() => {
     const bounds = document.querySelector("[data-track-drawer]")?.getBoundingClientRect();
     return (

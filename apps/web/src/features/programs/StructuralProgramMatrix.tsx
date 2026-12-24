@@ -356,8 +356,12 @@ export const StructuralProgramMatrix = ({
                               size="sm"
                               w="full"
                               variant="outline"
-                              bg={ss.length ? { base: color.light, _dark: color.dark } : undefined}
-                              borderColor={checked ? "teal.400" : "border"}
+                              bg={
+                                ss.length
+                                  ? { base: color.light, _dark: color.dark }
+                                  : "bg.emptyCell"
+                              }
+                              borderColor={checked ? "focusRing" : "border"}
                               borderWidth={checked ? "2px" : "1px"}
                               aria-label={
                                 r.title +

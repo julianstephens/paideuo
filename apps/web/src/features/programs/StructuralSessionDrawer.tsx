@@ -159,9 +159,9 @@ export const StructuralSessionDrawer = ({
           <Drawer.Content
             data-session-drawer
             maxW={{ base: "100vw", md: "470px" }}
-            bg="authoring.panel"
-            color="authoring.text"
-            borderColor="authoring.border"
+            bg="bg.panel"
+            color="fg"
+            borderColor="border"
           >
             <Drawer.Header borderBottomWidth="1px">
               <Stack gap="1">
@@ -218,7 +218,7 @@ export const StructuralSessionDrawer = ({
                       whiteSpace="normal"
                       justifyContent="start"
                       variant="outline"
-                      borderColor={scope === option.key ? "teal.400" : "border"}
+                      borderColor={scope === option.key ? "focusRing" : "border"}
                       aria-pressed={scope === option.key}
                       disabled={!option.enabled}
                       onClick={() => setScope(option.key)}

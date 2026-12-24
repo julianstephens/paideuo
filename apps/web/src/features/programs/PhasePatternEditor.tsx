@@ -929,8 +929,8 @@ export const PhasePatternEditor = ({
                     dropTarget?.key === t.key
                       ? {
                           boxShadow: dropTarget.after
-                            ? "inset 0 -2px #77D9CA"
-                            : "inset 0 2px #77D9CA",
+                            ? "inset 0 -2px var(--chakra-colors-focus-ring)"
+                            : "inset 0 2px var(--chakra-colors-focus-ring)",
                         }
                       : undefined
                   }
@@ -1135,7 +1135,7 @@ export const PhasePatternEditor = ({
                               h="20"
                               borderWidth="1px"
                               borderRadius="md"
-                              bg="bg.muted"
+                              bg="bg.rest"
                               align="center"
                               justify="center"
                               color="fg.muted"
@@ -1369,25 +1369,20 @@ export const PhasePatternEditor = ({
               maxW="100%"
               boxSizing="border-box"
               m="0"
-              bg="authoring.panel"
-              color="authoring.text"
-              borderColor="authoring.border"
+              bg="bg.panel"
+              color="fg"
+              borderColor="border"
               css={{
                 "& input:not([type=checkbox]), & textarea, & select": {
-                  bg: "authoring.input",
-                  borderColor: "authoring.border",
                   borderRadius: "xl",
                   fontSize: "sm",
                 },
-                "& input:focus-visible, & textarea:focus-visible, & select:focus-visible": {
-                  borderColor: "authoring.accent",
-                },
-                "& label": { fontSize: "sm", color: "authoring.muted" },
+                "& label": { fontSize: "sm", color: "fg.muted" },
               }}
             >
               <Drawer.Header
                 borderBottomWidth="1px"
-                borderColor="authoring.border"
+                borderColor="border"
                 px={{ base: "4", md: "6" }}
                 py="4"
               >
@@ -1403,7 +1398,7 @@ export const PhasePatternEditor = ({
                           ? componentDraft.title.trim() || "New component"
                           : active?.title.trim() || "Session editor"}
                   </Drawer.Title>
-                  <Text fontSize="sm" color="authoring.muted">
+                  <Text fontSize="sm" color="fg.muted">
                     {savingTemplate ? (
                       "Create an independent Library copy"
                     ) : templatePicker !== undefined ? (
@@ -1437,8 +1432,8 @@ export const PhasePatternEditor = ({
                             : "Close session editor"
                     }
                     variant="outline"
-                    bg="authoring.raised"
-                    borderColor="authoring.border"
+                    bg="bg.inset"
+                    borderColor="border"
                     size="sm"
                     disabled={locked}
                   >
@@ -1461,7 +1456,7 @@ export const PhasePatternEditor = ({
                           onChange={(e) => setTemplateName(e.target.value)}
                         />
                       </FormField>
-                      <Text fontSize="sm" color="authoring.muted">
+                      <Text fontSize="sm" color="fg.muted">
                         Copies the saved session prescription and its {components.length}{" "}
                         components. Future edits to either copy are independent.
                       </Text>
@@ -1501,10 +1496,8 @@ export const PhasePatternEditor = ({
                           <Button
                             key={r.id}
                             variant="outline"
-                            bg={templatePicker === r.id ? "authoring.raised" : "authoring.input"}
-                            borderColor={
-                              templatePicker === r.id ? "authoring.accent" : "authoring.border"
-                            }
+                            bg={templatePicker === r.id ? "bg.inset" : "bg.input"}
+                            borderColor={templatePicker === r.id ? "teal.solid" : "border"}
                             borderRadius="xl"
                             aria-pressed={templatePicker === r.id}
                             justifyContent="space-between"
@@ -1518,7 +1511,7 @@ export const PhasePatternEditor = ({
                               <Text fontWeight="semibold" overflowWrap="anywhere">
                                 {r.name}
                               </Text>
-                              <Text fontSize="xs" color="authoring.muted">
+                              <Text fontSize="xs" color="fg.muted">
                                 {r.components.length} components
                               </Text>
                             </Stack>
@@ -1529,7 +1522,7 @@ export const PhasePatternEditor = ({
                         !routines.data.some((r) =>
                           r.name.toLowerCase().includes(templateSearch.toLowerCase()),
                         ) && (
-                          <Text fontSize="sm" color="authoring.muted">
+                          <Text fontSize="sm" color="fg.muted">
                             No matching routines. Create one in the Library.
                           </Text>
                         )}
@@ -1542,7 +1535,7 @@ export const PhasePatternEditor = ({
                         </Notice>
                       )}
                       {templatePicker && routinePreview.data && !routinePreview.isError && (
-                        <Stack gap="2" borderTopWidth="1px" borderColor="authoring.border" pt="3">
+                        <Stack gap="2" borderTopWidth="1px" borderColor="border" pt="3">
                           <Heading size="sm">Components to append</Heading>
                           {routinePreview.data.components.map((c, i) => (
                             <Text key={i} fontSize="sm">
@@ -1563,7 +1556,7 @@ export const PhasePatternEditor = ({
                               onChange={(e) => setRoutineRounds(e.target.value)}
                             />
                           </FormField>
-                          <Text fontSize="sm" color="authoring.muted">
+                          <Text fontSize="sm" color="fg.muted">
                             {routineFits
                               ? roundCount * routineComponentCount +
                                 " components in " +
@@ -1611,12 +1604,8 @@ export const PhasePatternEditor = ({
                               <Button
                                 key={t.id}
                                 variant="outline"
-                                bg={
-                                  templatePicker === t.id ? "authoring.raised" : "authoring.input"
-                                }
-                                borderColor={
-                                  templatePicker === t.id ? "authoring.accent" : "authoring.border"
-                                }
+                                bg={templatePicker === t.id ? "bg.inset" : "bg.input"}
+                                borderColor={templatePicker === t.id ? "teal.solid" : "border"}
                                 borderRadius="xl"
                                 aria-pressed={templatePicker === t.id}
                                 justifyContent="space-between"
@@ -1630,7 +1619,7 @@ export const PhasePatternEditor = ({
                                   <Text fontWeight="semibold" overflowWrap="anywhere">
                                     {t.name}
                                   </Text>
-                                  <Text fontSize="xs" color="authoring.muted">
+                                  <Text fontSize="xs" color="fg.muted">
                                     {t.sessionType} · {t.components.length} components
                                   </Text>
                                 </Stack>
@@ -1640,7 +1629,7 @@ export const PhasePatternEditor = ({
                           {!templates.data.some((t) =>
                             t.name.toLowerCase().includes(templateSearch.toLowerCase()),
                           ) && (
-                            <Text color="authoring.muted" fontSize="sm">
+                            <Text color="fg.muted" fontSize="sm">
                               No matching workout templates. Create one in the Library.
                             </Text>
                           )}
@@ -1655,11 +1644,11 @@ export const PhasePatternEditor = ({
                         </Notice>
                       )}
                       {templatePicker && templatePreview.data && !templatePreview.isError && (
-                        <Stack gap="2" borderTopWidth="1px" borderColor="authoring.border" pt="3">
+                        <Stack gap="2" borderTopWidth="1px" borderColor="border" pt="3">
                           <Heading size="sm">Session preview</Heading>
                           <Text>{templatePreview.data.session.title}</Text>
                           {templatePreview.data.session.components.map((c, i) => (
-                            <Text key={i} fontSize="sm" color="authoring.muted">
+                            <Text key={i} fontSize="sm" color="fg.muted">
                               {c.title}
                               {durationLabel(c) ? " · " + durationLabel(c) : ""}
                               {c.routine
@@ -1667,7 +1656,7 @@ export const PhasePatternEditor = ({
                                 : ""}
                             </Text>
                           ))}
-                          <Text fontSize="sm" color="authoring.muted">
+                          <Text fontSize="sm" color="fg.muted">
                             Copies the prescription into this draft. Placement and repeat scope stay
                             unchanged; the Library template is not changed.
                           </Text>
@@ -1683,7 +1672,7 @@ export const PhasePatternEditor = ({
                   ) : componentDraft ? (
                     <Stack gap="4" data-component-editor>
                       {componentDraft.routine && (
-                        <Text fontSize="sm" color="authoring.muted">
+                        <Text fontSize="sm" color="fg.muted">
                           {componentDraft.routine.name} · Round {componentDraft.routine.round}
                         </Text>
                       )}
@@ -1803,7 +1792,7 @@ export const PhasePatternEditor = ({
                         <Button
                           ref={templateTriggerRef}
                           variant="outline"
-                          borderColor="authoring.border"
+                          borderColor="border"
                           size="sm"
                           disabled={locked}
                           onClick={() => openPicker("template")}
@@ -1813,7 +1802,7 @@ export const PhasePatternEditor = ({
                         <Button
                           ref={saveTemplateTrigger}
                           variant="outline"
-                          borderColor="authoring.border"
+                          borderColor="border"
                           size="sm"
                           disabled={locked || !canSaveTemplate}
                           title={!canSaveTemplate ? "Save the session first" : undefined}
@@ -1883,7 +1872,7 @@ export const PhasePatternEditor = ({
                       <Stack gap="2">
                         <Heading size="md">Session components</Heading>
                         {!components.length && (
-                          <Text fontSize="sm" color="authoring.muted">
+                          <Text fontSize="sm" color="fg.muted">
                             No components yet.
                           </Text>
                         )}
@@ -1891,8 +1880,8 @@ export const PhasePatternEditor = ({
                           <Flex
                             key={c.key}
                             borderWidth="1px"
-                            bg="authoring.raised"
-                            borderColor="authoring.border"
+                            bg="bg.inset"
+                            borderColor="border"
                             borderRadius="xl"
                             minH="52px"
                             align="center"
@@ -1918,7 +1907,7 @@ export const PhasePatternEditor = ({
                               variant="ghost"
                               size="xs"
                               px="1"
-                              color="authoring.muted"
+                              color="fg.muted"
                               cursor={locked ? "default" : "grab"}
                               draggable={!locked}
                               aria-label={
@@ -1968,17 +1957,17 @@ export const PhasePatternEditor = ({
                                   {c.title || "New component"}
                                 </Text>
                                 {c.routine && (
-                                  <Text fontSize="xs" color="authoring.muted">
+                                  <Text fontSize="xs" color="fg.muted">
                                     {c.routine.name} · Round {c.routine.round}
                                   </Text>
                                 )}
                                 {durationLabel(c) && (
-                                  <Text fontSize="xs" color="authoring.muted">
+                                  <Text fontSize="xs" color="fg.muted">
                                     {durationLabel(c)}
                                   </Text>
                                 )}
                               </Stack>
-                              <Text aria-hidden="true" fontSize="xl" color="authoring.muted">
+                              <Text aria-hidden="true" fontSize="xl" color="fg.muted">
                                 ›
                               </Text>
                             </Button>
@@ -1987,7 +1976,7 @@ export const PhasePatternEditor = ({
                         <Button
                           variant="ghost"
                           colorPalette="teal"
-                          color="authoring.accent"
+                          color="teal.fg"
                           alignSelf="start"
                           size="sm"
                           px="0"
@@ -2003,7 +1992,7 @@ export const PhasePatternEditor = ({
                         <Button
                           ref={routineTrigger}
                           variant="ghost"
-                          color="authoring.accent"
+                          color="teal.fg"
                           size="sm"
                           alignSelf="start"
                           px="0"
@@ -2013,7 +2002,7 @@ export const PhasePatternEditor = ({
                           + Add routine
                         </Button>
                       </Stack>
-                      <Stack borderTopWidth="1px" borderColor="authoring.border" pt="4" gap="3">
+                      <Stack borderTopWidth="1px" borderColor="border" pt="4" gap="3">
                         <FormField htmlFor="phase-session-placement">
                           Placement
                           <NativeSelect.Root disabled={locked}>
@@ -2060,7 +2049,7 @@ export const PhasePatternEditor = ({
                             {phase.repeatCount === 1 ? "repeat" : "repeats"}
                           </Text>
                         </FormField>
-                        <Text fontSize="xs" color="authoring.muted">
+                        <Text fontSize="xs" color="fg.muted">
                           Existing published sessions are not changed.
                         </Text>
                         <Disclosure label="Session settings">
@@ -2272,7 +2261,7 @@ export const PhasePatternEditor = ({
                                       disabled={locked}
                                     />
                                   )}
-                                  <Text fontSize="xs" color="authoring.muted">
+                                  <Text fontSize="xs" color="fg.muted">
                                     Session details are shared; this selection controls which
                                     repeats include it.
                                   </Text>
@@ -2314,8 +2303,9 @@ export const PhasePatternEditor = ({
                 </Stack>
               </Drawer.Body>
               <Drawer.Footer
+                bg="bg.chrome"
                 borderTopWidth="1px"
-                borderColor="authoring.border"
+                borderColor="border"
                 px={{ base: "4", md: "6" }}
                 py="4"
               >
@@ -2323,7 +2313,7 @@ export const PhasePatternEditor = ({
                   <>
                     <Button
                       variant="outline"
-                      borderColor="authoring.border"
+                      borderColor="border"
                       disabled={locked}
                       onClick={closeSaveTemplate}
                     >
@@ -2331,8 +2321,7 @@ export const PhasePatternEditor = ({
                     </Button>
                     <Button
                       flex="1"
-                      bg="authoring.accent"
-                      color="authoring.accentText"
+                      colorPalette="teal"
                       loading={saveTemplate.isPending}
                       disabled={locked || !canSaveTemplate || !templateName?.trim()}
                       onClick={() => saveTemplate.mutate(templateName ?? "")}
@@ -2342,17 +2331,12 @@ export const PhasePatternEditor = ({
                   </>
                 ) : templatePicker !== undefined && pickerKind === "routine" ? (
                   <>
-                    <Button
-                      variant="outline"
-                      borderColor="authoring.border"
-                      onClick={closeTemplatePicker}
-                    >
+                    <Button variant="outline" borderColor="border" onClick={closeTemplatePicker}>
                       Back
                     </Button>
                     <Button
                       flex="1"
-                      bg="authoring.accent"
-                      color="authoring.accentText"
+                      colorPalette="teal"
                       disabled={
                         locked ||
                         !templatePicker ||
@@ -2368,17 +2352,12 @@ export const PhasePatternEditor = ({
                   </>
                 ) : templatePicker !== undefined ? (
                   <>
-                    <Button
-                      variant="outline"
-                      borderColor="authoring.border"
-                      onClick={closeTemplatePicker}
-                    >
+                    <Button variant="outline" borderColor="border" onClick={closeTemplatePicker}>
                       Back
                     </Button>
                     <Button
                       flex="1"
-                      bg="authoring.accent"
-                      color="authoring.accentText"
+                      colorPalette="teal"
                       disabled={
                         locked ||
                         !templatePicker ||
@@ -2395,8 +2374,8 @@ export const PhasePatternEditor = ({
                   <>
                     <Button
                       variant="outline"
-                      bg="authoring.raised"
-                      borderColor="authoring.border"
+                      bg="bg.inset"
+                      borderColor="border"
                       onClick={closeComponent}
                       disabled={locked}
                     >
@@ -2405,8 +2384,6 @@ export const PhasePatternEditor = ({
                     <Button
                       flex="1"
                       colorPalette="teal"
-                      bg="authoring.accent"
-                      color="authoring.accentText"
                       onClick={acceptComponent}
                       disabled={
                         locked || !componentDraft.title.trim() || !durationValid(componentDraft)
@@ -2419,8 +2396,8 @@ export const PhasePatternEditor = ({
                   <>
                     <Button
                       variant="outline"
-                      bg="authoring.raised"
-                      borderColor="authoring.border"
+                      bg="bg.inset"
+                      borderColor="border"
                       onClick={close}
                       disabled={locked}
                     >
@@ -2429,8 +2406,6 @@ export const PhasePatternEditor = ({
                     <Button
                       flex="1"
                       colorPalette="teal"
-                      bg="authoring.accent"
-                      color="authoring.accentText"
                       loading={save.isPending}
                       disabled={saveDisabled}
                       onClick={() => save.mutate(undefined)}

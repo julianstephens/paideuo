@@ -207,9 +207,9 @@ export const PlanningTrackDialog = ({
           <Drawer.Content
             data-track-drawer
             maxW={{ base: "100vw", md: "520px" }}
-            bg="authoring.panel"
-            color="authoring.text"
-            borderColor="authoring.border"
+            bg="bg.panel"
+            color="fg"
+            borderColor="border"
             borderStartWidth="1px"
           >
             <Drawer.Header borderBottomWidth="1px" alignItems="start">
@@ -256,8 +256,6 @@ export const PlanningTrackDialog = ({
                     <Input
                       value={name}
                       disabled={metadataLocked}
-                      bg="authoring.input"
-                      borderColor="authoring.border"
                       placeholder="e.g. Climbing"
                       maxLength={100}
                       onChange={(e) => setName(e.target.value)}
@@ -283,7 +281,7 @@ export const PlanningTrackDialog = ({
                             w="11"
                             h="9"
                             bg={{ base: c.light, _dark: c.dark }}
-                            borderColor={selectedColor === c.id ? "teal.400" : "authoring.border"}
+                            borderColor={selectedColor === c.id ? "focusRing" : "border"}
                             color={{ base: c.accent, _dark: c.darkAccent }}
                             onClick={() => setColor(c.id)}
                           >
@@ -331,8 +329,6 @@ export const PlanningTrackDialog = ({
                       Track focus
                       <Textarea
                         value={objective}
-                        bg="authoring.input"
-                        borderColor="authoring.border"
                         placeholder="What are you developing in this track?"
                         maxLength={2000}
                         disabled={metadataLocked}
@@ -341,13 +337,13 @@ export const PlanningTrackDialog = ({
                       />
                     </FormField>
                     <Box
-                      bg="authoring.input"
+                      bg="bg.input"
                       borderWidth="1px"
-                      borderColor="authoring.border"
+                      borderColor="border"
                       borderRadius="md"
                       p="3"
                     >
-                      <Text color="teal.400" fontSize="sm" fontWeight="semibold">
+                      <Text color="teal.fg" fontSize="sm" fontWeight="semibold">
                         Where it appears
                       </Text>
                       <Text fontSize="sm" color="fg.muted" mt="1">
@@ -386,13 +382,7 @@ export const PlanningTrackDialog = ({
                     </Button>
                   </Flex>
                   {advanced && (
-                    <Stack
-                      gap="3"
-                      borderWidth="1px"
-                      borderColor="authoring.border"
-                      borderRadius="md"
-                      p="3"
-                    >
+                    <Stack gap="3" borderWidth="1px" borderColor="border" borderRadius="md" p="3">
                       {!existing && (
                         <FormField>
                           Track scope
@@ -564,7 +554,7 @@ export const PlanningTrackDialog = ({
                 {error && <Notice role="alert">{error}</Notice>}
               </Stack>
             </Drawer.Body>
-            <Drawer.Footer borderTopWidth="1px">
+            <Drawer.Footer borderTopWidth="1px" bg="bg.chrome">
               <Button flex="1" variant="outline" onClick={onClose}>
                 Cancel
               </Button>

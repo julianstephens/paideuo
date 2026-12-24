@@ -792,7 +792,7 @@ export const StructuralGraphEditor = ({
                             p="2"
                             w="full"
                             aria-pressed={d.index === detail.index}
-                            borderColor={d.index === detail.index ? "teal.400" : "border"}
+                            borderColor={d.index === detail.index ? "focusRing" : "border"}
                             onClick={() => {
                               setSelectedDay(d.index);
                               setError("");
@@ -805,7 +805,7 @@ export const StructuralGraphEditor = ({
                               </Text>
                               <Text
                                 fontSize="2xs"
-                                color={d.protectedRest ? "orange.400" : "fg.muted"}
+                                color={d.protectedRest ? "fg.warning" : "fg.muted"}
                               >
                                 {dayLabel(d)}
                               </Text>
@@ -883,7 +883,7 @@ export const StructuralGraphEditor = ({
                               <Table.Cell
                                 p="1"
                                 key={d.index}
-                                bg={d.kind === "rest" ? "bg.subtle" : undefined}
+                                bg={d.kind === "rest" ? "bg.rest" : "bg.emptyCell"}
                               >
                                 <Stack gap="1">
                                   {ss.map((s) => (
@@ -1104,7 +1104,7 @@ export const StructuralGraphEditor = ({
                               · order {placement.order}
                             </Text>
                           ) : policy ? (
-                            <Text fontSize="sm" color="orange.400">
+                            <Text fontSize="sm" color="fg.warning">
                               Placement required
                             </Text>
                           ) : (

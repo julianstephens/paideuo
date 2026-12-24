@@ -485,8 +485,8 @@ const TrackRows = ({
                 size="xs"
                 w="full"
                 variant="plain"
-                {...(count ? fill : { bg: "bg.subtle" })}
-                color={count ? "white" : undefined}
+                {...(count ? fill : { bg: "bg.emptyCell" })}
+                color={count ? "fg" : { base: "fg.muted", _dark: "fg.subtle" }}
                 aria-label={title + ", " + count + " assignments, open " + c.startLocalDate}
                 onClick={() => onCycle(c.key)}
               >
