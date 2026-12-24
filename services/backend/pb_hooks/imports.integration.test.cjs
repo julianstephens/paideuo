@@ -3416,7 +3416,19 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
         capabilities: {},
         clientInfo: { name: "test", version: "1" },
       };
-      const unauthorized = await rpc("initialize", init);
+      const anonymousInit = await rpc("initialize", init);
+      assert.equal(anonymousInit.status, 200);
+      assert.equal((await anonymousInit.json()).result.protocolVersion, init.protocolVersion);
+      assert.equal((await rpc("notifications/initialized")).status, 202);
+      const discovered = await rpc("tools/list");
+      assert.equal(discovered.status, 200);
+      const publicTools = (await discovered.json()).result.tools;
+      assert.ok(publicTools.some((tool) => tool.name === "list_programs"));
+      for (const tool of publicTools) {
+        assert.equal(tool.securitySchemes.length, 1, tool.name);
+        assert.equal(tool.securitySchemes[0].type, "oauth2", tool.name);
+      }
+      const unauthorized = await rpc("tools/call", { name: "list_programs" });
       assert.equal(unauthorized.status, 401);
       const metadataPath = "/.well-known/oauth-protected-resource" + mcpPath;
       assert.match(unauthorized.headers.get("www-authenticate"), /resource_metadata=/);
