@@ -325,6 +325,7 @@ const exportTransfer = (event) => {
   event.app.runInTransaction((tx) => {
     own(tx, programId, owner);
     const source = draftSource(tx, programId, owner);
+    require("./program-model-v2-draft-authoring.cjs").assertCompatibility(tx, programId);
     if (source.compositions.length || source.compositionMembers.length)
       throw new ApiError(409, "Composed execution evidence cannot be transferred.");
     if (source.revisions.some((r) => r.operation_id.startsWith("phase-details:"))) {
@@ -613,3 +614,4 @@ const importTransfer = (event) => {
   return event.json(status, result);
 };
 module.exports = { placements, validate, exportTransfer, importTransfer, readConfiguration };
+

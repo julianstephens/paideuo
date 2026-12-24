@@ -332,6 +332,7 @@ const owned = (db, programId, owner) => {
   ]) {
     if (rows(db, table, programId, owner).length) conflict();
   }
+  require("./program-model-v2-draft-authoring.cjs").assertCompatibility(db, programId);
   const anchorRow = active(db, programId, owner);
   if (!anchorRow) conflict();
   const anchor = publicAnchor(anchorRow);
@@ -493,3 +494,4 @@ module.exports = {
   assertInitial,
   nativeInitial,
 };
+

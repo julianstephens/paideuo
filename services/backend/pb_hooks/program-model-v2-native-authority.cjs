@@ -143,6 +143,16 @@ const inspectPublication = (db, programId, owner, initial) => {
   )
     fail();
 
+  const canonicalStage = revisions.find((row) => row.getString("kind") === "stage" &&
+    JSON.parse(row.getString("after_state") || "null")?.phasePublication?.canonicalDraft);
+  if (canonicalStage) {
+    const anchors = scoped("paideuo_v2_schedule_anchors");
+    if (anchors.length !== 1) fail();
+    const structure = require("./program-model-v2-draft-authoring.cjs").published(db, programId, owner,
+      JSON.parse(canonicalStage.getString("after_state")).phasePublication,
+      require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]));
+    require("./program-model-v2-published-workspace.cjs").build(structure.model, structure.anchor, plan, 1);
+  }
   // This proof identifies the immutable first publication only. A later
   // authority commit must re-inspect in its write transaction and compare it.
   const proof = {
@@ -176,3 +186,4 @@ const inspect = (db, programId, owner) => inspectInitial(db, programId, owner).b
 // longer mean an initial activation is eligible; they must be audited separately.
 const inspectSelected = (db, programId, owner) => inspectPublication(db, programId, owner, false);
 module.exports = { inspect, inspectInitial, inspectSelected };
+

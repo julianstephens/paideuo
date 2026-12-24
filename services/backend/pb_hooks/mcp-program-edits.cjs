@@ -320,7 +320,7 @@ add(
 );
 add(
   "preview_native_session_template",
-  "Read an owned Library template as a native phase session snapshot. No writes or linked template identity. Assign fresh component keys, fresh routine placement ids (one per preview alias), and a fresh session key for a new placement, then use preview/confirm_program_phase_pattern. Unsupported fields are rejected.",
+  "Read an owned Library template as a native phase session snapshot. No writes or linked template identity. Assign fresh component keys, fresh routine placement ids (one per preview alias), and a fresh session key for a new placement, then edit the canonical graph or use preview/confirm_program_phase_pattern before canonical adoption. Unsupported fields are rejected.",
   "GET",
   template + "/native-session",
   {},
@@ -329,17 +329,19 @@ add(
 );
 add(
   "save_native_session_as_template",
-  "Create an independent Library template from a verified saved native draft session. Supply its current phase plan stateHash. Does not change the program or publication.",
+  "Create an independent Library template from a verified saved native draft session. Supply the phase key and phase stateHash for a compatibility draft, or cycleKey and canonical authorityBasis as stateHash (plus ruleKey for an ambiguous repeat variant). Does not change the program or publication.",
   "POST",
   "from-native-session",
   {
     programId: id,
     phaseKey: text,
+    cycleKey: text,
     sessionKey: text,
+    ruleKey: text,
     stateHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
     name: text,
   },
-  ["programId", "phaseKey", "sessionKey", "stateHash", "name"],
+  ["programId", "sessionKey", "stateHash", "name"],
   { templates: true },
 );
 add(
@@ -480,3 +482,4 @@ const run = (event, principal, operation, args) => {
 
 // oxlint-disable-next-line import/no-commonjs
 module.exports = { operations, run };
+

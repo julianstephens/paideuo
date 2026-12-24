@@ -103,14 +103,14 @@ test("future forward migrations require no workflow configuration update", (t) =
   const f = fixture(t);
   f.activated();
   for (const name of expected) writeFileSync(join(f.home, name), "");
-  writeFileSync(join(f.home, "1760000103_future_change.js"), "");
+  writeFileSync(join(f.home, "1760000104_future_change.js"), "");
   writeFileSync(join(f.home, "1760000001_prefix_collections.js"), "");
   const result = f.plan(f.home);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.stdout.trim().split("\n"), [
     "native",
     ...expected,
-    "1760000103_future_change.js",
+    "1760000104_future_change.js",
   ]);
 });
 
@@ -209,4 +209,22 @@ test("migration diagnostics expose known failures without leaking record values"
     /Authoring validation: Choose a valid named IANA timezone/,
   );
   assert.match(report("Error: SQL failure private-data"), /Unclassified migration error/);
+});
+
+
+test("structural draft schema cannot appear without its full migration journal and write fences", (t) => {
+  const f = fixture(t);
+  f.activated();
+  f.collection("paideuo_v2_structural_revision_drafts");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000103/);
+  f.journal("1760000103_v2_structural_revision_drafts.js");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000103/);
+  f.db.exec("CREATE INDEX idx_v2_structural_draft_operation ON paideuo_v2_structural_revision_drafts(id)");
+  for (const action of ["UPDATE", "DELETE"])
+    f.db.exec("CREATE TRIGGER pmv2_structural_draft_" + action.toLowerCase() +
+      " BEFORE " + action + " ON paideuo_v2_structural_revision_drafts BEGIN SELECT 1; END");
+  const result = f.plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes("1760000103_v2_structural_revision_drafts.js"));
+  assert.equal(f.db.prepare("SELECT id FROM paideuo_v2_cutover_authority").get().id, "preserved");
 });

@@ -260,7 +260,7 @@ const expandCommands = (db, programId, owner, selection, commands) => {
         code: "cycle_revision_not_supported",
         severity: "hard",
         commandId: command.commandId,
-        message: "Cycle resizing requires versioned cycle boundaries and is not yet available.",
+        message: "Cycle resizing requires an explicit structural draft and reviewed cycle boundaries.",
       });
       continue;
     }
@@ -822,9 +822,8 @@ const validateCommitInput = (input) => {
   });
   return input;
 };
-const commit = (event, todayOverride, validateSchedule = validateScheduling) => {
-  const input = validateCommitInput(event.requestInfo().body),
-    programId = event.request.pathValue("programId"),
+const commitAssessed = (event, input, assessor) => {
+  const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   const requestHash = hash(input);
   let result,
@@ -845,18 +844,7 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
       replayed = true;
       return;
     }
-    const assessment = assess(
-      tx,
-      programId,
-      owner,
-      {
-        commands: input.commands,
-        expectedPublicationVersion: input.expectedPublicationVersion,
-        expectedAuthorityBasis: input.expectedAuthorityBasis,
-      },
-      todayOverride,
-      validateSchedule,
-    );
+    const assessment = assessor(tx, programId, owner);
     if (
       !assessment.ready ||
       assessment.previewId !== input.previewId ||
@@ -998,6 +986,7 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
       version,
       publicationFingerprint,
       selectedPublicationIds,
+      ...(assessment.structure ? { structureHash: hash(assessment.structure) } : {}),
     });
     result = {
       kind: "v2_successor_publication",
@@ -1013,6 +1002,7 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
       previewId: input.previewId,
       previewHash: input.previewHash,
       previousPublicationVersion: assessment.publicationVersion,
+      ...(assessment.structure ? { structureHash: hash(assessment.structure) } : {}),
     };
     const receipt = new Record(tx.findCollectionByNameOrId("paideuo_v2_revisions"), {
       owner,
@@ -1020,7 +1010,7 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
       operation_id: input.operationId,
       request_hash: requestHash,
       kind: "publish_revision",
-      reason: input.commands.map((command) => command.reason || command.kind).join("; "),
+      reason: assessment.structure ? "Commit reviewed structural revision" : input.commands.map((command) => command.reason || command.kind).join("; "),
       before_state: {
         publicationVersion: assessment.publicationVersion,
         selectionId: assessment.selection.selectionId,
@@ -1035,7 +1025,7 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
     );
     receipt.set("id", receiptId);
     result.revisionReceiptId = receiptId;
-    receipt.set("after_state", { revisionPublicationResult: result, changes: assessment.changes });
+    receipt.set("after_state", { revisionPublicationResult: result, changes: assessment.changes, ...(assessment.structure ? { structure: assessment.structure } : {}) });
     tx.save(receipt);
     const selection = new Record(tx.findCollectionByNameOrId("paideuo_v2_publication_selections"), {
       owner,
@@ -1058,6 +1048,7 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
       !nativeRead.ready(verified, null)
     )
       throw new ApiError(409, "Successor publication readback failed.");
+    if (assessment.structure) require("./program-model-v2-published-workspace.cjs").workspace(tx, programId, owner, verified.plan);
   });
   return event.json(replayed ? 200 : 201, {
     status: "committed",
@@ -1069,6 +1060,12 @@ const commit = (event, todayOverride, validateSchedule = validateScheduling) => 
     revisionReceiptId: result.revisionReceiptId ?? input.operationId,
     replayed,
   });
+};
+const commit = (event, todayOverride, validateSchedule = validateScheduling) => {
+  const input = validateCommitInput(event.requestInfo().body);
+  return commitAssessed(event, input, (tx, programId, owner) => assess(tx, programId, owner, {
+    commands: input.commands, expectedPublicationVersion: input.expectedPublicationVersion, expectedAuthorityBasis: input.expectedAuthorityBasis,
+  }, todayOverride, validateSchedule));
 };
 const list = (event) => {
   const programId = event.request.pathValue("programId"),
@@ -1120,4 +1117,4 @@ const list = (event) => {
   });
   return event.json(200, result);
 };
-module.exports = { preview, commit, assess, list };
+module.exports = { preview, commit, assess, list, commitAssessed, downloadEvents, todayFor };

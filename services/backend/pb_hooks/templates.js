@@ -165,14 +165,20 @@ const handleTemplates = (event) => {
       typeof command !== "object" ||
       Array.isArray(command) ||
       Object.keys(command).some(
-        (k) => !["programId", "phaseKey", "sessionKey", "stateHash", "name"].includes(k),
+        (k) => !["programId", "phaseKey", "cycleKey", "sessionKey", "ruleKey", "stateHash", "name"].includes(k),
       ) ||
       typeof command.programId !== "string" ||
       !/^[a-z0-9]{15}$/.test(command.programId) ||
-      typeof command.phaseKey !== "string" ||
-      !/^phase-[1-9][0-9]*$/.test(command.phaseKey) ||
-      typeof command.sessionKey !== "string" ||
-      !/^session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(command.sessionKey) ||
+      (command.cycleKey !== undefined
+        ? command.phaseKey !== undefined || typeof command.cycleKey !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(command.cycleKey) ||
+          typeof command.sessionKey !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(command.sessionKey) ||
+          (command.ruleKey !== undefined && (typeof command.ruleKey !== "string" ||
+            !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(command.ruleKey)))
+        : typeof command.phaseKey !== "string" || !/^phase-[1-9][0-9]*$/.test(command.phaseKey) ||
+          command.ruleKey !== undefined || typeof command.sessionKey !== "string" ||
+          !/^session-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(command.sessionKey)) ||
       typeof command.stateHash !== "string" ||
       !/^[a-f0-9]{64}$/.test(command.stateHash) ||
       typeof command.name !== "string"
@@ -180,17 +186,12 @@ const handleTemplates = (event) => {
       throw new BadRequestError("Provide a saved session and its current draft revision.");
     let result;
     app.runInTransaction((db) => {
-      const { state } = require(__hooks + "/program-model-v2-phase-plan.cjs").owned(
-        db,
-        command.programId,
-        owner,
-      );
-      const source = require(__hooks + "/program-model-v2-session-reuse.cjs").templateFromSession(
-        db,
-        owner,
-        state,
-        command,
-      );
+      const reuse = require(__hooks + "/program-model-v2-session-reuse.cjs");
+      const source = command.cycleKey !== undefined
+        ? reuse.templateFromCanonical(db, owner,
+            require(__hooks + "/program-model-v2-draft-authoring.cjs").selection(db, command.programId, owner), command)
+        : reuse.templateFromSession(db, owner,
+            require(__hooks + "/program-model-v2-phase-plan.cjs").owned(db, command.programId, owner).state, command);
       const record = new Record(db.findCollectionByNameOrId(collection), {
         ...checkedParse(db, source),
         owner,
@@ -261,3 +262,4 @@ const handleTemplates = (event) => {
 
 // oxlint-disable-next-line import/no-commonjs
 module.exports = handleTemplates;
+

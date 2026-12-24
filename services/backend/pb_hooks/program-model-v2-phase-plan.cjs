@@ -782,6 +782,7 @@ const owned = (db, programId, owner) => {
   ]) {
     if (rows(db, table, programId, owner).length) conflict();
   }
+  require("./program-model-v2-draft-authoring.cjs").assertCompatibility(db, programId);
   return audit(snapshot(db, programId, owner), programId);
 };
 const create = (event) => {
@@ -1043,12 +1044,10 @@ const previewSchedule = (event) => {
   event.app.runInTransaction((db) => {
     const programId = event.request.pathValue("programId"),
       owner = event.auth.id;
-    const draft = owned(db, programId, owner),
-      publication = require("./program-model-v2-phase-publication.cjs");
-    publication.checkFresh(db, programId, owner);
-    const evaluated = publication.evaluate(draft, db, owner);
+    const publication = require("./program-model-v2-phase-publication.cjs");
+    const { canonical, draft, preview: evaluated } = publication.currentDraft(db, programId, owner);
     review = {
-      ...scheduleReview(draft.state, raw.cycleIndex),
+      ...(canonical ? require("./program-model-v2-draft-authoring.cjs").scheduleReview(canonical, raw.cycleIndex) : scheduleReview(draft.state, raw.cycleIndex)),
       publicationReady: evaluated.publicationReady,
       blockers: evaluated.blockers,
       publicationPreviewHash: evaluated.publicationPreviewHash,
@@ -1174,3 +1173,4 @@ module.exports = {
   confirmPattern,
   previewSchedule,
 };
+

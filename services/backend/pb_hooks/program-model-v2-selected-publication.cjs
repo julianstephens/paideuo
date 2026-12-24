@@ -135,6 +135,9 @@ const loadSuccessor = (db, programId, owner, selection) => {
   )
     fail("Selected successor receipt is missing or foreign.");
   const result = successorReceiptState(receipt);
+  const structure = parse(receipt, "after_state").structure;
+  if ((structure !== undefined) !== (result.structureHash !== undefined) ||
+      (structure && hash(structure) !== result.structureHash)) fail("Structural revision seal mismatch.");
   const version = selection.getInt("version");
   const selectedIds = result.selectedPublicationIds;
   if (
@@ -197,9 +200,46 @@ const loadSuccessor = (db, programId, owner, selection) => {
         version,
         publicationFingerprint,
         selectedPublicationIds: selectedIds,
+        ...(result.structureHash ? { structureHash: result.structureHash } : {}),
       })
   )
     fail("Successor publication fingerprint or basis hash is invalid.");
-  return { plan, result, publicationRows: rows };
+  return { plan, result, publicationRows: rows, structure };
 };
-module.exports = { selectedChain, loadSuccessor, validateSnapshot };
+const selectedStructure = (db, programId, owner, selectionId) => {
+  const chain = selectedChain(db, programId, owner);
+  const index = chain.findIndex((row) => row.id === selectionId);
+  if (index < 0) fail();
+  for (let i = index; i > 0; i--) {
+    const [receipt] = read(db, "paideuo_v2_revisions", "id = {:id}", {
+      id: chain[i].getString("publication_receipt"),
+    });
+    if (!receipt || receipt.getString("owner") !== owner || receipt.getString("program") !== programId) fail();
+    const state = parse(receipt, "after_state");
+    const result = state?.revisionPublicationResult;
+    if (!result || result.basisHash !== chain[i].getString("basis_hash") ||
+        result.basisHash !== hash({
+          kind: "v2_successor_authority_basis", programId,
+          previousSelectionId: result.previousSelectionId, version: result.version,
+          publicationFingerprint: result.publicationFingerprint,
+          selectedPublicationIds: result.selectedPublicationIds,
+          ...(result.structureHash ? { structureHash: result.structureHash } : {}),
+        })) fail("Historical structural selection basis mismatch.");
+    if (state?.structure || result.structureHash)
+      return loadSuccessor(db, programId, owner, chain[i]).structure;
+  }
+  // The initial canonical draft is the selected genesis if no structural
+  // successor has superseded it, including after occurrence-only revisions.
+  const revisions = read(db, "paideuo_v2_revisions", "program = {:programId}", { programId });
+  const proof = revisions.find((r) => r.getString("kind") === "stage" && parse(r, "after_state")?.phasePublication?.canonicalDraft);
+  if (proof) {
+    if (proof.getString("owner") !== owner) fail();
+    const anchors = read(db, "paideuo_v2_schedule_anchors", "program = {:programId}", { programId });
+    if (anchors.length !== 1 || anchors[0].getString("owner") !== owner) fail();
+    return require("./program-model-v2-draft-authoring.cjs").published(db, programId, owner,
+      parse(proof, "after_state").phasePublication, require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]));
+  }
+  return null;
+};
+module.exports = { selectedChain, loadSuccessor, validateSnapshot, selectedStructure };
+

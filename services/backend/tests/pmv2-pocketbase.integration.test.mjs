@@ -3984,6 +3984,52 @@ test(
         previewHash: compositionPreview.previewHash,
         operationId: "phase-pattern:7e455673-1fb0-4bb3-8ab2-d947170feaeb",
       });
+      // Real PocketBase: adopt an empty native draft using the canonical graph,
+      // commit only authoring authority across REST/MCP, and delete that draft
+      // without leaving immutable proposal rows behind.
+      const canonicalDetails = await author("create_program_details", {
+        ...phaseDetails, name: "Canonical draft regression",
+        operationId: "9e455673-1fb0-4bb3-8ab2-d947170feae9",
+      });
+      const canonicalId = canonicalDetails.id;
+      const canonicalRoot = "/api/paideuo/programs/" + canonicalId + "/v2";
+      const canonicalBase = await author("get_program_structural_revision", { programId: canonicalId }, mcpReader);
+      assert.equal(canonicalBase.publicationVersion, 0);
+      assert.equal(canonicalBase.anchor.endLocalDate, null);
+      const canonicalModel = {
+        ...canonicalBase.model,
+        cycles: [{ key: "canonical-micro", kind: "micro", position: 1, durationDays: 3 }],
+        instances: [{ key: "canonical-instance", cycleKey: "canonical-micro", ordinal: 1,
+          startRelativeDay: 1, endRelativeDayExclusive: 4 }],
+        relativeDays: [{ cycleKey: "canonical-micro", dayIndex: 2, kind: "rest",
+          protectedRest: true, prescriptions: [] }],
+      };
+      const canonicalSaved = await author("save_program_structural_draft", {
+        programId: canonicalId, model: canonicalModel, operationId: "canonical-initial-save",
+        expectedPublicationVersion: 0, expectedAuthorityBasis: canonicalBase.authorityBasis,
+        effectiveLocalDate: "2027-04-01",
+      });
+      const canonicalReviewed = await http("POST", canonicalRoot + "/structural-revision/preview",
+        { draftId: canonicalSaved.draftId }, ownerToken);
+      assert.equal(canonicalReviewed.status, 200, JSON.stringify(canonicalReviewed.data));
+      assert.equal(canonicalReviewed.data.commitEnabled, true);
+      assert.ok(canonicalReviewed.data.publicationBlockers.some((b) => b.code === "no_assignments"));
+      const canonicalCommit = await author("commit_program_structural_revision", {
+        programId: canonicalId, draftId: canonicalSaved.draftId, operationId: "canonical-initial-commit",
+        previewId: canonicalReviewed.data.previewId, previewHash: canonicalReviewed.data.previewHash,
+      });
+      assert.equal(canonicalCommit.publicationVersion, 0);
+      assert.equal(canonicalCommit.draftRevision, 1);
+      const canonicalCalendar = await author("preview_program_phase_schedule", {
+        programId: canonicalId, cycleIndex: 1,
+      }, mcpReader);
+      assert.equal(canonicalCalendar.cycle.startLocalDate, "2027-04-01");
+      assert.equal(canonicalCalendar.cycle.days[1].protectedRest, true);
+      assert.equal(canonicalCalendar.publicationReady, false);
+      assert.equal((await http("GET", canonicalRoot + "/published-executions", undefined, ownerToken)).data.items.length, 0);
+      await author("delete_unpublished_program", { programId: canonicalId, confirm: true });
+      assert.equal((await http("GET", canonicalRoot + "/structural-revision", undefined, ownerToken)).status, 404);
+
       const fullReview = await http(
         "POST",
         phaseRoot + "/phase-schedule/preview",
@@ -4375,6 +4421,61 @@ test(
         );
       }
 
+      // A formerly single-cycle native program can publish the *committed*
+      // canonical graph, including a changed horizon, without enabling execution.
+      const structuralNative = await author("create_native_program", {
+        name: "Canonical single-cycle publication", startLocalDate: "2027-07-01",
+        timezone: "America/New_York", microcycleDays: 3, repeatCount: 1,
+        operationId: "9e455673-1fb0-4bb3-8ab2-d947170feaea",
+      });
+      const structuralNativeId = structuralNative.id;
+      const structuralNativeRoot = "/api/paideuo/programs/" + structuralNativeId + "/v2";
+      const structuralNativeBase = await author("get_program_structural_revision", { programId: structuralNativeId }, mcpReader);
+      const structuralNativeModel = structuredClone(structuralNativeBase.model);
+      const structuralCycle = structuralNativeModel.cycles[0].key;
+      structuralNativeModel.cycles[0].durationDays = 4;
+      structuralNativeModel.instances[0].endRelativeDayExclusive = 5;
+      structuralNativeModel.relativeDays = [{
+        cycleKey: structuralCycle, dayIndex: 1, kind: "training", protectedRest: false,
+        prescriptions: [{ key: "canonical-workout", type: "workout",
+          binding: { trackKey: "canonical-track", ruleKey: "canonical-workout" } }],
+      }];
+      structuralNativeModel.tracks = [{
+        key: "canonical-track", name: "Training", scopeCycleKey: structuralCycle,
+        temporalBasis: "cycle_relative", range: { mode: "inherit" },
+        recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
+        prescriptionRules: [{ key: "canonical-workout", version: 1, when: { dayIndex: 1 },
+          snapshot: phaseInventory.data.items[0].members[0].prescriptionSnapshot }],
+      }];
+      const structuralNativeSaved = await author("save_program_structural_draft", {
+        programId: structuralNativeId, model: structuralNativeModel, operationId: "canonical-native-save",
+        expectedPublicationVersion: 0, expectedAuthorityBasis: structuralNativeBase.authorityBasis,
+        effectiveLocalDate: "2027-07-02",
+      });
+      const structuralNativePreview = await author("preview_program_structural_revision",
+        { programId: structuralNativeId, draftId: structuralNativeSaved.draftId }, mcpReader);
+      assert.equal(structuralNativePreview.commitEnabled, true);
+      assert.deepEqual(structuralNativePreview.publicationBlockers, []);
+      await author("commit_program_structural_revision", {
+        programId: structuralNativeId, draftId: structuralNativeSaved.draftId, operationId: "canonical-native-commit",
+        previewId: structuralNativePreview.previewId, previewHash: structuralNativePreview.previewHash,
+      });
+      const structuralNativeReview = await author("preview_program_phase_schedule",
+        { programId: structuralNativeId, cycleIndex: 1 }, mcpReader);
+      assert.equal(structuralNativeReview.publicationReady, true, JSON.stringify(structuralNativeReview.blockers));
+      const structuralNativePublished = await author("confirm_program_phase_publication", {
+        programId: structuralNativeId, expectedPreviewHash: structuralNativeReview.publicationPreviewHash,
+        operationId: "phase-publish:9e455673-1fb0-4bb3-8ab2-d947170feaea",
+      });
+      assert.equal(structuralNativePublished.publishedCount, 1);
+      assert.equal(structuralNativePublished.executionEnabled, false);
+      const structuralNativeWorkspace = await author("get_published_program_workspace",
+        { programId: structuralNativeId }, mcpReader);
+      assert.equal(structuralNativeWorkspace.anchor.startLocalDate, "2027-07-02");
+      assert.equal(structuralNativeWorkspace.anchor.endLocalDate, "2027-07-05");
+      assert.equal(structuralNativeWorkspace.cycles[0].days.length, 4);
+      assert.equal((await http("GET", structuralNativeRoot + "/runtime", undefined, ownerToken)).data.enabled, false);
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
@@ -4416,7 +4517,7 @@ test(
       assert.notEqual(protectedRollback.status, 0);
       assert.match(
         protectedRollback.stdout + protectedRollback.stderr,
-        /Native V2 publication selection history exists/,
+        /Restore the verified stopped backup instead|Native V2 publication selection history exists/,
       );
       const protectedDb = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
       try {
@@ -4590,6 +4691,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000100_v2_health_connect_recordings.js"));
           rmSync(join(seedMigrations, "1760000101_v2_recorded_workouts.js"));
           rmSync(join(seedMigrations, "1760000102_gpp_native_record_conversion.js"));
+          rmSync(join(seedMigrations, "1760000103_v2_structural_revision_drafts.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -5456,6 +5558,7 @@ for (const restored of [false, true])
             assert.ok(pending.includes("1760000075_v2_native_authority.js"));
             assert.ok(pending.includes("1760000076_v2_publication_selection_ledger.js"));
             assert.ok(pending.includes("1760000100_v2_health_connect_recordings.js"));
+            assert.ok(pending.includes("1760000103_v2_structural_revision_drafts.js"));
             assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
             for (const name of pending)
               copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));
