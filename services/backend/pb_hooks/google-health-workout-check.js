@@ -253,6 +253,8 @@ const check = (event) => {
 };
 
 const readWorkoutRecording = (db, owner, id) => {
+  if (id.startsWith("v2-runtime:"))
+    return require("./program-model-v2-heart-rate.cjs").read(db, owner, id);
   const window = workoutWindow(db, id, owner, false);
   const selected = selectRecording(
     healthConnect.read(db, owner, id),
@@ -265,10 +267,11 @@ const readWorkoutRecording = (db, owner, id) => {
 
 const getRecording = (event) => {
   event.response.header().set("Cache-Control", "no-store");
-  return event.json(
-    200,
-    readWorkoutRecording(event.app, event.auth.id, event.request.pathValue("id")),
-  );
+  let result;
+  event.app.runInTransaction((tx) => {
+    result = readWorkoutRecording(tx, event.auth.id, event.request.pathValue("id"));
+  });
+  return event.json(200, result);
 };
 
 const deleteRecording = (event) => {
@@ -276,6 +279,10 @@ const deleteRecording = (event) => {
   const id = event.request.pathValue("id");
   const owner = event.auth.id;
   event.app.runInTransaction((tx) => {
+    if (id.startsWith("v2-runtime:")) {
+      require("./program-model-v2-heart-rate.cjs").remove(tx, owner, id);
+      return;
+    }
     const window = workoutWindow(tx, id, owner, false);
     const connection = forOwner(tx, owner);
     if (connection?.getInt("check_lease_until") > Date.now()) {

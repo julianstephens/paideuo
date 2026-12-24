@@ -125,7 +125,7 @@ class V2DownloadAuthorityTest {
                 val released = authority.reconcileRefresh(
                     account,
                     ScheduleDay(account.origin, account.ownerId, next.date),
-                    listOf(next),
+                    listOf(next), persist = true,
                 )
                 assertEquals(listOf(next), released.workouts)
                 assertEquals(emptyList<V2CacheConflict>(), released.conflicts)
@@ -133,6 +133,7 @@ class V2DownloadAuthorityTest {
                     account.origin, account.ownerId, previous.date,
                 ))
 
+                db.workouts().deleteV2BySession(account.origin, account.ownerId, next.sessionId)
                 db.workouts().replaceDay(
                     ScheduleDay(account.origin, account.ownerId, previous.date), listOf(previous),
                 )
@@ -153,6 +154,32 @@ class V2DownloadAuthorityTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test fun completedCacheCannotBeReopenedOrRemovedBySuccessorRefresh() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            MockWebServer().use { server ->
+                val identity = V2InstallationIdentity(File(context.cacheDir, "v2-completed-reconcile").apply { mkdirs() })
+                val authority = V2DownloadAuthorityRepository(db, createPaideuoApi(server.url("/").toString()), identity)
+                val day = ScheduleDay(account.origin, account.ownerId, published.plannedLocalDate)
+                val completed = CachedWorkout(account.origin, account.ownerId, day.date,
+                    v2RuntimeSessionId(published.executionId), 0, "Strength", "completed", 20, 20,
+                    "", "", binding.prescriptionJson(), "v2-runtime:program:${binding.seal.snapshotHash}", "UTC")
+                db.workouts().replaceDay(day, listOf(completed))
+                val reopened = authority.reconcileRefresh(account, day, listOf(completed.copy(status = "planned")), persist = true)
+                assertEquals(listOf(completed), reopened.workouts)
+                assertEquals("local_execution_protected", reopened.conflicts.single().code)
+                val omitted = authority.reconcileRefresh(account, day, emptyList(), persist = true)
+                assertEquals(listOf(completed), omitted.workouts)
+                val otherDay = day.copy(date = "2027-01-07")
+                val moved = authority.reconcileRefresh(account, otherDay,
+                    listOf(completed.copy(date = otherDay.date, revision = "v2-runtime:program:" + "b".repeat(64))), persist = true)
+                assertTrue(moved.workouts.isEmpty())
+                assertEquals(listOf(completed), db.workouts().readDay(account.origin, account.ownerId, day.date))
+            }
+        } finally { db.close() }
     }
 
     @Test fun localExecutionBlocksReleaseBeforeNetwork() = runBlocking {

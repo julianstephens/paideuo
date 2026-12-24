@@ -51,5 +51,26 @@ const latestLoggedLoad = (results, exerciseName, excludeSessionId = null, exerci
   return null;
 };
 
+// Use authoritative completed projections, never planned snapshots or pending
+// device attempts. Migrated live executions supersede their legacy calendar row.
+const mergeCompletedHistory = (legacy, completed) => {
+  const replaced = new Set(completed.map((s) => s.id.replace(/^v2-runtime:/, "")));
+  const native = completed.flatMap((session) =>
+    (session.componentResults || []).map((row) => ({
+      componentKey: row.componentKey,
+      strengthSets: row.strengthSets,
+      session: {
+        id: session.id,
+        date: session.scheduledDate,
+        completedDate: session.completion?.completedDate,
+        prescription: session.prescription,
+      },
+    })),
+  );
+  return [...legacy.filter((row) => !replaced.has(row.session.id)), ...native].sort(
+    (a, b) =>
+      b.session.date.localeCompare(a.session.date) || b.session.id.localeCompare(a.session.id),
+  );
+};
 // oxlint-disable-next-line import/no-commonjs
-module.exports = { canonicalExercise, latestLoggedLoad };
+module.exports = { canonicalExercise, latestLoggedLoad, mergeCompletedHistory };

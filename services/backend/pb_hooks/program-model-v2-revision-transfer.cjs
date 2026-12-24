@@ -2,7 +2,7 @@
 // Portable draft revision transfer. Preserves source provenance while creating
 // new target record identities; never copies executable or offline evidence.
 const { serialize, validateModelGraph } = require(__hooks + "/program-model-v2-domain.cjs");
-const { audit } = require(__hooks + "/program-model-v2-revision-export.cjs");
+const { audit, draftSource } = require(__hooks + "/program-model-v2-revision-export.cjs");
 const v2 = require(__hooks + "/program-model-v2.cjs");
 const digest = (x) => $security.sha256(serialize(x));
 const operationKey = (x) => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(x);
@@ -18,6 +18,7 @@ const own = (db, programId, owner) => {
   if (!programs.length) throw new NotFoundError("Program not found.");
   if (!["active", "draft"].includes(programs[0].getString("status")))
     throw new ApiError(409, "Target program is not editable.");
+  return programs[0];
 };
 const rows = (db, table, programId, owner) =>
   db.findRecordsByFilter(table, "program = {:programId} && owner = {:owner}", "created,id", 0, 0, {
@@ -32,12 +33,22 @@ const placements = (model) =>
       plannedLocalDate: c.plannedLocalDate || null,
     }))
     .sort((a, b) => a.contributionIdentity.localeCompare(b.contributionIdentity));
-const portable = (sourceProgramKey, initialModel, anchor, receipts, finalPlacements) => ({
+const portable = (
   sourceProgramKey,
   initialModel,
   anchor,
   receipts,
   finalPlacements,
+  configuration,
+  phasePlan,
+) => ({
+  sourceProgramKey,
+  initialModel,
+  anchor,
+  receipts,
+  finalPlacements,
+  ...(configuration === undefined ? {} : { configuration }),
+  ...(phasePlan === undefined ? {} : { phasePlan }),
 });
 const validateAnchor = (anchor, model) => {
   if (anchor === null) return;
@@ -72,6 +83,99 @@ const date = (x) =>
   /^\d{4}-\d{2}-\d{2}$/.test(x) &&
   Number.isFinite(Date.parse(x + "T00:00:00Z")) &&
   new Date(x + "T00:00:00Z").toISOString().slice(0, 10) === x;
+// Optional extension: old schema-v2 documents retain their original hash.
+const validateConfiguration = (configuration, anchor) => {
+  if (configuration === undefined) return;
+  if (
+    !anchor ||
+    !configuration ||
+    typeof configuration !== "object" ||
+    Array.isArray(configuration) ||
+    Object.keys(configuration).sort().join(",") !== "availability,compositionBindings" ||
+    (configuration.availability === null && configuration.compositionBindings === null) ||
+    (configuration.compositionBindings !== null &&
+      !Array.isArray(configuration.compositionBindings))
+  )
+    throw new BadRequestError("Invalid V2 transfer configuration.");
+  if (configuration.availability !== null) {
+    try {
+      require(__hooks + "/program-model-v2-availability.cjs").validateAvailability(
+        configuration.availability,
+      );
+    } catch (error) {
+      throw new BadRequestError(error.message);
+    }
+    if (configuration.availability.timezone !== anchor.timezone)
+      throw new BadRequestError("V2 transfer availability timezone does not match anchor.");
+  }
+};
+const readConfiguration = (tx, source, programId, owner, anchor) => {
+  const availabilityRows = rows(tx, "paideuo_v2_availability", programId, owner);
+  const bindingRows = rows(tx, "paideuo_v2_composition_bindings", programId, owner);
+  const receipts = source.revisions.filter((r) => r.kind === "composition_edit");
+  if (!availabilityRows.length && !bindingRows.length && !receipts.length) return undefined;
+  const fail = () => {
+    throw new ApiError(409, "V2 configuration evidence requires reconciliation.");
+  };
+  if (availabilityRows.length > 1 || bindingRows.length > 1) fail();
+  let availability = null,
+    compositionBindings = null;
+  try {
+    if (availabilityRows.length) {
+      const row = availabilityRows[0];
+      availability = JSON.parse(row.getString("spec"));
+      const revision = row.getInt("revision"),
+        operationId = row.getString("operation_id");
+      if (
+        !operationKey(operationId) ||
+        !Number.isSafeInteger(revision) ||
+        revision < 1 ||
+        row.getString("request_hash") !==
+          digest({ operationId, expectedRevision: revision - 1, spec: availability })
+      )
+        fail();
+    }
+    let before = { programId, revision: 0, bindings: [] };
+    const seen = new Set();
+    for (const receipt of receipts) {
+      const after = receipt.after_state?.result;
+      if (
+        !after ||
+        after.programId !== programId ||
+        after.revision !== before.revision + 1 ||
+        !Array.isArray(after.bindings) ||
+        after.publishEnabled !== false ||
+        digest(receipt.before_state) !== digest(before) ||
+        !operationKey(receipt.operation_id) ||
+        seen.has(receipt.operation_id) ||
+        receipt.request_hash !==
+          digest({
+            operationId: receipt.operation_id,
+            expectedRevision: before.revision,
+            bindings: after.bindings,
+          })
+      )
+        fail();
+      seen.add(receipt.operation_id);
+      before = { programId, revision: after.revision, bindings: after.bindings };
+    }
+    if (bindingRows.length !== (receipts.length ? 1 : 0)) fail();
+    if (bindingRows.length) {
+      const row = bindingRows[0];
+      compositionBindings = JSON.parse(row.getString("bindings"));
+      if (
+        row.getInt("revision") !== before.revision ||
+        digest(compositionBindings) !== digest(before.bindings)
+      )
+        fail();
+    }
+    const configuration = { availability, compositionBindings };
+    validateConfiguration(configuration, anchor);
+    return configuration;
+  } catch {
+    return fail();
+  }
+};
 const validate = (document, targetId) => {
   if (
     !document ||
@@ -88,6 +192,8 @@ const validate = (document, targetId) => {
           "receipts",
           "finalPlacements",
           "transferHash",
+          "configuration",
+          "phasePlan",
         ].includes(k),
     ) ||
     document.schemaVersion !== 2 ||
@@ -101,12 +207,29 @@ const validate = (document, targetId) => {
     throw new BadRequestError("Invalid V2 revision transfer envelope.");
   if (JSON.stringify(document).length > maxBytes)
     throw new ApiError(413, "V2 revision transfer exceeds the 2 MB limit.");
-  const { sourceProgramKey, initialModel, anchor, receipts, finalPlacements } = document;
+  const {
+    sourceProgramKey,
+    initialModel,
+    anchor,
+    receipts,
+    finalPlacements,
+    configuration,
+    phasePlan,
+  } = document;
   if (!initialModel || initialModel.programKey !== sourceProgramKey)
     throw new BadRequestError("Transfer source model identity is invalid.");
   if (
-    digest(portable(sourceProgramKey, initialModel, anchor, receipts, finalPlacements)) !==
-    document.transferHash
+    digest(
+      portable(
+        sourceProgramKey,
+        initialModel,
+        anchor,
+        receipts,
+        finalPlacements,
+        configuration,
+        phasePlan,
+      ),
+    ) !== document.transferHash
   )
     throw new BadRequestError("V2 revision transfer hash mismatch.");
   const model = { ...initialModel, programKey: targetId };
@@ -116,6 +239,18 @@ const validate = (document, targetId) => {
     throw new BadRequestError(error.message);
   }
   validateAnchor(anchor, initialModel);
+  validateConfiguration(configuration, anchor);
+  if (phasePlan !== undefined) {
+    if (
+      anchor !== null ||
+      receipts.length ||
+      configuration !== undefined ||
+      finalPlacements.length ||
+      model.contributions.length
+    )
+      throw new BadRequestError("Phase transfer must contain only a draft phase ledger.");
+    require(__hooks + "/program-model-v2-phase-transfer.cjs").validate(phasePlan, model);
+  }
   if (receipts.length && !anchor)
     throw new BadRequestError("Rescheduled V2 drafts require their schedule anchor.");
   const current = new Map(
@@ -171,7 +306,15 @@ const validate = (document, targetId) => {
     )
   )
     throw new BadRequestError("Final placement manifest disagrees with revisions.");
-  return { model, anchor, receipts, sourceProgramKey, transferHash: document.transferHash };
+  return {
+    model,
+    anchor,
+    receipts,
+    configuration,
+    phasePlan,
+    sourceProgramKey,
+    transferHash: document.transferHash,
+  };
 };
 const exportTransfer = (event) => {
   const programId = event.request.pathValue("programId"),
@@ -181,21 +324,23 @@ const exportTransfer = (event) => {
   // together; separate reads could silently export incompatible revisions.
   event.app.runInTransaction((tx) => {
     own(tx, programId, owner);
-    require(__hooks + "/program-model-v2-revision-export.cjs").read({
-      ...event,
-      app: tx,
-      json: (_status, data) => data,
-    });
-    for (const table of [
-      "paideuo_v2_availability",
-      "paideuo_v2_composition_bindings",
-      "paideuo_v2_compositions",
-    ]) {
-      if (rows(tx, table, programId, owner).length)
-        throw new ApiError(
-          409,
-          "V2 availability or composition state requires separate interchange.",
-        );
+    const source = draftSource(tx, programId, owner);
+    if (source.compositions.length || source.compositionMembers.length)
+      throw new ApiError(409, "Composed execution evidence cannot be transferred.");
+    if (source.revisions.some((r) => r.operation_id.startsWith("phase-details:"))) {
+      const phase = require(__hooks + "/program-model-v2-phase-transfer.cjs").exportPhase(
+        tx,
+        programId,
+        owner,
+      );
+      const manifest = portable(programId, phase.model, null, [], [], undefined, phase.phasePlan);
+      result = {
+        schemaVersion: 2,
+        kind: "v2_program_revision_transfer",
+        ...manifest,
+        transferHash: digest(manifest),
+      };
+      return;
     }
     const anchors = rows(tx, "paideuo_v2_schedule_anchors", programId, owner);
     if (anchors.length > 1)
@@ -207,7 +352,6 @@ const exportTransfer = (event) => {
           timezone: anchors[0].getString("timezone"),
         }
       : null;
-    const source = v2.snapshot(tx, programId, owner);
     const initialModel = source.revisions[0]?.after_state?.sourceModel;
     if (!initialModel || initialModel.programKey !== programId)
       throw new ApiError(409, "Initial V2 revision source model is missing.");
@@ -216,7 +360,14 @@ const exportTransfer = (event) => {
     } catch {
       throw new ApiError(409, "Invalid initial V2 revision source model.");
     }
-    const current = audit(source, programId);
+    const configuration = readConfiguration(tx, source, programId, owner, anchor);
+    const current = audit(
+      {
+        ...source,
+        revisions: source.revisions.filter((r) => r.kind !== "composition_edit"),
+      },
+      programId,
+    );
     const finalPlacements = placements(current.model);
     const receipts = current.receipts;
     if (receipts.some((r) => r.kind !== "reschedule"))
@@ -224,7 +375,14 @@ const exportTransfer = (event) => {
     validateAnchor(anchor, initialModel);
     if (receipts.length && !anchor)
       throw new ApiError(409, "Confirmed moves require an authoritative schedule anchor.");
-    const manifest = portable(programId, initialModel, anchor, receipts, finalPlacements);
+    const manifest = portable(
+      programId,
+      initialModel,
+      anchor,
+      receipts,
+      finalPlacements,
+      configuration,
+    );
     result = {
       schemaVersion: 2,
       kind: "v2_program_revision_transfer",
@@ -254,9 +412,15 @@ const importTransfer = (event) => {
   let result,
     status = 201;
   event.app.runInTransaction((tx) => {
-    own(tx, programId, owner);
+    const program = own(tx, programId, owner);
     const previous = rows(tx, "paideuo_v2_revisions", programId, owner);
-    const existing = previous.find((r) => r.getString("operation_id") === input.operationId);
+    const existing = previous.find(
+      (r) =>
+        r.getString("operation_id") === input.operationId ||
+        (r.getString("operation_id").startsWith("phase-details:") &&
+          JSON.parse(r.getString("after_state") || "null")?.transfer?.operationId ===
+            input.operationId),
+    );
     if (existing) {
       const state = JSON.parse(existing.getString("after_state") || "null");
       if (
@@ -270,7 +434,7 @@ const importTransfer = (event) => {
     }
     if (
       previous.length ||
-      ["cycles", "tracks", "contributions"].some(
+      ["cycles", "cycle_instances", "relative_days", "tracks", "contributions"].some(
         (type) => rows(tx, "paideuo_v2_" + type, programId, owner).length,
       )
     )
@@ -288,8 +452,23 @@ const importTransfer = (event) => {
       if (tx.findRecordsByFilter(table, filter, "id", 0, 0, { programId, owner }).length)
         throw new ApiError(409, "Target has scheduled or published evidence.");
     }
-    if (rows(tx, "paideuo_v2_schedule_anchors", programId, owner).length)
-      throw new ApiError(409, "Target already has schedule anchor evidence.");
+    if (
+      ["schedule_anchors", "availability", "composition_bindings", "compositions"].some(
+        (table) => rows(tx, "paideuo_v2_" + table, programId, owner).length,
+      )
+    )
+      throw new ApiError(409, "Target already has anchor or configuration evidence.");
+    if (transfer.phasePlan) {
+      result = require(__hooks + "/program-model-v2-phase-transfer.cjs").importPhase(
+        tx,
+        program,
+        owner,
+        input.operationId,
+        transfer,
+        requestHash,
+      );
+      return;
+    }
     const initial = v2.createDraft(
       tx,
       programId,
@@ -384,9 +563,39 @@ const importTransfer = (event) => {
         }),
       );
     }
+    // Use the same validators and receipt writers as ordinary authoring.
+    // The callbacks reuse this transaction, so a failed binding rolls back
+    // the entire graph, anchor, moves and availability.
+    const applyConfiguration = (name, body) =>
+      require(__hooks + "/program-model-v2-" + name + "-api.cjs").save(
+        {
+          auth: event.auth,
+          request: event.request,
+          requestInfo: () => ({ body }),
+          json: (_status, value) => value,
+        },
+        (fn) => fn(tx),
+      );
+    const configuration = transfer.configuration;
+    if (configuration && configuration.availability !== null)
+      applyConfiguration("availability", {
+        operationId: "transfer:" + digest([input.operationId, "availability"]),
+        expectedRevision: 0,
+        spec: configuration.availability,
+      });
+    if (configuration && configuration.compositionBindings !== null)
+      applyConfiguration("composition", {
+        operationId: "transfer:" + digest([input.operationId, "composition"]),
+        expectedRevision: 0,
+        bindings: configuration.compositionBindings,
+      });
     result = {
       programId,
-      revisionCount: 1 + transfer.receipts.length,
+      revisionCount:
+        1 +
+        transfer.receipts.length +
+        (configuration && configuration.compositionBindings !== null ? 1 : 0),
+      ...(configuration ? { configurationImported: true } : {}),
       importedContributionCount: contributions.size,
       transferHash: transfer.transferHash,
       executionEnabled: false,
@@ -403,4 +612,4 @@ const importTransfer = (event) => {
   });
   return event.json(status, result);
 };
-module.exports = { placements, validate, exportTransfer, importTransfer };
+module.exports = { placements, validate, exportTransfer, importTransfer, readConfiguration };

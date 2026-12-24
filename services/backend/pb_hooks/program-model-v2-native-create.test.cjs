@@ -2023,3 +2023,70 @@ test("complete climbing and aerobic phase prescriptions survive reviewed MCP aut
     assert.deepEqual(components[1].samplingProtocol, aerobic.samplingProtocol);
   }
 });
+
+test("portable native phase ledger replays onto fresh target and rolls back on invalid evidence", () => {
+  const f = setup(),
+    id = phaseCreate(f).data.id;
+  append(f, id, { ...phaseCommand, microcycleDays: 9, repeatCount: 2 }, 1);
+  const key = "session-12345678-0000-4000-8000-000000000001";
+  const cmd = {
+    phaseKey: "phase-1",
+    days: [
+      {
+        dayIndex: 1,
+        kind: "training",
+        protectedRest: false,
+        workouts: [{ key, type: "workout", title: "Technique", notes: "" }],
+      },
+      { dayIndex: 9, kind: "rest", protectedRest: true, workouts: [] },
+    ],
+    tracks: [
+      { key: "track-12345678-0000-4000-8000-000000000001", name: "Climbing", workoutKeys: [key] },
+    ],
+  };
+  const p = phased.previewPattern(hierarchyEvent(f, id, cmd)).data;
+  phased.confirmPattern(
+    hierarchyEvent(f, id, {
+      ...cmd,
+      previewHash: p.previewHash,
+      operationId: "phase-pattern:12345678-0000-4000-8000-000000000001",
+    }),
+  );
+  append(f, id, { ...phaseCommand, name: "Peak", microcycleDays: 5, repeatCount: 1 }, 2);
+  const { exportTransfer, importTransfer } = require("./program-model-v2-revision-transfer.cjs");
+  const document = exportTransfer(hierarchyEvent(f, id, {})).data;
+  assert.equal(document.phasePlan.edits.length, 3);
+  assert.equal(document.anchor, null);
+  const target = new Record(
+    { name: "paideuo_programs" },
+    { owner: "owner1", status: "draft", name: "Imported plan" },
+  );
+  f.app.save(target);
+  const request = hierarchyEvent(f, target.id, { operationId: "phase-copy", document });
+  f.app.failTable = "paideuo_v2_tracks";
+  assert.throws(() => importTransfer(request), /injected save failure/);
+  assert.equal(
+    f.table("paideuo_v2_revisions").filter((r) => r.getString("program") === target.id).length,
+    0,
+  );
+  assert.equal(
+    f.table("paideuo_v2_cycles").filter((r) => r.getString("program") === target.id).length,
+    0,
+  );
+  f.app.failTable = "";
+  const result = importTransfer(request);
+  assert.equal(result.status, 201);
+  assert.equal(result.data.revisionCount, 4);
+  assert.equal(result.data.executionEnabled, false);
+  assert.equal(importTransfer(request).data.replayed, true);
+  const { model, state } = phased.owned(f.app, target.id, "owner1");
+  const review = require("./program-model-v2-revision-export.cjs").read(
+    hierarchyEvent(f, target.id, {}),
+  ).data;
+  assert.equal(review.receipts.length, review.revisionCount - 1);
+  assert.deepEqual(model, { ...document.initialModel, programKey: target.id });
+  assert.equal(state.phases.length, 2);
+  assert.equal(state.patterns["phase-1"].days[1].protectedRest, true);
+  assert.equal(exportTransfer(hierarchyEvent(f, target.id, {})).data.phasePlan.edits.length, 3);
+  assert.equal(f.table("paideuo_v2_published_executions").length, 0);
+});

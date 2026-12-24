@@ -55,6 +55,13 @@ switch (mode) {
           if (value?.properties && value.additionalProperties === true) {
             return { ...value, additionalProperties: undefined };
           }
+          if (typeof value?.const === "boolean" && value.type === "boolean") {
+            // The pinned Kotlin generator emits string-backed boolean enums for
+            // const values. Keep exact literals in REST/TypeScript, but generate
+            // a Boolean property for Kotlin consumers.
+            const { const: _literal, ...schema } = value;
+            return schema;
+          }
           if (Array.isArray(value?.enum) && value.enum.every((item) => typeof item === "number")) {
             // Generated kotlinx enums serialize as strings. Keep numeric wire values numeric.
             return { ...value, enum: undefined };

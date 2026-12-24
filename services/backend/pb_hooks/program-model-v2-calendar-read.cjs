@@ -60,7 +60,12 @@ const reader = (db, owner) => {
   try {
     db.findCollectionByNameOrId("paideuo_v2_cutover_authority");
   } catch {
-    return { project: (_row, base) => base, activated: () => false, planning: () => [] };
+    return {
+      project: (_row, base) => base,
+      activated: () => false,
+      planning: () => [],
+      completedSessions: () => [],
+    };
   }
   const authorityRows = read(
     db,
@@ -69,7 +74,12 @@ const reader = (db, owner) => {
     { owner },
   );
   if (!authorityRows.length)
-    return { project: (_row, base) => base, activated: () => false, planning: () => [] };
+    return {
+      project: (_row, base) => base,
+      activated: () => false,
+      planning: () => [],
+      completedSessions: () => [],
+    };
   for (const authority of authorityRows) {
     const programId = authority.getString("program");
     if (programs.has(programId)) fail();
@@ -214,6 +224,24 @@ const reader = (db, owner) => {
           .map((row) => row.getString("scheduled_date")),
       };
     });
-  return { project, activated: (programId) => programs.has(programId), planning };
+  const completedSessions = () =>
+    [...programs].flatMap(([programId, { published, completed, seals }]) =>
+      [...completed].map(([id, attempt]) => {
+        const item = published.get(id);
+        return {
+          id: "v2-runtime:" + id,
+          programId,
+          scheduledDate: item.plannedLocalDate,
+          revision: "v2-runtime:" + programId + ":" + seals.get(id),
+          ...projectResult(item, attempt),
+        };
+      }),
+    );
+  return {
+    project,
+    activated: (programId) => programs.has(programId),
+    planning,
+    completedSessions,
+  };
 };
 module.exports = { reader, projectResult };

@@ -47,7 +47,7 @@ internal fun HeartRateAnalysisScreen(
             val fetched = HeartRecording.from(log.heartRateRecording(ownerId, sessionId))
             recording = fetched
             sourceIndex = sourceIndex.coerceIn(0, (fetched.sources.size - 1).coerceAtLeast(0))
-            try {
+            if (!sessionId.startsWith("v2-runtime:")) try {
                 ranges = HeartRangeState.from(log.componentRanges(ownerId, sessionId))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -196,6 +196,6 @@ internal fun HeartRateAnalysisScreen(
             editing = false
             scope.launch { refresh() }
         }
-        WorkoutSecondaryButton("Heart-rate sync and import", enabled = !saving, onClick = onSync)
+        WorkoutSecondaryButton(if (sessionId.startsWith("v2-runtime:")) "Import heart rate from Health Connect" else "Heart-rate sync and import", enabled = !saving, onClick = onSync)
     }
 }

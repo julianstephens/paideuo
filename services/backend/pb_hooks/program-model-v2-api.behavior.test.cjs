@@ -1264,9 +1264,9 @@ const {
   validate: validateTransfer,
 } = require("./program-model-v2-revision-transfer.cjs");
 const { serialize: serializeV2Transfer } = require("./program-model-v2-domain.cjs");
-const sourceWithConfirmedMove = () => {
+const sourceWithConfirmedMove = (model = graph(), move = true) => {
   const { app } = setup();
-  draft(makeEvent(app, undefined, graph(), "transfer-source"));
+  draft(makeEvent(app, undefined, model, "transfer-source"));
   app.save(
     new Record(
       { name: "paideuo_v2_schedule_anchors" },
@@ -1280,6 +1280,7 @@ const sourceWithConfirmedMove = () => {
       },
     ),
   );
+  if (!move) return { app };
   const [row] = app.tables.get("paideuo_v2_contributions");
   const before = "2027-01-06",
     after = "2027-01-08",
@@ -1437,5 +1438,132 @@ test("V2 revision state returns not found for legacy programs with no V2 draft",
   assert.throws(
     () => readRevisionState(makeEvent(app)),
     (error) => error instanceof NotFoundError,
+  );
+});
+
+test("configured revision transfer retains mixed-rhythm availability and bindings, with new target authority", () => {
+  const model = graph();
+  model.tracks[0].prescriptionRules = [
+    {
+      key: "climb",
+      version: 1,
+      when: { dayIndex: 6 },
+      snapshot: model.contributions[0].prescriptionSnapshot,
+    },
+  ];
+  model.tracks[1].recurrence.weekdays = [3];
+  model.tracks[1].prescriptionRules = [
+    { key: "strength", version: 1, when: { weekday: 3 }, snapshot: { title: "Strength" } },
+  ];
+  const { app } = sourceWithConfirmedMove(model, false);
+  const saveAvailability = require("./program-model-v2-availability-api.cjs").save;
+  const saveComposition = require("./program-model-v2-composition-api.cjs").save;
+  const spec = {
+    timezone: "America/New_York",
+    weekly: [
+      {
+        weekday: 3,
+        windows: [
+          {
+            key: "wednesday",
+            start: "07:00",
+            end: "10:00",
+            capacityMinutes: 120,
+            equipment: ["wall"],
+          },
+        ],
+      },
+    ],
+    exceptions: [],
+  };
+  const bindings = [
+    {
+      contributionIdentity: "primary:climb:1",
+      mode: "host",
+      windowKey: "wednesday",
+      durationMinutes: 60,
+      equipment: ["wall"],
+      order: 0,
+    },
+    {
+      contributionIdentity: "sat:strength:1",
+      mode: "attach",
+      hostIdentity: "primary:climb:1",
+      durationMinutes: 30,
+      equipment: [],
+      order: 1,
+    },
+  ];
+  const input = (body) => ({ ...makeEvent(app), requestInfo: () => ({ body }) });
+  assert.equal(
+    saveAvailability(input({ operationId: "availability-source", expectedRevision: 0, spec }))
+      .status,
+    201,
+  );
+  assert.equal(
+    saveComposition(input({ operationId: "composition-source", expectedRevision: 0, bindings }))
+      .status,
+    201,
+  );
+  const document = exportTransfer(makeEvent(app)).data;
+  const principal = { ownerId: "owner123456789" };
+  const schema = v2Mcp.tools.find((tool) => tool.name === "import_v2_program_revision_transfer")
+    .inputSchema.properties.document;
+  assert.equal(schema.additionalProperties, false);
+  assert.ok(schema.properties.configuration && schema.properties.phasePlan);
+  assert.deepEqual(
+    v2Mcp.run(makeEvent(app), principal, "export_v2_program_revision_transfer", { programId })
+      .value,
+    document,
+  );
+  assert.throws(
+    () => exportDraft(makeEvent(app)),
+    (error) => error.status === 409,
+  );
+  assert.deepEqual(document.configuration, { availability: spec, compositionBindings: bindings });
+  const target = "target123456789";
+  const destination = new Record(
+    { name: "paideuo_programs" },
+    { owner: "owner123456789", status: "draft" },
+  );
+  destination.id = target;
+  app.save(destination);
+  const request = {
+    ...input({ operationId: "transfer-configured", document }),
+    request: { pathValue: () => target },
+  };
+  const result = importTransfer(request);
+  assert.equal(result.status, 201);
+  assert.equal(result.data.configurationImported, true);
+  assert.equal(result.data.revisionCount, 2);
+  assert.equal(result.data.executionEnabled, false);
+  assert.equal(
+    v2Mcp.run(makeEvent(app), principal, "import_v2_program_revision_transfer", {
+      programId: target,
+      operationId: "transfer-configured",
+      document,
+    }).value.replayed,
+    true,
+  );
+  const targetRead = { ...makeEvent(app), request: request.request };
+  const targetDoc = exportTransfer(targetRead).data;
+  const reviewed = require("./program-model-v2-revision-export.cjs").read(targetRead).data;
+  assert.equal(reviewed.receipts.length, reviewed.revisionCount - 1);
+  assert.deepEqual(reviewed.configuration, targetDoc.configuration);
+  assert.deepEqual(targetDoc.configuration, document.configuration);
+  assert.deepEqual(targetDoc.finalPlacements, document.finalPlacements);
+  const targetBinding = app.tables
+    .get("paideuo_v2_composition_bindings")
+    .find((r) => r.get("program") === target);
+  assert.equal(targetBinding.getInt("revision"), 1);
+  const record = app.tables.get("paideuo_v2_availability").find((r) => r.get("program") === target);
+  assert.notEqual(record.getString("operation_id"), "availability-source");
+  const changed = structuredClone(document);
+  changed.configuration.availability.weekly[0].windows[0].capacityMinutes = 119;
+  assert.throws(() => validateTransfer(changed, target), /hash/i);
+  targetBinding.set("bindings", []);
+  assert.throws(
+    () => exportTransfer(targetRead),
+    (e) => e.status === 409,
   );
 });

@@ -34,11 +34,13 @@ const audit = (source, programId) => {
       programId,
       importable: false,
       model: a.model,
-      receipts: revisions.map((r) => ({
-        operationId: r.operation_id,
-        requestHash: r.request_hash,
-        kind: r.kind,
-      })),
+      receipts: revisions
+        .filter((r) => !r.operation_id.startsWith("phase-details:"))
+        .map((r) => ({
+          operationId: r.operation_id,
+          requestHash: r.request_hash,
+          kind: r.kind,
+        })),
       phasePlan: a.state,
       revisionCount: revisions.length,
       stateHash: a.state.stateHash,
@@ -215,11 +217,9 @@ const audit = (source, programId) => {
     offlineSyncAuthority: "unverified",
   };
 };
-const read = (event) => {
-  const programId = event.request.pathValue("programId"),
-    owner = event.auth.id;
+const draftSource = (db, programId, owner) => {
   if (
-    !event.app.findRecordsByFilter(
+    !db.findRecordsByFilter(
       "paideuo_programs",
       "id = {:programId} && owner = {:owner}",
       "id",
@@ -237,11 +237,59 @@ const read = (event) => {
     "paideuo_v2_execution_reservations",
     "paideuo_v2_published_executions",
   ]) {
-    if (rows(event.app, table, programId, owner).length)
+    if (rows(db, table, programId, owner).length)
       throw new ApiError(409, "Published or staged V2 evidence cannot be omitted from export.");
   }
-  const source = v2.snapshot(event.app, programId, owner);
+  const source = v2.snapshot(db, programId, owner);
   if (source.revisions.length === 0) throw new NotFoundError("V2 draft has not been created.");
-  return event.json(200, audit(source, programId));
+  return source;
 };
-module.exports = { audit, read };
+const read = (event) => {
+  const programId = event.request.pathValue("programId");
+  let result;
+  event.app.runInTransaction((db) => {
+    const owner = event.auth.id,
+      source = draftSource(db, programId, owner);
+    const anchors = rows(db, "paideuo_v2_schedule_anchors", programId, owner);
+    if (anchors.length > 1) throw new ApiError(409, "V2 schedule anchor requires reconciliation.");
+    const anchor = anchors.length
+      ? {
+          startLocalDate: anchors[0].getString("start_local_date"),
+          endLocalDate: anchors[0].getString("end_local_date"),
+          timezone: anchors[0].getString("timezone"),
+        }
+      : null;
+    const configuration = require(
+      __hooks + "/program-model-v2-revision-transfer.cjs",
+    ).readConfiguration(db, source, programId, owner, anchor);
+    if (!configuration) {
+      result = audit(source, programId);
+      return;
+    }
+    if (source.compositions.length || source.compositionMembers.length)
+      throw new ApiError(409, "Composed execution evidence cannot be omitted.");
+    const graph = audit(
+      { ...source, revisions: source.revisions.filter((r) => r.kind !== "composition_edit") },
+      programId,
+    );
+    const byOperation = new Map(graph.receipts.map((r) => [r.operationId, r]));
+    const receipts = source.revisions
+      .slice(1)
+      .map((r) =>
+        r.kind === "composition_edit"
+          ? { operationId: r.operation_id, requestHash: r.request_hash, kind: r.kind }
+          : byOperation.get(r.operation_id),
+      );
+    if (receipts.some((r) => !r))
+      throw new ApiError(409, "Configured V2 ledger requires reconciliation.");
+    result = {
+      ...graph,
+      configuration,
+      receipts,
+      revisionCount: source.revisions.length,
+      stateHash: hash({ programId, model: graph.model, receipts, configuration }),
+    };
+  });
+  return event.json(200, result);
+};
+module.exports = { audit, read, draftSource };

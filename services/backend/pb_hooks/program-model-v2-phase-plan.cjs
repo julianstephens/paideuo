@@ -848,16 +848,16 @@ const read = (event) => {
   });
   return event.json(200, state);
 };
-const preview = (event) => {
+const preview = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
   const cmd = command(event.requestInfo().body);
   let result;
-  event.app.runInTransaction((db) => {
+  transact((db) => {
     const a = owned(db, event.request.pathValue("programId"), event.auth.id);
     result = previewFor(a.state, a.details, cmd);
   });
   return event.json(200, result);
 };
-const confirm = (event) => {
+const confirm = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
   const raw = event.requestInfo().body,
     cmd = command(raw),
     programId = event.request.pathValue("programId"),
@@ -877,7 +877,7 @@ const confirm = (event) => {
   });
   let result,
     replayed = false;
-  event.app.runInTransaction((db) => {
+  transact((db) => {
     const a = owned(db, programId, owner),
       prior = a.receipts.find((r) => r.operation_id === raw.operationId);
     if (prior) {
@@ -1050,16 +1050,16 @@ const previewSchedule = (event) => {
   });
   return event.json(200, review);
 };
-const previewPattern = (event) => {
+const previewPattern = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
   const cmd = patternCommand(event.requestInfo().body);
   let p;
-  event.app.runInTransaction((db) => {
+  transact((db) => {
     p = patternFor(owned(db, event.request.pathValue("programId"), event.auth.id).state, cmd);
     assertReferences(db, event.auth.id, [cmd]);
   });
   return event.json(200, p);
 };
-const confirmPattern = (event) => {
+const confirmPattern = (event, transact = (fn) => event.app.runInTransaction(fn)) => {
   const raw = event.requestInfo().body,
     cmd = patternCommand(raw),
     programId = event.request.pathValue("programId"),
@@ -1078,7 +1078,7 @@ const confirmPattern = (event) => {
   });
   let result,
     replayed = false;
-  event.app.runInTransaction((db) => {
+  transact((db) => {
     const a = owned(db, programId, owner),
       prior = a.receipts.find((r) => r.operation_id === raw.operationId);
     if (prior) {

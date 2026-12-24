@@ -38,39 +38,56 @@ const normalize = (document, programId) => {
 const exportDraft = (event) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
-  const programs = event.app.findRecordsByFilter(
-    "paideuo_programs",
-    "id = {:programId} && owner = {:owner}",
-    "id",
-    0,
-    0,
-    { programId, owner },
-  );
-  if (!programs.length) throw new NotFoundError("Program not found.");
-  const source = v2.snapshot(event.app, programId, owner);
-  // Exporting the initial source graph is safe only while it still represents
-  // the entire revision history. Never mislabel changed or published work.
-  if (
-    source.revisions.length !== 1 ||
-    source.revisions[0].kind !== "structure_edit" ||
-    !source.revisions[0].after_state?.sourceModel
-  )
-    throw new ApiError(409, "Only an unchanged initial V2 draft can be exported.");
-  const model = source.revisions[0].after_state.sourceModel;
-  if (model.programKey !== programId)
-    throw new ApiError(409, "V2 draft source identity requires reconciliation.");
-  try {
-    validateModelGraph(model);
-  } catch {
-    throw new ApiError(409, "Stored V2 source graph cannot be safely exported.");
-  }
-  return event.json(200, {
-    schemaVersion: 2,
-    kind: "v2_program_interchange",
-    sourceProgramKey: programId,
-    model,
-    modelHash: digest(model),
+  let result;
+  event.app.runInTransaction((tx) => {
+    const source = require(__hooks + "/program-model-v2-revision-export.cjs").draftSource(
+      tx,
+      programId,
+      owner,
+    );
+    for (const table of [
+      "schedule_anchors",
+      "availability",
+      "composition_bindings",
+      "compositions",
+    ]) {
+      if (
+        tx.findRecordsByFilter(
+          "paideuo_v2_" + table,
+          "program = {:programId} && owner = {:owner}",
+          "id",
+          0,
+          0,
+          { programId, owner },
+        ).length
+      )
+        throw new ApiError(409, "Configured V2 drafts require revision transfer.");
+    }
+    // Exporting the initial source graph is safe only while it still represents
+    // the entire revision history. Never mislabel changed or published work.
+    if (
+      source.revisions.length !== 1 ||
+      source.revisions[0].kind !== "structure_edit" ||
+      !source.revisions[0].after_state?.sourceModel
+    )
+      throw new ApiError(409, "Only an unchanged initial V2 draft can be exported.");
+    const model = source.revisions[0].after_state.sourceModel;
+    if (model.programKey !== programId)
+      throw new ApiError(409, "V2 draft source identity requires reconciliation.");
+    try {
+      validateModelGraph(model);
+    } catch {
+      throw new ApiError(409, "Stored V2 source graph cannot be safely exported.");
+    }
+    result = {
+      schemaVersion: 2,
+      kind: "v2_program_interchange",
+      sourceProgramKey: programId,
+      model,
+      modelHash: digest(model),
+    };
   });
+  return event.json(200, result);
 };
 const importDraft = (event) => {
   const programId = event.request.pathValue("programId");

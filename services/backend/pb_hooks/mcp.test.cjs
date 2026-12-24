@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const Module = require("node:module");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 global.__hooks = __dirname;
 global.BadRequestError = class BadRequestError extends Error {};
@@ -181,6 +182,45 @@ const event = (body) => {
     json: (status, value) => ({ status, value }),
   };
 };
+
+test("OAuth MCP permits public discovery and requires authorization for tool calls", () => {
+  const settings = {
+    PAIDEUO_MCP_OAUTH_ORIGIN: "https://paideuo.example.com",
+    PAIDEUO_MCP_OAUTH_CLIENT_ID: "test-client",
+    PAIDEUO_MCP_OAUTH_CLIENT_SECRET: "abcdefghijklmnopqrstuvwxyz0123456789",
+  };
+  const oauth = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "mcp-oauth.js"), "utf8"), {
+    module: oauth,
+    require: (id) => {
+      if (id === "./mcp-tools.js") return source.exports;
+      if (id === "./oauth-pkce.js") return {};
+      throw new Error(`Unexpected require: ${id}`);
+    },
+    $os: { getenv: (key) => settings[key] ?? "" },
+  });
+  const request = (method, authorization = "") => {
+    const headers = new Map();
+    const result = oauth.exports.mcp({
+      ...event({ jsonrpc: "2.0", id: 1, method, params: { name: "list_programs" } }),
+      auth: null,
+      request: { header: { get: () => authorization } },
+      response: { header: () => headers },
+      noContent: (status) => ({ status }),
+    });
+    return { ...result, headers };
+  };
+  assert.equal(request("initialize").status, 200);
+  assert.equal(request("notifications/initialized").status, 202);
+  const list = request("tools/list");
+  assert.equal(list.status, 200);
+  assert.equal(list.value.result.tools.length, tools.length);
+  assert.ok(list.value.result.tools.every((tool) => tool.securitySchemes[0].type === "oauth2"));
+  assert.equal(request("tools/call").status, 401);
+  const invalid = request("tools/list", "Bearer invalid");
+  assert.equal(invalid.status, 401);
+  assert.match(invalid.headers.get("WWW-Authenticate"), /invalid_token/);
+});
 
 test("MCP advertises ingestion and direct program editing tools", () => {
   const names = tools.map((tool) => tool.name);

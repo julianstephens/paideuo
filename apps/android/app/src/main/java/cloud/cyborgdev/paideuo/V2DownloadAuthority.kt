@@ -149,9 +149,9 @@ internal class V2DownloadAuthorityRepository(
                 val local = database.executions().session(account.origin, account.ownerId,
                     v2RuntimeSessionId(published.executionId))
                 if (local != null && local.progress.v2Runtime != binding) return@withTransaction null
-                val unsynced = database.v2Offline().attempts(account.origin, account.ownerId, published.programId)
-                    .any { it.executionId == published.executionId && it.state != "acknowledged" }
-                if (unsynced && local == null) return@withTransaction null
+                val retainedAttempt = database.v2Offline().attempts(account.origin, account.ownerId, published.programId)
+                    .any { it.executionId == published.executionId }
+                if (retainedAttempt && local == null) return@withTransaction null
                 if (existing?.state == "download-pending") return@withTransaction existing
                 val operationId = v2DownloadOperation("download", listOf(
                     account.origin, account.ownerId, published.programId, deviceKey,
@@ -192,8 +192,8 @@ internal class V2DownloadAuthorityRepository(
                 val execution = database.executions().session(account.origin, account.ownerId, v2RuntimeSessionId(executionId))
                 check(execution == null) { "Finish or sync the local workout before releasing its download." }
                 check(database.v2Offline().attempts(account.origin, account.ownerId, programId)
-                    .none { it.executionId == executionId && it.state != "acknowledged" }) {
-                    "Sync pending workout evidence before releasing its download."
+                    .none { it.executionId == executionId }) {
+                    "This workout has retained completion evidence and cannot be released."
                 }
                 val existing = requireNotNull(dao.latest(account.origin, account.ownerId, programId, deviceKey, executionId)) {
                     "This workout does not have durable downloaded authority."
@@ -237,17 +237,20 @@ internal class V2DownloadAuthorityRepository(
             return authority.singleOrNull { it.programId == revision[1] &&
                 it.executionId == workout.sessionId.removePrefix("v2-runtime:") && it.snapshotHash == revision[2] }
         }
+        require(incoming.all { it.origin == account.origin && it.ownerId == account.ownerId && it.date == day.date })
+        require(incoming.map { it.sessionId }.distinct().size == incoming.size) { "Duplicate incoming schedule identity." }
         val incomingV2 = incoming.filter { it.sessionId.startsWith("v2-runtime:") }
         val incomingByExecution = incomingV2.associateBy { it.sessionId }
         val existingByExecution = existing.associateBy { it.sessionId }
         val protectedExecutionIds = executions.map { it.sessionId }.toSet() +
-            attempts.filter { it.state != "acknowledged" }
-                .map { v2RuntimeSessionId(it.executionId) }
+            attempts.map { v2RuntimeSessionId(it.executionId) } +
+            existing.filter { it.status == "completed" }.map { it.sessionId }
         val conflicts = mutableListOf<V2CacheConflict>()
         val accepted = incoming.toMutableList()
         for ((sessionId, next) in incomingByExecution) {
             val previous = existingByExecution[sessionId] ?: continue
-            if (previous.revision == next.revision && previous.date == next.date) continue
+            if (previous.revision == next.revision && previous.date == next.date &&
+                !(previous.status == "completed" && next.status != "completed")) continue
             val executionId = sessionId.removePrefix("v2-runtime:")
             if (sessionId in protectedExecutionIds) {
                 accepted.removeAll { it.sessionId == sessionId }
@@ -272,7 +275,7 @@ internal class V2DownloadAuthorityRepository(
                 )
                 continue
             }
-            if (previous.date != next.date) {
+            if (persist && previous.date != next.date) {
                 database.workouts().deleteV2BySession(account.origin, account.ownerId, sessionId)
             }
         }
@@ -281,6 +284,10 @@ internal class V2DownloadAuthorityRepository(
             if (incomingByExecution.containsKey(previous.sessionId)) continue
             if (previous.sessionId in protectedExecutionIds) {
                 accepted += previous
+                conflicts += V2CacheConflict(
+                    previous.sessionId.removePrefix("v2-runtime:"), previous.date,
+                    "local_execution_protected", "Retained workout evidence is absent from the refreshed schedule."
+                )
                 continue
             }
             val executionId = previous.sessionId.removePrefix("v2-runtime:")
