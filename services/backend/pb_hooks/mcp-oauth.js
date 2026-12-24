@@ -334,6 +334,10 @@ const mcp = (event) => {
   if (!config) throw new UnauthorizedError("Unauthorized.");
 
   const authorization = event.request.header.get("Authorization");
+  if (!authorization) {
+    const discovery = tools.discover(event, scope);
+    if (discovery) return discovery.response;
+  }
   const challenge = (scopes, error) =>
     `Bearer resource_metadata="${config.origin}${metadataPath}", scope="${scopes}"` +
     (error ? `, error="${error}"` : "");

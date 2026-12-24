@@ -100,12 +100,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "date",
-            "sessionId"
-          ]
+          "columnNames": ["origin", "ownerId", "date", "sessionId"]
         }
       },
       {
@@ -199,19 +194,13 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
+          "columnNames": ["id"]
         },
         "indices": [
           {
             "name": "index_WorkoutExecution_origin_ownerId_sessionId",
             "unique": false,
-            "columnNames": [
-              "origin",
-              "ownerId",
-              "sessionId"
-            ],
+            "columnNames": ["origin", "ownerId", "sessionId"],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_WorkoutExecution_origin_ownerId_sessionId` ON `${TABLE_NAME}` (`origin`, `ownerId`, `sessionId`)"
           }
@@ -274,22 +263,15 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "executionId",
-            "id"
-          ]
+          "columnNames": ["executionId", "id"]
         },
         "foreignKeys": [
           {
             "table": "WorkoutExecution",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "executionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["executionId"],
+            "referencedColumns": ["id"]
           }
         ]
       },
@@ -336,22 +318,15 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "executionId",
-            "id"
-          ]
+          "columnNames": ["executionId", "id"]
         },
         "foreignKeys": [
           {
             "table": "WorkoutExecution",
             "onDelete": "CASCADE",
             "onUpdate": "NO ACTION",
-            "columns": [
-              "executionId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
+            "columns": ["executionId"],
+            "referencedColumns": ["id"]
           }
         ]
       },
@@ -438,11 +413,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "operationId"
-          ]
+          "columnNames": ["origin", "ownerId", "operationId"]
         }
       },
       {
@@ -476,11 +447,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "foodId"
-          ]
+          "columnNames": ["origin", "ownerId", "foodId"]
         }
       },
       {
@@ -537,12 +504,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "kind",
-            "key"
-          ]
+          "columnNames": ["origin", "ownerId", "kind", "key"]
         }
       },
       {
@@ -611,24 +573,13 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "programId",
-            "executionId",
-            "attemptId"
-          ]
+          "columnNames": ["origin", "ownerId", "programId", "executionId", "attemptId"]
         },
         "indices": [
           {
             "name": "index_V2OfflineAttempt_origin_ownerId_programId_operationId",
             "unique": true,
-            "columnNames": [
-              "origin",
-              "ownerId",
-              "programId",
-              "operationId"
-            ],
+            "columnNames": ["origin", "ownerId", "programId", "operationId"],
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_V2OfflineAttempt_origin_ownerId_programId_operationId` ON `${TABLE_NAME}` (`origin`, `ownerId`, `programId`, `operationId`)"
           }
@@ -694,13 +645,7 @@
         ],
         "primaryKey": {
           "autoGenerate": false,
-          "columnNames": [
-            "origin",
-            "ownerId",
-            "programId",
-            "deviceKey",
-            "sequence"
-          ]
+          "columnNames": ["origin", "ownerId", "programId", "deviceKey", "sequence"]
         }
       },
       {

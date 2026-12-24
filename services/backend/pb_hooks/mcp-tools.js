@@ -979,11 +979,15 @@ const handle = (event, options = {}) => {
     if (body?.method === "initialize" || body?.method === "ping") principal = null;
     else throw error;
   }
+  return respond(event, principal, body, options);
+};
+
+const respond = (event, principal, body, options) => {
   if (Array.isArray(body)) {
     throw rpcError(-32600, "Batch JSON-RPC requests are not supported.");
   }
   try {
-    if (!principal && body?.method?.startsWith("tools/")) {
+    if (!principal && body?.method !== "tools/list" && body?.method?.startsWith("tools/")) {
       throw rpcError(401, "Unauthorized.");
     }
     const value = jsonRpc(event, principal, body, options);
@@ -1000,4 +1004,11 @@ const handle = (event, options = {}) => {
   }
 };
 
-module.exports = { tools, principalForEvent, callTool, handle };
+const discover = (event, oauthScope) => {
+  const body = event.requestInfo().body;
+  if (!["initialize", "notifications/initialized", "ping", "tools/list"].includes(body?.method))
+    return undefined;
+  return { response: respond(event, null, body, { oauthScope }) };
+};
+
+module.exports = { tools, principalForEvent, callTool, handle, discover };

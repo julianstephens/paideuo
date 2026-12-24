@@ -325,10 +325,12 @@ configuration forwards both URLs. If you run your own proxy, forward them to Poc
 with `/api/`.
 
 In ChatGPT, open **Plugins → Add custom MCP server**. Enter **Paideuo** and use
-`https://<your-paideuo-host>/api/paideuo/v1/mcp` as the **Server URL**. Choose **OAuth**, then use the
+`https://<your-paideuo-host>/api/paideuo/v1/mcp` as the **Server URL**. Choose **OAuth or no
+authentication**, then use the
 predefined client option in **Advanced OAuth settings**. Enter the configured client ID and secret
 and set the default scope to `paideuo:mcp`. Both `client_secret_basic` and `client_secret_post`
-are supported. Create and install the plugin, sign in to Paideuo when prompted, and approve
+are supported. ChatGPT can discover the tool schemas without signing in. Every tool call still
+requires authentication. Create and install the plugin, sign in to Paideuo when prompted, and approve
 access. In a conversation with the plugin enabled, ask it to list your Paideuo training programs.
 See [OpenAI's custom MCP server guide](https://developers.openai.com/api/docs/guides/custom-mcp-server).
 
