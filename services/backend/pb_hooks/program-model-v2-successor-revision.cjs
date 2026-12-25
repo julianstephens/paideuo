@@ -862,7 +862,7 @@ const validateCommitInput = (input) => {
   });
   return input;
 };
-const commitAssessed = (event, input, assessor) => {
+const commitAssessed = (event, input, assessor, response = (result) => result) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
   const requestHash = hash(input);
@@ -1086,6 +1086,18 @@ const commitAssessed = (event, input, assessor) => {
       basis_hash: basisHash,
     });
     tx.save(selection);
+    if (assessment.termination) {
+      // Terminal selection and lifecycle receipt become visible together.
+      // The selected reader accepts an empty successor only with this exact
+      // owner-scoped immutable completion proof.
+      require("./program-model-v2-lifecycle.cjs").recordCompletion(
+        tx,
+        programId,
+        owner,
+        version,
+        basisHash,
+      );
+    }
     // A successful write must be immediately readable through the production authority path.
     const verified = nativeRead.read(tx, programId, owner);
     if (
@@ -1103,16 +1115,19 @@ const commitAssessed = (event, input, assessor) => {
         verified.plan,
       );
   });
-  return event.json(replayed ? 200 : 201, {
-    status: "committed",
-    operationId: input.operationId,
-    previewId: input.previewId,
-    previewHash: input.previewHash,
-    previousPublicationVersion: result.previousPublicationVersion ?? result.version - 1,
-    publicationVersion: result.version,
-    revisionReceiptId: result.revisionReceiptId ?? input.operationId,
-    replayed,
-  });
+  return event.json(
+    replayed ? 200 : 201,
+    response({
+      status: "committed",
+      operationId: input.operationId,
+      previewId: input.previewId,
+      previewHash: input.previewHash,
+      previousPublicationVersion: result.previousPublicationVersion ?? result.version - 1,
+      publicationVersion: result.version,
+      revisionReceiptId: result.revisionReceiptId ?? input.operationId,
+      replayed,
+    }),
+  );
 };
 const commit = (event, todayOverride, validateSchedule = validateScheduling) => {
   const input = validateCommitInput(event.requestInfo().body);

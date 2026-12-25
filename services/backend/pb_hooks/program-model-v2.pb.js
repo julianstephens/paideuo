@@ -145,6 +145,32 @@ routerAdd(
 
 routerAdd(
   "GET",
+  "/api/paideuo/programs/{programId}/v2/termination-preview",
+  (event) => require(__hooks + "/program-model-v2-program-termination.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/terminate",
+  (event) => require(__hooks + "/program-model-v2-program-termination.cjs").terminate(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/reuse-preview",
+  (event) => require(__hooks + "/program-model-v2-program-reuse.cjs").preview(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/reuse",
+  (event) => require(__hooks + "/program-model-v2-program-reuse.cjs").reuse(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
   "/api/paideuo/programs/{programId}/v2/completion-preview",
   (event) => require(__hooks + "/program-model-v2-lifecycle.cjs").previewCompletion(event),
   $apis.requireAuth("paideuo_users"),

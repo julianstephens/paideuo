@@ -1,3 +1,4 @@
+import { ProgramLifecycleDialog } from "./ProgramLifecycleDialog";
 import { Badge, Button, Dialog, Flex, Heading, Portal, Stack, Text } from "@chakra-ui/react";
 import { useState, type ReactNode } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
@@ -75,6 +76,7 @@ export const CanonicalProgramWorkspace = ({
 }) => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const [lifecycleDialog, setLifecycleDialog] = useState<"reuse" | "terminate" | null>(null);
   const [revision, setRevision] = useState<"edit" | "history" | null>(null);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
@@ -197,7 +199,16 @@ export const CanonicalProgramWorkspace = ({
         label: workspace.publicationVersion ? "Open published plan" : "Open current draft",
         onSelect: () => void navigate(basePath()),
       });
-    if (!draft && !closed) commands.push({ label: "Program settings", onSelect: onSettings });
+    if (!draft) {
+      commands.push({ label: "Program settings", onSelect: onSettings });
+      if (!closed)
+        commands.push({ label: "Reuse program", onSelect: () => setLifecycleDialog("reuse") });
+      if (canReviseSchedule)
+        commands.push({
+          label: "End program early",
+          onSelect: () => setLifecycleDialog("terminate"),
+        });
+    }
     if (!draft && supplementary)
       commands.push({
         label: "Program analysis and nutrition",
@@ -238,7 +249,7 @@ export const CanonicalProgramWorkspace = ({
       {(view !== "copy" || missing) && (
         <ProgramWorkspaceHeader
           name={view === "phase" && phase ? instanceName(model, phase) : program.name}
-          status={displayStatus}
+          status={program.endedEarly && !draft ? "Completed · Ended early" : displayStatus}
           dates={
             view === "phase" && phase
               ? span(anchor, phase) + " · " + duration(phase) + " days · " + anchor.timezone
@@ -255,8 +266,8 @@ export const CanonicalProgramWorkspace = ({
             inspection && (
               <Flex gap="2" wrap="wrap" align="center">
                 {closed && !draft ? (
-                  <Button size="sm" variant="outline" onClick={onSettings}>
-                    Program settings
+                  <Button size="sm" colorPalette="teal" onClick={() => setLifecycleDialog("reuse")}>
+                    Reuse program
                   </Button>
                 ) : onActivate && !draft ? (
                   <Button size="sm" colorPalette="teal" onClick={onActivate}>
@@ -286,6 +297,14 @@ export const CanonicalProgramWorkspace = ({
         />
       )}
       {!draft && settings}
+      {lifecycleDialog && (
+        <ProgramLifecycleDialog
+          program={program}
+          ownerId={ownerId}
+          mode={lifecycleDialog}
+          onClose={() => setLifecycleDialog(null)}
+        />
+      )}
       {blockedEdit && (
         <Notice role="alert">
           This version is not editable. Its retained plan remains available for inspection.

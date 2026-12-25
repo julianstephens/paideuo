@@ -206,7 +206,7 @@ const completionState = (db, programId, owner, todayOverride) => {
   const reader = require("./program-model-v2-native-read.cjs");
   const selection = reader.read(db, programId, owner);
   const sessions = reader.ready(selection, null);
-  if (!sessions || !sessions.length)
+  if (!sessions || (!sessions.length && status(db, program) !== "completed"))
     throw new ApiError(409, "Published sessions could not be verified.");
   const todayFor = require("./program-model-v2-successor-revision.cjs").todayFor;
   const counts = { completed: 0, skipped: 0, outstanding: 0, future: 0 };
@@ -214,7 +214,11 @@ const completionState = (db, programId, owner, todayOverride) => {
     if (session.status === "completed") counts.completed++;
     else if (session.status === "skipped") counts.skipped++;
     else counts.outstanding++;
-    if (session.scheduledDate > (todayOverride ?? todayFor(session.timezone))) counts.future++;
+    if (
+      session.status === "planned" &&
+      session.scheduledDate > (todayOverride ?? todayFor(session.timezone))
+    )
+      counts.future++;
   }
   const lifecycleStatus = status(db, program);
   return {
@@ -237,6 +241,54 @@ const previewCompletion = (event, todayOverride) => {
     );
   });
   return event.json(200, result);
+};
+const recordCompletion = (db, id, owner, authorityVersion, basisHash) => {
+  if (!db.hasTable(completionTable))
+    throw new ApiError(409, "Apply the native program completion migration first.");
+  db.save(
+    new Record(db.findCollectionByNameOrId(completionTable), {
+      owner,
+      program: id,
+      authority_version: authorityVersion,
+      basis_hash: basisHash,
+    }),
+  );
+};
+const hasCompletionProof = (db, id, owner, authorityVersion, basisHash) => {
+  const receipts = rows(db, completionTable, id);
+  return (
+    receipts.length === 1 &&
+    receipts[0].getString("owner") === owner &&
+    receipts[0].getInt("authority_version") === authorityVersion &&
+    receipts[0].getString("basis_hash") === basisHash
+  );
+};
+// An early end is identifiable by the server-generated terminal preview
+// receipt selected by the completion proof, not a client-supplied reason.
+const endedEarly = (db, program) => {
+  const receipts = rows(db, completionTable, program.id);
+  if (receipts.length !== 1) return false;
+  const receipt = receipts[0],
+    owner = program.getString("owner");
+  if (receipt.getString("owner") !== owner) return false;
+  const selections = rows(db, "paideuo_v2_publication_selections", program.id);
+  const selected = selections.find(
+    (r) =>
+      r.getInt("version") === receipt.getInt("authority_version") &&
+      r.getString("basis_hash") === receipt.getString("basis_hash") &&
+      r.getString("owner") === owner,
+  );
+  if (!selected) return false;
+  const revision = rows(db, "paideuo_v2_revisions", program.id).find(
+    (r) => r.id === selected.getString("publication_receipt") && r.getString("owner") === owner,
+  );
+  const result =
+    revision && JSON.parse(revision.getString("after_state"))?.revisionPublicationResult;
+  return !!(
+    result &&
+    result.basisHash === receipt.getString("basis_hash") &&
+    result.previewId === "termination-preview:" + result.previewHash
+  );
 };
 const completeNative = (event, todayOverride) => {
   const input = event.requestInfo().body;
@@ -264,20 +316,12 @@ const completeNative = (event, todayOverride) => {
         409,
         "Only an active program with no future scheduled sessions can be completed.",
       );
-    if (!db.hasTable(completionTable))
-      throw new ApiError(409, "Apply the native program completion migration first.");
-    db.save(
-      new Record(db.findCollectionByNameOrId(completionTable), {
-        owner,
-        program: id,
-        authority_version: state.authorityVersion,
-        basis_hash: state.basisHash,
-      }),
-    );
+    recordCompletion(db, id, owner, state.authorityVersion, state.basisHash);
   });
   return event.json(200, { id, status: "completed" });
 };
 module.exports = {
+  owned,
   managed,
   metadata,
   status,
@@ -288,4 +332,7 @@ module.exports = {
   assertOpen,
   previewCompletion,
   completeNative,
+  recordCompletion,
+  hasCompletionProof,
+  endedEarly,
 };

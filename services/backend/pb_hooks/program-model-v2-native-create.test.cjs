@@ -2678,3 +2678,238 @@ test("P2 review evidence, recommendation, goal history and confirmed structural 
 
   } finally { for (const filename of loaded) delete require.cache[filename]; if (originalCalendar) require.cache[calendarPath] = originalCalendar; else delete require.cache[calendarPath]; }
 });
+
+test("whole program reuse creates and verifies an independent rebased canonical draft", () => {
+  const f = setup(),
+    id = f.call().data.id;
+  const reuse = require("./program-model-v2-program-reuse.cjs");
+  const structural = require("./program-model-v2-structural-revision.cjs");
+  const before = structural.get(hierarchyEvent(f, id, {})).data;
+  const preview = reuse.preview(hierarchyEvent(f, id, {})).data;
+  const body = {
+    name: "Next Capacity",
+    objective: "Repeat",
+    startLocalDate: "2027-05-10",
+    timezone: "America/Chicago",
+    operationId: "00000000-0000-4000-8000-000000000123",
+    expectedBasisHash: preview.basisHash,
+  };
+  assert.throws(() => reuse.preview(hierarchyEvent(f, id, {}, "owner2")), NotFoundError);
+  assert.throws(
+    () => reuse.reuse(hierarchyEvent(f, id, { ...body, expectedBasisHash: "a".repeat(64) })),
+    { status: 409 },
+  );
+  assert.equal(f.table("paideuo_programs").length, 1);
+  f.app.failTable = "paideuo_v2_structural_revision_drafts";
+  assert.throws(() => reuse.reuse(hierarchyEvent(f, id, body)), /injected save failure/);
+  assert.equal(f.table("paideuo_programs").length, 1);
+  f.app.failTable = null;
+  const copied = reuse.reuse(hierarchyEvent(f, id, body));
+  assert.equal(copied.status, 201);
+  assert.notEqual(copied.data.id, id);
+  const after = structural.get(hierarchyEvent(f, copied.data.id, {})).data;
+  assert.equal(after.publicationVersion, 0);
+  assert.equal(after.anchor.startLocalDate, "2027-05-10");
+  assert.equal(after.anchor.endLocalDate, "2027-05-27");
+  assert.equal(after.anchor.timezone, "America/Chicago");
+  assert.equal(after.model.programKey, copied.data.id);
+  assert.equal(after.model.instances.length, before.model.instances.length);
+  assert.deepEqual(structural.get(hierarchyEvent(f, id, {})).data, before);
+  assert.equal(reuse.reuse(hierarchyEvent(f, id, body)).data.replayed, true);
+  assert.throws(() => reuse.reuse(hierarchyEvent(f, id, { ...body, name: "Different" })), {
+    status: 409,
+  });
+  assert.equal(f.table("paideuo_v2_publication_selections").length, 0);
+  assert.equal(f.table("paideuo_v2_execution_results").length, 0);
+});
+
+test("terminal successor preserves seals, blocks downloaded authority and supports empty selection, reuse and MCP parity", () => {
+  const f = setup(),
+    id = phaseCreate(f).data.id;
+  append(f, id, { ...phaseCommand, microcycleDays: 3, repeatCount: 2 }, 1);
+  const key = "session-12345678-0000-4000-8000-000000000001";
+  const command = {
+    phaseKey: "phase-1",
+    days: [
+      {
+        dayIndex: 1,
+        kind: "training",
+        protectedRest: false,
+        workouts: [
+          {
+            key,
+            type: "workout",
+            title: "Technique",
+            notes: "",
+            components: [
+              {
+                key: "component-12345678-0000-4000-8000-000000000001",
+                title: "Warm-up",
+                durationMinutes: 15,
+              },
+            ],
+          },
+        ],
+      },
+      { dayIndex: 2, kind: "rest", protectedRest: true, workouts: [] },
+    ],
+    tracks: [
+      { key: "track-12345678-0000-4000-8000-000000000001", name: "Climbing", workoutKeys: [key] },
+    ],
+  };
+  const pattern = phased.previewPattern(hierarchyEvent(f, id, command)).data;
+  phased.confirmPattern(
+    hierarchyEvent(f, id, {
+      ...command,
+      previewHash: pattern.previewHash,
+      operationId: "phase-pattern:12345678-0000-4000-8000-000000000001",
+    }),
+  );
+  const review = phased.previewSchedule(hierarchyEvent(f, id, { cycleIndex: 1 })).data;
+  require("./program-model-v2-phase-publication.cjs").confirm(
+    hierarchyEvent(f, id, {
+      expectedPreviewHash: review.publicationPreviewHash,
+      operationId: "phase-publish:12345678-0000-4000-8000-000000000001",
+    }),
+  );
+  const activation = require("./program-model-v2-native-activation.cjs");
+  const triggerSql = new Map(
+    [...activation.statements(), ...activation.selectionStatements()].map((sql) => [
+      sql.split(" ")[2],
+      sql,
+    ]),
+  );
+  global.DynamicModel = class {
+    constructor(fields) {
+      Object.assign(this, fields);
+    }
+  };
+  global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
+  f.app.db = () => ({
+    newQuery: () => ({
+      bind: ({ name }) => ({
+        one: (row) => {
+          row.sql = triggerSql.get(name);
+        },
+      }),
+    }),
+  });
+  const activationPreview = activation.preview(hierarchyEvent(f, id, {})).data;
+  activation.confirm(
+    hierarchyEvent(f, id, {
+      operationId: "activate-termination",
+      expectedBasisHash: activationPreview.basisHash,
+      expectedAuthorityVersion: 0,
+    }),
+  );
+  const native = require("./program-model-v2-native-read.cjs"),
+    lifecycle = require("./program-model-v2-lifecycle.cjs");
+  const original = native.read(f.app, id, "owner1");
+  const before = structuredClone(f.table("paideuo_v2_published_executions").map((r) => r.values));
+  const service = require("./program-model-v2-program-termination.cjs");
+  const mcp = require("./mcp-v2-program.cjs"),
+    principal = { ownerId: "owner1" };
+  const source = mcp.run({ app: f.app }, principal, "preview_program_reuse", {
+    programId: id,
+  }).value;
+  assert.equal(source.publicationVersion, 1);
+  const copy = mcp.run({ app: f.app }, principal, "reuse_native_program", {
+    programId: id,
+    expectedBasisHash: source.basisHash,
+    name: "Technique repeat",
+    objective: "Repeat",
+    startLocalDate: "2027-06-01",
+    timezone: source.timezone,
+    operationId: "00000000-0000-4000-8000-000000000123",
+  }).value;
+  const graph = require("./program-model-v2-structural-revision.cjs").get(
+    hierarchyEvent(f, copy.id, {}),
+  ).data;
+  assert.equal(graph.model.tracks[0].prescriptionRules[0].snapshot.title, "Technique");
+  assert.equal(
+    graph.model.relativeDays.some((d) => d.protectedRest),
+    true,
+  );
+  assert.equal(graph.anchor.startLocalDate, "2027-06-01");
+  assert.equal(graph.publicationVersion, 0);
+  const today = "2026-12-01";
+  const preview = service.preview(hierarchyEvent(f, id, {}), today).data;
+  assert.equal(preview.canceledCount, 2);
+  assert.equal(preview.retainedCount, 0);
+  assert.equal(preview.ready, true);
+  const retainedPreview = service.preview(
+    hierarchyEvent(f, id, {}),
+    original.plan.items[0].plannedLocalDate,
+  ).data;
+  assert.equal(retainedPreview.retainedCount, 1);
+  assert.equal(retainedPreview.canceledCount, 1);
+  assert.throws(() => service.preview(hierarchyEvent(f, id, {}, "owner2"), today), NotFoundError);
+  const request = {
+    confirm: true,
+    previewHash: preview.previewHash,
+    operationId: "00000000-0000-4000-8000-000000000456",
+  };
+  const download = require("./program-model-v2-download-authority.cjs");
+  const binding = {
+    deviceKey: "phone",
+    executionId: original.plan.items[0].executionId,
+    publicationVersion: 1,
+    snapshotHash: original.plan.seals.find(
+      (s) => s.executionId === original.plan.items[0].executionId,
+    ).snapshotHash,
+  };
+  download.download(hierarchyEvent(f, id, { ...binding, operationId: "download" }));
+  const blocked = service.preview(hierarchyEvent(f, id, {}), today).data;
+  assert.equal(blocked.ready, false);
+  assert.equal(blocked.conflicts[0].code, "downloaded_unreconciled");
+  assert.throws(() => service.terminate(hierarchyEvent(f, id, request), today), { status: 409 });
+  download.release(
+    hierarchyEvent(f, id, { ...binding, operationId: "release", downloadSequence: 1 }),
+  );
+  const fresh = service.preview(hierarchyEvent(f, id, {}), today).data;
+  assert.equal(fresh.ready, true);
+  assert.throws(() => service.terminate(hierarchyEvent(f, id, request), today), { status: 409 });
+  const confirmed = { ...request, previewHash: fresh.previewHash };
+  f.app.failTable = "paideuo_v2_program_completions";
+  assert.throws(
+    () => service.terminate(hierarchyEvent(f, id, confirmed), today),
+    /injected save failure/,
+  );
+  assert.equal(native.read(f.app, id, "owner1").authorityVersion, 1);
+  f.app.failTable = null;
+  const ended = service.terminate(hierarchyEvent(f, id, confirmed), today).data;
+  assert.equal(ended.lifecycleStatus, "completed");
+  assert.equal(ended.publicationVersion, 2);
+  assert.equal(service.terminate(hierarchyEvent(f, id, confirmed), today).data.replayed, true);
+  assert.equal(f.table("paideuo_v2_program_completions").length, 1);
+  assert.equal(
+    lifecycle.status(
+      f.app,
+      f.table("paideuo_programs").find((p) => p.id === id),
+    ),
+    "completed",
+  );
+  assert.deepEqual(native.read(f.app, id, "owner1").plan.items, []);
+  assert.deepEqual(
+    f.table("paideuo_v2_published_executions").map((r) => r.values),
+    before,
+  );
+  assert.throws(
+    () => download.download(hierarchyEvent(f, id, { ...binding, operationId: "after-end" })),
+    { status: 409 },
+  );
+  assert.equal(
+    lifecycle.previewCompletion(hierarchyEvent(f, id, {}), today).data.canComplete,
+    false,
+  );
+  assert.equal(
+    mcp.run({ app: f.app }, principal, "preview_program_reuse", { programId: id }).value
+      .publicationVersion,
+    2,
+  );
+  assert.equal(
+    mcp.run({ app: f.app }, principal, "terminate_native_program", { programId: id, ...confirmed })
+      .value.replayed,
+    true,
+  );
+});

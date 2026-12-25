@@ -55,6 +55,66 @@ const successorCommand = (command, required) => ({
 });
 
 export const schemas = {
+  V2ProgramReusePreview: object({
+    programId: text,
+    name: text,
+    objective: text,
+    publicationVersion: { ...integer, minimum: 0 },
+    basisHash: hash,
+    timezone: text,
+    startLocalDate: { ...text, format: "date" },
+    endLocalDate: { ...text, format: "date" },
+    microcycles: { ...integer, minimum: 0 },
+  }),
+  V2ProgramReuseRequest: object(
+    {
+      name: { ...text, minLength: 1, maxLength: 100 },
+      objective: { ...text, maxLength: 10000 },
+      startLocalDate: { ...text, format: "date" },
+      timezone: text,
+      operationId: { ...text, format: "uuid" },
+      expectedBasisHash: hash,
+    },
+    ["name", "startLocalDate", "timezone", "operationId", "expectedBasisHash"],
+  ),
+  V2ProgramReuseReceipt: object({ id: text, sourceProgramId: text, replayed: boolean }),
+  V2ProgramTerminationPreview: object({
+    programId: text,
+    ready: boolean,
+    previewHash: hash,
+    publicationVersion: { ...integer, minimum: 1 },
+    canceledCount: { ...integer, minimum: 0 },
+    retainedCount: { ...integer, minimum: 0 },
+    completedCount: { ...integer, minimum: 0 },
+    conflicts: array(
+      object(
+        {
+          code: text,
+          severity: choice("hard"),
+          message: text,
+          executionId: text,
+        },
+        ["code", "severity", "message"],
+      ),
+    ),
+  }),
+  V2ProgramTerminationRequest: object({
+    confirm: { type: "boolean", const: true },
+    operationId: { ...text, format: "uuid" },
+    previewHash: hash,
+  }),
+  V2ProgramTerminationReceipt: object({
+    id: text,
+    lifecycleStatus: choice("completed"),
+    status: choice("committed"),
+    operationId,
+    previewId: text,
+    previewHash: hash,
+    previousPublicationVersion: { ...integer, minimum: 1 },
+    publicationVersion: { ...integer, minimum: 2 },
+    revisionReceiptId: text,
+    replayed: boolean,
+  }),
   V2RevisionCommand: {
     oneOf: [
       ref("V2MoveCommand"),
@@ -285,7 +345,54 @@ const tag = "Program revisions";
 const programRevisionPath = "/api/paideuo/programs/{programId}/v2/revisions";
 const programId = parameter("programId", text);
 
+const lifecyclePath = "/api/paideuo/programs/{programId}/v2";
+const lifecycleWrite = (id, summary, request, receipt) => {
+  const op = operation(id, tag, summary, ref(receipt), {
+    parameters: [programId],
+    body: ref(request),
+    errors: [400, 404, 409],
+  });
+  return {
+    ...op,
+    responses: { ...op.responses, 201: { ...op.responses[200], description: "Committed." } },
+  };
+};
+
 export const paths = {
+  [lifecyclePath + "/reuse-preview"]: {
+    get: operation(
+      "previewV2ProgramReuse",
+      tag,
+      "Verify the authored source program",
+      ref("V2ProgramReusePreview"),
+      { parameters: [programId], errors: [400, 404, 409] },
+    ),
+  },
+  [lifecyclePath + "/reuse"]: {
+    post: lifecycleWrite(
+      "reuseV2Program",
+      "Create a new unpublished program from the verified source",
+      "V2ProgramReuseRequest",
+      "V2ProgramReuseReceipt",
+    ),
+  },
+  [lifecyclePath + "/termination-preview"]: {
+    get: operation(
+      "previewV2ProgramTermination",
+      tag,
+      "Review future assignment withdrawal and retained history",
+      ref("V2ProgramTerminationPreview"),
+      { parameters: [programId], errors: [400, 404, 409] },
+    ),
+  },
+  [lifecyclePath + "/terminate"]: {
+    post: lifecycleWrite(
+      "terminateV2Program",
+      "Atomically withdraw eligible future sessions and close the program",
+      "V2ProgramTerminationRequest",
+      "V2ProgramTerminationReceipt",
+    ),
+  },
   [programRevisionPath]: {
     get: operation(
       "listV2ProgramRevisions",

@@ -75,6 +75,7 @@ test("legacy editor is available only after confirmed absence of publication and
   assert.equal(programEditorMode(inactive, sealed), "sealed");
   assert.equal(programEditorMode({ status: "success", enabled: true }, sealed), "active");
   assert.equal(programEditorMode({ status: "success", enabled: true }, empty), "unavailable");
+  assert.equal(programEditorMode({ status: "success", enabled: true }, empty, true), "active");
   assert.equal(programEditorMode({ status: "pending" }, empty), "loading");
   assert.equal(programEditorMode(inactive, { status: "pending", count: 0 }), "loading");
   assert.equal(programEditorMode({ status: "error" }, empty), "unavailable");

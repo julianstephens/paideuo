@@ -28,6 +28,35 @@ export type NativeCompletionPreview = {
   future: number;
   canComplete: boolean;
 };
+export type ProgramReusePreview = {
+  programId: string;
+  name: string;
+  objective: string;
+  publicationVersion: number;
+  basisHash: string;
+  timezone: string;
+  startLocalDate: string;
+  endLocalDate: string;
+  microcycles: number;
+};
+export type ProgramReuseInput = {
+  name: string;
+  objective: string;
+  startLocalDate: string;
+  timezone: string;
+  expectedBasisHash: string;
+  operationId: string;
+};
+export type ProgramTerminationPreview = {
+  programId: string;
+  ready: boolean;
+  previewHash: string;
+  publicationVersion: number;
+  canceledCount: number;
+  retainedCount: number;
+  completedCount: number;
+  conflicts: { code: string; message: string; executionId?: string }[];
+};
 export type ProgramFields = { name: string; description: string; objective: string };
 export type ProgramSummary = ProgramFields & {
   id: string;
@@ -36,6 +65,7 @@ export type ProgramSummary = ProgramFields & {
   weekCount: number;
   scheduled: boolean;
   nativeRuntime?: boolean;
+  endedEarly?: boolean;
 };
 export type BlockFields = { name: string; objective: string; durationWeeks: number };
 export type Block = BlockFields & { id: string; position: number };
@@ -194,6 +224,27 @@ export const programsApi = {
   remove: (id: string) => send<{ id: string }>(`${programPath(id)}/delete`, "POST"),
   update: (id: string, fields: ProgramFields) =>
     send<{ id: string }>(programPath(id), "PATCH", fields),
+  reusePreview: (id: string, signal?: AbortSignal) =>
+    send<ProgramReusePreview>(`${programPath(id)}/v2/reuse-preview`, "GET", undefined, signal),
+  reuseNative: (id: string, input: ProgramReuseInput) =>
+    send<{ id: string; sourceProgramId: string; replayed: boolean }>(
+      `${programPath(id)}/v2/reuse`,
+      "POST",
+      input,
+    ),
+  terminationPreview: (id: string, signal?: AbortSignal) =>
+    send<ProgramTerminationPreview>(
+      `${programPath(id)}/v2/termination-preview`,
+      "GET",
+      undefined,
+      signal,
+    ),
+  terminateNative: (id: string, previewHash: string, operationId: string) =>
+    send<{ id: string; lifecycleStatus: "completed"; publicationVersion: number }>(
+      `${programPath(id)}/v2/terminate`,
+      "POST",
+      { confirm: true, previewHash, operationId },
+    ),
   completionPreview: (id: string, signal?: AbortSignal) =>
     send<NativeCompletionPreview>(
       `${programPath(id)}/v2/completion-preview`,

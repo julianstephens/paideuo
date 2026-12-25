@@ -77,6 +77,55 @@ add(
   "deleteDraft",
 );
 add(
+  "preview_program_termination",
+  "Review ending an active native program early. Only future uncompleted sessions are withdrawn; unreconciled downloaded sessions block termination.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-program-termination.cjs",
+  "preview",
+);
+add(
+  "terminate_native_program",
+  "End a verified native program early with an exact confirmation preview. Preserve all historical evidence and withdraw future uncompleted sessions atomically.",
+  {
+    programId: id,
+    confirm: { type: "boolean", const: true },
+    operationId: uuidSchema,
+    previewHash,
+  },
+  ["programId", "confirm", "operationId", "previewHash"],
+  false,
+  "program-model-v2-program-termination.cjs",
+  "terminate",
+);
+add(
+  "preview_program_reuse",
+  "Read the current verified native authored plan and its reuse basis. No execution history is copied.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-program-reuse.cjs",
+  "preview",
+);
+add(
+  "reuse_native_program",
+  "Create an independent unpublished program from a verified native source plan. Copy relative structure and prescriptions, not dated goals, publications or execution history.",
+  {
+    programId: id,
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    objective: { type: "string", maxLength: 10000 },
+    startLocalDate: { type: "string", format: "date" },
+    timezone: { type: "string", minLength: 1, maxLength: 100 },
+    operationId: uuidSchema,
+    expectedBasisHash: previewHash,
+  },
+  ["programId", "name", "startLocalDate", "timezone", "operationId", "expectedBasisHash"],
+  false,
+  "program-model-v2-program-reuse.cjs",
+  "reuse",
+);
+add(
   "preview_program_completion",
   "Inspect completion eligibility and counts for a verified native publication. No evidence is changed.",
   { programId: id },
