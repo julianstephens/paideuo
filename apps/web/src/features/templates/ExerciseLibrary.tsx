@@ -207,12 +207,13 @@ export const ExerciseLibrary = ({
           metadata={(exercise) =>
             `${exercise.isLoaded ? "Loaded" : "Unloaded"} · ${exercise.equipment ?? "No equipment"}`
           }
-          detail={
+          detail={(cover) =>
             selected && (
               <>
                 <Heading as="h2" size="md">
                   {selected.name}
                 </Heading>
+                {cover}
                 <Text color="fg.muted">
                   {selected.isLoaded ? "Loaded" : "Unloaded"} ·{" "}
                   {selected.equipment ?? "No equipment specified"}

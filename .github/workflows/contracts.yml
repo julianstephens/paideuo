@@ -58,4 +58,4 @@ jobs:
         run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs scripts/seed-program.integration.test.mjs
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      - run: node --test --test-concurrency=1 apps/web/tests/schedule-records.test.mjs apps/web/tests/workspace-alignment.test.mjs
+      - run: node --test --test-concurrency=1 apps/web/tests/schedule-records.test.mjs apps/web/tests/workspace-alignment.test.mjs apps/web/tests/library-media.test.mjs

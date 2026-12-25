@@ -1,6 +1,6 @@
 # Library media
 
-The optional cover is independent of the program and prescription history. Exercises, routines, workout templates and stable V2 session definitions each support one current image (session keys, not individual version or scheduled-workout IDs). A library item without a cover is normal. No client changes are included in this foundation.
+The optional cover is independent of the program and prescription history. Exercises, routines, workout templates and stable V2 session definitions each support one current image (session keys, not individual version or scheduled-workout IDs). A library item without a cover is normal. The web Library supports cover editing; Android image display is not included.
 
 ## Garage setup
 
@@ -23,6 +23,12 @@ Set these environment variables on the **PocketBase container** using its secret
 | `PAIDEUO_MEDIA_S3_SECRET_KEY` | Dedicated key secret                                |
 
 Path-style S3 is used. Existing PocketBase file storage configuration is unchanged. Update any reverse-proxy request body limit to at least 8 MiB for MCP base64 envelopes; the bundled Nginx uses this ceiling. The backend enforces a 5 MiB decoded image limit. No configuration is necessary to deploy the migration safely: uploads/content return an unavailable error until configured, metadata and normal training operations remain accessible. An outage does not silently remove existing metadata.
+
+## Web Library
+
+Select a saved item in any of the four Library tabs. Choose **Add image** from its detail pane, select a local JPEG, PNG or WebP, review the preview, then save. The green square remains the placeholder for items without a cover. Existing covers have a thumbnail in the list and a compact preview with View, Replace and Remove actions in the selected detail. Removal is confirmed separately; neither media edits nor removing a cover change the item's definition or execution history. Creating or duplicating an item does not copy an image; add one after saving the new identity.
+
+Thumbnails load when their rows become visible. The web client requests private image bytes with the current owner's authorization, builds temporary browser object URLs, releases them on replacement or unmount, and drops the media query cache when the account changes. A failed upload leaves the current cover intact. If a revision changes elsewhere, close the conflict dialog and review the refreshed cover before trying again. An unavailable media service does not block access to the Library.
 
 ## API and MCP
 
