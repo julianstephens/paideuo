@@ -1060,7 +1060,14 @@ const commitAssessed = (event, input, assessor, response = (result) => result) =
         basisHash: assessment.selection.basis.basisHash,
       },
       after_state: {},
-      affected_ids: published.map((item) => item.publicationId),
+      // Removal-only revisions still affect immutable publication records.
+      // PocketBase requires a nonempty audit list, even with zero new seals.
+      affected_ids: [
+        ...new Set([
+          ...published.map((item) => item.publicationId),
+          ...[...assessment.removed].map((id) => previousPublicationIds.get(id)),
+        ]),
+      ],
     });
     const receiptId = $security.randomStringWithAlphabet(
       15,

@@ -2890,6 +2890,10 @@ test("terminal successor preserves seals, blocks downloaded authority and suppor
     "completed",
   );
   assert.deepEqual(native.read(f.app, id, "owner1").plan.items, []);
+  const withdrawal = f.table("paideuo_v2_revisions").find((r) =>
+    r.getString("operation_id") === "end-program:" + confirmed.operationId);
+  assert.deepEqual(new Set(withdrawal.get("affected_ids")), new Set(original.basis.executions.map((e) => e.publicationId)));
+
   assert.deepEqual(
     f.table("paideuo_v2_published_executions").map((r) => r.values),
     before,
