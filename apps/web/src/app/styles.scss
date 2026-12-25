@@ -250,3 +250,14 @@
     padding-inline: 1.25rem;
   }
 }
+
+// Keep dense planning surfaces aligned without altering the recovery, nutrition,
+// account or utility screen spacing.
+.app-shell[data-planning-workspace="true"] .app-page {
+  padding-block: 0.75rem 1.25rem;
+}
+@media (width >= 64rem) {
+  .app-shell[data-planning-workspace="true"] .app-page {
+    padding-inline: 1.25rem;
+  }
+}

@@ -63,14 +63,14 @@ const PlannedActualChart = ({ report, unit }: { report: MetricsReport; unit: Dur
       <Box
         w="42%"
         maxW="36px"
-        h={Math.max(value === 0 ? 1 : 0, (value / max) * 164) + "px"}
+        h={Math.max(value === 0 ? 1 : 0, (value / max) * 140) + "px"}
         bg={color}
         borderTopRadius="sm"
         title={duration(value, unit)}
       />
     );
   return (
-    <Panel as="section" p="4" gap="3" minH="19rem" aria-label="Planned versus completed duration">
+    <Panel as="section" p="3" gap="2" minH="16rem" aria-label="Planned versus completed duration">
       <Heading as="h2" {...panelTitle}>
         Planned vs completed {unit === "hours" ? "hours" : "minutes"}
       </Heading>
@@ -80,14 +80,14 @@ const PlannedActualChart = ({ report, unit }: { report: MetricsReport; unit: Dur
             <Flex
               gap="3"
               align="end"
-              minW={Math.max(220, rows.length * 52) + "px"}
+              minW={Math.max(220, rows.length * 48) + "px"}
               aria-hidden="true"
               pt="3"
             >
               {rows.map((row, index) => (
                 <Stack key={index} flex="1" minW="0" gap="2" align="center">
-                  <Flex align="end" justify="center" gap="1.5" h="164px" w="full">
-                    {bar(row.planned, "blue.800")}
+                  <Flex align="end" justify="center" gap="1.5" h="140px" w="full">
+                    {bar(row.planned, "bg.muted")}
                     {bar(row.actual, "teal.solid")}
                   </Flex>
                   <Text fontSize="xs" color="fg.muted" truncate maxW="full">
@@ -99,7 +99,7 @@ const PlannedActualChart = ({ report, unit }: { report: MetricsReport; unit: Dur
           </Box>
           <Flex gap="4" wrap="wrap" fontSize="xs" color="fg.muted">
             <Flex align="center" gap="1">
-              <Box bg="blue.800" boxSize="2.5" borderRadius="sm" />
+              <Box bg="bg.muted" boxSize="2.5" borderRadius="sm" />
               Planned
             </Flex>
             <Flex align="center" gap="1">
@@ -137,12 +137,12 @@ const CategoryAdherence = ({ evidence }: { evidence?: AnalysisEvidence }) => {
       a.name.localeCompare(b.name),
   );
   return (
-    <Panel as="section" p="4" gap="4" minH="19rem">
+    <Panel as="section" p="3" gap="3" minH="16rem">
       <Heading as="h2" {...panelTitle}>
         Adherence by component category
       </Heading>
       {ordered.length ? (
-        <Stack flex="1" gap="5">
+        <Stack flex="1" gap="3">
           {ordered.map((group) => (
             <Stack key={group.name} gap="1">
               <Grid
@@ -182,10 +182,12 @@ const CategoryAdherence = ({ evidence }: { evidence?: AnalysisEvidence }) => {
       ) : (
         <Notice>No categorized required workouts in this scope.</Notice>
       )}
-      <Text fontSize="xs" color="fg.muted">
-        Workout adherence grouped by prescribed components; mixed workouts can appear in multiple
-        categories. Rest is not scored.
-      </Text>
+      <Disclosure label="How adherence is calculated">
+        <Text fontSize="xs" color="fg.muted">
+          Workout adherence grouped by prescribed components; mixed workouts can appear in multiple
+          categories. Rest is not scored.
+        </Text>
+      </Disclosure>
     </Panel>
   );
 };
@@ -234,7 +236,7 @@ export const AnalysisOverview = ({
     },
   ];
   return (
-    <Stack gap="4">
+    <Stack gap="3">
       {report.analysisFocus && (
         <Text fontSize="xs" color="fg.muted">
           Showing whole workouts containing required {report.analysisFocus} components;
@@ -246,9 +248,9 @@ export const AnalysisOverview = ({
         gap="3"
       >
         {cards.map((card) => (
-          <Panel key={card.label} p="4" gap="1.5" minH="7rem">
+          <Panel key={card.label} p="3" gap="1" minH="6.5rem">
             <Text {...panelTitle}>{card.label}</Text>
-            <Heading as="h2" size="2xl" color={card.color} fontWeight="bold">
+            <Heading as="h2" size="xl" color={card.color} fontWeight="bold">
               {card.value}
             </Heading>
             <Text fontSize="xs" color="fg.muted">
@@ -265,20 +267,6 @@ export const AnalysisOverview = ({
         <PlannedActualChart report={report} unit={unit} />
         <CategoryAdherence evidence={analysis} />
       </Grid>
-      {report.periods.some((period) => period.reviewId) && (
-        <PeriodComparison
-          periods={report.periods}
-          programId={programId}
-          unit={unit}
-          nativeProgram={nativeProgram}
-        />
-      )}
-      {report.protectedRestDays != null && (
-        <Text color="fg.muted" fontSize="sm">
-          {report.protectedRestDays} authored protected rest days · not scored as workout adherence.
-        </Text>
-      )}
-      {report.trackEvidence && <TrackBreakdown evidence={report.trackEvidence} unit={unit} />}
       <Panel as="section" p="4" gap="3">
         <Heading as="h2" size="xs" textTransform="uppercase" color="teal.fg">
           {nativeProgram ? "Insights for next cycle" : "Insights for next week"}
@@ -351,6 +339,24 @@ export const AnalysisOverview = ({
           )}
         </Flex>
       </Panel>
+      {report.periods.some((period) => period.reviewId) && (
+        <Disclosure
+          label={nativeProgram ? "Cycle comparison and reviews" : "Period comparison and reviews"}
+        >
+          <PeriodComparison
+            periods={report.periods}
+            programId={programId}
+            unit={unit}
+            nativeProgram={nativeProgram}
+          />
+        </Disclosure>
+      )}
+      {report.protectedRestDays != null && (
+        <Text color="fg.muted" fontSize="sm">
+          {report.protectedRestDays} authored protected rest days · not scored as workout adherence.
+        </Text>
+      )}
+      {report.trackEvidence && <TrackBreakdown evidence={report.trackEvidence} unit={unit} />}
     </Stack>
   );
 };
@@ -535,48 +541,78 @@ export const TrackBreakdown = ({
 }: {
   evidence: TrackEvidence;
   unit: DurationUnit;
-}) => (
-  <Panel as="section" p="4" gap="3">
-    <Heading as="h2" size="md">
-      Programming track evidence
-    </Heading>
-    <Text fontSize="sm" color="fg.muted">
-      Only recorded active timer sections are attributed. Shared session duration and load are
-      counted once above, never divided by planned proportions.
-    </Text>
-    {evidence.tracks.map((track) => (
-      <Stack key={track.trackKey} gap="1" borderBottomWidth="1px" pb="2">
-        <Heading as="h3" size="sm">
-          {track.name}
+}) => {
+  const max = Math.max(1, ...evidence.tracks.map((track) => track.timedActiveMs ?? 0));
+  return (
+    <Grid templateColumns={{ base: "minmax(0,1fr)", lg: "minmax(0,1.75fr) minmax(0,1fr)" }} gap="3">
+      <Panel as="section" p="3" gap="3" aria-label="Contribution workload">
+        <Heading as="h2" size="md">
+          Contribution workload
         </Heading>
-        <Text fontSize="sm">
-          {track.contributions} contributions · {track.recordedComponents} recorded components
+        <Text fontSize="xs" color="fg.muted">
+          Recorded active time attributed to each contributing track.
         </Text>
+        {evidence.tracks.map((track) => (
+          <Stack key={track.trackKey} gap="1" borderBottomWidth="1px" pb="2">
+            <Grid templateColumns="minmax(0,1fr) minmax(0,1fr) auto" alignItems="center" gap="2">
+              <Text fontSize="sm" fontWeight="medium">
+                {track.name}
+              </Text>
+              <Box bg="bg.inset" h="2" borderRadius="full" overflow="hidden" aria-hidden="true">
+                {track.timedActiveMs !== null && (
+                  <Box
+                    bg="teal.solid"
+                    w={(track.timedActiveMs / max) * 100 + "%"}
+                    h="full"
+                    borderRadius="full"
+                  />
+                )}
+              </Box>
+              <Text fontSize="xs" textAlign="end">
+                {duration(track.timedActiveMs == null ? null : track.timedActiveMs / 60000, unit)}
+              </Text>
+            </Grid>
+            <Text fontSize="xs" color="fg.muted">
+              {track.contributions} contributions · {track.recordedComponents} recorded components
+            </Text>
+            <Disclosure label="Source workouts">
+              {track.sources.map((source) => (
+                <Link key={source.sessionId} asChild variant="underline" display="block">
+                  <RouterLink to={sessionCalendarUrl(source.date, source.sessionId)}>
+                    {source.date}
+                  </RouterLink>
+                </Link>
+              ))}
+            </Disclosure>
+          </Stack>
+        ))}
+        {!evidence.tracks.length && <Notice>No contributing tracks in this scope.</Notice>}
         <Text fontSize="sm">
-          Attributed active time:{" "}
-          {duration(track.timedActiveMs == null ? null : track.timedActiveMs / 60000, unit)}
+          Unattributed active time:{" "}
+          {duration(
+            evidence.unattributedActiveMs == null ? null : evidence.unattributedActiveMs / 60000,
+            unit,
+          )}
         </Text>
-        <Disclosure label="Source workouts">
-          {track.sources.map((source) => (
-            <Link key={source.sessionId} asChild variant="underline" display="block">
-              <RouterLink to={sessionCalendarUrl(source.date, source.sessionId)}>
-                {source.date}
-              </RouterLink>
-            </Link>
-          ))}
-        </Disclosure>
-      </Stack>
-    ))}
-    <Text fontSize="sm">
-      Unattributed active time:{" "}
-      {duration(
-        evidence.unattributedActiveMs == null ? null : evidence.unattributedActiveMs / 60000,
-        unit,
-      )}
-    </Text>
-    <Text fontSize="xs" color="fg.muted">
-      {evidence.measuredSessions} workouts with active timer totals; {evidence.unknownSessions}{" "}
-      without.
-    </Text>
-  </Panel>
-);
+      </Panel>
+      <Panel as="section" p="3" gap="2">
+        <Heading as="h2" size="md">
+          Attribution safeguards
+        </Heading>
+        <Text fontSize="sm">Workload counted once</Text>
+        <Text fontSize="xs" color="fg.muted">
+          Shared session duration and load are never divided by planned proportions.
+        </Text>
+        <Text fontSize="sm">Track provenance retained</Text>
+        <Text fontSize="xs" color="fg.muted">
+          Only recorded active timer sections are attributed. Open source workouts for evidence.
+        </Text>
+        <Text fontSize="sm">Measurement coverage</Text>
+        <Text fontSize="xs" color="fg.muted">
+          {evidence.measuredSessions} workouts with active timer totals; {evidence.unknownSessions}{" "}
+          without. Missing measurements are not zero.
+        </Text>
+      </Panel>
+    </Grid>
+  );
+};

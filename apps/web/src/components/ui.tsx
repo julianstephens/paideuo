@@ -62,17 +62,21 @@ export const FormField = chakra("label", {
   base: { display: "grid", gap: "1.5", fontSize: "sm", fontWeight: "medium" },
 });
 
+const Details = chakra("details");
+
 export const Disclosure = ({
   label,
   children,
   onToggle,
+  defaultOpen,
 }: {
   label: string;
   children: ReactNode;
   onToggle?: (open: boolean) => void;
+  defaultOpen?: boolean;
 }) => (
-  <Box
-    as="details"
+  <Details
+    open={defaultOpen || undefined}
     minW="0"
     onToggle={(event) => {
       if (event.currentTarget instanceof HTMLDetailsElement) onToggle?.(event.currentTarget.open);
@@ -93,5 +97,5 @@ export const Disclosure = ({
       {label}
     </Box>
     <Box pt="2">{children}</Box>
-  </Box>
+  </Details>
 );

@@ -1,7 +1,7 @@
 import { Button, Flex, Heading, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { FormField, Notice, Panel } from "../../components/ui";
+import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
 import { StructuralSessionDrawer } from "../programs/StructuralSessionDrawer";
 import { blankPrescription } from "../programs/structuralEditingModel";
 import {
@@ -70,7 +70,7 @@ export const VersionedSessionLibrary = ({
     <Stack gap="3">
       <Flex gap="2" wrap="wrap" align="center">
         {resourceFilters}
-        <Button disabled={!!editor || pending} onClick={create}>
+        <Button size="sm" disabled={!!editor || pending} onClick={create}>
           New session
         </Button>
       </Flex>
@@ -171,20 +171,26 @@ export const VersionedSessionLibrary = ({
                     </Stack>
                   ))}
                 </Stack>
-                <Notice>
-                  Assignments pin exact versions. Creating or archiving a version never changes
-                  other assignments automatically.
-                </Notice>
+                <Text fontSize="xs" color="fg.muted">
+                  Assignments pin exact versions.
+                </Text>
+                <Disclosure label="Version rules">
+                  <Text fontSize="sm" color="fg.muted">
+                    Creating or archiving a version never changes other assignments automatically.
+                  </Text>
+                </Disclosure>
                 {inspected.version === selected.latest.version &&
                   selected.latest.payload.status === "active" && (
                     <Flex gap="2" wrap="wrap">
                       <Button
+                        size="sm"
                         disabled={!!archive || !!editor}
                         onClick={() => setEditor({ initial: inspected })}
                       >
                         Create new version
                       </Button>
                       <Button
+                        size="sm"
                         variant="outline"
                         disabled={!!archive || !!editor}
                         onClick={() => {

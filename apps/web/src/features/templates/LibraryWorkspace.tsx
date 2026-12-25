@@ -1,4 +1,15 @@
-import { Box, Button, Flex, Grid, Heading, Input, Stack, Text } from "@chakra-ui/react";
+import {
+  Box,
+  Button,
+  Dialog,
+  Flex,
+  Grid,
+  Heading,
+  Input,
+  Portal,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
 import type { ReactNode } from "react";
 import { Panel } from "../../components/ui";
 
@@ -28,15 +39,16 @@ export const LibraryWorkspace = <T extends { id: string; name: string }>({
   return (
     <Grid
       templateColumns={{ base: "1fr", lg: selected ? "minmax(0, 1.7fr) minmax(0, 1fr)" : "1fr" }}
-      gap="4"
-      alignItems="stretch"
+      gap="3"
+      alignItems="start"
     >
-      <Panel gap="0" minW="0">
-        <Flex gap="3" align="center" wrap="wrap" pb="3">
+      <Panel as="section" aria-label={`${resource} list`} gap="0" minW="0" p="3">
+        <Flex gap="2" align="center" wrap="wrap" pb="2">
           <Input
             type="search"
             flex="1"
-            minW="160px"
+            minW="0"
+            size="sm"
             aria-label={`Search ${resource}`}
             placeholder={`Search ${resource}…`}
             value={search}
@@ -47,21 +59,26 @@ export const LibraryWorkspace = <T extends { id: string; name: string }>({
           </Text>
         </Flex>
         {items.length ? (
-          <Stack gap="0">
+          <Stack
+            gap="0"
+            maxH={{ base: "18rem", lg: "65vh" }}
+            overflowY="auto"
+            overscrollBehavior="contain"
+          >
             {items.map((item) => (
               <Button
                 key={item.id}
                 type="button"
                 variant="ghost"
                 height="auto"
-                minH="76px"
+                minH="60px"
                 borderTopWidth="1px"
                 borderRadius="none"
                 justifyContent="start"
                 textAlign="start"
                 whiteSpace="normal"
-                px="3"
-                py="3"
+                px="2"
+                py="2"
                 bg={selected?.id === item.id ? "bg.emphasized" : undefined}
                 aria-pressed={selected?.id === item.id}
                 onClick={() => onSelect(item.id)}
@@ -93,10 +110,41 @@ export const LibraryWorkspace = <T extends { id: string; name: string }>({
         )}
       </Panel>
       {selected && (
-        <Panel minW="0" gap="4">
+        <Panel as="section" aria-label={`${resource} detail`} minW="0" gap="3" p="3">
           {detail}
         </Panel>
       )}
     </Grid>
   );
 };
+
+export const LibraryEditorDialog = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) => (
+  <Dialog.Root
+    open
+    placement="center"
+    scrollBehavior="inside"
+    closeOnEscape={false}
+    closeOnInteractOutside={false}
+    size="lg"
+  >
+    <Portal>
+      <Dialog.Backdrop />
+      <Dialog.Positioner>
+        <Dialog.Content>
+          <Dialog.Header>
+            <Dialog.Title>{title}</Dialog.Title>
+          </Dialog.Header>
+          <Dialog.Body pb="4">
+            <Stack gap="3">{children}</Stack>
+          </Dialog.Body>
+        </Dialog.Content>
+      </Dialog.Positioner>
+    </Portal>
+  </Dialog.Root>
+);

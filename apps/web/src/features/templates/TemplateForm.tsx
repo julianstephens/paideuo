@@ -1,8 +1,9 @@
 import { SessionMeasurementFields } from "../prescriptions/SessionMeasurementFields";
 import { useIsMutating } from "@tanstack/react-query";
-import { Button, Flex, Heading, Input, NativeSelect, Stack, Textarea } from "@chakra-ui/react";
+import { Button, Flex, Input, NativeSelect, Stack, Textarea } from "@chakra-ui/react";
 import { useRef, useState } from "react";
-import { FormField, Notice, Panel } from "../../components/ui";
+import { FormField, Notice } from "../../components/ui";
+import { LibraryEditorDialog } from "./LibraryWorkspace";
 import { sessionTypes } from "./templates";
 import type { SessionTemplate, SessionType, TemplateFields } from "./templates";
 import { plannedIntensities } from "../programs/programs";
@@ -42,10 +43,7 @@ export const TemplateForm = ({ template, pending: saving, error, onSave, onCance
   const nextKey = useRef(components.length);
 
   return (
-    <Panel as="section" maxW="2xl">
-      <Heading as="h2" size="lg">
-        {template ? "Edit session template" : "New session template"}
-      </Heading>
+    <LibraryEditorDialog title={template ? "Edit session template" : "New session template"}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -196,6 +194,6 @@ export const TemplateForm = ({ template, pending: saving, error, onSave, onCance
           </Flex>
         </Stack>
       </form>
-    </Panel>
+    </LibraryEditorDialog>
   );
 };

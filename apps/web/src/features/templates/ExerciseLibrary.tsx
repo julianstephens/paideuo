@@ -11,8 +11,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { FormField, Notice, Panel } from "../../components/ui";
-import { LibraryWorkspace } from "./LibraryWorkspace";
+import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
+import { LibraryEditorDialog, LibraryWorkspace } from "./LibraryWorkspace";
 import { errorMessage } from "../../lib/api/request";
 import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
 import type { Exercise, ExerciseFields, ExerciseConversion } from "../prescriptions/exercises";
@@ -98,9 +98,6 @@ export const ExerciseLibrary = ({
           <Button size="sm" onClick={() => open(null)}>
             + New exercise
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setConverting((value) => !value)}>
-            {converting ? "Hide conversion" : "Convert past components"}
-          </Button>
         </Flex>
       </Flex>
       {exercises.isPending && <Notice role="status">Loading exercises…</Notice>}
@@ -113,10 +110,7 @@ export const ExerciseLibrary = ({
         </Panel>
       )}
       {fields && (
-        <Panel>
-          <Heading as="h3" size="sm">
-            {editing ? "Edit exercise" : "New exercise"}
-          </Heading>
+        <LibraryEditorDialog title={editing ? "Edit exercise" : "New exercise"}>
           <Stack gap="3">
             <FormField>
               Name
@@ -181,6 +175,7 @@ export const ExerciseLibrary = ({
               </Button>
               <Button
                 variant="outline"
+                disabled={save.isPending}
                 onClick={() => {
                   setEditing(null);
                   setFields(null);
@@ -190,9 +185,8 @@ export const ExerciseLibrary = ({
               </Button>
             </Flex>
           </Stack>
-        </Panel>
+        </LibraryEditorDialog>
       )}
-      {converting && <ExerciseConversionPanel ownerId={ownerId} exercises={exercises.data ?? []} />}
       {exercises.isSuccess && (
         <LibraryWorkspace
           items={matches ?? []}
@@ -216,16 +210,12 @@ export const ExerciseLibrary = ({
           detail={
             selected && (
               <>
-                <Text fontSize="xs" color="teal.fg" fontWeight="semibold">
-                  STABLE EXERCISE ID
-                </Text>
-                <Heading size="lg">{selected.name}</Heading>
+                <Heading as="h2" size="md">
+                  {selected.name}
+                </Heading>
                 <Text color="fg.muted">
                   {selected.isLoaded ? "Loaded" : "Unloaded"} ·{" "}
                   {selected.equipment ?? "No equipment specified"}
-                </Text>
-                <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
-                  {selected.id}
                 </Text>
                 <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
                   INSTRUCTIONS
@@ -250,6 +240,11 @@ export const ExerciseLibrary = ({
                     {fullHistory ? "Hide full history" : "View full history"}
                   </Button>
                 </Flex>
+                <Disclosure label="Exercise identity">
+                  <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
+                    Stable exercise ID: {selected.id}
+                  </Text>
+                </Disclosure>
                 {fullHistory && (
                   <ExerciseLoadHistory
                     key={selected.id}
@@ -261,6 +256,13 @@ export const ExerciseLibrary = ({
             )
           }
         />
+      )}
+      {exercises.isSuccess && (
+        <Disclosure label="Convert past components" onToggle={setConverting}>
+          {converting && (
+            <ExerciseConversionPanel ownerId={ownerId} exercises={exercises.data ?? []} />
+          )}
+        </Disclosure>
       )}
     </Stack>
   );
