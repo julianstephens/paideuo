@@ -18,9 +18,9 @@ export const ProgramWorkspaceHeader = ({
   dates?: string;
   settings?: ReactNode;
 }) => (
-  <Stack gap="2" minW="0">
-    <Flex align="center" justify="space-between" gap="3" wrap="wrap">
-      <Flex align="center" gap="3" wrap="wrap" minW="0">
+  <Flex align="start" justify="space-between" gap={{ base: "2", md: "3" }} wrap="wrap" minW="0">
+    <Stack gap="1" minW="0" flex={{ base: "1 1 100%", md: "1 1 18rem" }}>
+      <Flex align="center" gap="2" wrap="wrap" minW="0">
         <Heading as="h2" size="xl" lineHeight="short" overflowWrap="anywhere">
           {name}
         </Heading>
@@ -34,19 +34,19 @@ export const ProgramWorkspaceHeader = ({
           {status}
         </Badge>
       </Flex>
-      {settings}
-    </Flex>
-    {dates && (
-      <Text fontSize="sm" color="fg.muted" overflowWrap="anywhere">
-        {dates}
-      </Text>
-    )}
-    {objective && (
-      <Text color="fg.muted" fontSize="sm" whiteSpace="pre-wrap">
-        {objective}
-      </Text>
-    )}
-  </Stack>
+      {dates && (
+        <Text fontSize="sm" color="fg.muted" lineHeight="short" overflowWrap="anywhere">
+          {dates}
+        </Text>
+      )}
+      {objective && (
+        <Text color="fg.muted" fontSize="sm" whiteSpace="pre-wrap">
+          {objective}
+        </Text>
+      )}
+    </Stack>
+    {settings}
+  </Flex>
 );
 
 type WorkspaceTab = { label: string; disabled?: boolean; onSelect: () => void };
@@ -63,7 +63,7 @@ export const WorkspaceViewTabs = ({
   <Flex
     role="group"
     aria-label="Authoring views"
-    gap={{ base: "1", sm: "3" }}
+    gap={{ base: "1", md: "2" }}
     borderBottomWidth="1px"
     wrap="wrap"
   >
@@ -75,7 +75,8 @@ export const WorkspaceViewTabs = ({
         colorPalette="teal"
         borderRadius="0"
         px={{ base: "2", sm: "4" }}
-        h="10"
+        h={{ base: "11", md: "8" }}
+        minH={{ base: "11", md: "8" }}
         borderBottomWidth="3px"
         borderColor={active === label ? "teal.solid" : "transparent"}
         color={active === label ? "teal.fg" : "fg.muted"}
@@ -118,14 +119,24 @@ export type WorkspaceCommand = {
   disabled?: boolean;
 };
 
-export const ProgramWorkspaceActions = ({ commands }: { commands: WorkspaceCommand[] }) => (
-  <Menu.Root positioning={{ placement: "bottom-end", strategy: "fixed" }}>
+export const ProgramWorkspaceActions = ({
+  commands,
+  label = "Program actions",
+  disabled = false,
+  withinOverlay = false,
+}: {
+  commands: WorkspaceCommand[];
+  label?: string;
+  disabled?: boolean;
+  withinOverlay?: boolean;
+}) => (
+  <Menu.Root positioning={{ placement: "bottom-end", strategy: "fixed", hideWhenDetached: true }}>
     <Menu.Trigger asChild>
-      <Button size="sm" variant="outline" aria-label="Program actions" minW="9" px="2">
+      <Button size="sm" variant="outline" aria-label={label} disabled={disabled} minW="9" px="2">
         <AppIcon name="more" />
       </Button>
     </Menu.Trigger>
-    <Portal>
+    <Portal disabled={withinOverlay}>
       <Menu.Positioner>
         <Menu.Content minW="12rem" maxW="calc(100vw - 2rem)">
           {commands.map(({ label, onSelect, disabled }) => (

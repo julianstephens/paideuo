@@ -238,3 +238,15 @@
     padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
   }
 }
+
+// Dense program workspaces use the available canvas, rather than inheriting the
+// generous page margins intended for dashboard and browsing screens.
+.app-shell[data-program-detail="true"] .app-page {
+  max-width: none;
+  padding-block: 0.75rem 1.25rem;
+}
+@media (width >= 64rem) {
+  .app-shell[data-program-detail="true"] .app-page {
+    padding-inline: 1.25rem;
+  }
+}

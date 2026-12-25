@@ -36,6 +36,7 @@ const endpoint = (id: string) =>
   "/api/paideuo/programs/" + encodeURIComponent(id) + "/v2/structural-revision";
 export const DraftCopy = ({
   workspace,
+  programName,
   draft,
   today,
   initialCycle,
@@ -43,8 +44,12 @@ export const DraftCopy = ({
   initialPhase,
   onSaved,
   onCancel,
+  onOpenDrafts,
+  onOpenCurrentPlan,
+  onOpenProgression,
 }: {
   workspace: StructuralWorkspace;
+  programName: string;
   draft?: SavedStructuralDraft;
   today: string;
   initialCycle?: string | null;
@@ -52,6 +57,9 @@ export const DraftCopy = ({
   initialPhase?: boolean;
   onSaved: (id: string, review: boolean) => Promise<void>;
   onCancel: () => void;
+  onOpenDrafts: () => void;
+  onOpenCurrentPlan: () => void;
+  onOpenProgression: () => void;
 }) => {
   const original = draft?.model ?? workspace.model;
   const [model, setModel] = useState(original);
@@ -119,26 +127,7 @@ export const DraftCopy = ({
     },
   });
   return (
-    <Panel gap="3">
-      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-        <Stack gap="0">
-          <Heading size="md">Working draft</Heading>
-          <Text fontSize="sm" color="fg.muted">
-            {effectiveDate} ·{" "}
-            {Math.max(0, ...model.instances.map((i) => i.endRelativeDayExclusive - 1))} days ·{" "}
-            {timezone}
-          </Text>
-        </Stack>
-        <Button size="sm" variant="outline" onClick={() => setShowSettings(true)}>
-          Draft settings
-        </Button>
-      </Flex>
-      {published && (
-        <Notice>
-          Only future microcycle boundaries are eligible. Saving a copy never changes the selected
-          publication.
-        </Notice>
-      )}
+    <Stack gap="2" minW="0">
       <Dialog.Root open={showSettings} onOpenChange={(e) => setShowSettings(e.open)}>
         <Portal>
           <Dialog.Backdrop />
@@ -189,6 +178,12 @@ export const DraftCopy = ({
                       />
                     </FormField>
                   )}
+                  {published && (
+                    <Text fontSize="sm" color="fg.muted">
+                      Only future microcycle boundaries are eligible. Saving a draft never changes
+                      the selected publication.
+                    </Text>
+                  )}
                   {changedGraph && published && (
                     <Text fontSize="xs" color="fg.muted">
                       The effective boundary is locked while structural edits are unsaved. Reset the
@@ -208,6 +203,28 @@ export const DraftCopy = ({
       </Dialog.Root>
       <StructuralGraphEditor
         key={resetKey}
+        programName={programName}
+        dates={
+          (published ? "Effective " : "Starts ") +
+          (effectiveDate || "—") +
+          " · " +
+          Math.max(0, ...model.instances.map((i) => i.endRelativeDayExclusive - 1)) +
+          " days · " +
+          timezone
+        }
+        onSettings={() => setShowSettings(true)}
+        onOpenDrafts={onOpenDrafts}
+        onOpenCurrentPlan={onOpenCurrentPlan}
+        onOpenProgression={onOpenProgression}
+        onReset={
+          changedGraph
+            ? () => {
+                setModel(original);
+                setResetKey((n) => n + 1);
+              }
+            : undefined
+        }
+        savePending={save.isPending}
         model={model}
         basis={{
           startLocalDate: published
@@ -222,24 +239,12 @@ export const DraftCopy = ({
         initialPhase={initialPhase}
         onChange={setModel}
       />
-      {changedGraph && (
-        <Button
-          size="sm"
-          variant="outline"
-          alignSelf="start"
-          disabled={save.isPending}
-          onClick={() => {
-            setModel(original);
-            setResetKey((n) => n + 1);
-          }}
-        >
-          Reset unsaved structural edits
-        </Button>
+      {published && !bounds.includes(effectiveDate) && (
+        <Notice role="alert">
+          No eligible future boundary is selected. Choose an available boundary in Draft settings
+          before editing or saving.
+        </Notice>
       )}
-      <Text fontSize="sm" color="fg.muted">
-        Save and Preview schedule create an immutable proposal. Review and explicitly confirm it
-        before applying it to the current plan.
-      </Text>
       {save.isError && (
         <Notice role="alert">
           {errorMessage(
@@ -256,12 +261,13 @@ export const DraftCopy = ({
         position="sticky"
         bottom="0"
         zIndex="2"
-        bg="bg.panel"
+        bg="bg.chrome"
         borderTopWidth="1px"
-        py="3"
+        py="2"
       >
         <Text fontSize="sm" color="fg.muted" mr="auto">
-          {dirty ? "Unsaved working-copy edits" : "No unsaved edits"}
+          {dirty ? "Unsaved draft changes" : "No unsaved edits"}
+          {published && " · Publication unchanged"}
         </Text>
         <Button variant="outline" disabled={save.isPending} onClick={onCancel}>
           Cancel
@@ -335,7 +341,7 @@ export const DraftCopy = ({
           </Dialog.Positioner>
         </Portal>
       </Dialog.Root>
-    </Panel>
+    </Stack>
   );
 };
 

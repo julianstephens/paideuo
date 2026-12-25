@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { trackColorMap, colorForTrack, unassignedColor } from "./phaseTrackColors.ts";
+import {
+  trackColorMap,
+  colorForTrack,
+  unassignedColor,
+  phaseBandColor,
+} from "./phaseTrackColors.ts";
 
 test("mockup track colors are independent of display or phase ordering", () => {
   const names = ["Climbing", "Strength & Conditioning", "Conditioning", "Mobility"];
@@ -30,4 +35,12 @@ test("custom tracks do not collide with assigned colors until the palette is exh
   assert.equal(trackColorMap([...names, "Skills"]).size, 10);
   for (const color of trackColorMap([...names, "Skills"]).values())
     assert.ok(color.light && color.dark);
+});
+
+test("phase bands use the global chronology rather than the visible column window", () => {
+  const chronology = ["build", "performance", "recovery"];
+  assert.equal(phaseBandColor(chronology, "build").id, "teal");
+  assert.equal(phaseBandColor(chronology, "performance").id, "indigo");
+  assert.equal(phaseBandColor(chronology, "recovery").id, "amber");
+  assert.equal(phaseBandColor(chronology, "unknown").id, unassignedColor.id);
 });

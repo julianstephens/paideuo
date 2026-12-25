@@ -166,7 +166,7 @@ export const V2PublishedPlan = ({
   const enabled = runtime.data?.enabled === true;
   if (plan.data?.length === 0 && !plan.isError) return null;
   return (
-    <Stack gap="4" minW="0">
+    <Stack gap={{ base: "3", md: "1.5" }} minW="0">
       {!canonical && (
         <Flex justify="space-between" align="center" gap="2" wrap="wrap">
           <ProgramWorkspaceTabs

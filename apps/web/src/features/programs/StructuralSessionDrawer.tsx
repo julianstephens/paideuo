@@ -3,6 +3,7 @@ import {
   Button,
   Drawer,
   Flex,
+  Grid,
   Input,
   NativeSelect,
   Portal,
@@ -12,6 +13,7 @@ import {
 } from "@chakra-ui/react";
 import { useRef, useState } from "react";
 import { Disclosure, FormField, Notice } from "../../components/ui";
+import { ProgramWorkspaceActions } from "./ProgramWorkspaceChrome";
 import { PhaseComponentFields } from "./PhaseComponentFields";
 import { SessionReusePicker } from "./SessionReusePicker";
 import { SessionComponentPicker } from "./SessionComponentPicker";
@@ -677,27 +679,34 @@ export const StructuralSessionDrawer = ({
                           onChange={(e) => patch({ title: e.target.value })}
                         />
                       </FormField>
-                      {select(
-                        value.optional ? "optional" : "required",
-                        "Priority",
-                        [
-                          { value: "required", label: "Required" },
-                          { value: "optional", label: "Optional" },
-                        ],
-                        (v) => {
-                          setPriorityEdited(true);
-                          patch({ optional: v === "optional" });
-                        },
-                      )}
-                      {select(
-                        value.sessionType ?? "other",
-                        "Session type",
-                        ["climbing", "strength", "conditioning", "mobility", "other"].map((v) => ({
-                          value: v,
-                          label: v,
-                        })),
-                        (v) => patch({ sessionType: v as SourcePrescription["sessionType"] }),
-                      )}
+                      <Grid
+                        templateColumns={{ base: "minmax(0, 1fr)", sm: "repeat(2,minmax(0,1fr))" }}
+                        gap="2"
+                      >
+                        {select(
+                          value.optional ? "optional" : "required",
+                          "Priority",
+                          [
+                            { value: "required", label: "Required" },
+                            { value: "optional", label: "Optional" },
+                          ],
+                          (v) => {
+                            setPriorityEdited(true);
+                            patch({ optional: v === "optional" });
+                          },
+                        )}
+                        {select(
+                          value.sessionType ?? "other",
+                          "Session type",
+                          ["climbing", "strength", "conditioning", "mobility", "other"].map(
+                            (v) => ({
+                              value: v,
+                              label: v,
+                            }),
+                          ),
+                          (v) => patch({ sessionType: v as SourcePrescription["sessionType"] }),
+                        )}
+                      </Grid>
                       <Flex gap="2">
                         <Box flex="1">
                           <FormField>
@@ -828,59 +837,73 @@ export const StructuralSessionDrawer = ({
                             setDragged(null);
                           }}
                         >
-                          <Text fontWeight="medium">{c.name || "Unnamed component"}</Text>
-                          <Text fontSize="xs" color="fg.muted">
-                            {c.routine
-                              ? "Routine"
-                              : c.classification === "movement"
-                                ? "Climbing / movement"
-                                : (c.classification ?? "Component")}
-                            {c.durationMin != null ? " · " + c.durationMin + " min" : ""}
-                            {c.targets?.sets
-                              ? " · " + c.targets.sets + " × " + (c.targets.reps ?? "")
-                              : ""}
-                          </Text>
-                          {c.routine && (
-                            <Text fontSize="xs" color="fg.muted">
-                              {c.routine.name} · Round {c.routine.round}
-                            </Text>
-                          )}
-                          <Flex gap="1" wrap="wrap" mt="2">
-                            <Button size="xs" onClick={() => editComponent(n)}>
-                              Edit
-                            </Button>
-                            <Button
-                              size="xs"
-                              disabled={
-                                n === 0 ||
-                                reorderPhaseComponents(components, n, n - 1) === components
-                              }
-                              onClick={() => move(n, -1)}
-                            >
-                              Up
-                            </Button>
-                            <Button
-                              size="xs"
-                              disabled={
-                                n === components.length - 1 ||
-                                reorderPhaseComponents(components, n, n + 1) === components
-                              }
-                              onClick={() => move(n, 1)}
-                            >
-                              Down
-                            </Button>
-                            <Button
-                              size="xs"
-                              colorPalette="red"
-                              variant="outline"
-                              onClick={() =>
-                                patch({
-                                  components: removePhaseComponent(components, c.key, !!c.routine),
-                                })
-                              }
-                            >
-                              {c.routine ? "Remove routine" : "Remove"}
-                            </Button>
+                          <Flex gap="2" align="center" justify="space-between">
+                            <Stack gap="1" minW="0">
+                              <Text fontWeight="medium" overflowWrap="anywhere">
+                                {c.name || "Unnamed component"}
+                              </Text>
+                              <Text fontSize="xs" color="fg.muted">
+                                {c.routine
+                                  ? "Routine"
+                                  : c.classification === "movement"
+                                    ? "Climbing / movement"
+                                    : (c.classification ?? "Component")}
+                                {c.durationMin != null ? " · " + c.durationMin + " min" : ""}
+                                {c.targets?.sets
+                                  ? " · " + c.targets.sets + " × " + (c.targets.reps ?? "")
+                                  : ""}
+                              </Text>
+                              {c.routine && (
+                                <Text fontSize="xs" color="fg.muted">
+                                  {c.routine.name} · Round {c.routine.round}
+                                </Text>
+                              )}
+                            </Stack>
+                            <Flex gap="1" align="center" flexShrink="0">
+                              <Button
+                                size="xs"
+                                variant="plain"
+                                colorPalette="teal"
+                                disabled={linked}
+                                onClick={() => editComponent(n)}
+                              >
+                                Edit
+                              </Button>
+                              <ProgramWorkspaceActions
+                                withinOverlay
+                                label={
+                                  "Component actions for " + (c.name || "component " + (n + 1))
+                                }
+                                disabled={linked}
+                                commands={[
+                                  {
+                                    label: "Move up",
+                                    disabled:
+                                      n === 0 ||
+                                      reorderPhaseComponents(components, n, n - 1) === components,
+                                    onSelect: () => move(n, -1),
+                                  },
+                                  {
+                                    label: "Move down",
+                                    disabled:
+                                      n === components.length - 1 ||
+                                      reorderPhaseComponents(components, n, n + 1) === components,
+                                    onSelect: () => move(n, 1),
+                                  },
+                                  {
+                                    label: c.routine ? "Remove routine" : "Remove",
+                                    onSelect: () =>
+                                      patch({
+                                        components: removePhaseComponent(
+                                          components,
+                                          c.key,
+                                          !!c.routine,
+                                        ),
+                                      }),
+                                  },
+                                ]}
+                              />
+                            </Flex>
                           </Flex>
                         </Box>
                       ))}
@@ -894,30 +917,27 @@ export const StructuralSessionDrawer = ({
                       </Button>
                     </Stack>
                   </fieldset>
-                  {!editing &&
-                    !libraryOnly &&
-                    !reuse &&
-                    select(
-                      reuseMode,
-                      "Session storage",
-                      [
-                        { value: "local", label: "Save to program only" },
-                        { value: "new", label: "Save to session library" },
-                      ],
-                      (v) => setReuseMode(v as "local" | "new"),
-                    )}
-                  {editing &&
-                    !libraryOnly &&
-                    !reuse &&
-                    select(
-                      reuseMode,
-                      "Session storage",
-                      [
-                        { value: "local", label: "Keep program-local" },
-                        { value: "new", label: "Create reusable definition" },
-                      ],
-                      (v) => setReuseMode(v as "local" | "new"),
-                    )}
+                  {!libraryOnly && !reuse && (
+                    <Disclosure label="Session reuse and storage">
+                      {select(
+                        reuseMode,
+                        "Session storage",
+                        [
+                          {
+                            value: "local",
+                            label: editing ? "Keep program-local" : "Save to program only",
+                          },
+                          {
+                            value: "new",
+                            label: editing
+                              ? "Create reusable definition"
+                              : "Save to session library",
+                          },
+                        ],
+                        (v) => setReuseMode(v as "local" | "new"),
+                      )}
+                    </Disclosure>
+                  )}
                   {!libraryOnly &&
                     select(
                       value.trainingPeriod ?? "",

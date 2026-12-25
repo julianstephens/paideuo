@@ -111,3 +111,10 @@ export const suggestedTrackColor = (name: string): TrackColorId => {
   const id = colorForTrack(trackColorMap([name]), name).id;
   return (colorById(id)?.id ?? "neutral") as TrackColorId;
 };
+
+// Phase bands describe chronological groups, not training tracks. Derive their
+// colors from the full ordered program so paging never changes a phase color.
+export const phaseBandColor = (phaseOrder: string[], key: string) => {
+  const index = phaseOrder.indexOf(key);
+  return index < 0 ? unassignedColor : colors[index % colors.length];
+};

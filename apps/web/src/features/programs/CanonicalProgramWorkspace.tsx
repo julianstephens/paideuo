@@ -209,8 +209,8 @@ export const CanonicalProgramWorkspace = ({
     if (requestedView === "drafts") void navigate(basePath());
   };
   return (
-    <Stack gap="4" minW="0" data-canonical-program-workspace>
-      {(phase || cycle) && (
+    <Stack gap={{ base: "3", md: "2" }} minW="0" data-canonical-program-workspace>
+      {view !== "copy" && (phase || cycle) && (
         <Flex
           gap="2"
           wrap="wrap"
@@ -235,54 +235,56 @@ export const CanonicalProgramWorkspace = ({
           )}
         </Flex>
       )}
-      <ProgramWorkspaceHeader
-        name={view === "phase" && phase ? instanceName(model, phase) : program.name}
-        status={displayStatus}
-        dates={
-          view === "phase" && phase
-            ? span(anchor, phase) + " · " + duration(phase) + " days · " + anchor.timezone
-            : anchor.startLocalDate +
-              (anchor.endLocalDate ? " – " + anchor.endLocalDate : " · End date not set") +
-              " · " +
-              phases.length +
-              " mesocycles · " +
-              cycles.length +
-              " microcycles · " +
-              anchor.timezone
-        }
-        settings={
-          inspection && (
-            <Flex gap="2" wrap="wrap" align="center">
-              {closed && !draft ? (
-                <Button size="sm" variant="outline" onClick={onSettings}>
-                  Program settings
-                </Button>
-              ) : onActivate && !draft ? (
-                <Button size="sm" colorPalette="teal" onClick={onActivate}>
-                  Activate program
-                </Button>
-              ) : planView && canReviseSchedule ? (
-                <Button size="sm" colorPalette="teal" onClick={() => setRevision("edit")}>
-                  Edit schedule
-                </Button>
-              ) : writable && !isPublished && !draft && structuralView ? (
-                <Action primary to={editPath}>
-                  Edit structure
-                </Action>
-              ) : writable && view === "phase" && isPublished ? (
-                <Action primary to={editPath}>
-                  Edit draft copy
-                </Action>
-              ) : writable && draft ? (
-                <Action primary to={path({ view: "review" })}>
-                  Review proposed changes
-                </Action>
-              ) : null}
-              {!!commands.length && <ProgramWorkspaceActions commands={commands} />}
-            </Flex>
-          )
-        }
-      />
+      {(view !== "copy" || missing) && (
+        <ProgramWorkspaceHeader
+          name={view === "phase" && phase ? instanceName(model, phase) : program.name}
+          status={displayStatus}
+          dates={
+            view === "phase" && phase
+              ? span(anchor, phase) + " · " + duration(phase) + " days · " + anchor.timezone
+              : anchor.startLocalDate +
+                (anchor.endLocalDate ? " – " + anchor.endLocalDate : " · End date not set") +
+                " · " +
+                phases.length +
+                " mesocycles · " +
+                cycles.length +
+                " microcycles · " +
+                anchor.timezone
+          }
+          settings={
+            inspection && (
+              <Flex gap="2" wrap="wrap" align="center">
+                {closed && !draft ? (
+                  <Button size="sm" variant="outline" onClick={onSettings}>
+                    Program settings
+                  </Button>
+                ) : onActivate && !draft ? (
+                  <Button size="sm" colorPalette="teal" onClick={onActivate}>
+                    Activate program
+                  </Button>
+                ) : planView && canReviseSchedule ? (
+                  <Button size="sm" colorPalette="teal" onClick={() => setRevision("edit")}>
+                    Edit schedule
+                  </Button>
+                ) : writable && !isPublished && !draft && structuralView ? (
+                  <Action primary to={editPath}>
+                    Edit structure
+                  </Action>
+                ) : writable && view === "phase" && isPublished ? (
+                  <Action primary to={editPath}>
+                    Edit draft copy
+                  </Action>
+                ) : writable && draft ? (
+                  <Action primary to={path({ view: "review" })}>
+                    Review proposed changes
+                  </Action>
+                ) : null}
+                {!!commands.length && <ProgramWorkspaceActions commands={commands} />}
+              </Flex>
+            )
+          }
+        />
+      )}
       {!draft && settings}
       {blockedEdit && (
         <Notice role="alert">
@@ -521,6 +523,7 @@ export const CanonicalProgramWorkspace = ({
         <DraftCopy
           key={draft?.draftId ?? workspace.authorityBasis}
           workspace={workspace}
+          programName={program.name}
           draft={draft}
           today={today}
           initialCycle={
@@ -533,6 +536,9 @@ export const CanonicalProgramWorkspace = ({
             void navigate(basePath({ draft: id, ...(review ? { view: "review" } : {}) }));
           }}
           onCancel={() => void navigate(path())}
+          onOpenDrafts={() => void navigate(basePath({ view: "drafts" }))}
+          onOpenCurrentPlan={() => void navigate(basePath())}
+          onOpenProgression={() => void navigate(basePath({ view: "progression" }))}
         />
       ) : view === "review" && draft && writable ? (
         <DraftReview

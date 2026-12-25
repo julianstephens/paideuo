@@ -1,4 +1,11 @@
-import { Button, Link, Popover, Portal, Stack, Tooltip } from "@chakra-ui/react";
+import {
+  Button,
+  Link,
+  Popover,
+  Portal,
+  Stack,
+  Tooltip,
+} from "@chakra-ui/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 
@@ -9,12 +16,7 @@ import { ColorModeControl } from "./ColorModeControl";
 const primaryNavigation = [
   { to: "/", label: "Overview", icon: "overview", mobileVisible: true },
   { to: "/schedule", label: "Schedule", icon: "calendar", mobileVisible: true },
-  {
-    to: "/nutrition/dashboard",
-    label: "Nutrition",
-    icon: "nutrition",
-    mobileVisible: false,
-  },
+  { to: "/programs", label: "Programs", icon: "programs", mobileVisible: true },
   {
     to: "/analysis",
     label: "Analysis",
@@ -27,7 +29,12 @@ const primaryNavigation = [
     icon: "plan",
     mobileVisible: true,
   },
-  { to: "/programs", label: "Programs", icon: "programs", mobileVisible: true },
+  {
+    to: "/nutrition/dashboard",
+    label: "Nutrition",
+    icon: "nutrition",
+    mobileVisible: false,
+  },
   { to: "/library", label: "Library", icon: "library", mobileVisible: true },
 ] as const;
 
@@ -61,7 +68,8 @@ const NavigationLink = ({
 }) => {
   const { pathname } = useLocation();
   const nutritionActive =
-    icon === "nutrition" && (pathname === "/nutrition" || pathname.startsWith("/nutrition/"));
+    icon === "nutrition" &&
+    (pathname === "/nutrition" || pathname.startsWith("/nutrition/"));
   const className = ["app-nav-link", mobileOverflow ? "app-nav-overflow" : ""]
     .filter(Boolean)
     .join(" ");
@@ -112,7 +120,11 @@ export const AppLayout = () => {
   }, [pathname]);
 
   return (
-    <div className="app-shell" data-sidebar-collapsed={collapsed || undefined}>
+    <div
+      className="app-shell"
+      data-sidebar-collapsed={collapsed || undefined}
+      data-program-detail={/^\/programs\/[^/]+/.test(pathname) || undefined}
+    >
       <Link
         href="#main-content"
         position="absolute"
@@ -185,13 +197,19 @@ export const AppLayout = () => {
             <NavigationLink key={item.to} {...item} collapsed={collapsed} />
           ))}
         </div>
-        <Popover.Root positioning={{ placement: "top-end" }} closeOnInteractOutside>
+        <Popover.Root
+          positioning={{ placement: "top-end" }}
+          closeOnInteractOutside
+        >
           <Popover.Trigger asChild>
             <button
               type="button"
               className="app-nav-link app-nav-more"
               data-current={
-                [...primaryNavigation.filter((i) => !i.mobileVisible), ...utilityNavigation].some(
+                [
+                  ...primaryNavigation.filter((i) => !i.mobileVisible),
+                  ...utilityNavigation,
+                ].some(
                   ({ to }) => pathname === to || pathname.startsWith(to + "/"),
                 ) || undefined
               }
@@ -211,7 +229,11 @@ export const AppLayout = () => {
                     ].map((item) => (
                       <Popover.CloseTrigger key={item.to} asChild>
                         <NavLink className="app-nav-link" to={item.to}>
-                          <AppIcon name={item.icon as Parameters<typeof AppIcon>[0]["name"]} />
+                          <AppIcon
+                            name={
+                              item.icon as Parameters<typeof AppIcon>[0]["name"]
+                            }
+                          />
                           {item.label}
                         </NavLink>
                       </Popover.CloseTrigger>

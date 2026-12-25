@@ -62,7 +62,7 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   };
 
   return (
-    <Stack gap="5" minW="0">
+    <Stack gap={browserVisible || creating ? "5" : "1"} minW="0">
       {!creating && (
         <Flex
           align="center"
@@ -74,7 +74,10 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
           {programId && (
             <Button
               variant={browserVisible ? "outline" : "ghost"}
-              size="sm"
+              size={browserVisible ? "sm" : "xs"}
+              minH={browserVisible ? undefined : { base: "11", md: "6" }}
+              h={browserVisible ? undefined : { base: "11", md: "6" }}
+              px={browserVisible ? undefined : "1"}
               aria-label={browserVisible ? "Focus on program" : "Browse programs"}
               aria-expanded={browserVisible}
               aria-controls="program-browser"
