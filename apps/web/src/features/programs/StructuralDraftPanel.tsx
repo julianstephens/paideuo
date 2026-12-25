@@ -589,8 +589,11 @@ export const DraftReview = ({
   const reviewed = preview.data;
   const sourceChanges = compareSource(workspace.model, draft.model);
   return (
-    <Panel gap="3">
-      <Heading size="md">Review proposed revision</Heading>
+    <Stack gap="2" minW="0">
+      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+        <Heading size="xl">Review proposed revision</Heading>
+        <Badge>Draft · Effective {draft.effectiveLocalDate}</Badge>
+      </Flex>
       <Text color="fg.muted" fontSize="sm">
         {workspace.publicationVersion
           ? "Applying a successor selects its reviewed future schedule. Historical executions stay immutable."
@@ -602,7 +605,7 @@ export const DraftReview = ({
           to inspect, edit and publish the saved plan through the canonical workspace.
         </Notice>
       )}
-      <Stack gap="2">
+      <Panel gap="2" p="3" borderRadius="md">
         <Heading size="sm">Draft structure compared with current plan</Heading>
         <Text fontSize="sm">
           Microcycles: {microcycles(workspace.model).length} → {microcycles(draft.model).length} ·
@@ -621,7 +624,7 @@ export const DraftReview = ({
               </Text>
             ) : null;
           })}
-      </Stack>
+      </Panel>
       {!!sourceChanges.length && (
         <Disclosure label={"Source changes (" + sourceChanges.length + ")"}>
           <Stack gap="2" maxH="420px" overflowY="auto">
@@ -652,49 +655,96 @@ export const DraftReview = ({
       )}
       {reviewed && (
         <>
-          <Badge colorPalette={reviewed.commitEnabled ? "teal" : "orange"} alignSelf="start">
-            {reviewed.commitEnabled ? "Ready for confirmation" : "Blocked"}
-          </Badge>
-          <Text>
-            {reviewed.changes.length} reviewed changes · Effective {draft.effectiveLocalDate}
-          </Text>
-          {reviewed.changes.map((change, index) => (
-            <Panel key={index} gap="2">
-              <Text fontWeight="medium">
-                {change.kind} · {change.identity}
-              </Text>
-              <Grid templateColumns={{ base: "1fr", md: "repeat(2,minmax(0,1fr))" }} gap="2">
-                {(
-                  [
-                    ["Before", change.before],
-                    ["After", change.after],
-                  ] as const
-                ).map(([label, value]) => (
-                  <Box key={label} bg="bg.subtle" p="2" borderRadius="md" minW="0">
-                    <Text fontSize="xs" color="fg.muted">
-                      {label}
-                    </Text>
-                    <Text fontSize="sm" whiteSpace="pre-wrap" overflowWrap="anywhere">
-                      {value === null ? "—" : summarizeChange(value)}
-                    </Text>
-                  </Box>
-                ))}
-              </Grid>
-            </Panel>
-          ))}
-          {reviewed.conflicts.map((c, i) => (
-            <Notice key={i} role="alert">
-              {c.message}
-            </Notice>
-          ))}
-          {!!reviewed.publicationBlockers?.length && (
-            <Stack gap="2">
-              <Heading size="sm">Publication blockers (draft can still be saved)</Heading>
-              {reviewed.publicationBlockers.map((c, i) => (
-                <Notice key={i}>{c.message}</Notice>
+          <Grid
+            gap="2"
+            templateColumns={{ base: "repeat(2,minmax(0,1fr))", lg: "repeat(4,minmax(0,1fr))" }}
+          >
+            {[
+              ["Change count", String(reviewed.changes.length)],
+              ["Effective date", draft.effectiveLocalDate],
+              [
+                "Candidate",
+                workspace.publicationVersion ? "v" + reviewed.proposedPublicationVersion : "Draft",
+              ],
+              ["Validation", reviewed.commitEnabled ? "Ready for confirmation" : "Blocked"],
+            ].map(([label, value]) => (
+              <Panel key={label} gap="1" p="3" borderRadius="md">
+                <Text fontSize="xs" color="fg.muted">
+                  {label}
+                </Text>
+                <Heading size="md" overflowWrap="anywhere">
+                  {value}
+                </Heading>
+              </Panel>
+            ))}
+          </Grid>
+          <Grid
+            gap="2"
+            alignItems="start"
+            templateColumns={{ base: "minmax(0,1fr)", lg: "minmax(0,2fr) minmax(0,1fr)" }}
+          >
+            <Panel gap="2" p="3" borderRadius="md">
+              <Heading size="md">Review what changes</Heading>
+              {!reviewed.changes.length && (
+                <Text fontSize="sm" color="fg.muted">
+                  No occurrence changes returned by the preview.
+                </Text>
+              )}
+              {reviewed.changes.map((change, index) => (
+                <Box key={index} borderBottomWidth="1px" py="2" minW="0">
+                  <Text fontWeight="medium" fontSize="sm" overflowWrap="anywhere">
+                    {change.kind} · {change.identity}
+                  </Text>
+                  <Grid
+                    templateColumns={{ base: "minmax(0,1fr)", md: "repeat(2,minmax(0,1fr))" }}
+                    gap="2"
+                  >
+                    {(
+                      [
+                        ["Before", change.before],
+                        ["After", change.after],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <Box key={label} minW="0">
+                        <Text fontSize="xs" color="fg.muted">
+                          {label}
+                        </Text>
+                        <Text fontSize="sm" whiteSpace="pre-wrap" overflowWrap="anywhere">
+                          {value === null ? "—" : summarizeChange(value)}
+                        </Text>
+                      </Box>
+                    ))}
+                  </Grid>
+                </Box>
               ))}
-            </Stack>
-          )}
+            </Panel>
+            <Panel gap="2" p="3" borderRadius="md">
+              <Heading size="md">Publication checks</Heading>
+              {reviewed.conflicts.map((c, i) => (
+                <Notice key={i} role="alert">
+                  {c.message}
+                </Notice>
+              ))}
+              {!!reviewed.publicationBlockers?.length && (
+                <Stack gap="2">
+                  <Heading size="sm">Publication blockers (draft can still be saved)</Heading>
+                  {reviewed.publicationBlockers.map((c, i) => (
+                    <Notice key={i}>{c.message}</Notice>
+                  ))}
+                </Stack>
+              )}
+              {!reviewed.conflicts.length && !reviewed.publicationBlockers?.length && (
+                <Text fontSize="sm" color="fg.muted">
+                  No issues returned by the reviewed preview.
+                </Text>
+              )}
+              <Text fontSize="sm" color="fg.muted">
+                {workspace.publicationVersion
+                  ? "Historical executions remain immutable. Applying selects the reviewed successor; it is not a new activation."
+                  : "Applying changes the unpublished draft only. Publication and activation remain separate."}
+              </Text>
+            </Panel>
+          </Grid>
           <Button
             alignSelf="start"
             colorPalette="teal"
@@ -769,6 +819,6 @@ export const DraftReview = ({
           </Dialog.Positioner>
         </Portal>
       </Dialog.Root>
-    </Panel>
+    </Stack>
   );
 };

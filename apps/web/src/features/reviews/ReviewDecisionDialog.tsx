@@ -1,4 +1,14 @@
-import { Badge, Button, Checkbox, Flex, Heading, Stack, Text, Textarea } from "@chakra-ui/react";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Flex,
+  Grid,
+  Heading,
+  Stack,
+  Text,
+  Textarea,
+} from "@chakra-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -314,8 +324,26 @@ export const ResolveDecision = ({
     },
   );
   return (
-    <ReviewDialog title="Revision review" onClose={onClose} locked={save.locked}>
-      <Panel gap="2">
+    <ReviewDialog title="Revision review" onClose={onClose} locked={save.locked} wide>
+      <Grid
+        gap="2"
+        templateColumns={{ base: "repeat(2,minmax(0,1fr))", md: "repeat(4,minmax(0,1fr))" }}
+      >
+        {[
+          ["History", "Protected"],
+          ["Proposed changes", String(p.changes.length)],
+          ["Basis", "Publication v" + p.publicationVersion],
+          ["Decision", human(p.status)],
+        ].map(([label, value]) => (
+          <Panel key={label} p="3" gap="1" borderRadius="md">
+            <Text fontSize="xs" color="fg.muted">
+              {label}
+            </Text>
+            <Heading size="md">{value}</Heading>
+          </Panel>
+        ))}
+      </Grid>
+      <Panel gap="2" p="3" borderRadius="md">
         <Flex justify="space-between" wrap="wrap" gap="2">
           <Heading size="md">{human(p.status)} decision</Heading>
           <Badge>v{decision.version}</Badge>
@@ -336,85 +364,96 @@ export const ResolveDecision = ({
         )}
         {p.resolution && <Text>Dismissed: {p.resolution}</Text>}
       </Panel>
-      <ChangeList changes={p.changes} />
-      {p.status === "proposed" && (
-        <Panel gap="3">
-          <Heading size="sm">Publication checks</Heading>
-          <Text fontSize="sm">
-            Saved preview {p.previewId}. The server rechecks the reviewed evidence, publication
-            authority and exact preview before committing. Completed or offline execution
-            constraints cannot be bypassed.
-          </Text>
-          {!current && (
-            <Notice role="alert">
-              This proposal is no longer based on the latest review and publication, or the program
-              is closed. It cannot be applied.
-            </Notice>
-          )}
-          <Select
-            label="Decision"
-            value={mode}
-            disabled={save.locked}
-            onChange={(v) => {
-              setMode(v as typeof mode);
-              setConfirm(false);
-            }}
-          >
-            <option value="apply">Apply revision</option>
-            <option value="dismiss">Dismiss suggestion</option>
-          </Select>
-          {mode === "apply" ? (
-            <Checkbox.Root
-              checked={confirm}
-              disabled={!current || save.locked}
-              onCheckedChange={(e) => setConfirm(e.checked === true)}
-            >
-              <Checkbox.HiddenInput />
-              <Checkbox.Control />
-              <Checkbox.Label>Confirm publication of these exact changes</Checkbox.Label>
-            </Checkbox.Root>
-          ) : (
-            <Textarea
-              aria-label="Dismissal reason"
-              placeholder="Why are you dismissing this proposal?"
-              maxLength={2000}
-              disabled={save.locked}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          )}
-          <WriteStatus state={save} />
-          {save.conflict && (
-            <Notice role="alert">
-              This exact decision could not be resolved. Close and refresh to review the current
-              state.
-            </Notice>
-          )}
-          <Flex justify="end" gap="2">
-            <Button variant="outline" disabled={save.locked} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              colorPalette={mode === "apply" ? "teal" : "gray"}
-              disabled={
-                save.locked ||
-                save.conflict ||
-                (mode === "apply" ? !current || !confirm : !reason.trim())
-              }
-              loading={save.isPending}
-              onClick={() =>
-                save.send({
-                  action: mode,
-                  operationId: crypto.randomUUID(),
-                  ...(mode === "dismiss" ? { reason: reason.trim() } : {}),
-                })
-              }
-            >
-              {mode === "apply" ? "Confirm and publish revision" : "Dismiss decision"}
-            </Button>
-          </Flex>
+      <Grid
+        gap="2"
+        alignItems="start"
+        templateColumns={{
+          base: "minmax(0,1fr)",
+          md: p.status === "proposed" ? "minmax(0,3fr) minmax(0,2fr)" : "minmax(0,1fr)",
+        }}
+      >
+        <Panel gap="2" p="3" borderRadius="md">
+          <ChangeList changes={p.changes} />
         </Panel>
-      )}
+        {p.status === "proposed" && (
+          <Panel gap="3" p="3" borderRadius="md">
+            <Heading size="sm">Publication checks</Heading>
+            <Text fontSize="sm">
+              Saved preview {p.previewId}. The server rechecks the reviewed evidence, publication
+              authority and exact preview before committing. Completed or offline execution
+              constraints cannot be bypassed.
+            </Text>
+            {!current && (
+              <Notice role="alert">
+                This proposal is no longer based on the latest review and publication, or the
+                program is closed. It cannot be applied.
+              </Notice>
+            )}
+            <Select
+              label="Decision"
+              value={mode}
+              disabled={save.locked}
+              onChange={(v) => {
+                setMode(v as typeof mode);
+                setConfirm(false);
+              }}
+            >
+              <option value="apply">Apply revision</option>
+              <option value="dismiss">Dismiss suggestion</option>
+            </Select>
+            {mode === "apply" ? (
+              <Checkbox.Root
+                checked={confirm}
+                disabled={!current || save.locked}
+                onCheckedChange={(e) => setConfirm(e.checked === true)}
+              >
+                <Checkbox.HiddenInput />
+                <Checkbox.Control />
+                <Checkbox.Label>Confirm publication of these exact changes</Checkbox.Label>
+              </Checkbox.Root>
+            ) : (
+              <Textarea
+                aria-label="Dismissal reason"
+                placeholder="Why are you dismissing this proposal?"
+                maxLength={2000}
+                disabled={save.locked}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            )}
+            <WriteStatus state={save} />
+            {save.conflict && (
+              <Notice role="alert">
+                This exact decision could not be resolved. Close and refresh to review the current
+                state.
+              </Notice>
+            )}
+            <Flex justify="end" gap="2">
+              <Button variant="outline" disabled={save.locked} onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                colorPalette={mode === "apply" ? "teal" : "gray"}
+                disabled={
+                  save.locked ||
+                  save.conflict ||
+                  (mode === "apply" ? !current || !confirm : !reason.trim())
+                }
+                loading={save.isPending}
+                onClick={() =>
+                  save.send({
+                    action: mode,
+                    operationId: crypto.randomUUID(),
+                    ...(mode === "dismiss" ? { reason: reason.trim() } : {}),
+                  })
+                }
+              >
+                {mode === "apply" ? "Confirm and publish revision" : "Dismiss decision"}
+              </Button>
+            </Flex>
+          </Panel>
+        )}
+      </Grid>
     </ReviewDialog>
   );
 };

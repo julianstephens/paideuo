@@ -43,6 +43,8 @@ type Props = {
   cycles: PublishedCycle[];
   completed: Set<string>;
   initialHistory?: boolean;
+  initialTargetId?: string;
+  futureFrom?: string;
   readOnly?: boolean;
   proposalMode?: {
     scope?: "occurrence" | "source-prescription";
@@ -77,6 +79,8 @@ export const V2RevisionEditor = ({
   cycles,
   completed,
   initialHistory = false,
+  initialTargetId,
+  futureFrom,
   readOnly = false,
   proposalMode,
   onClose,
@@ -84,7 +88,7 @@ export const V2RevisionEditor = ({
   const [operation, setOperation] = useState<Operation>(
     proposalMode?.scope === "source-prescription" ? "edit-source" : "move",
   );
-  const [targetId, setTargetId] = useState("");
+  const [targetId, setTargetId] = useState(initialTargetId ?? "");
   const [placementScope, setPlacementScope] = useState<"occurrence" | "contribution">("occurrence");
   const [sourceTargets, setSourceTargets] = useState<string[]>([]);
   const [value, setValue] = useState("");
@@ -116,15 +120,16 @@ export const V2RevisionEditor = ({
   const member = target?.members.find((item) => item.contributionIdentity === targetId);
   const placement = ["move", "postpone", "skip"].includes(operation);
   const wholeWorkout = placement && placementScope === "occurrence";
+  const minimumDate = proposalMode?.futureFrom ?? futureFrom;
   const editableWorkouts = workouts.filter(
     (workout) =>
       !completed.has(workout.executionId) &&
-      (!proposalMode || workout.plannedLocalDate >= proposalMode.futureFrom),
+      (!minimumDate || workout.plannedLocalDate >= minimumDate),
   );
   const resetPreview = () => setPreview(undefined);
   const addCommand = () => {
-    if (proposalMode && ["move", "insert"].includes(operation) && value < proposalMode.futureFrom)
-      return;
+    if (minimumDate && ["move", "insert"].includes(operation) && value < minimumDate) return;
+    if (target && !editableWorkouts.includes(target)) return;
     const id = commandId();
     let command: V2RevisionCommand;
     if (operation === "move") {
@@ -307,9 +312,12 @@ export const V2RevisionEditor = ({
         : insertOnly
           ? "Add future training"
           : "Reschedule preview"
-      : operation === "insert"
-        ? "Add future training"
-        : "Revise active program";
+      : initialTargetId && target
+        ? "Adjust " + titleFor(target)
+        : operation === "insert"
+          ? "Add future training"
+          : "Revise active program";
+  const docked = !!initialTargetId && !showHistory && !reviewing;
   return (
     <Dialog.Root
       open
@@ -319,13 +327,22 @@ export const V2RevisionEditor = ({
     >
       <Portal>
         <Dialog.Backdrop />
-        <Dialog.Positioner>
-          <Dialog.Content w="calc(100vw - 2rem)" maxW="1120px" minW="0">
+        <Dialog.Positioner
+          justifyContent={docked ? "end" : undefined}
+          alignItems={docked ? "stretch" : undefined}
+          p={docked ? "0" : undefined}
+        >
+          <Dialog.Content
+            w={docked ? "100vw" : "calc(100vw - 2rem)"}
+            maxW={docked ? "34rem" : "1120px"}
+            minW="0"
+            h={docked ? "100dvh" : undefined}
+            maxH={docked ? "100dvh" : undefined}
+            m={docked ? "0" : undefined}
+            borderRadius={docked ? "0" : undefined}
+          >
             <Dialog.Header>
               <Stack gap="2" w="full">
-                <Text color="teal.fg" fontSize="xs" fontWeight="semibold" textTransform="uppercase">
-                  {proposalMode ? "Review decision" : "Active program management"}
-                </Text>
                 <Flex align="center" justify="space-between" wrap="wrap" gap="2">
                   <Dialog.Title fontSize="2xl">{heading}</Dialog.Title>
                   <Flex gap="2" wrap="wrap">
@@ -356,7 +373,12 @@ export const V2RevisionEditor = ({
                       ? "Do not discard or replace a workout that may be held by an offline device."
                       : reviewing
                         ? "Review downstream changes and hard constraints before committing a schedule revision."
-                        : "Prepare future changes without modifying previously published seals."}
+                        : docked && target
+                          ? "Current: " +
+                            target.plannedLocalDate +
+                            " · Publication v" +
+                            publicationVersion
+                          : "Prepare future changes without modifying previously published seals."}
                 </Text>
               </Stack>
             </Dialog.Header>
@@ -418,31 +440,21 @@ export const V2RevisionEditor = ({
                   onCommit={() => commitMutation.mutate()}
                 />
               ) : (
-                <Stack gap="4">
-                  <RevisionSteps
-                    labels={[
-                      "Draft change",
-                      "Preview impact",
-                      proposalMode ? "Save proposal" : "Confirm successor",
-                    ]}
-                    active={0}
-                  />
+                <Stack gap="2">
                   <Grid
                     templateColumns={{
                       base: "minmax(0, 1fr)",
-                      lg: "minmax(0, 2fr) minmax(0, 1fr)",
+                      lg: docked ? "minmax(0,1fr)" : "minmax(0, 2fr) minmax(0, 1fr)",
                     }}
-                    gap="4"
+                    gap="2"
                     alignItems="start"
                   >
-                    <Panel gap="4" minW="0">
-                      <SectionHeading>Versioned change</SectionHeading>
-                      <AuditRow label="Current authority" value={"v" + publicationVersion} />
-                      <AuditRow label="Proposed authority" value={"v" + (publicationVersion + 1)} />
-                      <Notice>
-                        The active publication remains authoritative until the complete command set
-                        is previewed and confirmed.
-                      </Notice>
+                    <Panel gap="3" p="3" borderRadius="md" minW="0">
+                      {!docked && (
+                        <Text fontSize="sm" color="fg.muted">
+                          Current v{publicationVersion} · Proposed v{publicationVersion + 1}
+                        </Text>
+                      )}
                       <Stack gap="2">
                         <Heading as="h3" size="sm">
                           Operation
@@ -510,6 +522,7 @@ export const V2RevisionEditor = ({
                         operation !== "edit-source" && (
                           <NativeSelect.Root>
                             <NativeSelect.Field
+                              aria-label="Revision target"
                               value={targetId}
                               onChange={(event) => setTargetId(event.target.value)}
                             >
@@ -557,7 +570,7 @@ export const V2RevisionEditor = ({
                         <Input
                           type="date"
                           aria-label="Destination date"
-                          min={proposalMode?.futureFrom}
+                          min={minimumDate}
                           value={value}
                           onChange={(event) => setValue(event.target.value)}
                         />
@@ -746,21 +759,14 @@ export const V2RevisionEditor = ({
                         </Panel>
                       )}
                     </Panel>
-                    <Stack gap="4" minW="0">
-                      <Panel gap="3">
-                        <SectionHeading>Impact</SectionHeading>
-                        <AuditRow label="Completed workouts" value="Protected" />
-                        <AuditRow label="Offline execution evidence" value="Checked at preview" />
-                        <AuditRow label="New executions" value="New immutable identities" />
-                      </Panel>
-                      <Panel gap="3">
-                        <SectionHeading>Decision</SectionHeading>
-                        <Text fontSize="sm">
-                          No published workout is silently replaced. Confirm only after
-                          authoritative reconciliation.
-                        </Text>
-                      </Panel>
-                    </Stack>
+                    <Panel gap="2" p="3" borderRadius="md" minW="0">
+                      <Heading size="sm">Placement impact</Heading>
+                      <Text fontSize="sm" color="fg.muted">
+                        Preview validates availability, protected rest and offline execution
+                        evidence. Completed workouts stay protected; the active plan does not change
+                        until a verified successor is confirmed.
+                      </Text>
+                    </Panel>
                   </Grid>
                   {previewMutation.isError && (
                     <Notice role="alert">
@@ -804,33 +810,6 @@ const AuditRow = ({ label, value }: { label: string; value: string }) => (
       {value}
     </Text>
   </Flex>
-);
-const RevisionSteps = ({ labels, active }: { labels: string[]; active: number }) => (
-  <Grid
-    templateColumns={{
-      base: "minmax(0, 1fr)",
-      sm: "repeat(3, minmax(0, 1fr))",
-    }}
-    gap="2"
-    bg="bg.subtle"
-    borderRadius="md"
-    p="3"
-    role="list"
-    aria-label="Revision steps"
-  >
-    {labels.map((label, index) => (
-      <Text
-        key={label}
-        role="listitem"
-        aria-current={index === active ? "step" : undefined}
-        fontSize="sm"
-        fontWeight={index === active ? "semibold" : "normal"}
-        color={index === active ? "teal.fg" : "fg.muted"}
-      >
-        {String(index + 1).padStart(2, "0")} · {label}
-      </Text>
-    ))}
-  </Grid>
 );
 const describeCommand = (
   command: V2RevisionCommand,
@@ -1014,40 +993,42 @@ const RevisionReview = ({
     !revisionCanCommit(preview, commands) || preview.publicationVersion !== currentVersion;
   const inserts = commands.every((command) => command.kind === "insert");
   return (
-    <Stack gap="4">
-      <RevisionSteps
-        labels={
-          offlineBlocked
-            ? ["Conflict detected", "Review executions", "Choose safe action"]
-            : [
-                "Draft change",
-                "Preview impact",
-                proposalMode ? "Save proposal" : "Confirm successor",
-              ]
-        }
-        active={offlineBlocked ? 0 : 1}
-      />
-      <Flex justify="space-between" align="center" wrap="wrap" gap="2">
-        <Badge colorPalette={blocked ? "red" : "teal"}>
-          {blocked ? "Blocked" : "Ready to confirm"}
-        </Badge>
-        <Button
-          colorPalette="teal"
-          loading={pending}
-          disabled={blocked || pending}
-          onClick={onCommit}
-        >
-          {proposalMode
-            ? uncertain
-              ? "Retry same proposed decision"
-              : "Save proposed decision"
-            : inserts
-              ? "Confirm addition"
-              : "Confirm revision"}
-        </Button>
-      </Flex>
-      <Panel gap="2" minW="0">
-        <Heading size="md">Proposed operation</Heading>
+    <Stack gap="2">
+      <Grid
+        templateColumns={{
+          base: "minmax(0,1fr)",
+          sm: "repeat(2,minmax(0,1fr))",
+          lg: "repeat(4,minmax(0,1fr))",
+        }}
+        gap="2"
+      >
+        {[
+          ["History", "Protected", "Completed evidence retained"],
+          ["Future changes", String(preview.changes.length), "Returned by authoritative preview"],
+          [
+            "Publication",
+            "v" + preview.proposedPublicationVersion,
+            "Based on v" + preview.publicationVersion,
+          ],
+          [
+            "Validation",
+            blocked ? "Blocked" : "Ready to confirm",
+            hard.length + " blocking issues",
+          ],
+        ].map(([label, value, detail]) => (
+          <Panel key={label} p="3" gap="1" borderRadius="md">
+            <Text fontSize="xs" color="fg.muted">
+              {label}
+            </Text>
+            <Heading size="lg">{value}</Heading>
+            <Text fontSize="xs" color="fg.muted">
+              {detail}
+            </Text>
+          </Panel>
+        ))}
+      </Grid>
+      <Panel gap="2" p="3" borderRadius="md" minW="0">
+        <Heading size="sm">Proposed operation</Heading>
         {commands.map((command) => {
           const description = describeCommand(command, workouts, cycles);
           return (
@@ -1068,9 +1049,9 @@ const RevisionReview = ({
         gap="4"
         alignItems="start"
       >
-        <Panel gap="3" minW="0">
+        <Panel gap="2" p="3" borderRadius="md" minW="0">
           <Heading size="md">
-            {offlineBlocked ? "Conflict · Blocking" : "Affected occurrences"}
+            {offlineBlocked ? "Conflict · Blocking" : "Review what changes"}
           </Heading>
           {preview.changes.map((change) => {
             const workout = workouts.find((w) =>
@@ -1078,26 +1059,47 @@ const RevisionReview = ({
             );
             const member = workout?.members.find((m) => m.contributionIdentity === change.identity);
             return (
-              <Box
+              <Grid
                 key={change.identity + ":" + change.kind}
-                bg="bg.subtle"
-                borderStartWidth="3px"
-                borderStartColor="blue.solid"
-                borderRadius="sm"
-                p="3"
+                templateColumns={{
+                  base: "minmax(0,1fr)",
+                  md: "minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr)",
+                }}
+                borderBottomWidth="1px"
+                py="2"
+                gap="2"
               >
-                <Text fontWeight="medium" fontSize="sm">
-                  {member?.title ?? (change.kind === "insert" ? "New execution" : change.trackKey)}{" "}
-                  · {change.kind.replaceAll("-", " ")}
-                </Text>
-                <Text fontSize="xs" color="fg.muted">
-                  {change.before.plannedLocalDate} → {change.after.plannedLocalDate} ·{" "}
-                  {change.after.state}
-                </Text>
-                <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
-                  {change.trackKey}
-                </Text>
-              </Box>
+                <Stack gap="0">
+                  <Text fontWeight="medium" fontSize="sm">
+                    {member?.title ??
+                      (change.kind === "insert" ? "New execution" : change.trackKey)}
+                  </Text>
+                  <Text color="fg.muted" fontSize="xs">
+                    {change.kind.replaceAll("-", " ")}
+                  </Text>
+                </Stack>
+                <Stack gap="0">
+                  <Text fontSize="xs" color="fg.muted">
+                    Before
+                  </Text>
+                  <Text fontSize="sm">
+                    {change.before.plannedLocalDate || "—"} · {change.before.state}
+                  </Text>
+                </Stack>
+                <Stack gap="0">
+                  <Text fontSize="xs" color="fg.muted">
+                    After
+                  </Text>
+                  <Text fontSize="sm">
+                    {change.after.plannedLocalDate || "—"} · {change.after.state}
+                  </Text>
+                  {change.after.prescriptionSourceId && (
+                    <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
+                      Source {change.after.prescriptionSourceId}
+                    </Text>
+                  )}
+                </Stack>
+              </Grid>
             );
           })}
           {!preview.changes.length && (
@@ -1174,10 +1176,10 @@ const RevisionReview = ({
           )}
           {error && <Notice role="alert">{error}</Notice>}
         </Panel>
-        <Stack gap="4">
-          <Panel gap="3">
+        <Stack gap="2">
+          <Panel gap="2" p="3" borderRadius="md">
             <Heading size="md">
-              {offlineBlocked ? "Affected execution" : inserts ? "Impact" : "Revision audit"}
+              {offlineBlocked ? "Affected execution" : inserts ? "Impact" : "Publication checks"}
             </Heading>
             <AuditRow label="Current authority" value={"v" + preview.publicationVersion} />
             <AuditRow label="Proposed authority" value={"v" + preview.proposedPublicationVersion} />
@@ -1201,7 +1203,7 @@ const RevisionReview = ({
               </Text>
             )}
           </Panel>
-          <Panel gap="3">
+          <Panel gap="2" p="3" borderRadius="md">
             <SectionHeading>{offlineBlocked ? "Resolution" : "Decision"}</SectionHeading>
             <Text fontSize="sm" color={hard.length ? "orange.fg" : "fg.muted"}>
               {offlineBlocked
@@ -1235,6 +1237,35 @@ const RevisionReview = ({
           </Panel>
         </Stack>
       </Grid>
+      <Flex
+        position="sticky"
+        bottom="0"
+        bg="bg.panel"
+        borderTopWidth="1px"
+        py="2"
+        justify="space-between"
+        align="center"
+        wrap="wrap"
+        gap="2"
+      >
+        <Badge colorPalette={blocked ? "red" : "teal"}>
+          {blocked ? "Blocked" : "Ready to confirm"}
+        </Badge>
+        <Button
+          colorPalette="teal"
+          loading={pending}
+          disabled={blocked || pending}
+          onClick={onCommit}
+        >
+          {proposalMode
+            ? uncertain
+              ? "Retry same proposed decision"
+              : "Save proposed decision"
+            : inserts
+              ? "Confirm addition"
+              : "Confirm revision"}
+        </Button>
+      </Flex>
     </Stack>
   );
 };

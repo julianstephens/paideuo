@@ -530,6 +530,22 @@ for (const width of [1440, 390]) {
     await list.getByText("Strength 13", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 8);
     assert.equal(await page.getByText("Showing 1–8 of 62", { exact: true }).count(), 1);
+    // A published date opens a focused day with verified cycle context and a targeted
+    // placement editor. Opening, inspecting and cancelling never writes.
+    await list.getByRole("button", { name: "Open published day 2026-12-14", exact: true }).click();
+    await page.getByRole("heading", { name: "Monday, December 14", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Day context", exact: true }).waitFor();
+    await page.getByRole("button", { name: "View prescription", exact: true }).click();
+    await page.getByText(/Execution: execution-13/).waitFor();
+    await page.getByRole("button", { name: "Adjust schedule", exact: true }).click();
+    const placement = page.getByRole("dialog", { name: "Adjust Strength 13", exact: true });
+    await placement.waitFor();
+    assert.equal(await placement.getByLabel("Revision target").inputValue(), "contribution-13");
+    assert.equal(await placement.getByLabel("Destination date").getAttribute("min"), date);
+    await placement.getByRole("button", { name: "Close", exact: true }).click();
+    await placement.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "‹ Published plan", exact: true }).click();
+    await list.getByText("Strength 13", { exact: true }).waitFor();
     assert.equal(await page.getByText("0 weeks · 0 blocks", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Browse programs" }).click();
@@ -545,6 +561,18 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Focus on program" }).click();
     assert.equal(await page.getByText(/\bV2\b/i).count(), 0);
     await page.getByRole("button", { name: "History (13)", exact: true }).click();
+    await list.getByText("Strength 12", { exact: true }).waitFor();
+    await list.getByRole("button", { name: "Open published day 2026-12-13", exact: true }).click();
+    await page.getByRole("heading", { name: "Sunday, December 13", exact: true }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Adjust schedule", exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("link", { name: "Review execution", exact: true }).count(),
+      1,
+    );
+    await page.getByRole("button", { name: "‹ Published plan", exact: true }).click();
     await list.getByText("Strength 12", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 8);
     assert.equal(await list.getByText(/Execution:/).count(), 0);
@@ -3713,10 +3741,37 @@ test("period review pins evidence and resolves a structural decision only after 
   await page.setViewportSize({ width: 1440, height: 900 });
   await tabs.getByRole("button", { name: "Reviews", exact: true }).click();
   await page.getByText("6/8", { exact: true }).waitFor();
-  await page.getByLabel("What worked", { exact: true }).fill("Consistent strength work");
+  assert.equal(await page.getByLabel("What worked", { exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Review execution evidence", exact: true }).click();
+  let evidenceDrawer = page.getByRole("dialog", { name: "Execution evidence", exact: true });
+  await evidenceDrawer.waitFor();
+  await evidenceDrawer.getByRole("button", { name: /Recovery check-ins/ }).click();
+  await evidenceDrawer.getByText(/Sleep hours: Not measured/i).waitFor();
+  await evidenceDrawer.getByRole("button", { name: "Done", exact: true }).click();
+  await evidenceDrawer.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Edit notes", exact: true }).click();
+  const notesDialog = page.getByRole("dialog", { name: "Review notes", exact: true });
+  await notesDialog.getByLabel("What worked", { exact: true }).fill("Discarded note");
+  await notesDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Edit notes", exact: true }).click();
+  assert.equal(await notesDialog.getByLabel("What worked", { exact: true }).inputValue(), "");
+  await notesDialog.getByLabel("What worked", { exact: true }).fill("Consistent strength work");
+  await notesDialog.getByRole("button", { name: "Done", exact: true }).click();
+  assert.equal(writes.length, 0);
   await page.getByRole("button", { name: "Save period review" }).click();
   await page.getByText("Saved review v1", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
+  await page.getByLabel("Saved review history", { exact: true }).selectOption("1");
+  await page
+    .getByText("Historical snapshot — not today's plan or measurements.", { exact: true })
+    .waitFor();
+  assert.equal(await page.getByText("6/8", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Create revision", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Read all notes", exact: true }).click();
+  await notesDialog.getByText("Consistent strength work", { exact: true }).waitFor();
+  assert.equal(await notesDialog.getByRole("textbox").count(), 0);
+  await notesDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByLabel("Saved review history", { exact: true }).selectOption("");
   await page.getByRole("button", { name: "Create revision", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Create a targeted revision" });
   await dialog.getByLabel("Reason for change").fill("Move future strength session");
