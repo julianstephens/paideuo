@@ -3,6 +3,7 @@
 // record. Neither changing a title nor deleting an unpublished draft may
 // mutate execution identities, selections, cutover authority or results.
 const metadataTable = "paideuo_program_display_metadata";
+const completionTable = "paideuo_v2_program_completions";
 const query = (db, table, filter, params) =>
   db.findRecordsByFilter(table, filter, "id", 0, 0, params);
 const rows = (db, table, programId) => {
@@ -24,7 +25,17 @@ const owned = (db, programId, owner) => {
   if (programs.length !== 1) throw new NotFoundError("Program not found.");
   return programs[0];
 };
+const status = (db, program) => {
+  const completions = rows(db, completionTable, program.id);
+  if (
+    completions.length > 1 ||
+    completions.some((r) => r.getString("owner") !== program.getString("owner"))
+  )
+    throw new ApiError(409, "Program lifecycle requires reconciliation.");
+  return completions.length ? "completed" : program.getString("status");
+};
 const blockers = [
+  "program_completions",
   "execution_staging",
   "execution_reservations",
   "published_executions",
@@ -183,7 +194,7 @@ const deleteDraft = (event) => {
 // revoke runtime authority: delayed workout evidence still belongs to its seal.
 const assertOpen = (db, programId, owner) => {
   const program = owned(db, programId, owner);
-  if (["completed", "archived"].includes(program.getString("status")))
+  if (["completed", "archived"].includes(status(db, program)))
     throw new ApiError(409, "This program is closed to schedule changes.");
   return program;
 };
@@ -205,14 +216,14 @@ const completionState = (db, programId, owner, todayOverride) => {
     else counts.outstanding++;
     if (session.scheduledDate > (todayOverride ?? todayFor(session.timezone))) counts.future++;
   }
-  const status = program.getString("status");
+  const lifecycleStatus = status(db, program);
   return {
     programId,
-    status: status === "draft" ? "active" : status,
+    status: lifecycleStatus === "draft" ? "active" : lifecycleStatus,
     authorityVersion: access.authorityVersion,
     basisHash: access.basisHash,
     ...counts,
-    canComplete: ["draft", "active"].includes(status) && counts.future === 0,
+    canComplete: ["draft", "active"].includes(lifecycleStatus) && counts.future === 0,
   };
 };
 const previewCompletion = (event, todayOverride) => {
@@ -253,15 +264,23 @@ const completeNative = (event, todayOverride) => {
         409,
         "Only an active program with no future scheduled sessions can be completed.",
       );
-    const program = owned(db, id, owner);
-    program.set("status", "completed");
-    db.save(program);
+    if (!db.hasTable(completionTable))
+      throw new ApiError(409, "Apply the native program completion migration first.");
+    db.save(
+      new Record(db.findCollectionByNameOrId(completionTable), {
+        owner,
+        program: id,
+        authority_version: state.authorityVersion,
+        basis_hash: state.basisHash,
+      }),
+    );
   });
   return event.json(200, { id, status: "completed" });
 };
 module.exports = {
   managed,
   metadata,
+  status,
   edit,
   remove,
   handle,

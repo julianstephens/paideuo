@@ -2666,7 +2666,10 @@ test("P2 review evidence, recommendation, goal history and confirmed structural 
     const runtimeBefore = runtime.get(hierarchyEvent(f, id, {})).data;
     assert.deepEqual(call("complete_native_program", { programId: id, ...input }), { id, status: "completed" });
     assert.deepEqual(lifecycle.completeNative(hierarchyEvent(f, id, input)).data, { id, status: "completed" });
-    assert.equal(f.table("paideuo_programs").find((p) => p.id === id).getString("status"), "completed");
+    const closedProgram = f.table("paideuo_programs").find((p) => p.id === id);
+    assert.equal(closedProgram.getString("status"), "draft");
+    assert.equal(lifecycle.status(f.app, closedProgram), "completed");
+    assert.equal(f.table("paideuo_v2_program_completions").length, 1);
     assert.deepEqual(structural.get(hierarchyEvent(f, id, {})).data, before);
     assert.deepEqual(service.list(hierarchyEvent(f, id, {})).data, evidenceBefore);
     assert.deepEqual(runtime.get(hierarchyEvent(f, id, {})).data, runtimeBefore);

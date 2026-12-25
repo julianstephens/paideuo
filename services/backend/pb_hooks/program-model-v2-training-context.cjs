@@ -18,10 +18,12 @@ const read = (event) => {
       owner,
     });
     const nativeIds = new Set(sessions.map((s) => s.programId));
+    const lifecycle = require("./program-model-v2-lifecycle.cjs");
     const activeIds = new Set(
       programs
         .filter(
-          (p) => nativeIds.has(p.id) && !["completed", "archived"].includes(p.getString("status")),
+          (p) =>
+            nativeIds.has(p.id) && !["completed", "archived"].includes(lifecycle.status(db, p)),
         )
         .map((p) => p.id),
     );
@@ -47,7 +49,7 @@ const read = (event) => {
     const nativeDraft = programs.some(
       (p) =>
         p.getString("status") === "draft" &&
-        !activeIds.has(p.id) &&
+        !nativeIds.has(p.id) &&
         require("./program-model-v2-native-create.cjs").isNativeCreated(db, p.id, owner),
     );
     const workouts = [];

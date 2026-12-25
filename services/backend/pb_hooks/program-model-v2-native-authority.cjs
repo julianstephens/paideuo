@@ -12,25 +12,14 @@ const fail = () => {
 const same = (a, b) => serialize(a) === serialize(b);
 const sha = (value) => $security.sha256(serialize(value));
 
-const inspectPublication = (db, programId, owner, initial, activationReceipt) => {
+const inspectPublication = (db, programId, owner, initial) => {
   if (!programId || !owner) throw new NotFoundError("Program not found.");
   const programs = read(db, "paideuo_programs", "id = {:programId} && owner = {:owner}", {
     programId,
     owner,
   });
   if (programs.length !== 1) throw new NotFoundError("Program not found.");
-  // The genesis basis includes the status at selection. On a completed
-  // program reconstruct only that historical field from the immutable
-  // activation receipt; validateStored still verifies the complete basis hash.
-  let programStatus = programs[0].getString("status");
-  if (!initial && programStatus === "completed") {
-    try {
-      programStatus = JSON.parse(activationReceipt.getString("basis")).programStatus;
-    } catch {
-      fail();
-    }
-  }
-  if (!["draft", "active"].includes(programStatus)) fail();
+  if (!["draft", "active"].includes(programs[0].getString("status"))) fail();
   const rows = (table) => read(db, table, "program = {:programId}", { programId });
   // Inspect the entire program, not just rows already scoped to the caller.
   // A malformed foreign-owner row or uncertain storage must not look empty.
@@ -154,27 +143,15 @@ const inspectPublication = (db, programId, owner, initial, activationReceipt) =>
   )
     fail();
 
-  const canonicalStage = revisions.find(
-    (row) =>
-      row.getString("kind") === "stage" &&
-      JSON.parse(row.getString("after_state") || "null")?.phasePublication?.canonicalDraft,
-  );
+  const canonicalStage = revisions.find((row) => row.getString("kind") === "stage" &&
+    JSON.parse(row.getString("after_state") || "null")?.phasePublication?.canonicalDraft);
   if (canonicalStage) {
     const anchors = scoped("paideuo_v2_schedule_anchors");
     if (anchors.length !== 1) fail();
-    const structure = require("./program-model-v2-draft-authoring.cjs").published(
-      db,
-      programId,
-      owner,
+    const structure = require("./program-model-v2-draft-authoring.cjs").published(db, programId, owner,
       JSON.parse(canonicalStage.getString("after_state")).phasePublication,
-      require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]),
-    );
-    require("./program-model-v2-published-workspace.cjs").build(
-      structure.model,
-      structure.anchor,
-      plan,
-      1,
-    );
+      require("./program-model-v2-anchor.cjs").publicAnchor(anchors[0]));
+    require("./program-model-v2-published-workspace.cjs").build(structure.model, structure.anchor, plan, 1);
   }
   // This proof identifies the immutable first publication only. A later
   // authority commit must re-inspect in its write transaction and compare it.
@@ -186,7 +163,7 @@ const inspectPublication = (db, programId, owner, initial, activationReceipt) =>
     receiptId: receipt.id,
     publicationFingerprint: fingerprint,
     publishedCount: ordered.length,
-    programStatus,
+    programStatus: programs[0].getString("status"),
     publicationOperationId: operationId,
     executions: ordered.map((row) => ({
       ...row,
@@ -207,6 +184,6 @@ const inspectInitial = (db, programId, owner) => inspectPublication(db, programI
 const inspect = (db, programId, owner) => inspectInitial(db, programId, owner).basis;
 // Only the verified selected-authority reader may use this path. Results no
 // longer mean an initial activation is eligible; they must be audited separately.
-const inspectSelected = (db, programId, owner, activationReceipt) =>
-  inspectPublication(db, programId, owner, false, activationReceipt);
+const inspectSelected = (db, programId, owner) => inspectPublication(db, programId, owner, false);
 module.exports = { inspect, inspectInitial, inspectSelected };
+
