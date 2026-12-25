@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Flex, Heading, Link, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, Flex, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { Link as RouterLink } from "react-router";
 import { Notice, Panel } from "../../components/ui";
 import { formatDate } from "../calendar/dates";
@@ -32,23 +32,19 @@ export const AttentionPanel = ({
   const { decisions, indeterminate, loading, errors, state } = feed;
   const visible = showAll ? decisions : decisions.slice(0, 3);
   return (
-    <Panel as="section" gap="3" aria-label="Needs attention">
-      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-        <Heading as="h2" size="lg">
-          Needs attention
+    <Panel as="section" p="3" gap="2" borderRadius="lg" aria-label="Needs attention">
+      <Heading as="h2" size="xs" color="orange.fg" textTransform="uppercase">
+        Needs attention
+      </Heading>
+      {decisions.length > 0 && (
+        <Heading as="h3" size="lg">
+          {decisions.length}
+          {state !== "ready" ? "+" : ""} planning{" "}
+          {decisions.length === 1 ? "decision" : "decisions"}
         </Heading>
-        {decisions.length > 0 && (
-          <Badge colorPalette="orange" variant="subtle">
-            {decisions.length}
-            {state !== "ready" ? "+" : ""}
-          </Badge>
-        )}
-      </Flex>
+      )}
       <Text fontSize="xs" color="fg.muted">
         {scopeLabel} · All unresolved workout history
-      </Text>
-      <Text fontSize="xs" color="fg.muted">
-        Current schedule revisions and unresolved workout evidence.
       </Text>
       {loading.length > 0 && <Notice role="status">Checking {loading.join(" and ")}…</Notice>}
       {errors.length > 0 && (
@@ -102,46 +98,37 @@ export const AttentionPanel = ({
         </Box>
       )}
       {visible.map((decision) => (
-        <Box as="article" key={decision.key} py="3" borderBottomWidth="1px" borderColor="border">
-          <Stack gap="2" align="start">
-            <Flex gap="2" wrap="wrap" align="center">
-              <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
+        <Box as="article" key={decision.key} py="2" borderBottomWidth="1px" borderColor="border">
+          <Stack gap="1" align="start">
+            <Flex w="full" gap="2" wrap="wrap" align="baseline" justify="space-between">
+              <Text fontSize="sm" fontWeight="semibold">
+                {decision.title}
+              </Text>
+              <Text fontSize="xs" color="orange.fg">
                 {kindLabels[decision.kind]}
               </Text>
-              {decision.date && (
-                <Text fontSize="xs" color="fg.muted">
-                  {dateLabel(decision.date)}
-                </Text>
-              )}
             </Flex>
-            <Text fontWeight="semibold">{decision.title}</Text>
-            <Text fontSize="sm" color="fg.muted">
-              {decision.detail}
-            </Text>
-            <Stack gap="1" w="full">
-              {decision.evidence.slice(0, 3).map((item, index) => (
-                <Text key={index} fontSize="xs">
-                  {item.label}: {item.value}
-                </Text>
-              ))}
-              {decision.evidence.length > 3 && (
-                <Box as="details">
-                  <Box as="summary" cursor="pointer" fontSize="xs" color="teal.fg">
-                    {decision.evidence.length - 3} more measurements
-                  </Box>
-                  <Stack gap="1" pt="2">
-                    {decision.evidence.slice(3).map((item, index) => (
-                      <Text key={index} fontSize="xs">
-                        {item.label}: {item.value}
-                      </Text>
-                    ))}
-                  </Stack>
-                </Box>
-              )}
-            </Stack>
-            <Button asChild size="sm" variant="outline" colorPalette="teal">
+            {decision.date && (
+              <Text fontSize="xs" color="fg.muted">
+                {dateLabel(decision.date)}
+              </Text>
+            )}
+            <Box as="details" w="full">
+              <Box as="summary" cursor="pointer" fontSize="xs" color="fg.muted">
+                Evidence
+              </Box>
+              <Stack gap="1" pt="1">
+                <Text fontSize="sm">{decision.detail}</Text>
+                {decision.evidence.map((item, index) => (
+                  <Text key={index} fontSize="xs">
+                    {item.label}: {item.value}
+                  </Text>
+                ))}
+              </Stack>
+            </Box>
+            <Link asChild fontSize="sm" colorPalette="teal">
               <RouterLink to={decision.to}>{decision.actionLabel}</RouterLink>
-            </Button>
+            </Link>
           </Stack>
         </Box>
       ))}

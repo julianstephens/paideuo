@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router";
-import { Notice, PageHeader, Panel } from "../../components/ui";
+import { Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { useSession } from "../auth/session";
@@ -16,11 +16,14 @@ import {
   selectCurrentBlock,
   selectCurrentNativeCycle,
   summarizeWeek,
+  upcomingSessions,
 } from "./overview";
 import { attentionFeed } from "./attention.ts";
 import { AttentionPanel } from "./AttentionPanel";
 import { displayProgramStatus } from "../programs/workspace";
 import { workspacePath } from "../programs/structuralWorkspaceModel";
+import { schedulePeriod } from "../calendar/schedulePlanning";
+import { formatPlannedDuration } from "../prescriptions/format";
 
 const dateLabel = (date: string) =>
   formatDate(new Date(date + "T00:00:00Z"), { weekday: "short", month: "short", day: "numeric" });
@@ -54,11 +57,11 @@ const Metric = ({
   detail: string;
   color?: string;
 }) => (
-  <Panel as="section" gap="1" minH="8rem">
+  <Panel as="section" p="3" gap="1" minH="6.5rem" borderRadius="lg">
     <Text fontSize="xs" fontWeight="bold" letterSpacing="wide" color="fg.muted">
       {label.toUpperCase()}
     </Text>
-    <Heading as="h2" size="2xl" fontWeight="bold" color={color}>
+    <Heading as="h2" size="xl" fontWeight="bold" color={color}>
       {value}
     </Heading>
     <Text color="fg.muted" fontSize="sm">
@@ -175,14 +178,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const weeklySessions = (calendar.data?.sessions ?? []).filter(
     (session) => start <= session.scheduledDate && session.scheduledDate <= end,
   );
-  const nextSessions = (calendar.data?.sessions ?? [])
-    .filter((s) => s.scheduledDate >= today && (s.status === "planned" || s.status === "rest"))
-    .sort(
-      (a, b) =>
-        a.scheduledDate.localeCompare(b.scheduledDate) ||
-        a.prescription.title.localeCompare(b.prescription.title),
-    )
-    .slice(0, 5);
+  const nextSessions = upcomingSessions(calendar.data?.sessions ?? [], today);
   const stats = native
     ? summarizeWeek(
         (cycleCalendar.data ?? []).filter((session) => session.programId === activeId),
@@ -223,18 +219,21 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const programUrl = activeId ? `/programs/${encodeURIComponent(activeId)}` : "/programs";
 
   return (
-    <Stack gap={{ base: "4", md: "6" }}>
-      <PageHeader
-        title="Planning overview"
-        action={
-          <Action href="/programs" primary>
-            Manage programs
-          </Action>
-        }
-      />
-      <Text color="fg.muted" mt="-3">
-        {dateLabel(today)} · Week of {dateLabel(start)} – {dateLabel(end)}
-      </Text>
+    <Stack gap="3" minW="0">
+      <Flex justify="space-between" align="center" wrap="wrap" gap="2">
+        <Stack gap="1" minW="0">
+          <Heading as="h1" size="2xl">
+            Planning overview
+          </Heading>
+          <Text color="fg.muted" fontSize="sm">
+            {dateLabel(today)} ·{" "}
+            {native
+              ? `${dateLabel(native.cycle.start)} – ${dateLabel(native.cycle.end)}`
+              : `Week of ${dateLabel(start)} – ${dateLabel(end)}`}
+          </Text>
+        </Stack>
+        <Action href="/programs">Manage programs</Action>
+      </Flex>
       {busy && <Notice role="status">Loading your training plan and schedule…</Notice>}
       {programs.isError && (
         <Panel align="start" gap="3">
@@ -275,9 +274,8 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
       {calendar.data && (
         <Grid
           templateColumns={{
-            base: "1fr",
-            sm: "repeat(2, minmax(0, 1fr))",
-            xl: "repeat(4, minmax(0, 1fr))",
+            base: "repeat(2, minmax(0, 1fr))",
+            lg: "repeat(4, minmax(0, 1fr))",
           }}
           gap="3"
         >
@@ -301,7 +299,11 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                 ? "—"
                 : `${Math.round(stats.resolvedAdherence * 100)}%`
             }
-            detail="Completed of overdue or resolved required workouts; upcoming excluded"
+            detail={
+              cycleStatsReady
+                ? `${stats.completed} of ${stats.completed + stats.skipped + stats.overdue} required workouts due or resolved`
+                : "Current cycle totals unavailable"
+            }
             color="blue.300"
           />
           <Metric
@@ -333,11 +335,11 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 
       <Grid
         templateColumns={{ base: "1fr", lg: "minmax(0, 1.7fr) minmax(0, 1fr)" }}
-        gap="4"
+        gap="3"
         alignItems="start"
       >
-        <Stack gap="4">
-          <Panel as="section" gap="4">
+        <Stack gap="3">
+          <Panel as="section" p="3" gap="3" borderRadius="lg">
             <Flex justify="space-between" align="center" wrap="wrap" gap="2">
               <Text as="h2" fontSize="sm" fontWeight="bold" letterSpacing="wide" color="teal.fg">
                 {native?.program.name ?? block?.programName ?? active?.name ?? "CURRENT PROGRAM"}
@@ -353,8 +355,8 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
               </Notice>
             )}
             {native ? (
-              <Stack gap="3">
-                <Heading as="h3" size="2xl">
+              <Stack gap="2">
+                <Heading as="h3" size="xl">
                   {native.cycle.phaseName || "Current microcycle"}
                 </Heading>
                 <Text color="fg.muted">
@@ -401,8 +403,8 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
                 </Flex>
               </Stack>
             ) : block ? (
-              <Stack gap="3">
-                <Heading as="h3" size="2xl">
+              <Stack gap="2">
+                <Heading as="h3" size="xl">
                   {block.blockName}
                 </Heading>
                 <Text color="fg.muted">{block.objective || "No block objective specified."}</Text>
@@ -461,7 +463,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
             )}
           </Panel>
 
-          <Panel as="section" gap="3">
+          <Panel as="section" p="3" gap="2" borderRadius="lg">
             <Flex justify="space-between" align="center" gap="3" wrap="wrap">
               <Heading as="h2" size="lg">
                 Upcoming sessions
@@ -477,7 +479,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
           </Panel>
         </Stack>
 
-        <Stack gap="4">
+        <Stack gap="3">
           <AttentionPanel
             key={activeId}
             feed={feed}
@@ -494,7 +496,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
               if (program.isError && activeId) void program.refetch();
             }}
           />
-          <Panel as="section" gap="3">
+          <Panel as="section" p="3" gap="2" borderRadius="lg">
             <Heading as="h2" size="lg">
               Quick actions
             </Heading>
@@ -513,6 +515,11 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 
 const SessionRow = ({ session }: { session: CalendarSession }) => {
   const rest = session.status === "rest" || session.prescription.sessionType === "rest";
+  const period = schedulePeriod(session);
+  const planned = formatPlannedDuration(
+    session.prescription.plannedDurationMin,
+    session.prescription.plannedDurationMax,
+  );
   return (
     <Flex
       as="article"
@@ -524,15 +531,21 @@ const SessionRow = ({ session }: { session: CalendarSession }) => {
       borderColor="border"
       wrap="wrap"
     >
-      <Stack gap="1" minW="0">
-        <Text fontWeight="semibold">
+      <Stack gap="0.5" minW="0" flex="1">
+        <Text fontSize="sm" fontWeight="semibold">
+          {dateLabel(session.scheduledDate)} ·{" "}
           {session.prescription.title || (rest ? "Rest day" : "Workout")}
         </Text>
-        <Text fontSize="sm" color="fg.muted">
-          {dateLabel(session.scheduledDate)}
-          {session.prescription.plannedDurationMin != null
-            ? ` · ${session.prescription.plannedDurationMin} min`
-            : ""}
+        <Text fontSize="xs" color="fg.muted">
+          {rest
+            ? "Recovery / no workout"
+            : [
+                period === "flexible" ? null : period.toUpperCase(),
+                planned ?? "Duration unspecified",
+                session.prescription.optional ? "Optional" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
         </Text>
       </Stack>
       <Flex gap="2" align="center" wrap="wrap">
