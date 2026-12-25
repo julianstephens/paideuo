@@ -530,6 +530,22 @@ for (const width of [1440, 390]) {
     await list.getByText("Strength 13", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 8);
     assert.equal(await page.getByText("Showing 1–8 of 62", { exact: true }).count(), 1);
+    // A published date opens a focused day with verified cycle context and a targeted
+    // placement editor. Opening, inspecting and cancelling never writes.
+    await list.getByRole("button", { name: "Open published day 2026-12-14", exact: true }).click();
+    await page.getByRole("heading", { name: "Monday, December 14", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Day context", exact: true }).waitFor();
+    await page.getByRole("button", { name: "View prescription", exact: true }).click();
+    await page.getByText(/Execution: execution-13/).waitFor();
+    await page.getByRole("button", { name: "Adjust schedule", exact: true }).click();
+    const placement = page.getByRole("dialog", { name: "Adjust Strength 13", exact: true });
+    await placement.waitFor();
+    assert.equal(await placement.getByLabel("Revision target").inputValue(), "contribution-13");
+    assert.equal(await placement.getByLabel("Destination date").getAttribute("min"), date);
+    await placement.getByRole("button", { name: "Close", exact: true }).click();
+    await placement.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "‹ Published plan", exact: true }).click();
+    await list.getByText("Strength 13", { exact: true }).waitFor();
     assert.equal(await page.getByText("0 weeks · 0 blocks", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("navigation", { name: "Programs", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Browse programs" }).click();
@@ -545,6 +561,18 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Focus on program" }).click();
     assert.equal(await page.getByText(/\bV2\b/i).count(), 0);
     await page.getByRole("button", { name: "History (13)", exact: true }).click();
+    await list.getByText("Strength 12", { exact: true }).waitFor();
+    await list.getByRole("button", { name: "Open published day 2026-12-13", exact: true }).click();
+    await page.getByRole("heading", { name: "Sunday, December 13", exact: true }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Adjust schedule", exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("link", { name: "Review execution", exact: true }).count(),
+      1,
+    );
+    await page.getByRole("button", { name: "‹ Published plan", exact: true }).click();
     await list.getByText("Strength 12", { exact: true }).waitFor();
     assert.equal(await list.getByRole("listitem").count(), 8);
     assert.equal(await list.getByText(/Execution:/).count(), 0);
@@ -2116,6 +2144,306 @@ for (const width of [1440, 390]) {
   });
 }
 
+// Global schedule stays date-oriented, with verified arbitrary-cycle context and
+// a native revision preview rather than a legacy calendar-session PATCH.
+for (const width of [1440, 390]) {
+  test(`global schedule aligns week/month and focused day at ${width}px`, async (t) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      timezoneId: "UTC",
+      locale: "en-US",
+      colorScheme: "dark",
+    });
+    t.after(() => page.close());
+    page.setDefaultTimeout(15000);
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(
+      (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+      auth,
+    );
+    const id = "schedule-native";
+    const root = "/api/paideuo/programs";
+    const path = root + "/" + id;
+    const basis = "b".repeat(64);
+    const program = {
+      id,
+      name: "Project cycle",
+      nativeRuntime: true,
+      status: "active",
+      scheduled: false,
+      blockCount: 0,
+      weekCount: 0,
+      description: "",
+      objective: "",
+    };
+    const disabled = {
+      executionEnabled: false,
+      completionEnabled: false,
+      offlineSyncAuthority: "unverified",
+    };
+    const fixture = [
+      // API order is deliberately PM before AM; the schedule must not mirror it.
+      ["evening", "Evening mobility", date, "pm", "planned", 20],
+      ["morning", "Morning strength", date, "am", "completed", 45],
+      ["tomorrow", "Board practice", "2026-12-15", "am", "planned", 80],
+    ];
+    const items = fixture.map(([key, title, scheduledDate, trainingPeriod, , minutes], i) => ({
+      ...disabled,
+      schemaVersion: 2,
+      kind: "v2_published_execution",
+      programId: id,
+      state: "published",
+      executionId: key,
+      stagingId: "stage-" + key,
+      logicalKey: "logical-" + key,
+      hostIdentity: "host-" + key,
+      revision: 1,
+      plannedLocalDate: scheduledDate,
+      timezone: "UTC",
+      members: [
+        {
+          contributionIdentity: "member-" + key,
+          componentKey: "component-" + key,
+          trackKey: "track",
+          sourceRuleKey: "rule",
+          recurrenceOrdinal: i + 1,
+          prescriptionVersion: 1,
+          order: 0,
+          required: true,
+          prescriptionSnapshot: {
+            title,
+            sessionType: key === "evening" ? "mobility" : "strength",
+            trainingPeriod,
+            plannedDurationMin: minutes,
+            components: [],
+          },
+        },
+      ],
+    }));
+    const seals = items.map((item, i) => ({
+      executionId: item.executionId,
+      snapshotHash: String(i + 1).repeat(64),
+    }));
+    const published = {
+      ...disabled,
+      schemaVersion: 2,
+      kind: "v2_published_execution_collection",
+      programId: id,
+      items,
+      seals,
+    };
+    const workspace = {
+      kind: "published_program_workspace",
+      programId: id,
+      anchor: { startLocalDate: date, endLocalDate: "2026-12-17", timezone: "UTC" },
+      planning: { trainingTracks: [{ key: "track-program", name: "Strength", color: "indigo" }] },
+      cycles: [
+        {
+          key: "cycle-1",
+          phaseKey: "phase-1",
+          phaseName: "Build",
+          startLocalDate: date,
+          endLocalDate: "2026-12-17",
+          days: [
+            { date, kind: "training", protectedRest: false },
+            { date: "2026-12-15", kind: "training", protectedRest: false },
+            { date: "2026-12-16", kind: "rest", protectedRest: true },
+            { date: "2026-12-17", kind: "unspecified", protectedRest: false },
+          ],
+          assignments: items.map((w) => ({
+            executionId: w.executionId,
+            contributionIdentity: w.members[0].contributionIdentity,
+            trackKey: "track",
+            trackName: "Strength",
+            trainingTrackKey: "track-program",
+            date: w.plannedLocalDate,
+          })),
+        },
+      ],
+    };
+    const calendarSessions = fixture.map(([key, title, scheduledDate, , status], i) => ({
+      ...makeSession("v2-runtime:" + key, title, status),
+      programId: id,
+      programName: program.name,
+      scheduledDate,
+      originalDate: scheduledDate,
+      manuallyMoved: false,
+      revision: "v2-runtime:" + id + ":" + seals[i].snapshotHash,
+      prescription: { ...items[i].members[0].prescriptionSnapshot },
+      completion: status === "completed" ? android.completion : null,
+    }));
+    const writes = [];
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const { pathname, searchParams } = new URL(route.request().url());
+        const method = route.request().method();
+        if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+        if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
+        if (pathname === calendar)
+          return route.fulfill({
+            json: {
+              sessions: calendarSessions.filter(
+                (s) =>
+                  s.scheduledDate >= searchParams.get("start") &&
+                  s.scheduledDate <= searchParams.get("end"),
+              ),
+              summary: { scheduled: 3, completed: 1, required: { scheduled: 3, completed: 1 } },
+              trainingWeeks: [],
+            },
+          });
+        if (pathname === root) return route.fulfill({ json: [program] });
+        if (pathname === path)
+          return route.fulfill({
+            json: { ...program, pendingScheduleChanges: false, schedule: null, blocks: [] },
+          });
+        if (pathname === path + "/v2/runtime")
+          return route.fulfill({
+            json: {
+              programId: id,
+              enabled: true,
+              authorityVersion: 1,
+              basisHash: basis,
+              completedExecutionIds: ["morning"],
+            },
+          });
+        if (pathname === path + "/v2/published-executions")
+          return route.fulfill({ json: published });
+        if (pathname === path + "/v2/published-workspace")
+          return route.fulfill({ json: workspace });
+        if (pathname === path + "/v2/revisions") return route.fulfill({ json: [] });
+        if (pathname === path + "/v2/revisions/preview-successor" && method === "POST") {
+          const body = route.request().postDataJSON();
+          writes.push({ pathname, body });
+          return route.fulfill({
+            json: {
+              previewId: "preview",
+              previewHash: "hash",
+              publicationVersion: 1,
+              proposedPublicationVersion: 2,
+              commands: body.commands,
+              changes: [],
+              conflicts: [
+                {
+                  severity: "hard",
+                  code: "protected_rest",
+                  message: "Protected rest blocks this move",
+                  commandId: body.commands[0].commandId,
+                },
+              ],
+              selectedPublicationIds: [],
+              commitEnabled: false,
+              requiresExplicitConfirmation: true,
+            },
+          });
+        }
+        if (method !== "GET") writes.push({ pathname, body: route.request().postDataJSON() });
+        return route.fulfill({
+          json: pathname.endsWith("/check-ins") || pathname.endsWith("/templates") ? [] : {},
+        });
+      },
+    );
+    await page.goto(origin + "/schedule?date=" + date);
+    await page.getByRole("heading", { name: "Schedule", exact: true }).waitFor();
+    const calendarView = page.getByRole("group", { name: "Calendar view" });
+    assert.equal(
+      await calendarView
+        .getByRole("button", { name: "Week", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    const scheduled = page.getByRole("region", { name: "Scheduled sessions", exact: true });
+    const dailyCardTitles = () =>
+      scheduled
+        .getByRole("button", { name: /Morning strength|Evening mobility/ })
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("aria-label").split(" · ")[0]),
+        );
+    await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
+    assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
+    if (width === 390) {
+      assert.equal(await scheduled.getByRole("button", { name: /Board practice/ }).count(), 0);
+      await scheduled
+        .getByRole("button", { name: "Tuesday, December 15, 2026", exact: true })
+        .click();
+      await scheduled.getByRole("button", { name: /Board practice/ }).waitFor();
+      assert.equal(await scheduled.getByRole("button", { name: /Morning strength/ }).count(), 0);
+      await scheduled
+        .getByRole("button", { name: "Monday, December 14, 2026", exact: true })
+        .click();
+      await scheduled.getByRole("button", { name: "Open day", exact: true }).click();
+    } else {
+      await scheduled.getByText("Protected rest", { exact: true }).waitFor();
+      assert.equal(await scheduled.getByRole("button", { name: /Board practice/ }).count(), 1);
+      await scheduled
+        .getByRole("button", { name: "Open day Monday, December 14, 2026", exact: true })
+        .click();
+    }
+    await page.getByRole("heading", { name: "Monday, December 14", exact: true }).waitFor();
+    const training = page.getByRole("region", { name: "Selected day training plan" });
+    await training.getByRole("heading", { name: "Morning strength" }).waitFor();
+    await training.getByRole("heading", { name: "Evening mobility" }).waitFor();
+    assert.deepEqual(
+      await training
+        .getByRole("heading", { name: /Morning strength|Evening mobility/ })
+        .allTextContents(),
+      ["Morning strength", "Evening mobility"],
+    );
+    assert.equal(await training.getByText("AM", { exact: true }).count(), 1);
+    assert.equal(await training.getByText("PM", { exact: true }).count(), 1);
+    await page
+      .getByRole("region", { name: "Day context", exact: true })
+      .getByText(/Day 1 of 4/)
+      .waitFor();
+    await training.getByRole("button", { name: "Adjust schedule", exact: true }).waitFor();
+    assert.equal(
+      await training.getByRole("button", { name: "Adjust schedule", exact: true }).count(),
+      1,
+    );
+    await training.getByRole("button", { name: "Adjust schedule", exact: true }).click();
+    const adjust = page.getByRole("dialog", { name: "Adjust Evening mobility", exact: true });
+    await adjust.waitFor();
+    assert.equal(await adjust.getByLabel("Revision target").inputValue(), "member-evening");
+    assert.equal(await adjust.getByLabel("Destination date").getAttribute("min"), date);
+    await adjust.getByLabel("Destination date").fill("2026-12-16");
+    await adjust.getByRole("button", { name: "Add operation", exact: true }).click();
+    assert.deepEqual(writes, []);
+    await adjust.getByRole("button", { name: "Preview changes", exact: true }).click();
+    const preview = page.getByRole("dialog", { name: "Reschedule preview", exact: true });
+    await preview.getByText("Protected rest blocks this move", { exact: true }).waitFor();
+    assert.ok(
+      await preview.getByRole("button", { name: "Confirm revision", exact: true }).isDisabled(),
+    );
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].body.expectedPublicationVersion, 1);
+    assert.equal(writes[0].body.expectedAuthorityBasis, basis);
+    assert.equal(writes[0].body.commands[0].contributionIdentity, "member-evening");
+    await preview.getByRole("button", { name: "Discard preview", exact: true }).click();
+    await preview.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "‹ Schedule", exact: true }).click();
+    await calendarView.getByRole("button", { name: "Agenda", exact: true }).click();
+    await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
+    assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
+    await calendarView.getByRole("button", { name: "Month", exact: true }).click();
+    await scheduled
+      .getByRole("button", { name: "2 sessions on Monday, December 14, 2026", exact: true })
+      .waitFor();
+    assert.equal(await scheduled.getByRole("button", { name: /Morning strength/ }).count(), 0);
+    await scheduled
+      .getByRole("button", { name: "Open day Wednesday, December 16, 2026", exact: true })
+      .click();
+    await training.getByText("Protected rest", { exact: true }).waitFor();
+    assert.equal(
+      await training.getByRole("button", { name: "Adjust schedule", exact: true }).count(),
+      0,
+    );
+    assert.equal(writes.length, 1); // preview is the only request; nothing published
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    );
+  });
+}
+
 test("Schedule keeps planning, daily check-ins and manual backfill without starting a workout", async (t) => {
   const { page, dialog, writes } = await openSchedule(t, "/schedule?view=week&date=" + date);
   await page.getByRole("heading", { name: "Schedule", exact: true }).waitFor();
@@ -3373,8 +3701,16 @@ test("period review pins evidence and resolves a structural decision only after 
     publicationVersion: 1,
     selectionId: "selection",
     authorityBasis: digest,
-    sessions: [],
-    checkIns: [],
+    sessions: [
+      {
+        id: "v2-history:past-execution",
+        date: "2026-12-12",
+        revision: "historical-record-hash",
+        status: "completed",
+        evidenceHash,
+      },
+    ],
+    checkIns: [{ id: "recovery-record", date: "2026-12-12", evidenceHash }],
     progression: [],
   };
   const changes = [
@@ -3713,10 +4049,45 @@ test("period review pins evidence and resolves a structural decision only after 
   await page.setViewportSize({ width: 1440, height: 900 });
   await tabs.getByRole("button", { name: "Reviews", exact: true }).click();
   await page.getByText("6/8", { exact: true }).waitFor();
-  await page.getByLabel("What worked", { exact: true }).fill("Consistent strength work");
+  assert.equal(await page.getByLabel("What worked", { exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Review execution evidence", exact: true }).click();
+  let evidenceDrawer = page.getByRole("dialog", { name: "Execution evidence", exact: true });
+  await evidenceDrawer.waitFor();
+  assert.equal(
+    await evidenceDrawer
+      .getByRole("link", { name: "Open session evidence", exact: true })
+      .getAttribute("href"),
+    "/schedule?view=week&date=2026-12-12&session=v2-history%3Apast-execution",
+  );
+  await evidenceDrawer.getByText("Completed · Recorded revision", { exact: true }).waitFor();
+  await evidenceDrawer.getByRole("button", { name: /Recovery check-ins/ }).click();
+  await evidenceDrawer.getByText("Record recovery-record", { exact: true }).waitFor();
+  await evidenceDrawer.getByText(/Sleep hours: Not measured/i).waitFor();
+  await evidenceDrawer.getByRole("button", { name: "Done", exact: true }).click();
+  await evidenceDrawer.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Edit notes", exact: true }).click();
+  const notesDialog = page.getByRole("dialog", { name: "Review notes", exact: true });
+  await notesDialog.getByLabel("What worked", { exact: true }).fill("Discarded note");
+  await notesDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Edit notes", exact: true }).click();
+  assert.equal(await notesDialog.getByLabel("What worked", { exact: true }).inputValue(), "");
+  await notesDialog.getByLabel("What worked", { exact: true }).fill("Consistent strength work");
+  await notesDialog.getByRole("button", { name: "Done", exact: true }).click();
+  assert.equal(writes.length, 0);
   await page.getByRole("button", { name: "Save period review" }).click();
   await page.getByText("Saved review v1", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
+  await page.getByLabel("Saved review history", { exact: true }).selectOption("1");
+  await page
+    .getByText("Historical snapshot — not today's plan or measurements.", { exact: true })
+    .waitFor();
+  assert.equal(await page.getByText("6/8", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Create revision", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Read all notes", exact: true }).click();
+  await notesDialog.getByText("Consistent strength work", { exact: true }).waitFor();
+  assert.equal(await notesDialog.getByRole("textbox").count(), 0);
+  await notesDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByLabel("Saved review history", { exact: true }).selectOption("");
   await page.getByRole("button", { name: "Create revision", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Create a targeted revision" });
   await dialog.getByLabel("Reason for change").fill("Move future strength session");

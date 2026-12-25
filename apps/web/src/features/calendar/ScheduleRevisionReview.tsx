@@ -1,4 +1,4 @@
-import { Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
+import { Badge, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import { PrescriptionChangeBadges, PrescriptionDiff } from "../prescriptions/PrescriptionDiff";
 import { prescriptionChanges } from "../prescriptions/prescriptionChanges";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,7 +32,7 @@ export const ScheduleRevisionReview = ({
   });
 
   return (
-    <Panel as="section" alignSelf="stretch">
+    <Panel as="section" alignSelf="stretch" p="3" gap="3" borderRadius="md">
       <Heading as="h2" size="md">
         Review calendar changes
       </Heading>
@@ -106,7 +106,13 @@ const RevisionSelection = ({
   const blocked = review.changes.filter((change) => change.blockedReason);
 
   return (
-    <Stack gap="4">
+    <Stack gap="3">
+      <Flex align="center" justify="space-between" gap="2" wrap="wrap">
+        <Text fontSize="sm" fontWeight="semibold">
+          {available.length} available · {blocked.length} blocked · {selected.length} selected
+        </Text>
+        <Badge colorPalette="orange">Not applied</Badge>
+      </Flex>
       {available.length > 0 && (
         <form
           onSubmit={(event) => {
@@ -140,7 +146,7 @@ const RevisionSelection = ({
               Select all
             </Button>
             {available.map((change) => (
-              <Panel key={change.id} bg="bg.inset">
+              <Panel key={change.id} bg="bg.inset" p="3" gap="2">
                 <Flex as="label" align="baseline" gap="2" cursor="pointer">
                   <input
                     type="checkbox"
@@ -177,17 +183,18 @@ const RevisionSelection = ({
         </form>
       )}
       {blocked.length > 0 && (
-        <Disclosure label={`Unavailable changes (${blocked.length})`}>
-          <Stack gap="3">
+        <Stack gap="2">
+          <Heading size="sm">Unavailable changes ({blocked.length})</Heading>
+          <Stack gap="2">
             {blocked.map((change) => (
-              <Panel key={change.id} bg="bg.inset">
+              <Panel key={change.id} bg="bg.inset" p="3" gap="2">
                 <Text fontWeight="medium">{changeLabel(change)}</Text>
                 <Text color="fg.muted">{change.blockedReason}</Text>
                 <RevisionDetails change={change} />
               </Panel>
             ))}
           </Stack>
-        </Disclosure>
+        </Stack>
       )}
     </Stack>
   );
@@ -214,16 +221,27 @@ const RevisionDetails = ({ change }: { change: ScheduleChange }) => {
       : null;
   return (
     <Stack gap="1">
-      <Text fontSize="sm">
-        {change.before && fullDate(change.before.scheduledDate)}
-        {change.before &&
-          change.after &&
-          change.before.scheduledDate !== change.after.scheduledDate &&
-          " → "}
-        {change.after &&
-          change.before?.scheduledDate !== change.after.scheduledDate &&
-          fullDate(change.after.scheduledDate)}
-      </Text>
+      <Grid templateColumns={{ base: "minmax(0,1fr)", md: "repeat(2,minmax(0,1fr))" }} gap="2">
+        {[
+          { label: "Before", session: change.before },
+          { label: "After", session: change.after },
+        ].map(({ label, session }) => (
+          <Panel
+            key={label}
+            p="2"
+            gap="1"
+            bg={label === "Before" ? "bg.subtle" : "bg.panel"}
+            borderRadius="md"
+          >
+            <Text fontSize="xs" color="fg.muted">
+              {label}
+            </Text>
+            <Text fontSize="sm" fontWeight="semibold">
+              {session ? fullDate(session.scheduledDate) : "No session"}
+            </Text>
+          </Panel>
+        ))}
+      </Grid>
       {change.kind === "keep-moved" && (
         <Text color="fg.muted">
           The source was removed. Selecting this keeps the manually moved session and its saved

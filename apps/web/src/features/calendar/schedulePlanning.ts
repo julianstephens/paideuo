@@ -1,0 +1,130 @@
+import type { CalendarSession } from "./scheduling";
+import type { PublishedWorkspace } from "../programs/PublishedProgramMatrix";
+import {
+  canAdjustPublishedOccurrence,
+  publishedCivilToday,
+  type PublishedWorkout,
+} from "../programs/v2PublishedPlanModel.ts";
+import type { ProgramStatus } from "../programs/programs";
+
+export type ScheduleView = "week" | "month" | "agenda";
+export const scheduleView = (value: string | null): ScheduleView =>
+  value === "month" || value === "agenda" ? value : "week";
+
+export const isRestSession = (session: CalendarSession) =>
+  session.status === "rest" || session.prescription.sessionType === "rest";
+
+const schedulePeriods = ["am", "pm", "flexible"] as const;
+export type SchedulePeriod = (typeof schedulePeriods)[number];
+export const schedulePeriod = (session: CalendarSession): SchedulePeriod =>
+  session.prescription.trainingPeriod === "am" || session.prescription.trainingPeriod === "pm"
+    ? session.prescription.trainingPeriod
+    : "flexible";
+
+// Keep the source order within each period and put untimed training and rest
+// after explicit AM/PM training. Only the display order changes.
+export const orderDaySessions = (sessions: CalendarSession[]) => {
+  const rank = (session: CalendarSession) =>
+    isRestSession(session)
+      ? schedulePeriods.length
+      : schedulePeriods.indexOf(schedulePeriod(session));
+  return [...sessions].sort((a, b) => rank(a) - rank(b));
+};
+
+// The calendar projection already suppresses a composed workout's period
+// when its sealed members disagree. Do not invent AM/PM from time or ordering.
+export const daySessionGroups = (sessions: CalendarSession[]) => {
+  const rest = sessions.filter(isRestSession);
+  const training = sessions.filter((s) => !isRestSession(s));
+  return {
+    rest,
+    groups: schedulePeriods
+      .map((period) => ({ period, sessions: training.filter((s) => schedulePeriod(s) === period) }))
+      .filter((g) => g.sessions.length),
+  };
+};
+
+export type ScheduleRuntime = {
+  enabled: boolean;
+  completedExecutionIds: string[];
+  authorityVersion?: number;
+  basisHash?: string;
+};
+export type ScheduleProgramContext = {
+  programId: string;
+  name: string;
+  status?: ProgramStatus;
+  workspace: PublishedWorkspace;
+  workouts: PublishedWorkout[];
+  runtime?: ScheduleRuntime;
+};
+export const cycleContextsOn = (contexts: ScheduleProgramContext[], date: string) =>
+  contexts.flatMap((context) =>
+    context.workspace.cycles.flatMap((cycle, index) => {
+      const dayIndex = cycle.days.findIndex((day) => day.date === date);
+      return dayIndex === -1
+        ? []
+        : [
+            {
+              context,
+              cycle,
+              cycleIndex: index + 1,
+              dayIndex: dayIndex + 1,
+              day: cycle.days[dayIndex],
+            },
+          ];
+    }),
+  );
+
+export const protectedRestDates = (contexts: ScheduleProgramContext[]) =>
+  new Set(
+    contexts.flatMap((context) =>
+      context.workspace.cycles.flatMap((cycle) =>
+        cycle.days.filter((day) => day.protectedRest).map((day) => day.date),
+      ),
+    ),
+  );
+
+// Calendar status, exact sealed identity and matching date/timezone must all
+// agree with the verified publication and enabled runtime before authoring.
+export const scheduleAdjustment = (
+  session: CalendarSession,
+  contexts: ScheduleProgramContext[],
+  instant = new Date(),
+) => {
+  if (
+    session.status !== "planned" ||
+    isRestSession(session) ||
+    !session.id.startsWith("v2-runtime:")
+  )
+    return undefined;
+  const context = contexts.find((c) => c.programId === session.programId);
+  const runtime = context?.runtime;
+  if (
+    !context ||
+    !runtime?.enabled ||
+    !runtime.authorityVersion ||
+    !runtime.basisHash ||
+    (context.status !== "active" && context.status !== "draft")
+  )
+    return undefined;
+  const workout = context.workouts.find((w) => "v2-runtime:" + w.executionId === session.id);
+  const today = publishedCivilToday(context.workspace.anchor.timezone, instant);
+  if (
+    !workout ||
+    !today ||
+    !workout.members.length ||
+    workout.plannedLocalDate !== session.scheduledDate ||
+    workout.timezone !== session.timezone ||
+    session.revision !== "v2-runtime:" + context.programId + ":" + workout.snapshotHash ||
+    !canAdjustPublishedOccurrence(workout, {
+      canAdjust: true,
+      readOnly: false,
+      enabled: runtime.enabled,
+      completed: new Set(runtime.completedExecutionIds),
+      today,
+    })
+  )
+    return undefined;
+  return { context, runtime, workout, today };
+};

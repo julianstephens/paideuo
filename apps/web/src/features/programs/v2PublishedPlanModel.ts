@@ -214,3 +214,55 @@ export const publishedPlanPage = (
     items: filtered.slice(start, start + PUBLISHED_PAGE_SIZE),
   };
 };
+
+export const publishedWorkoutPeriod = (w: PublishedWorkout) => {
+  const first = w.members[0]?.prescriptionSnapshot.trainingPeriod;
+  return (first === "am" || first === "pm") &&
+    w.members.every((m) => m.prescriptionSnapshot.trainingPeriod === first)
+    ? first
+    : "flexible";
+};
+export const publishedPlannedMinutes = (workouts: PublishedWorkout[]) => {
+  const durations = workouts.flatMap((w) =>
+    w.members.map((m) => m.prescriptionSnapshot.plannedDurationMin),
+  );
+  return durations.every(
+    (v): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+  )
+    ? durations.reduce((sum, v) => sum + v, 0)
+    : null;
+};
+
+export const canAdjustPublishedOccurrence = (
+  workout: PublishedWorkout,
+  state: {
+    canAdjust: boolean;
+    readOnly: boolean;
+    enabled: boolean;
+    completed: Set<string>;
+    today: string;
+  },
+) =>
+  state.canAdjust &&
+  !state.readOnly &&
+  state.enabled &&
+  !state.completed.has(workout.executionId) &&
+  workout.plannedLocalDate >= state.today;
+
+// Derive the editing boundary in the publication's civil timezone rather than
+// the browser's timezone. An invalid or unknown zone must not grant authoring.
+export const publishedCivilToday = (timezone?: string, instant = new Date()) => {
+  if (!timezone) return undefined;
+  try {
+    const parts = new Intl.DateTimeFormat("en", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(instant);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+    return part("year") + "-" + part("month") + "-" + part("day");
+  } catch {
+    return undefined;
+  }
+};

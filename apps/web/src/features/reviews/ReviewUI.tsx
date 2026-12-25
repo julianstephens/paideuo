@@ -48,11 +48,13 @@ export const ReviewDialog = ({
   children,
   onClose,
   locked = false,
+  wide = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   locked?: boolean;
+  wide?: boolean;
 }) => (
   <Dialog.Root
     open
@@ -67,7 +69,7 @@ export const ReviewDialog = ({
     <Portal>
       <Dialog.Backdrop />
       <Dialog.Positioner>
-        <Dialog.Content>
+        <Dialog.Content maxW={wide ? "min(1120px, calc(100vw - 2rem))" : undefined}>
           <Dialog.Header>
             <Flex align="center" justify="space-between" gap="3" w="full">
               <Dialog.Title fontSize="xl">{title}</Dialog.Title>
@@ -77,7 +79,7 @@ export const ReviewDialog = ({
             </Flex>
           </Dialog.Header>
           <Dialog.Body pb="5">
-            <Stack gap="4">{children}</Stack>
+            <Stack gap="2">{children}</Stack>
           </Dialog.Body>
         </Dialog.Content>
       </Dialog.Positioner>
@@ -165,7 +167,7 @@ export const ChangeList = ({ changes }: { changes: Change[] }) => (
     <Heading size="sm">Changes to publication</Heading>
     {!changes.length && <Notice>No changes returned by preview.</Notice>}
     {changes.map((c, i) => (
-      <Box key={c.identity + ":" + i} borderWidth="1px" p="3" borderRadius="md" minW="0">
+      <Box key={c.identity + ":" + i} borderBottomWidth="1px" py="2" minW="0">
         <Text fontWeight="medium">{human(c.kind)}</Text>
         <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
           {c.identity}
@@ -175,7 +177,7 @@ export const ChangeList = ({ changes }: { changes: Change[] }) => (
             ["Before", c.before],
             ["After", c.after],
           ].map(([label, value]) => (
-            <Box key={String(label)} flex="1" minW="130px">
+            <Box key={String(label)} flex="1 1 130px" minW="0">
               <Text fontSize="xs" color="fg.muted">
                 {String(label)}
               </Text>

@@ -5,6 +5,10 @@ import {
   publishedPlanPage,
   publishedWorkspaceIdentity,
   PUBLISHED_PAGE_SIZE,
+  publishedWorkoutPeriod,
+  publishedPlannedMinutes,
+  canAdjustPublishedOccurrence,
+  publishedCivilToday,
 } from "./v2PublishedPlanModel.ts";
 
 const sample = () => ({
@@ -184,4 +188,50 @@ test("long published plans show a bounded current/upcoming page and retain all e
   assert.equal(publishedPlanPage(sessions, "2027-05-01", undefined, 0).filter, "history");
   assert.equal(publishedPlanPage(sessions, "2027-02-01", "all", 999).page, all.pageCount - 1);
   assert.equal(publishedPlanPage(sessions, "2027-05-01", "upcoming", 9).items.length, 0);
+});
+
+test("published day preserves unknown durations and only groups a composed workout by an agreed period", () => {
+  const [workout] = inspectV2PublishedPlan(sample(), "p");
+  assert.equal(publishedWorkoutPeriod(workout), "flexible");
+  assert.equal(publishedPlannedMinutes([workout]), null);
+  for (const member of workout.members)
+    member.prescriptionSnapshot = {
+      ...member.prescriptionSnapshot,
+      trainingPeriod: "am",
+      plannedDurationMin: 20,
+    };
+  assert.equal(publishedWorkoutPeriod(workout), "am");
+  assert.equal(publishedPlannedMinutes([workout]), 40);
+  workout.members[1].prescriptionSnapshot.trainingPeriod = "pm";
+  assert.equal(publishedWorkoutPeriod(workout), "flexible");
+  workout.members[1].prescriptionSnapshot.plannedDurationMin = null;
+  assert.equal(publishedPlannedMinutes([workout]), null);
+});
+test("targeted changes require active future authority and cannot adjust completed or closed occurrences", () => {
+  const [workout] = inspectV2PublishedPlan(sample(), "p");
+  const state = {
+    canAdjust: true,
+    readOnly: false,
+    enabled: true,
+    completed: new Set(),
+    today: "2027-01-09",
+  };
+  assert.equal(canAdjustPublishedOccurrence(workout, state), true);
+  for (const override of [
+    { canAdjust: false },
+    { readOnly: true },
+    { enabled: false },
+    { today: "2027-01-10" },
+    { completed: new Set([workout.executionId]) },
+  ]) {
+    assert.equal(canAdjustPublishedOccurrence(workout, { ...state, ...override }), false);
+  }
+});
+
+test("published day authoring uses the program civil date, and fails closed for invalid zones", () => {
+  const instant = new Date("2027-01-09T01:30:00Z");
+  assert.equal(publishedCivilToday("America/New_York", instant), "2027-01-08");
+  assert.equal(publishedCivilToday("UTC", instant), "2027-01-09");
+  assert.equal(publishedCivilToday("Invalid/Zone", instant), undefined);
+  assert.equal(publishedCivilToday(undefined, instant), undefined);
 });
