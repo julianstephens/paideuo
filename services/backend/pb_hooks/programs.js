@@ -86,6 +86,9 @@ const handlePrograms = (event) => {
     id: program.id,
     ...require(__hooks + "/program-model-v2-lifecycle.cjs").metadata(app, program),
     status: require(__hooks + "/program-model-v2-lifecycle.cjs").status(app, program),
+    ...(require(__hooks + "/program-model-v2-lifecycle.cjs").endedEarly(app, program)
+      ? { endedEarly: true, nativeRuntime: true }
+      : {}),
     blockCount: blocks.length,
     weekCount: blocks.reduce((total, block) => total + block.getInt("duration_weeks"), 0),
     scheduled: Boolean(schedule),
