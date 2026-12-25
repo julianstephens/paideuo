@@ -30,7 +30,9 @@ const freePort = () =>
     });
   });
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-const date = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+// Keep the fixture date consistent even when CI crosses UTC midnight.
+const fixtureNow = Date.now();
+const date = (offset) => new Date(fixtureNow + offset * 86400000).toISOString().slice(0, 10);
 
 test(
   "real PocketBase seed publishes, records evidence, saves reviews and preserves state on rerun",
