@@ -2645,6 +2645,34 @@ test(
           },
         ],
       };
+      const draftsUrl = stageEndpoint + "/revisions/drafts";
+      const draftInput = { ...skipInput, operationId: "save-review-draft" };
+      assert.equal((await http("GET", draftsUrl, undefined, otherToken)).status, 404);
+      assert.equal((await http("POST", draftsUrl, draftInput, otherToken)).status, 404);
+      const savedDraft = await http("POST", draftsUrl, draftInput, ownerToken);
+      assert.equal(savedDraft.status, 200, JSON.stringify(savedDraft.data));
+      assert.equal(savedDraft.data.state, "current");
+      assert.deepEqual(savedDraft.data.commands, skipInput.commands);
+      const repeatedDraft = await http("POST", draftsUrl, draftInput, ownerToken);
+      assert.deepEqual(repeatedDraft.data, savedDraft.data);
+      const differentDraft = {
+        ...draftInput,
+        commands: [{ ...skipInput.commands[0], reason: "Different" }],
+      };
+      assert.equal((await http("POST", draftsUrl, differentDraft, ownerToken)).status, 409);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            draftsUrl,
+            { ...draftInput, operationId: "stale-draft", expectedPublicationVersion: 2 },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const savedDrafts = await http("GET", draftsUrl, undefined, ownerToken);
+      assert.deepEqual(savedDrafts.data, [savedDraft.data]);
       const protectedSkip = await http("POST", successorUrl, skipInput, ownerToken);
       assert.equal(protectedSkip.status, 200, JSON.stringify(protectedSkip.data));
       assert.equal(protectedSkip.data.commitEnabled, false);
@@ -3988,47 +4016,90 @@ test(
       // commit only authoring authority across REST/MCP, and delete that draft
       // without leaving immutable proposal rows behind.
       const canonicalDetails = await author("create_program_details", {
-        ...phaseDetails, name: "Canonical draft regression",
+        ...phaseDetails,
+        name: "Canonical draft regression",
         operationId: "9e455673-1fb0-4bb3-8ab2-d947170feae9",
       });
       const canonicalId = canonicalDetails.id;
       const canonicalRoot = "/api/paideuo/programs/" + canonicalId + "/v2";
-      const canonicalBase = await author("get_program_structural_revision", { programId: canonicalId }, mcpReader);
+      const canonicalBase = await author(
+        "get_program_structural_revision",
+        { programId: canonicalId },
+        mcpReader,
+      );
       assert.equal(canonicalBase.publicationVersion, 0);
       assert.equal(canonicalBase.anchor.endLocalDate, null);
       const canonicalModel = {
         ...canonicalBase.model,
         cycles: [{ key: "canonical-micro", kind: "micro", position: 1, durationDays: 3 }],
-        instances: [{ key: "canonical-instance", cycleKey: "canonical-micro", ordinal: 1,
-          startRelativeDay: 1, endRelativeDayExclusive: 4 }],
-        relativeDays: [{ cycleKey: "canonical-micro", dayIndex: 2, kind: "rest",
-          protectedRest: true, prescriptions: [] }],
+        instances: [
+          {
+            key: "canonical-instance",
+            cycleKey: "canonical-micro",
+            ordinal: 1,
+            startRelativeDay: 1,
+            endRelativeDayExclusive: 4,
+          },
+        ],
+        relativeDays: [
+          {
+            cycleKey: "canonical-micro",
+            dayIndex: 2,
+            kind: "rest",
+            protectedRest: true,
+            prescriptions: [],
+          },
+        ],
       };
       const canonicalSaved = await author("save_program_structural_draft", {
-        programId: canonicalId, model: canonicalModel, operationId: "canonical-initial-save",
-        expectedPublicationVersion: 0, expectedAuthorityBasis: canonicalBase.authorityBasis,
+        programId: canonicalId,
+        model: canonicalModel,
+        operationId: "canonical-initial-save",
+        expectedPublicationVersion: 0,
+        expectedAuthorityBasis: canonicalBase.authorityBasis,
         effectiveLocalDate: "2027-04-01",
       });
-      const canonicalReviewed = await http("POST", canonicalRoot + "/structural-revision/preview",
-        { draftId: canonicalSaved.draftId }, ownerToken);
+      const canonicalReviewed = await http(
+        "POST",
+        canonicalRoot + "/structural-revision/preview",
+        { draftId: canonicalSaved.draftId },
+        ownerToken,
+      );
       assert.equal(canonicalReviewed.status, 200, JSON.stringify(canonicalReviewed.data));
       assert.equal(canonicalReviewed.data.commitEnabled, true);
-      assert.ok(canonicalReviewed.data.publicationBlockers.some((b) => b.code === "no_assignments"));
+      assert.ok(
+        canonicalReviewed.data.publicationBlockers.some((b) => b.code === "no_assignments"),
+      );
       const canonicalCommit = await author("commit_program_structural_revision", {
-        programId: canonicalId, draftId: canonicalSaved.draftId, operationId: "canonical-initial-commit",
-        previewId: canonicalReviewed.data.previewId, previewHash: canonicalReviewed.data.previewHash,
+        programId: canonicalId,
+        draftId: canonicalSaved.draftId,
+        operationId: "canonical-initial-commit",
+        previewId: canonicalReviewed.data.previewId,
+        previewHash: canonicalReviewed.data.previewHash,
       });
       assert.equal(canonicalCommit.publicationVersion, 0);
       assert.equal(canonicalCommit.draftRevision, 1);
-      const canonicalCalendar = await author("preview_program_phase_schedule", {
-        programId: canonicalId, cycleIndex: 1,
-      }, mcpReader);
+      const canonicalCalendar = await author(
+        "preview_program_phase_schedule",
+        {
+          programId: canonicalId,
+          cycleIndex: 1,
+        },
+        mcpReader,
+      );
       assert.equal(canonicalCalendar.cycle.startLocalDate, "2027-04-01");
       assert.equal(canonicalCalendar.cycle.days[1].protectedRest, true);
       assert.equal(canonicalCalendar.publicationReady, false);
-      assert.equal((await http("GET", canonicalRoot + "/published-executions", undefined, ownerToken)).data.items.length, 0);
+      assert.equal(
+        (await http("GET", canonicalRoot + "/published-executions", undefined, ownerToken)).data
+          .items.length,
+        0,
+      );
       await author("delete_unpublished_program", { programId: canonicalId, confirm: true });
-      assert.equal((await http("GET", canonicalRoot + "/structural-revision", undefined, ownerToken)).status, 404);
+      assert.equal(
+        (await http("GET", canonicalRoot + "/structural-revision", undefined, ownerToken)).status,
+        404,
+      );
 
       const fullReview = await http(
         "POST",
@@ -4421,64 +4492,148 @@ test(
         );
       }
 
-
       // P2: generalized native review, goal evidence and MCP/REST parity.
       {
         const periodRoot = "/api/paideuo/programs/" + phasedId + "/v2/period-reviews";
-        const inventory = await author("list_training_period_reviews", { programId: phasedId }, mcpReader);
+        const inventory = await author(
+          "list_training_period_reviews",
+          { programId: phasedId },
+          mcpReader,
+        );
         assert.ok(inventory.periods.some((p) => p.selector.kind === "calendarWeek"));
         assert.ok(inventory.periods.some((p) => p.selector.kind === "microcycle"));
         assert.ok(inventory.periods.some((p) => p.selector.kind === "mesocycle"));
         const rule = await author("save_athlete_planning_entity", {
-          kind: "progressionRule", key: "integration-p2-rule", expectedVersion: 0,
+          kind: "progressionRule",
+          key: "integration-p2-rule",
+          expectedVersion: 0,
           operationId: "integration-p2-rule-create",
-          payload: { title: "Load review", programId: phasedId, status: "active",
-            metric: { kind: "component", exerciseId: exerciseCreated.data.id, field: "maxSetLoad", unit: "kg" },
-            criterion: { comparison: "at_least", threshold: 20, aggregation: "all", minimumSamples: 1 },
-            recommendation: { scope: "program", action: "increase", description: "Evaluate the next block." } },
+          payload: {
+            title: "Load review",
+            programId: phasedId,
+            status: "active",
+            metric: {
+              kind: "component",
+              exerciseId: exerciseCreated.data.id,
+              field: "maxSetLoad",
+              unit: "kg",
+            },
+            criterion: {
+              comparison: "at_least",
+              threshold: 20,
+              aggregation: "all",
+              minimumSamples: 1,
+            },
+            recommendation: {
+              scope: "program",
+              action: "increase",
+              description: "Evaluate the next block.",
+            },
+          },
         });
         const period = { kind: "program" };
-        const preview = await author("preview_training_period_review", { programId: phasedId, period }, mcpReader);
+        const preview = await author(
+          "preview_training_period_review",
+          { programId: phasedId, period },
+          mcpReader,
+        );
         const restPreview = await http("POST", periodRoot + "/preview", { period }, ownerToken);
         assert.equal(restPreview.status, 200, JSON.stringify(restPreview.data));
         assert.deepEqual(restPreview.data, preview);
         assert.equal(preview.evidence.progression[0].rule.contentHash, rule.contentHash);
         assert.ok(preview.evidence.sessions.some((session) => session.status === "completed"));
-        const body = { period, expectedVersion: 0, expectedEvidenceHash: preview.evidenceHash,
-          operationId: "integration-p2-review", notes: { worked: "Completed session",
-            didNotWork: "", recoveryObservations: "", adjustments: "Review again." } };
+        const body = {
+          period,
+          expectedVersion: 0,
+          expectedEvidenceHash: preview.evidenceHash,
+          operationId: "integration-p2-review",
+          notes: {
+            worked: "Completed session",
+            didNotWork: "",
+            recoveryObservations: "",
+            adjustments: "Review again.",
+          },
+        };
         const review = await http("POST", periodRoot + "/save", body, ownerToken);
         assert.equal(review.status, 201, JSON.stringify(review.data));
-        assert.equal((await author("save_training_period_review", { programId: phasedId, ...body })).replayed, true);
+        assert.equal(
+          (await author("save_training_period_review", { programId: phasedId, ...body })).replayed,
+          true,
+        );
         assert.equal((await http("GET", periodRoot, undefined, otherToken)).status, 404);
-        assert.notEqual((await http("GET", "/api/collections/paideuo_v2_training_period_reviews/records", undefined, ownerToken)).status, 200);
+        assert.notEqual(
+          (
+            await http(
+              "GET",
+              "/api/collections/paideuo_v2_training_period_reviews/records",
+              undefined,
+              ownerToken,
+            )
+          ).status,
+          200,
+        );
         const goal = await author("save_athlete_planning_entity", {
-          kind: "trainingGoal", key: "integration-p2-goal", expectedVersion: 0, operationId: "integration-p2-goal-create",
-          payload: { title: "Technique milestone", category: "climbing", targetDate: null,
-            target: { kind: "milestone", description: "Review technique" }, status: "active", evidenceReferences: [] },
+          kind: "trainingGoal",
+          key: "integration-p2-goal",
+          expectedVersion: 0,
+          operationId: "integration-p2-goal-create",
+          payload: {
+            title: "Technique milestone",
+            category: "climbing",
+            targetDate: null,
+            target: { kind: "milestone", description: "Review technique" },
+            status: "active",
+            evidenceReferences: [],
+          },
         });
         const ref = (v) => ({ key: v.key, version: v.version, contentHash: v.contentHash });
         const assessment = await author("preview_goal_assessment", { goal: ref(goal) }, mcpReader);
         assert.equal(assessment.status, "manual_assessment_required");
-        const saved = await author("save_goal_assessment", { goal: ref(goal), expectedVersion: 0,
-          expectedEvidenceHash: assessment.evidenceHash, operationId: "integration-p2-assessment",
-          interpretation: "Reviewed session evidence", attestation: "achieved", reviewReferences: [ref(review.data)] });
-        const restAssessments = await http("GET", "/api/paideuo/v2/goal-assessments", undefined, ownerToken);
+        const saved = await author("save_goal_assessment", {
+          goal: ref(goal),
+          expectedVersion: 0,
+          expectedEvidenceHash: assessment.evidenceHash,
+          operationId: "integration-p2-assessment",
+          interpretation: "Reviewed session evidence",
+          attestation: "achieved",
+          reviewReferences: [ref(review.data)],
+        });
+        const restAssessments = await http(
+          "GET",
+          "/api/paideuo/v2/goal-assessments",
+          undefined,
+          ownerToken,
+        );
         assert.equal(restAssessments.status, 200, JSON.stringify(restAssessments.data));
-        assert.deepEqual(restAssessments.data, await author("list_goal_assessments", {}, mcpReader));
-        assert.equal(restAssessments.data.assessments.find((g) => g.key === goal.key).latest.contentHash, saved.contentHash);
+        assert.deepEqual(
+          restAssessments.data,
+          await author("list_goal_assessments", {}, mcpReader),
+        );
+        assert.equal(
+          restAssessments.data.assessments.find((g) => g.key === goal.key).latest.contentHash,
+          saved.contentHash,
+        );
       }
 
       const retirementDraft = await author("create_native_program", {
-        name: "Retirement boundary draft", startLocalDate: "2027-08-01",
-        timezone: "America/New_York", microcycleDays: 3, repeatCount: 1,
+        name: "Retirement boundary draft",
+        startLocalDate: "2027-08-01",
+        timezone: "America/New_York",
+        microcycleDays: 3,
+        repeatCount: 1,
         operationId: "a7455673-1fb0-4bb3-8ab2-d947170feaea",
       });
       const retirementPath = "/api/paideuo/v2/legacy-retirement";
       const retirementStatus = await http("GET", retirementPath, undefined, ownerToken);
       assert.equal(retirementStatus.status, 200, JSON.stringify(retirementStatus.data));
-      assert.deepEqual(retirementStatus.data, await author("get_legacy_retirement_status", {}, mcpReader));
-      assert.equal(retirementStatus.data.programs.find((p) => p.programId === retirementDraft.id).disposition, "retired_for_program");
+      assert.deepEqual(
+        retirementStatus.data,
+        await author("get_legacy_retirement_status", {}, mcpReader),
+      );
+      assert.equal(
+        retirementStatus.data.programs.find((p) => p.programId === retirementDraft.id).disposition,
+        "retired_for_program",
+      );
       assert.equal(retirementStatus.data.physicalRemovalReady, false);
       const foreignRetirement = await http("GET", retirementPath, undefined, otherToken);
       assert.equal(foreignRetirement.status, 200);
@@ -4487,101 +4642,209 @@ test(
       // A formerly single-cycle native program can publish the *committed*
       // canonical graph, including a changed horizon, without enabling execution.
       const structuralNative = await author("create_native_program", {
-        name: "Canonical single-cycle publication", startLocalDate: "2027-07-01",
-        timezone: "America/New_York", microcycleDays: 3, repeatCount: 1,
+        name: "Canonical single-cycle publication",
+        startLocalDate: "2027-07-01",
+        timezone: "America/New_York",
+        microcycleDays: 3,
+        repeatCount: 1,
         operationId: "9e455673-1fb0-4bb3-8ab2-d947170feaea",
       });
       const structuralNativeId = structuralNative.id;
       const structuralNativeRoot = "/api/paideuo/programs/" + structuralNativeId + "/v2";
-      const structuralNativeBase = await author("get_program_structural_revision", { programId: structuralNativeId }, mcpReader);
+      const structuralNativeBase = await author(
+        "get_program_structural_revision",
+        { programId: structuralNativeId },
+        mcpReader,
+      );
       const structuralNativeModel = structuredClone(structuralNativeBase.model);
       const structuralCycle = structuralNativeModel.cycles[0].key;
       structuralNativeModel.cycles[0].durationDays = 4;
       structuralNativeModel.instances[0].endRelativeDayExclusive = 5;
-      structuralNativeModel.relativeDays = [{
-        cycleKey: structuralCycle, dayIndex: 1, kind: "training", protectedRest: false,
-        prescriptions: [{ key: "canonical-workout", type: "workout",
-          binding: { trackKey: "canonical-track", ruleKey: "canonical-workout" } }],
-      }];
-      structuralNativeModel.tracks = [{
-        key: "canonical-track", name: "Training", scopeCycleKey: structuralCycle,
-        temporalBasis: "cycle_relative", range: { mode: "inherit" },
-        recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
-        prescriptionRules: [{ key: "canonical-workout", version: 1, when: { dayIndex: 1 },
-          snapshot: phaseInventory.data.items[0].members[0].prescriptionSnapshot }],
-      }];
+      structuralNativeModel.relativeDays = [
+        {
+          cycleKey: structuralCycle,
+          dayIndex: 1,
+          kind: "training",
+          protectedRest: false,
+          prescriptions: [
+            {
+              key: "canonical-workout",
+              type: "workout",
+              binding: { trackKey: "canonical-track", ruleKey: "canonical-workout" },
+            },
+          ],
+        },
+      ];
+      structuralNativeModel.tracks = [
+        {
+          key: "canonical-track",
+          name: "Training",
+          scopeCycleKey: structuralCycle,
+          temporalBasis: "cycle_relative",
+          range: { mode: "inherit" },
+          recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
+          prescriptionRules: [
+            {
+              key: "canonical-workout",
+              version: 1,
+              when: { dayIndex: 1 },
+              snapshot: phaseInventory.data.items[0].members[0].prescriptionSnapshot,
+            },
+          ],
+        },
+      ];
       // Create an independent reusable prescription, then pin a prior version
       // through canonical structural authority. REST and MCP share one ledger.
-      const workoutSnapshot = structuredClone(structuralNativeModel.tracks[0].prescriptionRules[0].snapshot);
+      const workoutSnapshot = structuredClone(
+        structuralNativeModel.tracks[0].prescriptionRules[0].snapshot,
+      );
       delete workoutSnapshot.trainingPeriod;
       workoutSnapshot.plannedDurationMin = 30;
       workoutSnapshot.plannedDurationMax = 30;
       workoutSnapshot.components[0].targets = {
         ...workoutSnapshot.components[0].targets,
-        climbing: { problemCount: 4, maxAttemptsPerProblem: 3, restSeconds: 120,
-          selectionCriteria: "Controlled movement", stoppingConditions: ["Loss of control"] },
+        climbing: {
+          problemCount: 4,
+          maxAttemptsPerProblem: 3,
+          restSeconds: 120,
+          selectionCriteria: "Controlled movement",
+          stoppingConditions: ["Loss of control"],
+        },
       };
       structuralNativeModel.tracks[0].prescriptionRules[0].snapshot = workoutSnapshot;
       const libraryRoot = "/api/paideuo/v2/planning-workspace";
       const createPrescription = {
-        kind: "sessionPrescription", key: "reusable-board", expectedVersion: 0, operationId: "create-board",
+        kind: "sessionPrescription",
+        key: "reusable-board",
+        expectedVersion: 0,
+        operationId: "create-board",
         payload: { title: workoutSnapshot.title, status: "active", prescription: workoutSnapshot },
       };
-      const createdPrescription = await http("POST", libraryRoot + "/save", createPrescription, ownerToken);
+      const createdPrescription = await http(
+        "POST",
+        libraryRoot + "/save",
+        createPrescription,
+        ownerToken,
+      );
       assert.equal(createdPrescription.status, 201, JSON.stringify(createdPrescription.data));
       const reused = await author("save_athlete_planning_entity", createPrescription);
       assert.equal(reused.replayed, true);
       const newPrescription = await author("save_athlete_planning_entity", {
-        ...createPrescription, expectedVersion: 1, operationId: "change-board",
-        payload: { ...createPrescription.payload, prescription: { ...workoutSnapshot, notes: "New version" } },
+        ...createPrescription,
+        expectedVersion: 1,
+        operationId: "change-board",
+        payload: {
+          ...createPrescription.payload,
+          prescription: { ...workoutSnapshot, notes: "New version" },
+        },
       });
       assert.equal(newPrescription.version, 2);
       const library = await author("get_athlete_planning_workspace", {}, mcpReader);
       assert.deepEqual((await http("GET", libraryRoot, undefined, ownerToken)).data, library);
       assert.equal(library.sessionPrescription[0].versions.length, 2);
-      assert.deepEqual((await http("GET", libraryRoot, undefined, otherToken)).data.sessionPrescription, []);
-      const reference = { key: reused.key, version: reused.version, contentHash: reused.contentHash };
+      assert.deepEqual(
+        (await http("GET", libraryRoot, undefined, otherToken)).data.sessionPrescription,
+        [],
+      );
+      const reference = {
+        key: reused.key,
+        version: reused.version,
+        contentHash: reused.contentHash,
+      };
       structuralNativeModel.planning = {
-        prescriptionLinks: [{ trackKey: "canonical-track", ruleKey: "canonical-workout", prescription: reference }],
-        dayPolicies: [{ cycleKey: structuralCycle, dayIndex: 1, flexibility: "fixed", windows: [
-          { key: "am", startLocalTime: "07:00", endLocalTime: "08:00", equipment: ["board"] },
-        ] }],
-        placements: [{ cycleKey: structuralCycle, dayIndex: 1, assignmentKey: "canonical-workout",
-          windowKey: "am", startLocalTime: "07:00", order: 1, durationMinutes: 30,
-          flexibility: "fixed", equipment: ["board"] }],
+        prescriptionLinks: [
+          { trackKey: "canonical-track", ruleKey: "canonical-workout", prescription: reference },
+        ],
+        dayPolicies: [
+          {
+            cycleKey: structuralCycle,
+            dayIndex: 1,
+            flexibility: "fixed",
+            windows: [
+              { key: "am", startLocalTime: "07:00", endLocalTime: "08:00", equipment: ["board"] },
+            ],
+          },
+        ],
+        placements: [
+          {
+            cycleKey: structuralCycle,
+            dayIndex: 1,
+            assignmentKey: "canonical-workout",
+            windowKey: "am",
+            startLocalTime: "07:00",
+            order: 1,
+            durationMinutes: 30,
+            flexibility: "fixed",
+            equipment: ["board"],
+          },
+        ],
       };
       const structuralNativeSaved = await author("save_program_structural_draft", {
-        programId: structuralNativeId, model: structuralNativeModel, operationId: "canonical-native-save",
-        expectedPublicationVersion: 0, expectedAuthorityBasis: structuralNativeBase.authorityBasis,
+        programId: structuralNativeId,
+        model: structuralNativeModel,
+        operationId: "canonical-native-save",
+        expectedPublicationVersion: 0,
+        expectedAuthorityBasis: structuralNativeBase.authorityBasis,
         effectiveLocalDate: "2027-07-02",
       });
-      const structuralNativePreview = await author("preview_program_structural_revision",
-        { programId: structuralNativeId, draftId: structuralNativeSaved.draftId }, mcpReader);
+      const structuralNativePreview = await author(
+        "preview_program_structural_revision",
+        { programId: structuralNativeId, draftId: structuralNativeSaved.draftId },
+        mcpReader,
+      );
       assert.equal(structuralNativePreview.commitEnabled, true);
       assert.deepEqual(structuralNativePreview.publicationBlockers, []);
       await author("commit_program_structural_revision", {
-        programId: structuralNativeId, draftId: structuralNativeSaved.draftId, operationId: "canonical-native-commit",
-        previewId: structuralNativePreview.previewId, previewHash: structuralNativePreview.previewHash,
+        programId: structuralNativeId,
+        draftId: structuralNativeSaved.draftId,
+        operationId: "canonical-native-commit",
+        previewId: structuralNativePreview.previewId,
+        previewHash: structuralNativePreview.previewHash,
       });
-      const structuralNativeReview = await author("preview_program_phase_schedule",
-        { programId: structuralNativeId, cycleIndex: 1 }, mcpReader);
-      assert.equal(structuralNativeReview.publicationReady, true, JSON.stringify(structuralNativeReview.blockers));
+      const structuralNativeReview = await author(
+        "preview_program_phase_schedule",
+        { programId: structuralNativeId, cycleIndex: 1 },
+        mcpReader,
+      );
+      assert.equal(
+        structuralNativeReview.publicationReady,
+        true,
+        JSON.stringify(structuralNativeReview.blockers),
+      );
       const structuralNativePublished = await author("confirm_program_phase_publication", {
-        programId: structuralNativeId, expectedPreviewHash: structuralNativeReview.publicationPreviewHash,
+        programId: structuralNativeId,
+        expectedPreviewHash: structuralNativeReview.publicationPreviewHash,
         operationId: "phase-publish:9e455673-1fb0-4bb3-8ab2-d947170feaea",
       });
       assert.equal(structuralNativePublished.publishedCount, 1);
       assert.equal(structuralNativePublished.executionEnabled, false);
-      const structuralNativeWorkspace = await author("get_published_program_workspace",
-        { programId: structuralNativeId }, mcpReader);
+      const structuralNativeWorkspace = await author(
+        "get_published_program_workspace",
+        { programId: structuralNativeId },
+        mcpReader,
+      );
       assert.equal(structuralNativeWorkspace.anchor.startLocalDate, "2027-07-02");
       assert.equal(structuralNativeWorkspace.anchor.endLocalDate, "2027-07-05");
       assert.equal(structuralNativeWorkspace.cycles[0].days.length, 4);
-      assert.deepEqual(structuralNativeWorkspace.cycles[0].assignments[0].sourcePrescription, reference);
-      assert.equal(structuralNativeWorkspace.cycles[0].assignments[0].sourcePlacement.durationMinutes, 30);
-      const directPlanningRecords = await http("GET", "/api/collections/paideuo_v2_session_prescriptions/records", undefined, ownerToken);
+      assert.deepEqual(
+        structuralNativeWorkspace.cycles[0].assignments[0].sourcePrescription,
+        reference,
+      );
+      assert.equal(
+        structuralNativeWorkspace.cycles[0].assignments[0].sourcePlacement.durationMinutes,
+        30,
+      );
+      const directPlanningRecords = await http(
+        "GET",
+        "/api/collections/paideuo_v2_session_prescriptions/records",
+        undefined,
+        ownerToken,
+      );
       assert.notEqual(directPlanningRecords.status, 200);
-      assert.equal((await http("GET", structuralNativeRoot + "/runtime", undefined, ownerToken)).data.enabled, false);
+      assert.equal(
+        (await http("GET", structuralNativeRoot + "/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
 
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
@@ -4618,8 +4881,19 @@ test(
       const rollbackSteps = firstV2 + 1;
       const retirementDb = new DatabaseSync(join(dir, "data.db"));
       try {
-        assert.throws(() => retirementDb.prepare("INSERT INTO paideuo_blocks (id,program) VALUES (?,?)").run("retiretest00001", retirementDraft.id), /Legacy program writes are retired/);
-        assert.equal(retirementDb.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name LIKE 'pmv2_retire_%'").get().n, 42);
+        assert.throws(
+          () =>
+            retirementDb
+              .prepare("INSERT INTO paideuo_blocks (id,program) VALUES (?,?)")
+              .run("retiretest00001", retirementDraft.id),
+          /Legacy program writes are retired/,
+        );
+        assert.equal(
+          retirementDb
+            .prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name LIKE 'pmv2_retire_%'")
+            .get().n,
+          42,
+        );
       } finally {
         retirementDb.close();
       }
@@ -4635,13 +4909,37 @@ test(
       );
       const protectedDb = new DatabaseSync(join(dir, "data.db"));
       try {
-        assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_session_prescriptions").get().n, 2);
-        assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_training_period_reviews").get().n, 1);
-        assert.equal(protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_goal_assessments").get().n, 1);
-        assert.throws(() => protectedDb.exec("UPDATE paideuo_v2_training_period_reviews SET entity_key = 'forged'"), /Review revision is immutable/);
-        assert.throws(() => protectedDb.exec("DELETE FROM paideuo_v2_goal_assessments"), /Review revision is immutable/);
-        assert.throws(() => protectedDb.exec("UPDATE paideuo_v2_session_prescriptions SET entity_key = 'forged'"), /Planning revision is immutable/);
-        assert.throws(() => protectedDb.exec("DELETE FROM paideuo_v2_session_prescriptions"), /Planning revision is immutable/);
+        assert.equal(
+          protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_session_prescriptions").get().n,
+          2,
+        );
+        assert.equal(
+          protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_training_period_reviews").get()
+            .n,
+          1,
+        );
+        assert.equal(
+          protectedDb.prepare("SELECT count(*) AS n FROM paideuo_v2_goal_assessments").get().n,
+          1,
+        );
+        assert.throws(
+          () =>
+            protectedDb.exec("UPDATE paideuo_v2_training_period_reviews SET entity_key = 'forged'"),
+          /Review revision is immutable/,
+        );
+        assert.throws(
+          () => protectedDb.exec("DELETE FROM paideuo_v2_goal_assessments"),
+          /Review revision is immutable/,
+        );
+        assert.throws(
+          () =>
+            protectedDb.exec("UPDATE paideuo_v2_session_prescriptions SET entity_key = 'forged'"),
+          /Planning revision is immutable/,
+        );
+        assert.throws(
+          () => protectedDb.exec("DELETE FROM paideuo_v2_session_prescriptions"),
+          /Planning revision is immutable/,
+        );
         assert.equal(
           protectedDb
             .prepare(

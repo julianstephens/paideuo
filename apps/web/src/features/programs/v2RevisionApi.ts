@@ -8,10 +8,18 @@ export type V2RevisionCommitRequest = components["schemas"]["V2SuccessorRevision
 export type V2RevisionReceipt = components["schemas"]["V2SuccessorRevisionReceipt"];
 export type V2RevisionHistoryItem = components["schemas"]["V2RevisionHistoryItem"];
 
+export type V2ScheduleDraft = components["schemas"]["V2ScheduleDraft"];
+export type V2ScheduleDraftSaveRequest = components["schemas"]["V2ScheduleDraftSaveRequest"];
+
 const base = (programId: string) =>
   `/api/paideuo/programs/${encodeURIComponent(programId)}/v2/revisions`;
 
 export const v2RevisionApi = {
+  drafts: (programId: string, signal?: AbortSignal) =>
+    apiRequest<V2ScheduleDraft[]>(base(programId) + "/drafts", "GET", undefined, signal),
+  saveDraft: (programId: string, input: V2ScheduleDraftSaveRequest) =>
+    apiRequest<V2ScheduleDraft>(base(programId) + "/drafts", "POST", input),
+
   list: (programId: string, signal?: AbortSignal) =>
     apiRequest<V2RevisionHistoryItem[]>(base(programId), "GET", undefined, signal),
   preview: (programId: string, input: V2RevisionPreviewRequest, signal?: AbortSignal) =>

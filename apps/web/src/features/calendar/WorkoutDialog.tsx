@@ -149,6 +149,11 @@ export const WorkoutDialog = ({
                 <Text color="fg.muted" fontSize="sm">
                   {fullDate(date)}
                 </Text>
+                {!session && (
+                  <Text fontSize="sm" color="fg.muted">
+                    Independent session · Does not change your published program.
+                  </Text>
+                )}
               </Stack>
             </Dialog.Header>
             <Dialog.Body py="4">

@@ -1181,4 +1181,13 @@ const list = (event) => {
   });
   return event.json(200, result);
 };
-module.exports = { preview, commit, assess, list, commitAssessed, downloadEvents, todayFor };
+module.exports = {
+  preview,
+  commit,
+  assess,
+  list,
+  commitAssessed,
+  downloadEvents,
+  todayFor,
+  validatePreviewInput,
+};

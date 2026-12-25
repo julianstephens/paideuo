@@ -182,6 +182,21 @@ export const schemas = {
     previewHash: hash,
     replayed: boolean,
   }),
+  V2ScheduleDraftSaveRequest: object({
+    operationId,
+    commands: array(ref("V2RevisionCommand")),
+    expectedPublicationVersion: { ...integer, minimum: 1 },
+    expectedAuthorityBasis: hash,
+  }),
+  V2ScheduleDraft: object({
+    draftId: text,
+    operationId,
+    created: text,
+    state: choice("current", "stale"),
+    commands: array(ref("V2RevisionCommand")),
+    expectedPublicationVersion: { ...integer, minimum: 1 },
+    expectedAuthorityBasis: hash,
+  }),
   V2SuccessorRevisionPreviewRequest: object({
     commands: array(ref("V2RevisionCommand")),
     expectedPublicationVersion: { ...integer, minimum: 1 },
@@ -321,6 +336,22 @@ export const paths = {
         409: { $ref: "#/components/responses/409" },
       },
     },
+  },
+  [programRevisionPath + "/drafts"]: {
+    get: operation(
+      "listV2ScheduleDrafts",
+      tag,
+      "List saved schedule revision drafts",
+      array(ref("V2ScheduleDraft")),
+      { parameters: [programId], errors: [400, 404, 409] },
+    ),
+    post: operation(
+      "saveV2ScheduleDraft",
+      tag,
+      "Save an unpublished schedule revision draft",
+      ref("V2ScheduleDraft"),
+      { parameters: [programId], body: ref("V2ScheduleDraftSaveRequest"), errors: [400, 404, 409] },
+    ),
   },
   [programRevisionPath + "/preview-successor"]: {
     post: operation(

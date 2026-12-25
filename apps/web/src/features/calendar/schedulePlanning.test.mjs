@@ -6,6 +6,7 @@ import {
   orderDaySessions,
   protectedRestDates,
   scheduleAdjustment,
+  scheduleInsertionOptions,
   scheduleView,
 } from "./schedulePlanning.ts";
 
@@ -136,4 +137,17 @@ test("native adjustment needs exact seal, verified enabled authority, matching c
     assert.equal(scheduleAdjustment(session, [invalid], instant), undefined);
   assert.equal(scheduleAdjustment(session, [context], new Date("2027-01-06T12:00:00Z")), undefined);
   assert.equal(scheduleAdjustment(session, [], instant), undefined);
+});
+
+test("program insertion requires a verified open program, future source, and unprotected civil day", () => {
+  assert.equal(scheduleInsertionOptions([context], date, instant).length, 1);
+  assert.equal(scheduleInsertionOptions([context], "2027-01-07", instant).length, 1);
+  for (const blocked of ["2027-01-04", "2027-01-06", "2027-01-09"])
+    assert.deepEqual(scheduleInsertionOptions([context], blocked, instant), []);
+  for (const blocked of [
+    { ...context, status: "completed" },
+    { ...context, runtime: undefined },
+    { ...context, runtime: { ...context.runtime, completedExecutionIds: [workout.executionId] } },
+  ])
+    assert.deepEqual(scheduleInsertionOptions([blocked], date, instant), []);
 });

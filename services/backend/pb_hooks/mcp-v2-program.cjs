@@ -209,6 +209,30 @@ add(
   "list",
 );
 add(
+  "list_program_schedule_drafts",
+  "List saved schedule revision commands, including stale historical snapshots. No publication is changed.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-schedule-drafts.cjs",
+  "list",
+);
+add(
+  "save_program_schedule_draft",
+  "Save exact commands against the current selected authority without publishing. Resume current drafts with a fresh preview; stale drafts are inspection only.",
+  {
+    programId: id,
+    operationId,
+    commands: { type: "array", minItems: 1, maxItems: 100, items: revisionCommand },
+    expectedPublicationVersion: { type: "integer", minimum: 1 },
+    expectedAuthorityBasis: previewHash,
+  },
+  ["programId", "operationId", "commands", "expectedPublicationVersion", "expectedAuthorityBasis"],
+  false,
+  "program-model-v2-schedule-drafts.cjs",
+  "save",
+);
+add(
   "preview_program_revision",
   "Preview an exact active-program command set without changing current authority. Hard conflicts require an explicitly revised command set and a fresh preview.",
   {
