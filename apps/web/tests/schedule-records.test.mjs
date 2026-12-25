@@ -2182,8 +2182,9 @@ for (const width of [1440, 390]) {
       offlineSyncAuthority: "unverified",
     };
     const fixture = [
-      ["morning", "Morning strength", date, "am", "completed", 45],
+      // API order is deliberately PM before AM; the schedule must not mirror it.
       ["evening", "Evening mobility", date, "pm", "planned", 20],
+      ["morning", "Morning strength", date, "am", "completed", 45],
       ["tomorrow", "Board practice", "2026-12-15", "am", "planned", 80],
     ];
     const items = fixture.map(([key, title, scheduledDate, trainingPeriod, , minutes], i) => ({
@@ -2352,7 +2353,14 @@ for (const width of [1440, 390]) {
       "true",
     );
     const scheduled = page.getByRole("region", { name: "Scheduled sessions", exact: true });
+    const dailyCardTitles = () =>
+      scheduled
+        .getByRole("button", { name: /Morning strength|Evening mobility/ })
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("aria-label").split(" · ")[0]),
+        );
     await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
+    assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
     if (width === 390) {
       assert.equal(await scheduled.getByRole("button", { name: /Board practice/ }).count(), 0);
       await scheduled
@@ -2375,6 +2383,12 @@ for (const width of [1440, 390]) {
     const training = page.getByRole("region", { name: "Selected day training plan" });
     await training.getByRole("heading", { name: "Morning strength" }).waitFor();
     await training.getByRole("heading", { name: "Evening mobility" }).waitFor();
+    assert.deepEqual(
+      await training
+        .getByRole("heading", { name: /Morning strength|Evening mobility/ })
+        .allTextContents(),
+      ["Morning strength", "Evening mobility"],
+    );
     assert.equal(await training.getByText("AM", { exact: true }).count(), 1);
     assert.equal(await training.getByText("PM", { exact: true }).count(), 1);
     await page
@@ -2407,6 +2421,9 @@ for (const width of [1440, 390]) {
     await preview.getByRole("button", { name: "Discard preview", exact: true }).click();
     await preview.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "‹ Schedule", exact: true }).click();
+    await calendarView.getByRole("button", { name: "Agenda", exact: true }).click();
+    await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
+    assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
     await calendarView.getByRole("button", { name: "Month", exact: true }).click();
     await scheduled
       .getByRole("button", { name: "2 sessions on Monday, December 14, 2026", exact: true })

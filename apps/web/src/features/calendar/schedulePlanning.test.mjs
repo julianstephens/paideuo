@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   cycleContextsOn,
   daySessionGroups,
+  orderDaySessions,
   protectedRestDates,
   scheduleAdjustment,
   scheduleView,
@@ -76,6 +77,26 @@ test("explicit periods group training without classifying unknown periods or res
   );
   assert.deepEqual(groups.rest, [rest]);
   assert.equal(daySessionGroups([pm]).groups.length, 1);
+});
+
+test("Saturday sessions display AM before PM regardless of API order, with stable ties", () => {
+  const saturday = "2026-12-26";
+  const item = (id, trainingPeriod, status = "planned") => ({
+    ...session,
+    id,
+    scheduledDate: saturday,
+    status,
+    prescription: { ...session.prescription, trainingPeriod },
+  });
+  const pm1 = item("evening-mobility", "pm");
+  const pm2 = item("evening-accessories", "pm");
+  const am1 = item("strength-and-stability", "am");
+  const am2 = item("morning-technique", "am");
+  const flexible = item("morning-in-name-only", undefined);
+  const rest = item("rest", "am", "rest");
+  const source = [pm1, rest, flexible, am1, pm2, am2];
+  assert.deepEqual(orderDaySessions(source), [am1, am2, pm1, pm2, flexible, rest]);
+  assert.deepEqual(source, [pm1, rest, flexible, am1, pm2, am2]);
 });
 
 test("protected rest is explicit, program-scoped and deduplicated without guessing missing dates", () => {

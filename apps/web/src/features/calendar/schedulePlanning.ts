@@ -14,11 +14,22 @@ export const scheduleView = (value: string | null): ScheduleView =>
 export const isRestSession = (session: CalendarSession) =>
   session.status === "rest" || session.prescription.sessionType === "rest";
 
-export type SchedulePeriod = "am" | "pm" | "flexible";
+const schedulePeriods = ["am", "pm", "flexible"] as const;
+export type SchedulePeriod = (typeof schedulePeriods)[number];
 export const schedulePeriod = (session: CalendarSession): SchedulePeriod =>
   session.prescription.trainingPeriod === "am" || session.prescription.trainingPeriod === "pm"
     ? session.prescription.trainingPeriod
     : "flexible";
+
+// Keep the source order within each period and put untimed training and rest
+// after explicit AM/PM training. Only the display order changes.
+export const orderDaySessions = (sessions: CalendarSession[]) => {
+  const rank = (session: CalendarSession) =>
+    isRestSession(session)
+      ? schedulePeriods.length
+      : schedulePeriods.indexOf(schedulePeriod(session));
+  return [...sessions].sort((a, b) => rank(a) - rank(b));
+};
 
 // The calendar projection already suppresses a composed workout's period
 // when its sealed members disagree. Do not invent AM/PM from time or ordering.
@@ -27,7 +38,7 @@ export const daySessionGroups = (sessions: CalendarSession[]) => {
   const training = sessions.filter((s) => !isRestSession(s));
   return {
     rest,
-    groups: (["am", "pm", "flexible"] as const)
+    groups: schedulePeriods
       .map((period) => ({ period, sessions: training.filter((s) => schedulePeriod(s) === period) }))
       .filter((g) => g.sessions.length),
   };

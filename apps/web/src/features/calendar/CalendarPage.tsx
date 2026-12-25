@@ -35,6 +35,7 @@ import {
   cycleContextsOn,
   daySessionGroups,
   isRestSession,
+  orderDaySessions,
   protectedRestDates,
   scheduleAdjustment,
   schedulePeriod,
@@ -304,6 +305,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     if (!byDay.has(session.scheduledDate)) byDay.set(session.scheduledDate, []);
     byDay.get(session.scheduledDate)?.push(session);
   }
+  for (const [key, sessions] of byDay) byDay.set(key, orderDaySessions(sessions));
   const todayKey = dateKey(today);
   const selectedDate = dateKey(date);
   const selectedSessions = byDay.get(selectedDate) ?? [];
