@@ -1,6 +1,7 @@
 import {
   Box,
   Flex,
+  Heading,
   Link,
   Button,
   Input,
@@ -15,7 +16,7 @@ import { ExerciseLoadHistory } from "../templates/ExerciseLibrary";
 import { exercisesApi, exercisesKey } from "../prescriptions/exercises";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useSearchParams } from "react-router";
-import { Disclosure, FormField, Notice, PageHeader } from "../../components/ui";
+import { Disclosure, FormField, Notice } from "../../components/ui";
 import { apiRequest, errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { addDays, dateKey, formatDate, localToday, monday, parseDate } from "../calendar/dates";
@@ -23,6 +24,7 @@ import { programKeys, programsApi } from "../programs/programs";
 import { RecoveryResults } from "../recovery/RecoveryResults";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
 import { workspacePath } from "../programs/structuralWorkspaceModel";
+import { displayProgramStatus } from "../programs/workspace";
 import { SavedReviews } from "../reviews/SavedReviews";
 import { analysisPeriodParams } from "../analysis/periodFilters";
 import {
@@ -85,9 +87,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const preferences = useCheckInPreferences(ownerId);
   const scheduled = programs.data?.filter(({ scheduled }) => scheduled) ?? [];
   const executable = programs.data?.filter((p) => p.scheduled || p.nativeRuntime) ?? [];
-  const analysisPrograms = executable.map((p) =>
-    p.nativeRuntime ? { ...p, status: "active" as const } : p,
-  );
+  const analysisPrograms = executable.map((p) => ({ ...p, status: displayProgramStatus(p) }));
   const requestedProgram = params.get("program");
   const tab = params.get("tab") ?? "";
   const requested = params.get("view") ?? tab;
@@ -219,36 +219,63 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
     </FilterSelect>
   );
 
+  const currentSection = dashboard ? "overview" : requestedView;
+  const mainSections = ["overview", "reviews", "exercises"];
+  const changeSection = (value: string) => {
+    const previousPeriod = rangeView ? view : savedPeriod;
+    updateParams({
+      view: value === "overview" ? (previousPeriod ?? "weekly") : value,
+      period: previousPeriod ?? null,
+      tab: null,
+    });
+  };
   return (
-    <Stack gap="4">
-      <Text color="teal.fg" fontWeight="bold" fontSize="xs">
-        PLANNING / ANALYSIS
-      </Text>
-      <PageHeader title="Analysis" />
-      <Text color="fg.muted">
-        Compare prescribed training with actual work, then use the evidence to revise your plan.
-      </Text>
+    <Stack gap="3" minW="0">
+      <Stack gap="1">
+        <Heading as="h1" size="2xl">
+          Analysis
+        </Heading>
+        <Text color="fg.muted" fontSize="sm">
+          Compare prescribed training with actual work, then use the evidence to revise your plan.
+        </Text>
+      </Stack>
       <Tabs.Root
-        value={dashboard ? "overview" : requestedView}
-        onValueChange={({ value }) => {
-          const previousPeriod = rangeView ? view : savedPeriod;
-          updateParams({
-            view: value === "overview" ? (previousPeriod ?? "weekly") : value,
-            period: previousPeriod ?? null,
-            tab: null,
-          });
-        }}
+        value={currentSection}
+        onValueChange={({ value }) => changeSection(value)}
         variant="line"
         lazyMount
         unmountOnExit
       >
-        <Tabs.List aria-label="Analysis views" flexWrap="wrap">
-          {Object.entries(sections).map(([key, label]) => (
-            <Tabs.Trigger key={key} value={key}>
-              {label}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
+        <Flex align="center" gap="2" wrap="wrap" justify="space-between">
+          <Tabs.List aria-label="Analysis views" flexWrap="wrap">
+            {Object.entries(sections)
+              .filter(([key]) => mainSections.includes(key) || currentSection === key)
+              .map(([key, label]) => (
+                <Tabs.Trigger key={key} value={key}>
+                  {label}
+                </Tabs.Trigger>
+              ))}
+          </Tabs.List>
+          <NativeSelect.Root size="sm" w={{ base: "full", sm: "12rem" }}>
+            <NativeSelect.Field
+              aria-label="Additional analysis views"
+              value={mainSections.includes(currentSection) ? "" : currentSection}
+              onChange={(e) => {
+                if (e.target.value) changeSection(e.target.value);
+              }}
+            >
+              <option value="">More analysis views</option>
+              {Object.entries(sections)
+                .filter(([key]) => !mainSections.includes(key))
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+        </Flex>
         <Tabs.Content value="reviews">
           <Stack gap="3">
             {programs.isPending && <Notice role="status">Loading programs…</Notice>}
@@ -298,7 +325,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
         )}
         {rangeView && (
           <Tabs.Content value={dashboard ? "overview" : "recovery"}>
-            <Stack gap={{ base: "4", md: "6" }}>
+            <Stack gap="3">
               {dashboard && (
                 <Flex
                   gap="2"
@@ -325,7 +352,13 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                       )
                     }
                   >
-                    Current block
+                    {(
+                      selectedProgram ??
+                      analysisPrograms.find((p) => p.status === "active") ??
+                      analysisPrograms[0]
+                    )?.nativeRuntime
+                      ? "Current cycle"
+                      : "Current block"}
                   </Button>
                   <Button
                     size="sm"
@@ -544,7 +577,11 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                       programId={program?.id}
                       nativeProgram={program?.nativeRuntime === true}
                     />
-                    <Disclosure label="Detailed metrics and trends">
+                    <Disclosure
+                      key={selected ?? "all"}
+                      label="Detailed metrics and trends"
+                      defaultOpen={!!selected}
+                    >
                       <MetricsCharts
                         report={report.data}
                         preferences={preferences.data}
@@ -565,7 +602,9 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                         selected={selected}
                       />
                     </Disclosure>
-                    <MeasurementEvidence evidence={report.data.analysis} />
+                    <Disclosure label="Required measurement evidence">
+                      <MeasurementEvidence evidence={report.data.analysis} />
+                    </Disclosure>
                   </>
                 )}
               {recovery && report.data && !report.isPlaceholderData && !dateError && (

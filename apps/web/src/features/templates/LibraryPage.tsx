@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
-import { FormField, Notice, PageHeader, Panel } from "../../components/ui";
+import { Disclosure, FormField, Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { useSession } from "../auth/session";
 import { PrescriptionComponents } from "../prescriptions/PrescriptionComponents";
@@ -13,7 +13,7 @@ import type { Routine } from "../prescriptions/routines";
 import { routineKey, routinesApi } from "../prescriptions/routines";
 import { programKeys } from "../programs/programs";
 import { TemplateForm } from "./TemplateForm";
-import { LibraryWorkspace } from "./LibraryWorkspace";
+import { LibraryEditorDialog, LibraryWorkspace } from "./LibraryWorkspace";
 import { VersionedSessionLibrary } from "./VersionedSessionLibrary";
 import { ExerciseLibrary } from "./ExerciseLibrary";
 import { templateKey, templatesApi } from "./templates";
@@ -109,11 +109,15 @@ const Library = ({ ownerId }: { ownerId: string }) => {
     </Flex>
   );
   return (
-    <Stack gap="5">
-      <PageHeader title="Library" />
-      <Text color="fg.muted">
-        Reusable building blocks for consistent programming and stable exercise history
-      </Text>
+    <Stack gap="3">
+      <Stack gap="1">
+        <Heading as="h1" size="2xl">
+          Library
+        </Heading>
+        <Text fontSize="sm" color="fg.muted">
+          Reusable exercises, routines and sessions for consistent programming.
+        </Text>
+      </Stack>
       {tab === "exercises" && (
         <ExerciseLibrary
           ownerId={ownerId}
@@ -140,11 +144,8 @@ const Library = ({ ownerId }: { ownerId: string }) => {
       {tab === "templates" && (
         <Flex gap="2" wrap="wrap" align="center">
           {resourceFilters}
-          <Button onClick={() => open()} disabled={locked}>
+          <Button size="sm" onClick={() => open()} disabled={locked}>
             New template
-          </Button>
-          <Button variant="outline" asChild>
-            <RouterLink to="/imports?kind=session-templates">Import templates</RouterLink>
           </Button>
         </Flex>
       )}
@@ -253,7 +254,6 @@ const Library = ({ ownerId }: { ownerId: string }) => {
                       <Flex gap="2" wrap="wrap">
                         <Button
                           size="sm"
-                          variant="outline"
                           disabled={locked}
                           aria-label={`Edit ${template.name}`}
                           onClick={() => open(template)}
@@ -288,6 +288,11 @@ const Library = ({ ownerId }: { ownerId: string }) => {
               }
             />
           )}
+          <Disclosure label="Template utilities">
+            <Button size="sm" variant="outline" asChild>
+              <RouterLink to="/imports?kind=session-templates">Import templates</RouterLink>
+            </Button>
+          </Disclosure>
         </Stack>
       )}
     </Stack>
@@ -331,7 +336,9 @@ const RoutineLibrary = ({
     <Stack gap="3">
       <Flex gap="2" wrap="wrap" align="center">
         {resourceFilters}
-        <Button onClick={() => setEditor({})}>New routine</Button>
+        <Button size="sm" onClick={() => setEditor({})}>
+          New routine
+        </Button>
       </Flex>
       {editor && (
         <RoutineEditor
@@ -364,15 +371,10 @@ const RoutineLibrary = ({
               const routine = selected;
               return (
                 <>
-                  <Heading as="h3" size="sm">
+                  <Heading as="h2" size="md">
                     {routine.name}
                   </Heading>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    alignSelf="start"
-                    onClick={() => setEditor({ routine })}
-                  >
+                  <Button size="sm" alignSelf="start" onClick={() => setEditor({ routine })}>
                     Edit {routine.name}
                   </Button>
                   <Heading size="sm">Components</Heading>
@@ -461,8 +463,7 @@ const RoutineEditor = ({
     },
   });
   return (
-    <Panel>
-      <Heading size="md">{routine ? "Edit routine" : "New routine"}</Heading>
+    <LibraryEditorDialog title={routine ? "Edit routine" : "New routine"}>
       <FormField>
         Routine name
         <Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
@@ -490,6 +491,6 @@ const RoutineEditor = ({
           Cancel
         </Button>
       </Flex>
-    </Panel>
+    </LibraryEditorDialog>
   );
 };
