@@ -112,7 +112,11 @@ export const AppLayout = () => {
   }, [pathname]);
 
   return (
-    <div className="app-shell" data-sidebar-collapsed={collapsed || undefined}>
+    <div
+      className="app-shell"
+      data-sidebar-collapsed={collapsed || undefined}
+      data-program-detail={/^\/programs\/[^/]+/.test(pathname) || undefined}
+    >
       <Link
         href="#main-content"
         position="absolute"

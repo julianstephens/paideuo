@@ -199,13 +199,16 @@ const verifyPublishedMatrixHeader = async (programMatrix) => {
       ),
       cyclesFit: cycleCells.every((cell) => {
         const button = cell.querySelector("button");
-        const date = cell.querySelector("p");
+        const title = cell.querySelector("[data-cycle-title]");
+        const date = cell.querySelector("[data-cycle-date]");
         return (
           button &&
+          title &&
           date &&
           boundsOK(button, cell) &&
-          boundsOK(date, cell) &&
-          button.getBoundingClientRect().bottom <= date.getBoundingClientRect().top + 1
+          boundsOK(title, button) &&
+          boundsOK(date, button) &&
+          title.getBoundingClientRect().bottom <= date.getBoundingClientRect().top + 1
         );
       }),
       ordered:
@@ -415,6 +418,23 @@ for (const width of [1440, 390]) {
     await phaseLabel.waitFor();
     await verifyPublishedMatrixHeader(programMatrix);
     assert.equal(await phaseLabel.count(), 1);
+    assert.equal(
+      await phaseLabel.evaluate((el) => getComputedStyle(el).color),
+      "rgb(255, 255, 255)",
+    );
+    if (width === 1440) {
+      // The program workspace should give the matrix, not whitespace, the first viewport.
+      const geometry = await programMatrix.evaluate((table) => ({
+        top:
+          table.getBoundingClientRect().top -
+          document.querySelector("#main-content").getBoundingClientRect().top,
+        header: table.tHead.getBoundingClientRect().height,
+        row: table.querySelector("tbody button").closest("tr").getBoundingClientRect().height,
+      }));
+      assert.ok(geometry.top <= 215, JSON.stringify(geometry));
+      assert.ok(geometry.header <= 96, JSON.stringify(geometry));
+      assert.ok(geometry.row <= 38, JSON.stringify(geometry));
+    }
     // At narrow widths the phase band must also survive a page boundary.
     const nextCycles = page.getByRole("button", { name: "Next cycles", exact: true });
     if (await nextCycles.isVisible()) {

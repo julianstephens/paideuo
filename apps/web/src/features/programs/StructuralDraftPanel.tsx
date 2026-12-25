@@ -127,7 +127,7 @@ export const DraftCopy = ({
     },
   });
   return (
-    <Stack gap="4" minW="0">
+    <Stack gap="2" minW="0">
       <Dialog.Root open={showSettings} onOpenChange={(e) => setShowSettings(e.open)}>
         <Portal>
           <Dialog.Backdrop />
@@ -263,7 +263,7 @@ export const DraftCopy = ({
         zIndex="2"
         bg="bg.chrome"
         borderTopWidth="1px"
-        py="3"
+        py="2"
       >
         <Text fontSize="sm" color="fg.muted" mr="auto">
           {dirty ? "Unsaved draft changes" : "No unsaved edits"}

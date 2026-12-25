@@ -125,11 +125,13 @@ export const SourceMatrix = ({
   const color = (key: string) => canonicalTrackColor(model, palette, key, name(key));
 
   return (
-    <Panel gap="3" minW="0">
-      <Heading size="md">Program timeline</Heading>
-      <Text fontSize="sm" color="fg.muted">
-        Select a phase or microcycle to inspect its source prescriptions.
-      </Text>
+    <Stack gap="2" minW="0">
+      <Flex gap="2" wrap="wrap" align="center">
+        <Heading size="md">Program timeline</Heading>
+        <Text fontSize="sm" color="fg.muted">
+          Source prescriptions
+        </Text>
+      </Flex>
       {!cycles.length ? (
         <Notice>No training cycles in this plan.</Notice>
       ) : (
@@ -151,7 +153,15 @@ export const SourceMatrix = ({
               </Button>
             </Flex>
           )}
-          <Box overflowX="auto" tabIndex={0} role="region" aria-label="Source program matrix">
+          <Box
+            overflowX="auto"
+            tabIndex={0}
+            role="region"
+            aria-label="Source program matrix"
+            borderWidth="1px"
+            borderRadius="md"
+            bg="bg.panel"
+          >
             <Table.Root size="sm" minW="600px">
               <Table.Header>
                 <Table.Row>
@@ -177,7 +187,14 @@ export const SourceMatrix = ({
               <Table.Body>
                 {tracks.flatMap((track) => [
                   <Table.Row key={track}>
-                    <Table.Cell colSpan={visible.length + 1} bg="bg.subtle" fontWeight="semibold">
+                    <Table.Cell
+                      colSpan={visible.length + 1}
+                      bg="bg.subtle"
+                      fontWeight="semibold"
+                      fontSize="xs"
+                      px="2"
+                      py="1"
+                    >
                       <Flex gap="2" align="center">
                         <Box
                           boxSize="2"
@@ -198,9 +215,11 @@ export const SourceMatrix = ({
                     ),
                   ].map((title) => (
                     <Table.Row key={track + ":" + title}>
-                      <Table.Cell ps="5">{title}</Table.Cell>
+                      <Table.Cell px="2" py="1">
+                        {title}
+                      </Table.Cell>
                       {visible.map((c, i) => (
-                        <Table.Cell key={c.key} textAlign="center">
+                        <Table.Cell key={c.key} textAlign="center" py="1">
                           {data[page + i].filter(
                             (s) =>
                               trackIdentity(model, s.trackKey) === track &&
@@ -224,7 +243,7 @@ export const SourceMatrix = ({
           </Box>
         </>
       )}
-    </Panel>
+    </Stack>
   );
 };
 

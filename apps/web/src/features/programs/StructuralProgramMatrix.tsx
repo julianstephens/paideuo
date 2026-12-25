@@ -11,7 +11,7 @@ import {
 } from "@chakra-ui/react";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { FormField, Notice } from "../../components/ui";
-import { canonicalTrackColor, colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { canonicalTrackColor, phaseBandColor, trackColorMap } from "./phaseTrackColors";
 import { editStructuralModel, instanceEditable, type EditBasis } from "./structuralEditingModel";
 import {
   civilOffset,
@@ -63,6 +63,7 @@ export const StructuralProgramMatrix = ({
   onChange,
 }: Props) => {
   const cycles = microcycles(model);
+  const phaseOrder = [...new Set(cycles.map((c) => c.parentKey ?? "unassigned"))];
   const data = cycles.map((c) =>
     sourceDays(model, c).flatMap((d) => d.sessions.map((s) => ({ ...s, day: d.index }))),
   );
@@ -187,9 +188,9 @@ export const StructuralProgramMatrix = ({
     setError("");
   };
   return (
-    <Stack gap="3" minW="0">
+    <Stack gap="1.5" minW="0">
       <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-        <Text fontSize="sm" color="fg.muted">
+        <Text fontSize="xs" color="fg.muted">
           {selecting
             ? "Select populated cells. Shift-click to select a range."
             : "Select a phase or cycle header to drill down. Shift-click cells to select a range."}
@@ -229,37 +230,36 @@ export const StructuralProgramMatrix = ({
         <Table.Root size="sm" minW={210 + visible.length * 110 + "px"} tableLayout="fixed">
           <Table.Header>
             <Table.Row>
-              <Table.ColumnHeader w="210px" rowSpan={2}>
+              <Table.ColumnHeader w="210px" rowSpan={2} p="2" fontSize="xs">
                 Training sessions
               </Table.ColumnHeader>
               {visible.map((c, i) => {
                 if (i && visible[i - 1].parentKey === c.parentKey) return null;
                 const group = visible.slice(i).findIndex((x) => x.parentKey !== c.parentKey);
                 const phase = model.instances.find((p) => p.key === c.parentKey);
-                const color = colorForTrack(
-                  trackColorMap(visible.map((c) => c.parentKey ?? c.key)),
-                  c.parentKey ?? c.key,
-                );
+                const color = phaseBandColor(phaseOrder, c.parentKey ?? "unassigned");
                 return (
                   <Table.ColumnHeader
                     key={c.key}
                     colSpan={group < 0 ? visible.length - i : group}
-                    p="1"
+                    px="0.5"
+                    py="1"
                   >
                     <Button
-                      size="sm"
+                      size="xs"
                       w="full"
                       minW="0"
                       h="auto"
-                      minH="9"
-                      px="2"
-                      py="2"
+                      minH={{ base: "11", md: "7" }}
+                      px="1"
+                      py="1"
                       whiteSpace="normal"
                       overflowWrap="anywhere"
                       lineHeight="short"
                       bg={{ base: color.light, _dark: color.dark }}
                       color="fg.onTrack"
-                      variant="ghost"
+                      variant="plain"
+                      _hover={{ filter: "brightness(1.13)" }}
                       onClick={() => (phase ? onPhase(phase.key) : onCycle(c.key))}
                     >
                       {phase ? instanceName(model, phase) : "Microcycles"} ▾
@@ -270,13 +270,15 @@ export const StructuralProgramMatrix = ({
             </Table.Row>
             <Table.Row>
               {visible.map((c) => (
-                <Table.ColumnHeader key={c.key} p="1">
+                <Table.ColumnHeader key={c.key} px="0.5" pt="0" pb="1">
                   <Button
-                    size="sm"
-                    variant="outline"
+                    size="xs"
+                    variant="plain"
+                    bg="bg.inset"
+                    color="fg"
                     w="full"
                     h="auto"
-                    minH="12"
+                    minH={{ base: "11", md: "10" }}
                     p="1"
                     onClick={() => onCycle(c.key)}
                     aria-label={
@@ -287,9 +289,9 @@ export const StructuralProgramMatrix = ({
                       " days"
                     }
                   >
-                    <Stack gap="0">
+                    <Stack gap="0" minW="0">
                       <Text>Cycle {cycles.indexOf(c) + 1}</Text>
-                      <Text fontSize="2xs" color="fg.muted">
+                      <Text fontSize="xs" fontWeight="normal" color="fg.muted" lineHeight="short">
                         {civilOffset(basis.startLocalDate, c.startRelativeDay - 1)} ·{" "}
                         {c.endRelativeDayExclusive - c.startRelativeDay} days
                       </Text>
@@ -314,8 +316,8 @@ export const StructuralProgramMatrix = ({
               );
               return [
                 <Table.Row key={track} data-track-color={color.id}>
-                  <Table.Cell colSpan={visible.length + 1} bg="bg.subtle" p="1">
-                    <Flex align="center" gap="3">
+                  <Table.Cell colSpan={visible.length + 1} bg="bg.subtle" px="2" py="0.5">
+                    <Flex align="center" gap="2" wrap="wrap">
                       <Box
                         bg={{ base: color.accent, _dark: color.darkAccent }}
                         boxSize="2"
@@ -324,6 +326,9 @@ export const StructuralProgramMatrix = ({
                       <Button
                         size="xs"
                         variant="ghost"
+                        px="1"
+                        h={{ base: "11", md: "6" }}
+                        minH={{ base: "11", md: "6" }}
                         disabled={
                           locked ||
                           (!t && !model.planning?.trainingTracks?.some((x) => x.key === track))
@@ -347,6 +352,8 @@ export const StructuralProgramMatrix = ({
                           size="xs"
                           variant="ghost"
                           colorPalette="teal"
+                          h={{ base: "11", md: "6" }}
+                          minH={{ base: "11", md: "6" }}
                           onClick={() => onCycle(target.key)}
                         >
                           + Add session
@@ -359,7 +366,7 @@ export const StructuralProgramMatrix = ({
                   .filter((r) => r.track === track)
                   .map((r) => (
                     <Table.Row key={JSON.stringify(r)}>
-                      <Table.Cell fontSize="sm" overflowWrap="anywhere">
+                      <Table.Cell fontSize="sm" overflowWrap="anywhere" px="2" py="1">
                         {r.title}
                       </Table.Cell>
                       {visible.map((c) => {
@@ -367,12 +374,13 @@ export const StructuralProgramMatrix = ({
                           ss = sessions(cell),
                           checked = selection.some((x) => cellKey(x) === cellKey(cell));
                         return (
-                          <Table.Cell key={c.key} p="1" textAlign="center">
+                          <Table.Cell key={c.key} p="0.5" textAlign="center">
                             <Button
-                              size="sm"
+                              size="xs"
                               w="full"
                               variant="ghost"
-                              h="8"
+                              h={{ base: "11", md: "7" }}
+                              minH={{ base: "11", md: "7" }}
                               bg={
                                 ss.length
                                   ? { base: color.light, _dark: color.dark }
@@ -409,9 +417,11 @@ export const StructuralProgramMatrix = ({
               ];
             })}
             <Table.Row>
-              <Table.Cell fontWeight="medium">Total assignments</Table.Cell>
+              <Table.Cell fontWeight="semibold" px="2" py="1.5">
+                Total assignments
+              </Table.Cell>
               {visible.map((c) => (
-                <Table.Cell key={c.key} textAlign="center">
+                <Table.Cell key={c.key} textAlign="center" py="1.5" fontWeight="semibold">
                   {data[cycles.indexOf(c)].length}
                 </Table.Cell>
               ))}

@@ -522,7 +522,7 @@ export const StructuralGraphEditor = ({
       : []),
   ];
   return (
-    <Stack gap="4" minW="0">
+    <Stack gap={{ base: "3", md: "2" }} minW="0">
       <ProgramWorkspaceHeader
         name={programName}
         status="Working draft"
@@ -562,8 +562,9 @@ export const StructuralGraphEditor = ({
             borderColor={tab.active ? "teal.solid" : "transparent"}
             aria-pressed={tab.active}
             size="sm"
-            h="10"
-            px="4"
+            h={{ base: "11", md: "8" }}
+            minH={{ base: "11", md: "8" }}
+            px={{ base: "3", md: "4" }}
             disabled={tab.disabled}
             onClick={() => {
               changeCellSelectionMode(false);
@@ -956,7 +957,8 @@ export const StructuralGraphEditor = ({
                             size="sm"
                             variant="outline"
                             h="auto"
-                            p="2"
+                            p="1"
+                            minH={{ base: "11", md: "10" }}
                             w="full"
                             aria-pressed={d.index === detail.index}
                             borderColor={d.index === detail.index ? "focusRing" : "border"}
@@ -1017,7 +1019,7 @@ export const StructuralGraphEditor = ({
                       );
                       return (
                         <Table.Row key={t.key} data-track-color={color.id}>
-                          <Table.Cell p="2">
+                          <Table.Cell p="1">
                             <Stack align="start" gap="1">
                               <Button
                                 size="sm"
@@ -1048,8 +1050,8 @@ export const StructuralGraphEditor = ({
                                     <Button
                                       key={s.key}
                                       h="auto"
-                                      minH="10"
-                                      p="2"
+                                      minH={{ base: "11", md: "8" }}
+                                      p="1.5"
                                       w="full"
                                       whiteSpace="normal"
                                       justifyContent="start"
@@ -1081,7 +1083,7 @@ export const StructuralGraphEditor = ({
                                     t.key && (
                                       <Button
                                         h="auto"
-                                        minH="10"
+                                        minH={{ base: "11", md: ss.length ? "6" : "8" }}
                                         size="xs"
                                         variant="ghost"
                                         disabled={!canInstance}

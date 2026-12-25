@@ -209,7 +209,7 @@ export const CanonicalProgramWorkspace = ({
     if (requestedView === "drafts") void navigate(basePath());
   };
   return (
-    <Stack gap="4" minW="0" data-canonical-program-workspace>
+    <Stack gap={{ base: "3", md: "2" }} minW="0" data-canonical-program-workspace>
       {view !== "copy" && (phase || cycle) && (
         <Flex
           gap="2"

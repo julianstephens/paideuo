@@ -2,7 +2,7 @@ import { Badge, Box, Button, Flex, Heading, Stack, Table, Text } from "@chakra-u
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "../../components/ui";
 import { timelineDate, timelineWindow } from "./phaseTimelineWindow";
-import { colorById, colorForTrack, trackColorMap } from "./phaseTrackColors";
+import { colorById, colorForTrack, trackColorMap, phaseBandColor } from "./phaseTrackColors";
 import type { PublishedWorkout } from "./v2PublishedPlanModel";
 
 type Assignment = {
@@ -152,6 +152,8 @@ export const PublishedProgramMatrix = ({
     ),
     cycle = cycles[index];
   const visible = cycles.slice(window.start, window.end);
+  const phaseIdentity = (item: PublishedCycle) => item.phaseKey ?? item.phaseName ?? "unassigned";
+  const phaseOrder = [...new Set(cycles.map(phaseIdentity))];
   // Group only the cycles on this page so a phase crossing a page boundary
   // still gets a correctly sized, independently navigable header.
   const phaseBands: { first: PublishedCycle; count: number }[] = [];
@@ -189,9 +191,15 @@ export const PublishedProgramMatrix = ({
     onCycle(key);
   };
   return (
-    <Stack gap="3" minW="0" ref={ref}>
+    <Stack gap={{ base: "2", md: "1.5" }} minW="0" ref={ref}>
       <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-        <Stack gap="1">
+        <Flex
+          gap={{ base: "1", md: "3" }}
+          align={{ base: "start", md: "center" }}
+          direction={{ base: "column", md: "row" }}
+          wrap="wrap"
+          minW="0"
+        >
           <Heading as="h3" size="md">
             {mode === "Program"
               ? "Program timeline"
@@ -199,7 +207,8 @@ export const PublishedProgramMatrix = ({
           </Heading>
           <Text fontSize="sm" color="fg.muted">
             {mode === "Program"
-              ? cycles.length + " microcycles · Published assignments · Read-only structure"
+              ? (showStatus ? cycles.length + " microcycles · " : "") +
+                "Published assignments · Read-only structure"
               : cycle.startLocalDate +
                 " – " +
                 cycle.endLocalDate +
@@ -207,7 +216,7 @@ export const PublishedProgramMatrix = ({
                 cycle.days.length +
                 " days"}
           </Text>
-        </Stack>
+        </Flex>
         {showStatus && <Badge colorPalette="gray">Read only</Badge>}
         {mode === "Microcycle" && (
           <Flex gap="2">
@@ -259,7 +268,7 @@ export const PublishedProgramMatrix = ({
             borderWidth="1px"
             borderRadius="md"
             minW="0"
-            maxH="max(18rem, 65dvh)"
+            maxH={{ base: "none", lg: "max(24rem, calc(100dvh - 15rem))" }}
             overflow="auto"
             tabIndex={0}
             role="region"
@@ -272,46 +281,79 @@ export const PublishedProgramMatrix = ({
               {phaseBands.map(({ first, count }) => (
                 <colgroup key={first.key} span={count} />
               ))}
-              <Table.Header position="sticky" top="0" zIndex={1} bg="bg.panel">
+              <Table.Header
+                position={{ base: "static", lg: "sticky" }}
+                top="0"
+                zIndex={1}
+                bg="bg.panel"
+              >
                 <Table.Row>
-                  <Table.ColumnHeader rowSpan={2} verticalAlign="middle" whiteSpace="normal">
+                  <Table.ColumnHeader
+                    rowSpan={2}
+                    verticalAlign="middle"
+                    whiteSpace="normal"
+                    p="2"
+                    fontSize="xs"
+                  >
                     Training sessions
                   </Table.ColumnHeader>
-                  {phaseBands.map(({ first: c, count }) => (
-                    <Table.ColumnHeader
-                      key={c.key}
-                      colSpan={count}
-                      scope="colgroup"
-                      textAlign="center"
-                      p="1"
-                      whiteSpace="normal"
-                      overflowWrap="anywhere"
-                      verticalAlign="middle"
-                    >
-                      {onPhase && c.phaseKey ? (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          w="full"
-                          minW="0"
-                          h="auto"
-                          minH="8"
-                          px="1"
-                          py="2"
-                          lineHeight="short"
-                          whiteSpace="normal"
-                          overflowWrap="anywhere"
-                          onClick={() => onPhase(c.phaseKey!)}
-                        >
-                          {c.phaseName?.replace(/[-_]/g, " ") || "Mesocycle"}
-                        </Button>
-                      ) : (
-                        <Text fontSize="xs" color="fg.muted" py="2" overflowWrap="anywhere">
-                          {c.phaseName?.replace(/[-_]/g, " ") || "Microcycles"}
-                        </Text>
-                      )}
-                    </Table.ColumnHeader>
-                  ))}
+                  {phaseBands.map(({ first: c, count }) => {
+                    const color = phaseBandColor(phaseOrder, phaseIdentity(c));
+                    const label =
+                      c.phaseName?.replace(/[-_]/g, " ") ||
+                      (c.phaseKey ? "Mesocycle" : "Microcycles");
+                    const bg = { base: color.light, _dark: color.dark };
+                    return (
+                      <Table.ColumnHeader
+                        key={c.key}
+                        colSpan={count}
+                        scope="colgroup"
+                        textAlign="center"
+                        px="0.5"
+                        py="1"
+                        whiteSpace="normal"
+                        overflowWrap="anywhere"
+                        verticalAlign="middle"
+                      >
+                        {onPhase && c.phaseKey ? (
+                          <Button
+                            size="xs"
+                            variant="plain"
+                            w="full"
+                            minW="0"
+                            h="auto"
+                            minH={{ base: "11", md: "7" }}
+                            px="1"
+                            py="1"
+                            bg={bg}
+                            color="fg.onTrack"
+                            _hover={{ filter: "brightness(1.13)" }}
+                            lineHeight="short"
+                            whiteSpace="normal"
+                            overflowWrap="anywhere"
+                            onClick={() => onPhase(c.phaseKey!)}
+                          >
+                            {label}
+                          </Button>
+                        ) : (
+                          <Box
+                            bg={bg}
+                            color="fg.onTrack"
+                            borderRadius="sm"
+                            px="1"
+                            py="1"
+                            minH="7"
+                            display="grid"
+                            placeItems="center"
+                          >
+                            <Text fontSize="xs" lineHeight="short" overflowWrap="anywhere">
+                              {label}
+                            </Text>
+                          </Box>
+                        )}
+                      </Table.ColumnHeader>
+                    );
+                  })}
                 </Table.Row>
                 <Table.Row>
                   {visible.map((c) => (
@@ -319,36 +361,43 @@ export const PublishedProgramMatrix = ({
                       key={c.key}
                       scope="col"
                       textAlign="center"
-                      p="1"
+                      px="0.5"
+                      pt="0"
+                      pb="1"
                       whiteSpace="normal"
                       overflowWrap="anywhere"
                       verticalAlign="top"
                     >
-                      <Stack gap="1" align="center" minW="0">
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          px="1"
-                          py="1"
-                          w="full"
-                          minW="0"
-                          h="auto"
-                          minH="8"
-                          lineHeight="short"
-                          whiteSpace="normal"
-                          onClick={() => choose(c.key)}
-                        >
-                          Cycle {cycles.indexOf(c) + 1}
-                        </Button>
-                        <Text
-                          fontSize="xs"
-                          color="fg.muted"
-                          lineHeight="short"
-                          overflowWrap="anywhere"
-                        >
-                          {timelineDate(c.startLocalDate)} · {c.days.length} days
-                        </Text>
-                      </Stack>
+                      <Button
+                        size="xs"
+                        variant="plain"
+                        bg="bg.inset"
+                        color="fg"
+                        px="1"
+                        py="1"
+                        w="full"
+                        minW="0"
+                        h="auto"
+                        minH={{ base: "11", md: "10" }}
+                        lineHeight="short"
+                        whiteSpace="normal"
+                        aria-label={"Cycle " + (cycles.indexOf(c) + 1)}
+                        onClick={() => choose(c.key)}
+                      >
+                        <Stack gap="0" align="center" minW="0">
+                          <Text data-cycle-title>Cycle {cycles.indexOf(c) + 1}</Text>
+                          <Text
+                            data-cycle-date
+                            fontSize="xs"
+                            fontWeight="normal"
+                            color="fg.muted"
+                            lineHeight="short"
+                            overflowWrap="anywhere"
+                          >
+                            {timelineDate(c.startLocalDate)} · {c.days.length} days
+                          </Text>
+                        </Stack>
+                      </Button>
                     </Table.ColumnHeader>
                   ))}
                 </Table.Row>
@@ -377,13 +426,25 @@ export const PublishedProgramMatrix = ({
                   );
                 })}
               </Table.Body>
-              <Table.Footer position="sticky" bottom="0" zIndex={1} bg="bg.panel">
+              <Table.Footer
+                position={{ base: "static", lg: "sticky" }}
+                bottom="0"
+                zIndex={1}
+                bg="bg.panel"
+              >
                 <Table.Row>
-                  <Table.Cell as="th" scope="row" fontWeight="semibold" whiteSpace="normal">
+                  <Table.Cell
+                    as="th"
+                    scope="row"
+                    fontWeight="semibold"
+                    whiteSpace="normal"
+                    px="2"
+                    py="1.5"
+                  >
                     Total assignments
                   </Table.Cell>
                   {visible.map((c) => (
-                    <Table.Cell key={c.key} textAlign="center">
+                    <Table.Cell key={c.key} textAlign="center" py="1.5" fontWeight="semibold">
                       {c.assignments.length}
                     </Table.Cell>
                   ))}
@@ -434,9 +495,15 @@ export const PublishedProgramMatrix = ({
                 <Table.Row>
                   <Table.ColumnHeader>Training track</Table.ColumnHeader>
                   {days.map((d, i) => (
-                    <Table.ColumnHeader key={d.date} textAlign="center" px="1" whiteSpace="normal">
+                    <Table.ColumnHeader key={d.date} textAlign="center" p="1" whiteSpace="normal">
                       {onDay ? (
-                        <Button size="xs" variant="ghost" onClick={() => onDay(d.date)}>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          h={{ base: "11", md: "7" }}
+                          minH={{ base: "11", md: "7" }}
+                          onClick={() => onDay(d.date)}
+                        >
                           Day {daysWindow.start + i + 1}
                         </Button>
                       ) : (
@@ -465,7 +532,7 @@ export const PublishedProgramMatrix = ({
                       {track.trackName}
                     </Table.Cell>
                     {days.map((d) => (
-                      <Table.Cell key={d.date} px="1" verticalAlign="top">
+                      <Table.Cell key={d.date} p="1" verticalAlign="top">
                         <Stack gap="1">
                           {cycle.assignments
                             .filter((a) => groupKey(a) === groupKey(track) && a.date === d.date)
@@ -474,9 +541,9 @@ export const PublishedProgramMatrix = ({
                                 key={a.contributionIdentity}
                                 {...fill(track)}
                                 color="fg.onTrack"
-                                p="2"
+                                p="1.5"
                                 borderRadius="md"
-                                minH="16"
+                                minH="10"
                               >
                                 <Text fontSize="xs" fontWeight="medium" overflowWrap="anywhere">
                                   {byContribution.get(a.contributionIdentity)!.title}
@@ -526,15 +593,21 @@ const TrackRows = ({
         colSpan={cycles.length + 1}
         bg="bg.subtle"
         fontWeight="semibold"
+        fontSize="xs"
+        px="2"
+        py="1"
         overflowWrap="anywhere"
         whiteSpace="normal"
       >
-        {track.trackName}
+        <Flex align="center" gap="2">
+          <Box {...fill} borderRadius="sm" boxSize="2" flexShrink="0" />
+          {track.trackName}
+        </Flex>
       </Table.Cell>
     </Table.Row>
     {titles.map((title) => (
       <Table.Row key={title}>
-        <Table.Cell overflowWrap="anywhere" whiteSpace="normal">
+        <Table.Cell overflowWrap="anywhere" whiteSpace="normal" px="2" py="1">
           {title}
         </Table.Cell>
         {cycles.map((c) => {
@@ -544,9 +617,11 @@ const TrackRows = ({
               byContribution.get(a.contributionIdentity)?.title === title,
           ).length;
           return (
-            <Table.Cell key={c.key} px="1" py="1">
+            <Table.Cell key={c.key} px="0.5" py="0.5">
               <Button
                 size="xs"
+                h={{ base: "11", md: "7" }}
+                minH={{ base: "11", md: "7" }}
                 w="full"
                 variant="plain"
                 {...(count ? fill : { bg: "bg.emptyCell" })}
