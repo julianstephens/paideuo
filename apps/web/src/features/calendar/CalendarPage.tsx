@@ -38,6 +38,7 @@ import {
   orderDaySessions,
   protectedRestDates,
   scheduleAdjustment,
+  scheduleInsertionOptions,
   schedulePeriod,
   scheduleView,
   type ScheduleProgramContext,
@@ -188,6 +189,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   };
   const [checkInDate, setCheckInDate] = useState<string>();
   const [workoutDate, setWorkoutDate] = useState<string>();
+  const [intentDate, setIntentDate] = useState<string>();
+  const [draftChooser, setDraftChooser] = useState(false);
+  const [scheduleEditor, setScheduleEditor] = useState<{ programId: string; date?: string }>();
   const [adjustmentId, setAdjustmentId] = useState<string>();
   const [revisionProgramId, setRevisionProgramId] = useState<string>();
   const workoutTrigger = useRef<HTMLButtonElement>(null);
@@ -314,6 +318,10 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     loading: contextLoading,
     unavailable: contextUnavailable,
   } = useScheduleContexts(ownerId, query.data?.sessions ?? []);
+  const insertionOptions = intentDate ? scheduleInsertionOptions(contexts, intentDate) : [];
+  const draftContexts = contexts.filter((c) => c.runtime?.authorityVersion && c.runtime.basisHash);
+  const editorContext =
+    scheduleEditor && draftContexts.find((c) => c.programId === scheduleEditor.programId);
   const restDates = protectedRestDates(contexts);
   const dayContexts = cycleContextsOn(contexts, selectedDate);
   const adjustedSession = query.data?.sessions.find((s) => s.id === adjustmentId);
@@ -510,16 +518,21 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               </Flex>
             )}
           </Flex>
-          <Button
-            size="sm"
-            colorPalette="teal"
-            onClick={(event) => {
-              workoutTrigger.current = event.currentTarget;
-              setWorkoutDate(selectedDate);
-            }}
-          >
-            + Add session
-          </Button>
+          <Flex gap="2" wrap="wrap">
+            <Button size="sm" variant="outline" onClick={() => setDraftChooser(true)}>
+              Schedule drafts
+            </Button>
+            <Button
+              size="sm"
+              colorPalette="teal"
+              onClick={(event) => {
+                workoutTrigger.current = event.currentTarget;
+                setIntentDate(selectedDate);
+              }}
+            >
+              + Add session
+            </Button>
+          </Flex>
         </Flex>
       </Box>
       {query.isPending && <Notice role="status">Loading scheduled sessions…</Notice>}
@@ -1012,6 +1025,145 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             Dismiss adjustment
           </Button>
         </Flex>
+      )}
+      {(intentDate || draftChooser) && (
+        <Dialog.Root
+          open
+          onOpenChange={(event) => {
+            if (!event.open) {
+              setIntentDate(undefined);
+              setDraftChooser(false);
+            }
+          }}
+        >
+          <Portal>
+            <Dialog.Backdrop />
+            <Dialog.Positioner>
+              <Dialog.Content>
+                <Dialog.Header>
+                  <Dialog.Title>{draftChooser ? "Schedule drafts" : "Add session"}</Dialog.Title>
+                </Dialog.Header>
+                <Dialog.Body>
+                  <Stack gap="3">
+                    {intentDate && (
+                      <>
+                        <Text color="fg.muted" fontSize="sm">
+                          {fullDate(intentDate)}
+                        </Text>
+                        <Panel gap="2" p="3">
+                          <Heading size="sm">Add to published program</Heading>
+                          <Text fontSize="sm" color="fg.muted">
+                            Create a future program revision. Preview and confirm before the
+                            schedule changes.
+                          </Text>
+                          {insertionOptions.map(({ context }) => (
+                            <Button
+                              key={context.programId}
+                              variant="outline"
+                              onClick={() => {
+                                setScheduleEditor({
+                                  programId: context.programId,
+                                  date: intentDate,
+                                });
+                                setIntentDate(undefined);
+                              }}
+                            >
+                              {context.name}
+                            </Button>
+                          ))}
+                          {!insertionOptions.length && (
+                            <Text fontSize="sm" color="fg.muted">
+                              {contextLoading
+                                ? "Checking program eligibility…"
+                                : contextUnavailable
+                                  ? "Program authority could not be verified."
+                                  : "No eligible published program for this day (past dates, protected rest, or no future source session)."}
+                            </Text>
+                          )}
+                        </Panel>
+                        <Panel gap="2" p="3">
+                          <Heading size="sm">Independent session</Heading>
+                          <Text fontSize="sm" color="fg.muted">
+                            Record or plan a one-off workout outside the program. It does not revise
+                            program assignments.
+                          </Text>
+                          <Button
+                            colorPalette="teal"
+                            onClick={() => {
+                              setWorkoutDate(intentDate);
+                              setIntentDate(undefined);
+                            }}
+                          >
+                            Add independent session
+                          </Button>
+                        </Panel>
+                      </>
+                    )}
+                    {draftChooser && (
+                      <>
+                        <Text fontSize="sm" color="fg.muted">
+                          Choose a published program to resume or inspect its saved schedule
+                          revisions.
+                        </Text>
+                        {draftContexts.map((context) => (
+                          <Button
+                            key={context.programId}
+                            variant="outline"
+                            onClick={() => {
+                              setScheduleEditor({ programId: context.programId });
+                              setDraftChooser(false);
+                            }}
+                          >
+                            {context.name}
+                          </Button>
+                        ))}
+                        {!draftContexts.length && (
+                          <Text>
+                            {contextLoading
+                              ? "Loading programs…"
+                              : "No verified program available."}
+                          </Text>
+                        )}
+                      </>
+                    )}
+                  </Stack>
+                </Dialog.Body>
+                <Dialog.Footer>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setIntentDate(undefined);
+                      setDraftChooser(false);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </Dialog.Footer>
+              </Dialog.Content>
+            </Dialog.Positioner>
+          </Portal>
+        </Dialog.Root>
+      )}
+      {editorContext && scheduleEditor && (
+        <V2RevisionEditor
+          key={editorContext.programId + ":" + (scheduleEditor.date ?? "drafts")}
+          programId={editorContext.programId}
+          ownerId={ownerId}
+          publicationVersion={editorContext.runtime!.authorityVersion!}
+          authorityBasis={editorContext.runtime!.basisHash!}
+          workouts={editorContext.workouts}
+          cycles={editorContext.workspace.cycles}
+          completed={new Set(editorContext.runtime!.completedExecutionIds)}
+          initialDrafts={!scheduleEditor.date}
+          initialOperation={scheduleEditor.date ? "insert" : undefined}
+          initialDate={scheduleEditor.date}
+          futureFrom={todayInTimezone(editorContext.workspace.anchor.timezone)}
+          readOnly={
+            !editorContext.runtime?.enabled ||
+            !["active", "draft"].includes(editorContext.status ?? "")
+          }
+          onClose={() => setScheduleEditor(undefined)}
+        />
       )}
       {adjustment && (
         <V2RevisionEditor

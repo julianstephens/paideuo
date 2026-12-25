@@ -26,6 +26,7 @@ import {
   type V2RevisionCommand,
   type V2RevisionPreview,
   type V2RevisionHistoryItem,
+  type V2ScheduleDraft,
 } from "./v2RevisionApi";
 import {
   reduceRevisionCommands,
@@ -43,6 +44,9 @@ type Props = {
   cycles: PublishedCycle[];
   completed: Set<string>;
   initialHistory?: boolean;
+  initialDrafts?: boolean;
+  initialOperation?: Operation;
+  initialDate?: string;
   initialTargetId?: string;
   futureFrom?: string;
   readOnly?: boolean;
@@ -79,6 +83,9 @@ export const V2RevisionEditor = ({
   cycles,
   completed,
   initialHistory = false,
+  initialDrafts = false,
+  initialOperation,
+  initialDate,
   initialTargetId,
   futureFrom,
   readOnly = false,
@@ -86,16 +93,29 @@ export const V2RevisionEditor = ({
   onClose,
 }: Props) => {
   const [operation, setOperation] = useState<Operation>(
-    proposalMode?.scope === "source-prescription" ? "edit-source" : "move",
+    proposalMode?.scope === "source-prescription" ? "edit-source" : (initialOperation ?? "move"),
   );
   const [targetId, setTargetId] = useState(initialTargetId ?? "");
   const [placementScope, setPlacementScope] = useState<"occurrence" | "contribution">("occurrence");
   const [sourceTargets, setSourceTargets] = useState<string[]>([]);
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initialDate ?? "");
   const [sourceId, setSourceId] = useState("");
   const [receiptId, setReceiptId] = useState("");
   const [reason, setReason] = useState("");
   const [commands, setCommands] = useState<V2RevisionCommand[]>([]);
+  const [basis] = useState({ publicationVersion, authorityBasis });
+  const authorityChanged =
+    publicationVersion !== basis.publicationVersion || authorityBasis !== basis.authorityBasis;
+  const [showDrafts, setShowDrafts] = useState(initialDrafts);
+  const [savedCommands, setSavedCommands] = useState("[]");
+  const [leave, setLeave] = useState(false);
+  const [saveAttempt, setSaveAttempt] = useState<{ content: string; id: string }>();
+  const [inspectedDraft, setInspectedDraft] = useState<V2ScheduleDraft>();
+  const directInsert =
+    initialOperation === "insert" && operation === "insert" && commands.length === 0;
+  const dirty =
+    JSON.stringify(commands) !== savedCommands ||
+    (directInsert && !!(targetId || sourceId || reason || value !== initialDate));
   const [preview, setPreview] = useState<V2RevisionPreview>();
   const [reviewing, setReviewing] = useState(false);
   const [showHistory, setShowHistory] = useState(initialHistory || readOnly);
@@ -112,6 +132,57 @@ export const V2RevisionEditor = ({
     queryFn: ({ signal }) => v2RevisionApi.list(programId, signal),
     retry: false,
   });
+  const draftsKey = ["programs", ownerId, "v2-schedule-drafts", programId];
+  const drafts = useQuery({
+    queryKey: draftsKey,
+    queryFn: ({ signal }) => v2RevisionApi.drafts(programId, signal),
+    enabled: showDrafts && !proposalMode,
+    retry: false,
+  });
+  const requestClose = () => {
+    if (!proposalMode && dirty) setLeave(true);
+    else onClose();
+  };
+  const saveMutation = useMutation({
+    mutationFn: ({ operationId, set }: { operationId: string; set: V2RevisionCommand[] }) =>
+      v2RevisionApi.saveDraft(programId, {
+        operationId,
+        ...revisionPreviewInput(set, basis.publicationVersion, basis.authorityBasis),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: draftsKey });
+      onClose();
+    },
+  });
+  const saveDraft = () => {
+    const set = directInsert ? buildInsertSet() : commands;
+    if (!set?.length) return;
+    const content = JSON.stringify(set);
+    const attempt =
+      saveAttempt?.content === content
+        ? saveAttempt
+        : { content, id: "schedule-draft:" + crypto.randomUUID() };
+    setSaveAttempt(attempt);
+    setCommands(set);
+    saveMutation.mutate({ operationId: attempt.id, set });
+  };
+  const resumeDraft = (draft: V2ScheduleDraft) => {
+    if (
+      draft.state !== "current" ||
+      authorityChanged ||
+      readOnly ||
+      dirty ||
+      draft.expectedPublicationVersion !== publicationVersion ||
+      draft.expectedAuthorityBasis !== authorityBasis
+    )
+      return;
+    setCommands(draft.commands);
+    setSavedCommands(JSON.stringify(draft.commands));
+    setPreview(undefined);
+    setReviewing(false);
+    setShowDrafts(false);
+    setShowHistory(false);
+  };
   const target = workouts.find(
     (workout) =>
       workout.executionId === targetId ||
@@ -127,6 +198,27 @@ export const V2RevisionEditor = ({
       (!minimumDate || workout.plannedLocalDate >= minimumDate),
   );
   const resetPreview = () => setPreview(undefined);
+  const insertReady =
+    !!member &&
+    !!target &&
+    editableWorkouts.includes(target) &&
+    dateValid(value) &&
+    (!minimumDate || value >= minimumDate) &&
+    !!sourceId.trim();
+  const buildInsertSet = (): V2RevisionCommand[] | undefined =>
+    insertReady && member
+      ? [
+          {
+            commandId: commandId(),
+            kind: "insert",
+            scope: "occurrence",
+            targetIdentity: member.contributionIdentity,
+            localDate: value,
+            prescriptionSourceId: sourceId.trim(),
+            ...(reason.trim() ? { reason: reason.trim() } : {}),
+          },
+        ]
+      : undefined;
   const addCommand = () => {
     if (minimumDate && ["move", "insert"].includes(operation) && value < minimumDate) return;
     if (target && !editableWorkouts.includes(target)) return;
@@ -227,10 +319,10 @@ export const V2RevisionEditor = ({
     setSourceTargets([]);
   };
   const previewMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (set?: V2RevisionCommand[]) =>
       v2RevisionApi.preview(
         programId,
-        revisionPreviewInput(commands, publicationVersion, authorityBasis),
+        revisionPreviewInput(set ?? commands, basis.publicationVersion, basis.authorityBasis),
       ),
     onSuccess: (result) => {
       setPreview(result);
@@ -238,6 +330,14 @@ export const V2RevisionEditor = ({
       setReviewing(true);
     },
   });
+  const previewChanges = () => {
+    if (directInsert) {
+      const set = buildInsertSet();
+      if (!set) return;
+      setCommands(set);
+      previewMutation.mutate(set);
+    } else previewMutation.mutate();
+  };
   const commitMutation = useMutation({
     mutationFn: () => {
       if (!preview) throw Error("Preview required.");
@@ -247,7 +347,7 @@ export const V2RevisionEditor = ({
         previewId: preview.previewId,
         previewHash: preview.previewHash,
         expectedPublicationVersion: preview.publicationVersion,
-        expectedAuthorityBasis: authorityBasis,
+        expectedAuthorityBasis: basis.authorityBasis,
         commands,
       });
     },
@@ -259,6 +359,7 @@ export const V2RevisionEditor = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["programs", ownerId, "annual-plan"] }),
         queryClient.invalidateQueries({ queryKey: ["calendar", ownerId] }),
+        queryClient.invalidateQueries({ queryKey: draftsKey }),
         queryClient.invalidateQueries({ queryKey: ["metrics", ownerId] }),
         queryClient.invalidateQueries({
           queryKey: ["programs", ownerId, "v2-published", programId],
@@ -294,7 +395,7 @@ export const V2RevisionEditor = ({
   const offlineBlocked = revisionHardConflicts(preview).some((item) =>
     ["downloaded_unreconciled", "offline_execution_evidence_unverified"].includes(item.code),
   );
-  const busy = previewMutation.isPending || commitMutation.isPending;
+  const busy = previewMutation.isPending || commitMutation.isPending || saveMutation.isPending;
   const uncertain =
     !!proposalMode &&
     commitMutation.isError &&
@@ -304,24 +405,28 @@ export const V2RevisionEditor = ({
       commitMutation.error.status < 500
     );
   const insertOnly = commands.length > 0 && commands.every((command) => command.kind === "insert");
-  const heading = showHistory
-    ? "Publication history"
-    : reviewing && preview
-      ? offlineBlocked
-        ? "Resolve revision conflict"
-        : insertOnly
-          ? "Add future training"
-          : "Reschedule preview"
-      : initialTargetId && target
-        ? "Adjust " + titleFor(target)
-        : operation === "insert"
-          ? "Add future training"
-          : "Revise active program";
+  const heading = leave
+    ? "Leave unsaved revision?"
+    : showDrafts
+      ? "Schedule drafts"
+      : showHistory
+        ? "Publication history"
+        : reviewing && preview
+          ? offlineBlocked
+            ? "Resolve revision conflict"
+            : insertOnly
+              ? "Add future training"
+              : "Reschedule preview"
+          : initialTargetId && target
+            ? "Adjust " + titleFor(target)
+            : operation === "insert"
+              ? "Add future training"
+              : "Revise active program";
   const docked = !!initialTargetId && !showHistory && !reviewing;
   return (
     <Dialog.Root
       open
-      onOpenChange={(event) => !event.open && !busy && !uncertain && onClose()}
+      onOpenChange={(event) => !event.open && !busy && !uncertain && requestClose()}
       size="xl"
       scrollBehavior="inside"
     >
@@ -346,7 +451,20 @@ export const V2RevisionEditor = ({
                 <Flex align="center" justify="space-between" wrap="wrap" gap="2">
                   <Dialog.Title fontSize="2xl">{heading}</Dialog.Title>
                   <Flex gap="2" wrap="wrap">
-                    {!proposalMode && !readOnly && (
+                    {!proposalMode && !leave && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy || dirty || uncertain}
+                        onClick={() => {
+                          setShowDrafts(!showDrafts);
+                          setInspectedDraft(undefined);
+                        }}
+                      >
+                        {showDrafts ? "Back to revision" : "Schedule drafts"}
+                      </Button>
+                    )}
+                    {!showDrafts && !leave && !proposalMode && !readOnly && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -360,7 +478,7 @@ export const V2RevisionEditor = ({
                       size="sm"
                       variant="ghost"
                       disabled={busy || uncertain}
-                      onClick={onClose}
+                      onClick={requestClose}
                     >
                       Close
                     </Button>
@@ -383,7 +501,124 @@ export const V2RevisionEditor = ({
               </Stack>
             </Dialog.Header>
             <Dialog.Body>
-              {showHistory ? (
+              {saveMutation.isError && (
+                <Notice role="alert">
+                  {errorMessage(saveMutation.error, "Unable to save schedule draft.")}
+                </Notice>
+              )}
+              {leave ? (
+                <Stack gap="3">
+                  <Text>
+                    Unsaved commands have not changed your program. Save the command set or discard
+                    the unsaved changes.
+                  </Text>
+                  <Flex justify="end" gap="2" wrap="wrap">
+                    <Button variant="outline" disabled={busy} onClick={() => setLeave(false)}>
+                      Keep editing
+                    </Button>
+                    <Button variant="outline" disabled={busy} onClick={onClose}>
+                      Discard unsaved changes
+                    </Button>
+                    {(commands.length > 0 || (directInsert && insertReady)) && (
+                      <Button
+                        colorPalette="teal"
+                        loading={saveMutation.isPending}
+                        disabled={authorityChanged || busy}
+                        onClick={saveDraft}
+                      >
+                        Save draft
+                      </Button>
+                    )}
+                  </Flex>
+                </Stack>
+              ) : showDrafts ? (
+                <Stack gap="3">
+                  <Text color="fg.muted" fontSize="sm">
+                    Drafts do not change the published schedule. Resume against the same authority
+                    for a fresh preview.
+                  </Text>
+                  {drafts.isPending && <Notice role="status">Loading schedule drafts…</Notice>}
+                  {drafts.isError && (
+                    <Notice role="alert">
+                      Schedule drafts could not be loaded.{" "}
+                      <Button size="xs" onClick={() => void drafts.refetch()}>
+                        Retry
+                      </Button>
+                    </Notice>
+                  )}
+                  {drafts.data?.length === 0 && <Text>No saved schedule drafts.</Text>}
+                  {drafts.data?.map((draft) => {
+                    const resumable =
+                      !readOnly &&
+                      !authorityChanged &&
+                      draft.state === "current" &&
+                      draft.expectedPublicationVersion === publicationVersion &&
+                      draft.expectedAuthorityBasis === authorityBasis;
+                    return (
+                      <Panel key={draft.draftId} gap="2" p="3">
+                        <Flex align="center" gap="2" wrap="wrap">
+                          <Heading size="sm">
+                            v{draft.expectedPublicationVersion} · {draft.commands.length}{" "}
+                            {draft.commands.length === 1 ? "change" : "changes"}
+                          </Heading>
+                          <Badge colorPalette={resumable ? "teal" : "gray"}>
+                            {resumable ? "Current" : "Stale · inspection only"}
+                          </Badge>
+                        </Flex>
+                        <Text fontSize="xs" color="fg.muted">
+                          {draft.created}
+                        </Text>
+                        {draft.commands.map((command) => (
+                          <Text key={command.commandId} fontSize="sm">
+                            {describeCommand(command, workouts, cycles).title} ·{" "}
+                            {describeCommand(command, workouts, cycles).detail}
+                          </Text>
+                        ))}
+                        <Flex gap="2">
+                          {resumable && (
+                            <Button
+                              size="sm"
+                              colorPalette="teal"
+                              onClick={() => resumeDraft(draft)}
+                            >
+                              Resume draft
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setInspectedDraft(
+                                inspectedDraft?.draftId === draft.draftId ? undefined : draft,
+                              )
+                            }
+                          >
+                            Inspect original commands
+                          </Button>
+                        </Flex>
+                        {inspectedDraft?.draftId === draft.draftId && (
+                          <Stack gap="2">
+                            {!resumable && (
+                              <Notice>
+                                Publication authority has changed or is closed. Start a new
+                                revision; these commands cannot be rebased automatically.
+                              </Notice>
+                            )}
+                            <Box
+                              as="pre"
+                              fontSize="xs"
+                              whiteSpace="pre-wrap"
+                              overflowWrap="anywhere"
+                            >
+                              {JSON.stringify(draft.commands, null, 2)}
+                            </Box>
+                          </Stack>
+                        )}
+                      </Panel>
+                    );
+                  })}
+                </Stack>
+              ) : showHistory ? (
                 <PublicationHistory
                   history={history.data ?? []}
                   loading={history.isPending}
@@ -411,12 +646,14 @@ export const V2RevisionEditor = ({
                   commands={commands}
                   workouts={workouts}
                   cycles={cycles}
-                  currentVersion={publicationVersion}
+                  currentVersion={authorityChanged ? -1 : publicationVersion}
                   offlineBlocked={offlineBlocked}
                   canRemoveBlocked={blockedIds.size > 0}
                   pending={busy}
-                  onDiscard={onClose}
+                  onDiscard={requestClose}
+                  onSave={!proposalMode && !authorityChanged ? saveDraft : undefined}
                   onRetry={() => {
+                    if (authorityChanged) return;
                     resetPreview();
                     setReviewing(false);
                     previewMutation.mutate();
@@ -441,6 +678,16 @@ export const V2RevisionEditor = ({
                 />
               ) : (
                 <Stack gap="2">
+                  {authorityChanged && (
+                    <Notice role="alert">
+                      The selected publication changed. Close this revision and start a new one.
+                    </Notice>
+                  )}
+                  {!dirty && commands.length > 0 && (
+                    <Notice role="status">
+                      Saved draft loaded. Preview changes again before confirmation.
+                    </Notice>
+                  )}
                   <Grid
                     templateColumns={{
                       base: "minmax(0, 1fr)",
@@ -455,44 +702,46 @@ export const V2RevisionEditor = ({
                           Current v{publicationVersion} · Proposed v{publicationVersion + 1}
                         </Text>
                       )}
-                      <Stack gap="2">
-                        <Heading as="h3" size="sm">
-                          Operation
-                        </Heading>
-                        <NativeSelect.Root>
-                          <NativeSelect.Field
-                            value={operation}
-                            onChange={(event) => {
-                              setOperation(event.target.value as Operation);
-                              setTargetId("");
-                              setValue("");
-                              setSourceId("");
-                              setSourceApproved(false);
-                              setSourceTargets([]);
-                              setPlacementScope("occurrence");
-                              resetPreview();
-                            }}
-                          >
-                            {operations
-                              .filter(
-                                (item) =>
-                                  !proposalMode ||
-                                  (item.kind !== "compensate" &&
-                                    (proposalMode.scope === "source-prescription"
-                                      ? item.kind === "edit-source"
-                                      : proposalMode.scope === "occurrence"
-                                        ? item.kind !== "edit-source"
-                                        : true)),
-                              )
-                              .map((item) => (
-                                <option key={item.kind} value={item.kind}>
-                                  {item.label}
-                                </option>
-                              ))}
-                          </NativeSelect.Field>
-                          <NativeSelect.Indicator />
-                        </NativeSelect.Root>
-                      </Stack>
+                      {!directInsert && (
+                        <Stack gap="2">
+                          <Heading as="h3" size="sm">
+                            Operation
+                          </Heading>
+                          <NativeSelect.Root>
+                            <NativeSelect.Field
+                              value={operation}
+                              onChange={(event) => {
+                                setOperation(event.target.value as Operation);
+                                setTargetId("");
+                                setValue("");
+                                setSourceId("");
+                                setSourceApproved(false);
+                                setSourceTargets([]);
+                                setPlacementScope("occurrence");
+                                resetPreview();
+                              }}
+                            >
+                              {operations
+                                .filter(
+                                  (item) =>
+                                    !proposalMode ||
+                                    (item.kind !== "compensate" &&
+                                      (proposalMode.scope === "source-prescription"
+                                        ? item.kind === "edit-source"
+                                        : proposalMode.scope === "occurrence"
+                                          ? item.kind !== "edit-source"
+                                          : true)),
+                                )
+                                .map((item) => (
+                                  <option key={item.kind} value={item.kind}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                            </NativeSelect.Field>
+                            <NativeSelect.Indicator />
+                          </NativeSelect.Root>
+                        </Stack>
+                      )}
                       {placement && (
                         <NativeSelect.Root>
                           <NativeSelect.Field
@@ -527,7 +776,11 @@ export const V2RevisionEditor = ({
                               onChange={(event) => setTargetId(event.target.value)}
                             >
                               <option value="">
-                                {wholeWorkout ? "Select whole workout" : "Select session"}
+                                {operation === "insert"
+                                  ? "Select source track / session"
+                                  : wholeWorkout
+                                    ? "Select whole workout"
+                                    : "Select session"}
                               </option>
                               {wholeWorkout
                                 ? editableWorkouts.flatMap((workout) =>
@@ -559,6 +812,15 @@ export const V2RevisionEditor = ({
                                           value={item.contributionIdentity}
                                         >
                                           {workout.plannedLocalDate} · {item.title}
+                                          {operation === "insert" &&
+                                            " · " +
+                                              (cycles
+                                                .flatMap((cycle) => cycle.assignments)
+                                                .find(
+                                                  (assignment) =>
+                                                    assignment.contributionIdentity ===
+                                                    item.contributionIdentity,
+                                                )?.trackName ?? item.trackKey)}
                                         </option>
                                       )),
                                   )}
@@ -710,22 +972,24 @@ export const V2RevisionEditor = ({
                         value={reason}
                         onChange={(event) => setReason(event.target.value)}
                       />
-                      <Flex justify="space-between" wrap="wrap" gap="2">
-                        <Text fontSize="sm" color="fg.muted">
-                          {target ? titleFor(target) : ""}
-                        </Text>
-                        <Button
-                          size="sm"
-                          disabled={
-                            busy ||
-                            (operation === "edit-source" &&
-                              (!sourceApproved || !sourceTargets.length || !sourceId))
-                          }
-                          onClick={addCommand}
-                        >
-                          Add operation
-                        </Button>
-                      </Flex>
+                      {!directInsert && (
+                        <Flex justify="space-between" wrap="wrap" gap="2">
+                          <Text fontSize="sm" color="fg.muted">
+                            {target ? titleFor(target) : ""}
+                          </Text>
+                          <Button
+                            size="sm"
+                            disabled={
+                              busy ||
+                              (operation === "edit-source" &&
+                                (!sourceApproved || !sourceTargets.length || !sourceId))
+                            }
+                            onClick={addCommand}
+                          >
+                            Add operation
+                          </Button>
+                        </Flex>
+                      )}
                       {commands.length > 0 && (
                         <Panel gap="2" bg="bg.subtle">
                           <Heading as="h3" size="sm">
@@ -774,14 +1038,30 @@ export const V2RevisionEditor = ({
                     </Notice>
                   )}
                   <Flex justify="end" gap="2" wrap="wrap">
-                    <Button variant="outline" onClick={onClose}>
+                    <Button variant="outline" onClick={requestClose}>
                       Cancel
                     </Button>
+                    {!proposalMode && (
+                      <Button
+                        variant="outline"
+                        loading={saveMutation.isPending}
+                        disabled={
+                          !(directInsert ? insertReady : commands.length) ||
+                          busy ||
+                          authorityChanged
+                        }
+                        onClick={saveDraft}
+                      >
+                        Save draft
+                      </Button>
+                    )}
                     <Button
                       colorPalette="teal"
                       loading={previewMutation.isPending}
-                      disabled={!commands.length}
-                      onClick={() => previewMutation.mutate()}
+                      disabled={
+                        !(directInsert ? insertReady : commands.length) || busy || authorityChanged
+                      }
+                      onClick={previewChanges}
                     >
                       Preview changes
                     </Button>
@@ -967,6 +1247,7 @@ const RevisionReview = ({
   onRemoveBlocked,
   onCommit,
   onDiscard,
+  onSave,
   onRetry,
   proposalMode,
   uncertain,
@@ -986,6 +1267,7 @@ const RevisionReview = ({
   onRemoveBlocked: () => void;
   onCommit: () => void;
   onDiscard: () => void;
+  onSave?: () => void;
   onRetry: () => void;
 }) => {
   const hard = revisionHardConflicts(preview);
@@ -1251,20 +1533,27 @@ const RevisionReview = ({
         <Badge colorPalette={blocked ? "red" : "teal"}>
           {blocked ? "Blocked" : "Ready to confirm"}
         </Badge>
-        <Button
-          colorPalette="teal"
-          loading={pending}
-          disabled={blocked || pending}
-          onClick={onCommit}
-        >
-          {proposalMode
-            ? uncertain
-              ? "Retry same proposed decision"
-              : "Save proposed decision"
-            : inserts
-              ? "Confirm addition"
-              : "Confirm revision"}
-        </Button>
+        <Flex gap="2" wrap="wrap">
+          {onSave && (
+            <Button variant="outline" disabled={pending || uncertain} onClick={onSave}>
+              Save draft
+            </Button>
+          )}
+          <Button
+            colorPalette="teal"
+            loading={pending}
+            disabled={blocked || pending}
+            onClick={onCommit}
+          >
+            {proposalMode
+              ? uncertain
+                ? "Retry same proposed decision"
+                : "Save proposed decision"
+              : inserts
+                ? "Confirm addition"
+                : "Confirm revision"}
+          </Button>
+        </Flex>
       </Flex>
     </Stack>
   );

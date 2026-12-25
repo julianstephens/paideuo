@@ -2472,6 +2472,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/programs/{programId}/v2/revisions/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved schedule revision drafts */
+        get: operations["listV2ScheduleDrafts"];
+        put?: never;
+        /** Save an unpublished schedule revision draft */
+        post: operations["saveV2ScheduleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/programs/{programId}/v2/revisions/preview-successor": {
         parameters: {
             query?: never;
@@ -6305,6 +6323,24 @@ export interface components {
             kind: "move" | "postpone";
             previewHash: string;
             replayed: boolean;
+        };
+        V2ScheduleDraftSaveRequest: {
+            operationId: string;
+            commands: components["schemas"]["V2RevisionCommand"][];
+            /** Format: int64 */
+            expectedPublicationVersion: number;
+            expectedAuthorityBasis: string;
+        };
+        V2ScheduleDraft: {
+            draftId: string;
+            operationId: string;
+            created: string;
+            /** @enum {string} */
+            state: "current" | "stale";
+            commands: components["schemas"]["V2RevisionCommand"][];
+            /** Format: int64 */
+            expectedPublicationVersion: number;
+            expectedAuthorityBasis: string;
         };
         V2SuccessorRevisionPreviewRequest: {
             commands: components["schemas"]["V2RevisionCommand"][];
@@ -10854,6 +10890,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["V2RevisionReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    listV2ScheduleDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ScheduleDraft"][];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    saveV2ScheduleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2ScheduleDraftSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ScheduleDraft"];
                 };
             };
             400: components["responses"]["400"];

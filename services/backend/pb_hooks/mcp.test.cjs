@@ -520,6 +520,8 @@ test("successor revisions use reviewed exact-set contracts and matching scopes",
   };
   for (const [name, scope, readonly] of [
     ["list_program_revisions", "programs:read", true],
+    ["list_program_schedule_drafts", "programs:read", true],
+    ["save_program_schedule_draft", "programs:write", false],
     ["preview_program_revision", "programs:read", true],
     ["commit_program_revision", "programs:write", false],
     ["get_athlete_planning_workspace", "programs:read", true],

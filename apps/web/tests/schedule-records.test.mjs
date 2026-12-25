@@ -2162,6 +2162,7 @@ for (const width of [1440, 390]) {
       auth,
     );
     const id = "schedule-native";
+    const savedDrafts = [];
     const root = "/api/paideuo/programs";
     const path = root + "/" + id;
     const basis = "b".repeat(64);
@@ -2312,6 +2313,14 @@ for (const width of [1440, 390]) {
         if (pathname === path + "/v2/published-workspace")
           return route.fulfill({ json: workspace });
         if (pathname === path + "/v2/revisions") return route.fulfill({ json: [] });
+        if (pathname === path + "/v2/revisions/drafts") {
+          if (method === "GET") return route.fulfill({ json: savedDrafts });
+          const body = route.request().postDataJSON();
+          writes.push({ pathname, body });
+          const saved = { ...body, draftId: "saved-draft", state: "current", created: now };
+          savedDrafts.push(saved);
+          return route.fulfill({ json: saved });
+        }
         if (pathname === path + "/v2/revisions/preview-successor" && method === "POST") {
           const body = route.request().postDataJSON();
           writes.push({ pathname, body });
@@ -2371,6 +2380,14 @@ for (const width of [1440, 390]) {
       await scheduled
         .getByRole("button", { name: "Monday, December 14, 2026", exact: true })
         .click();
+      // Date selection updates the router asynchronously. Open day is present
+      // for both dates, so wait for the Monday selection and restored cards
+      // rather than clicking the still-rendered Tuesday action.
+      await scheduled
+        .getByRole("button", { name: "Monday, December 14, 2026", exact: true, pressed: true })
+        .waitFor();
+      await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
+      assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
       await scheduled.getByRole("button", { name: "Open day", exact: true }).click();
     } else {
       await scheduled.getByText("Protected rest", { exact: true }).waitFor();
@@ -2418,8 +2435,46 @@ for (const width of [1440, 390]) {
     assert.equal(writes[0].body.expectedPublicationVersion, 1);
     assert.equal(writes[0].body.expectedAuthorityBasis, basis);
     assert.equal(writes[0].body.commands[0].contributionIdentity, "member-evening");
+    await preview.getByRole("button", { name: "Save draft", exact: true }).click();
+    await preview.waitFor({ state: "hidden" });
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1].body.commands, writes[0].body.commands);
+    savedDrafts.push({
+      ...savedDrafts[0],
+      draftId: "stale-draft",
+      state: "stale",
+      expectedAuthorityBasis: "c".repeat(64),
+    });
+    await page.getByRole("button", { name: "Schedule drafts", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Project cycle", exact: true })
+      .click();
+    const drafts = page.getByRole("dialog", { name: "Schedule drafts", exact: true });
+    await drafts.getByText("Stale · inspection only", { exact: true }).waitFor();
+    assert.equal(
+      await drafts.getByRole("button", { name: "Resume draft", exact: true }).count(),
+      1,
+    );
+    await drafts.getByRole("button", { name: "Inspect original commands" }).last().click();
+    await drafts.getByText(/cannot be rebased automatically/).waitFor();
+    await drafts.getByRole("button", { name: "Resume draft", exact: true }).click();
+    await page
+      .getByText("Saved draft loaded. Preview changes again before confirmation.")
+      .waitFor();
+    await page.getByRole("button", { name: "Preview changes", exact: true }).click();
+    await preview.getByText("Protected rest blocks this move", { exact: true }).waitFor();
+    assert.deepEqual(writes[2].body.commands, writes[0].body.commands);
     await preview.getByRole("button", { name: "Discard preview", exact: true }).click();
     await preview.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "+ Add session", exact: true }).click();
+    const intent = page.getByRole("dialog", { name: "Add session", exact: true });
+    await intent.getByRole("button", { name: "Project cycle", exact: true }).click();
+    const insertion = page.getByRole("dialog", { name: "Add future training", exact: true });
+    await insertion.waitFor();
+    assert.equal(await insertion.getByLabel("Destination date").inputValue(), date);
+    await insertion.getByRole("button", { name: "Close", exact: true }).click();
+    await insertion.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "‹ Schedule", exact: true }).click();
     await calendarView.getByRole("button", { name: "Agenda", exact: true }).click();
     await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
@@ -2437,7 +2492,14 @@ for (const width of [1440, 390]) {
       await training.getByRole("button", { name: "Adjust schedule", exact: true }).count(),
       0,
     );
-    assert.equal(writes.length, 1); // preview is the only request; nothing published
+    await page.getByRole("button", { name: "+ Add session", exact: true }).click();
+    const restIntent = page.getByRole("dialog", { name: "Add session", exact: true });
+    await restIntent.getByText(/No eligible published program/).waitFor();
+    await restIntent.getByRole("button", { name: "Add independent session" }).click();
+    const independent = page.getByRole("dialog", { name: "Add workout", exact: true });
+    await independent.getByText(/Independent session · Does not change/).waitFor();
+    await independent.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(writes.length, 3); // two previews and a draft; nothing published
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
     );

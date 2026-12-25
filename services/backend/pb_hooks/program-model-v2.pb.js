@@ -53,6 +53,18 @@ routerAdd(
   $apis.requireAuth("paideuo_users"),
 );
 routerAdd(
+  "GET",
+  "/api/paideuo/programs/{programId}/v2/revisions/drafts",
+  (event) => require(__hooks + "/program-model-v2-schedule-drafts.cjs").list(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/programs/{programId}/v2/revisions/drafts",
+  (event) => require(__hooks + "/program-model-v2-schedule-drafts.cjs").save(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
   "POST",
   "/api/paideuo/programs/{programId}/v2/revisions/preview-successor",
   (event) => require(__hooks + "/program-model-v2-successor-revision.cjs").preview(event),

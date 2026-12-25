@@ -128,3 +128,32 @@ export const scheduleAdjustment = (
     return undefined;
   return { context, runtime, workout, today };
 };
+
+// Program insertion is offered only on a verified, open program's civil day.
+// A future source contribution must exist; backend preview remains authoritative.
+export const scheduleInsertionOptions = (
+  contexts: ScheduleProgramContext[],
+  date: string,
+  instant = new Date(),
+) =>
+  cycleContextsOn(contexts, date).flatMap(({ context, day }) => {
+    const runtime = context.runtime;
+    const today = publishedCivilToday(context.workspace.anchor.timezone, instant);
+    if (
+      !runtime?.enabled ||
+      !runtime.authorityVersion ||
+      !runtime.basisHash ||
+      !today ||
+      date < today ||
+      day.protectedRest ||
+      (context.status !== "active" && context.status !== "draft") ||
+      !context.workouts.some(
+        (workout) =>
+          workout.members.length &&
+          workout.plannedLocalDate >= today &&
+          !runtime.completedExecutionIds.includes(workout.executionId),
+      )
+    )
+      return [];
+    return [{ context, today }];
+  });
