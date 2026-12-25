@@ -518,6 +518,7 @@ export const V2PublishedPlan = ({
       )}
       {showRevision && runtime.data?.authorityVersion && runtime.data.basisHash && (
         <V2RevisionEditor
+          key={placementTarget ?? "revision"}
           programId={programId}
           ownerId={ownerId}
           publicationVersion={runtime.data.authorityVersion}
@@ -526,6 +527,8 @@ export const V2PublishedPlan = ({
           cycles={matrix.data?.cycles ?? []}
           completed={completed}
           initialHistory={historyMode || readOnly}
+          initialTargetId={placementTarget}
+          futureFrom={placementTarget ? authorityToday : undefined}
           readOnly={readOnly || !enabled}
           onClose={() => {
             if (placementTarget) setPlacementTarget(undefined);
