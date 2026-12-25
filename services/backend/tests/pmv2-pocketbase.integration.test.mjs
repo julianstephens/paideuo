@@ -4779,7 +4779,7 @@ for (const restored of [false, true])
       skip: process.env.PMV2_SKIP_POCKETBASE === "1",
     },
     async () => {
-      const { copyFileSync, cpSync, mkdirSync, writeFileSync, readFileSync } =
+      const { copyFileSync, cpSync, mkdirSync, writeFileSync, readFileSync, readdirSync } =
         await import("node:fs");
       const { inspectShadow } = await import("../../../scripts/pmv2-shadow.mjs");
       const { persistIdentityLedger, buildIdentityLedger } =
@@ -4802,21 +4802,12 @@ for (const restored of [false, true])
         cpSync(migrations, seedMigrations, { recursive: true });
         if (restored) {
           for (const file of restoredV2Migrations) rmSync(join(seedMigrations, file));
-          // Recreate the reviewed initial cutover schema, before native authority.
-          rmSync(join(seedMigrations, "1760000075_v2_native_authority.js"));
-          rmSync(join(seedMigrations, "1760000076_v2_publication_selection_ledger.js"));
-          rmSync(join(seedMigrations, "1760000077_v2_download_authority.js"));
-          rmSync(join(seedMigrations, "1760000078_v2_successor_publication_storage.js"));
-          rmSync(join(seedMigrations, "1760000079_v2_revision_publication_kind.js"));
-          rmSync(join(seedMigrations, "1760000099_program_display_metadata.js"));
-          rmSync(join(seedMigrations, "1760000100_v2_health_connect_recordings.js"));
-          rmSync(join(seedMigrations, "1760000101_v2_recorded_workouts.js"));
-          rmSync(join(seedMigrations, "1760000102_gpp_native_record_conversion.js"));
-          rmSync(join(seedMigrations, "1760000103_v2_structural_revision_drafts.js"));
-          rmSync(join(seedMigrations, "1760000104_v2_athlete_planning.js"));
-          rmSync(join(seedMigrations, "1760000105_v2_review_loop.js"));
-          rmSync(join(seedMigrations, "1760000106_v2_legacy_retirement_boundary.js"));
-          rmSync(join(seedMigrations, "1760000107_v2_program_completion.js"));
+          // Recreate the actual pre-native cutover schema. Every future
+          // migration after the cutover baseline belongs to the later upgrade,
+          // not to this simulated historical source with its journal removed.
+          for (const file of readdirSync(seedMigrations))
+            if (/^\d{10}_.+\.js$/.test(file) && Number(file.slice(0, 10)) > 1760000074)
+              rmSync(join(seedMigrations, file));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.
@@ -5687,6 +5678,7 @@ for (const restored of [false, true])
             assert.ok(pending.includes("1760000104_v2_athlete_planning.js"));
             assert.ok(pending.includes("1760000105_v2_review_loop.js"));
             assert.ok(pending.includes("1760000106_v2_legacy_retirement_boundary.js"));
+            assert.ok(pending.includes("1760000201_library_images.js"));
             assert.ok(pending.every((name) => Number(name.slice(0, 10)) > 1760000074));
             for (const name of pending)
               copyFileSync(join(migrations, name), join(cutoverServeMigrations, name));

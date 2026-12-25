@@ -119,13 +119,14 @@ export const VersionedSessionLibrary = ({
             (c.latest.payload.prescription.components?.length ?? 0) +
             " components"
           }
-          detail={
+          detail={(cover) =>
             inspected &&
             selected && (
               <>
                 <Heading as="h2" size="md">
                   {inspected.payload.title}
                 </Heading>
+                {cover}
                 <FormField>
                   Definition version
                   <NativeSelect.Root>

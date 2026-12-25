@@ -18,6 +18,10 @@ MARKER = "paideuo_v2_cutover_authority"
 GPP_CONVERSION = "1760000102_gpp_native_record_conversion.js"
 GPP_PROGRAM = "hy3s0l4xzxla4u4"
 KNOWN = {
+    "1760000201_library_images.js": (
+        "paideuo_library_images", "idx_library_image_active",
+        "idx_library_image_owner", "idx_library_image_cleanup",
+    ),
     "1760000075_v2_native_authority.js": (
         "paideuo_v2_activation_receipts", "paideuo_v2_native_authority",
         "idx_v2_native_authority_program",

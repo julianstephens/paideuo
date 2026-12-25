@@ -3,6 +3,7 @@ const credentials = require(__hooks + "/service-credentials.cjs");
 const imports = require(__hooks + "/imports.js");
 const programEdits = require(__hooks + "/mcp-program-edits.cjs");
 const v2Mcp = require(__hooks + "/mcp-v2-program.cjs");
+const mediaMcp = require(__hooks + "/mcp-library-images.cjs");
 
 const { publishedMcpOperations } = require(__hooks + "/nutrition-adapters.cjs");
 const { metricsOutput, publishedToolScopes } = require(__hooks + "/nutrition-contracts.cjs");
@@ -14,6 +15,7 @@ const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
   ...Array.from(programEdits.operations.values(), ({ tool }) => tool),
   ...v2Mcp.tools,
+  ...mediaMcp.tools,
   {
     name: "list_exercises",
     description: "List the owner's reusable exercise definitions.",
@@ -726,6 +728,13 @@ const deleteOneOffWorkout = (event, principal, args) => {
 };
 
 const callTool = (event, principal, name, args = {}) => {
+  if (mediaMcp.names.has(name)) {
+    const scope = mediaMcp.scope(name);
+    if (principal.oauthScopes && !principal.oauthScopes.has(scope))
+      throw rpcError(403, `Missing required scope: ${scope}.`);
+    requireScope(principal, scope);
+    return mediaMcp.run(event.app, principal.ownerId, name, args);
+  }
   if (
     name === "list_exercises" ||
     name === "save_exercise" ||
@@ -890,6 +899,7 @@ const oauthScopesForTool = (oauthScope, name) => {
       : "programs:write"
     : null;
   const toolScope =
+    (mediaMcp.names.has(name) ? mediaMcp.scope(name) : null) ??
     exerciseScope ??
     (v2Mcp.executionOperations.has(name)
       ? v2Mcp.readOnly.has(name)
@@ -968,7 +978,10 @@ const jsonRpc = (event, principal, request, { oauthScope }) => {
 
 const handle = (event, options = {}) => {
   const body = event.requestInfo().body;
-  if (body?.method === "tools/call" && body.params?.name === heartRateTool) {
+  if (
+    body?.method === "tools/call" &&
+    (body.params?.name === heartRateTool || mediaMcp.names.has(body.params?.name))
+  ) {
     event.response.header().set("Cache-Control", "no-store");
   }
   let principal = null;
@@ -1012,4 +1025,3 @@ const discover = (event, oauthScope) => {
 };
 
 module.exports = { tools, principalForEvent, callTool, handle, discover };
-

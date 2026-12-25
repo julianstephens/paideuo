@@ -1,3 +1,7 @@
+## v2.0.4
+
+- Update UI
+
 ## v2.0.3
 
 - Add full v2 program upgrade

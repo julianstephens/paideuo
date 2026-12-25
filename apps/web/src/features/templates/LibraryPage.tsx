@@ -213,7 +213,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
               metadata={(template) =>
                 `${template.sessionType} · ${template.components.length} components`
               }
-              detail={
+              detail={(cover) =>
                 selected &&
                 (() => {
                   const template = selected;
@@ -222,6 +222,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
                       <Heading as="h2" size="md">
                         {template.name}
                       </Heading>
+                      {cover}
                       <Flex wrap="wrap" gap="3">
                         <Text textTransform="capitalize">{template.sessionType}</Text>
                         {template.plannedIntensity && (
@@ -365,7 +366,7 @@ const RoutineLibrary = ({
           resource="routines"
           onCreate={() => setEditor({})}
           metadata={(routine) => `${routine.components.length} components`}
-          detail={
+          detail={(cover) =>
             selected &&
             (() => {
               const routine = selected;
@@ -374,6 +375,7 @@ const RoutineLibrary = ({
                   <Heading as="h2" size="md">
                     {routine.name}
                   </Heading>
+                  {cover}
                   <Button size="sm" alignSelf="start" onClick={() => setEditor({ routine })}>
                     Edit {routine.name}
                   </Button>

@@ -166,6 +166,8 @@ const open = async (t, route, width = 1440) => {
       if (url.pathname.endsWith("/auth-refresh")) return intercept.fulfill({ json: auth });
       if (req.method() !== "GET")
         return intercept.fulfill({ status: 400, json: { message: "Unexpected change" } });
+      if (url.pathname === "/api/paideuo/library-images")
+        return intercept.fulfill({ json: { items: [] } });
       if (url.pathname === "/api/paideuo/exercises") return intercept.fulfill({ json: exercises });
       if (url.pathname === "/api/paideuo/programs") return intercept.fulfill({ json: programs });
       if (url.pathname === "/api/paideuo/v1/metrics") return intercept.fulfill({ json: report });

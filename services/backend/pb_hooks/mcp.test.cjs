@@ -96,6 +96,7 @@ source.require = (id) => {
   if (id === path.join(__hooks, "imports.js")) return imports;
   if (id === path.join(__hooks, "mcp-program-edits.cjs")) return require(id);
   if (id === path.join(__hooks, "mcp-v2-program.cjs")) return require(id);
+  if (id === path.join(__hooks, "mcp-library-images.cjs")) return require(id);
   if (id === path.join(__hooks, "calendar-dates.js")) {
     return {
       parse: (dateStr) => {
@@ -576,3 +577,34 @@ test("native runtime MCP uses workout scopes and exposes the stable attempt cont
   assert.equal(submit.annotations.readOnlyHint, false);
 });
 
+test("library image MCP uses program read/write grants and exposes no storage keys", () => {
+  const reader = credentials.servicePrincipalFromEvent();
+  const list = handle(event({ jsonrpc: "2.0", id: 1, method: "tools/list" }), {
+    oauthScope: "paideuo:mcp",
+  });
+  for (const [name, read] of [
+    ["list_library_images", true],
+    ["get_library_image", true],
+    ["set_library_image", false],
+    ["remove_library_image", false],
+  ]) {
+    const tool = list.value.result.tools.find((t) => t.name === name);
+    assert.ok(tool);
+    assert.deepEqual(tool.securitySchemes[0].scopes, [
+      "paideuo:mcp",
+      read ? "programs:read" : "programs:write",
+    ]);
+    assert.equal(tool.annotations.readOnlyHint, read);
+    const wrong = read ? "programs:write" : "programs:read";
+    assert.throws(
+      () => callTool(event({}), { ...reader, scopes: new Set([wrong]) }, name, {}),
+      /Missing required scope/,
+    );
+    assert.throws(
+      () =>
+        callTool(event({}), { ...reader, type: "user", oauthScopes: new Set([wrong]) }, name, {}),
+      /Missing required scope/,
+    );
+  }
+  assert.deepEqual(callTool(event({}), reader, "list_library_images", {}), { items: [] });
+});
