@@ -1,9 +1,9 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
 import { useQueries } from "@tanstack/react-query";
 import { ClientResponseError } from "pocketbase";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
-import { Notice, Panel } from "../../components/ui";
+import { Disclosure, Notice, Panel } from "../../components/ui";
 import { apiRequest } from "../../lib/api/request";
 import { formatDate } from "../calendar/dates";
 import { programKeys, type ProgramSummary } from "../programs/programs";
@@ -65,6 +65,7 @@ export const SeasonTimeline = ({
   goalRequested,
   onGoalClosed,
   programListReady,
+  timelineControls,
 }: {
   ownerId: string;
   year: number;
@@ -77,6 +78,7 @@ export const SeasonTimeline = ({
   goalRequested: boolean;
   onGoalClosed: () => void;
   programListReady: boolean;
+  timelineControls: ReactNode;
 }) => {
   const workspace = useSeasonWorkspace();
   const [assessment, setAssessment] = useState<Version<"trainingGoal">>();
@@ -196,7 +198,14 @@ export const SeasonTimeline = ({
       title: p.name,
       status: p.status,
       span: { start: p.start, end: p.end ?? p.start },
-      color: "#285b56",
+      color:
+        p.status === "Completed"
+          ? "#344d3d"
+          : p.status === "Archived"
+            ? "#3b4149"
+            : p.status === "Draft"
+              ? "#20443e"
+              : "#285b56",
       marker: p.end === null,
       selection: { type: "program" as const, key: p.id },
     })),
@@ -212,7 +221,13 @@ export const SeasonTimeline = ({
   ].filter((row) => zoom.visible(row.span));
   const selected =
     selection &&
-    rows.some((r) => r.selection.key === selection.key && r.selection.type === selection.type)
+    (selection.type === "goal"
+      ? eligibleGoals.some((g) => g.key === selection.key)
+      : selection.type === "entry"
+        ? eligibleEntries.some((e) => e.key === selection.key)
+        : rows.some(
+            (r) => r.selection.key === selection.key && r.selection.type === selection.type,
+          ))
       ? selection
       : undefined;
   const selectedProgram =
@@ -240,10 +255,12 @@ export const SeasonTimeline = ({
     await workspace.refresh();
   };
   return (
-    <Stack gap="4" minW="0">
-      <Panel gap="3" as="section" aria-label="Season timeline">
+    <Stack gap="3" minW="0">
+      <Panel p="3" gap="2" as="section" aria-label="Season timeline">
         <Flex justify="space-between" align="center" wrap="wrap" gap="2">
-          <Heading size="md">Season timeline</Heading>
+          <Heading as="h2" size="md">
+            Season timeline
+          </Heading>
           <Flex gap="2" wrap="wrap">
             <Button
               size="sm"
@@ -263,6 +280,7 @@ export const SeasonTimeline = ({
             </Button>
           </Flex>
         </Flex>
+        {timelineControls}
         {workspace.isPending && (
           <Notice role="status">Loading season objectives and intentions…</Notice>
         )}
@@ -296,9 +314,7 @@ export const SeasonTimeline = ({
         <Box overflowX="auto" tabIndex={0} role="region" aria-label="Scrollable season timeline">
           <Stack minW={month ? "560px" : quarter ? "660px" : "950px"} gap="1">
             <Grid templateColumns="180px minmax(0,1fr)" gap="2" alignItems="center">
-              <Text fontSize="xs" color="fg.muted">
-                OBJECTIVES / TRAINING
-              </Text>
+              <Box aria-hidden="true" />
               <Grid templateColumns={`repeat(${zoom.columns}, minmax(0,1fr))`} minW="0">
                 {headings.map((h) => (
                   <Box
@@ -321,7 +337,7 @@ export const SeasonTimeline = ({
                 alignItems="center"
                 gap="2"
                 borderTopWidth="1px"
-                py="1"
+                py="0.5"
               >
                 <Button
                   variant="ghost"
@@ -333,13 +349,17 @@ export const SeasonTimeline = ({
                   whiteSpace="normal"
                   onClick={() => setSelection(row.selection)}
                   aria-pressed={
-                    selected?.key === row.selection.key && selected?.type === row.selection.type
+                    (selected?.key === row.selection.key &&
+                      selected?.type === row.selection.type) ||
+                    (!selected &&
+                      row.selection.type === "program" &&
+                      selectedProgram?.id === row.selection.key)
                   }
                 >
                   <Stack gap="0" align="start" minW="0">
                     <Text fontSize="sm">{row.title}</Text>
                     <Text fontSize="xs" color="fg.muted">
-                      {row.status}
+                      {spanText(row.span)} · {row.status}
                     </Text>
                   </Stack>
                 </Button>
@@ -407,53 +427,51 @@ export const SeasonTimeline = ({
             )}
           </Stack>
         </Box>
-        <Flex gap="3" wrap="wrap" fontSize="xs" color="fg.muted">
-          <Text>
-            <Text as="span" color="#cda65b">
-              ◆
-            </Text>{" "}
-            Target / dated marker
+        <Disclosure label="Timeline legend">
+          <Text fontSize="xs" color="fg.muted">
+            ◆ Target / dated marker. Program bars reflect saved dates; ideas do not create workouts.
           </Text>
-          <Text>Program dates come from saved plans; ideas do not create workouts.</Text>
-        </Flex>
+        </Disclosure>
       </Panel>
       <Grid
         templateColumns={{ base: "minmax(0,1fr)", lg: "minmax(0,3fr) minmax(0,2fr)" }}
-        gap="4"
+        gap="3"
         alignItems="start"
       >
-        <Panel gap="3" as="section" aria-label="Season objectives">
+        <Panel p="3" gap="2" as="section" aria-label="Season objectives">
           <Heading size="md">Season objectives</Heading>
           {eligibleGoals.map((g) => (
             <Flex
               key={g.key}
               borderWidth="1px"
               borderRadius="md"
-              p="3"
-              align="start"
+              p="2"
+              bg={selectedGoal?.key === g.key ? "bg.emphasized" : "bg.inset"}
+              align="center"
               justify="space-between"
               gap="2"
             >
-              <Stack gap="1" minW="0">
-                <Flex gap="2" align="center" wrap="wrap">
+              <Button
+                variant="ghost"
+                h="auto"
+                p="0"
+                minW="0"
+                flex="1"
+                justifyContent="start"
+                whiteSpace="normal"
+                textAlign="start"
+                aria-pressed={selectedGoal?.key === g.key}
+                onClick={() => setSelection({ type: "goal", key: g.key })}
+              >
+                <Stack gap="0.5" minW="0" align="start">
                   <Text fontWeight="medium">{g.payload.title}</Text>
-                  <Badge>{human(g.payload.status)}</Badge>
-                </Flex>
-                <Text fontSize="sm">{goalTargetText(g.payload)}</Text>
-                <Text fontSize="xs" color="fg.muted">
-                  {g.payload.targetDate ? dateText(g.payload.targetDate) : "No target date"} ·{" "}
-                  {human(g.payload.category)} · v{g.version}
-                </Text>
-              </Stack>
+                  <Text fontSize="xs" color="fg.muted">
+                    {goalTargetText(g.payload)} ·{" "}
+                    {g.payload.targetDate ? dateText(g.payload.targetDate) : "No target date"}
+                  </Text>
+                </Stack>
+              </Button>
               <Flex gap="1" wrap="wrap" justify="end">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={workspace.isError}
-                  onClick={() => setAssessment(g)}
-                >
-                  Assess
-                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -471,17 +489,16 @@ export const SeasonTimeline = ({
             </Text>
           )}
         </Panel>
-        <Panel as="section" gap="3" aria-label="Season selection">
+        <Panel as="section" p="3" gap="2" aria-label="Season selection">
           <Heading size="md">
             {selectedEntry
-              ? "Selected season entry"
+              ? selectedEntry.payload.title
               : selectedGoal
-                ? "Selected objective"
-                : "Selected program"}
+                ? selectedGoal.payload.title
+                : (selectedProgram?.name ?? "Season selection")}
           </Heading>
           {selectedEntry ? (
             <>
-              <Text fontWeight="medium">{selectedEntry.payload.title}</Text>
               <Badge alignSelf="start">
                 {human(selectedEntry.payload.kind)} · {human(selectedEntry.payload.status)}
               </Badge>
@@ -519,7 +536,10 @@ export const SeasonTimeline = ({
             </>
           ) : selectedGoal ? (
             <>
-              <Text fontWeight="medium">{selectedGoal.payload.title}</Text>
+              <Text fontSize="xs" color="fg.muted">
+                {human(selectedGoal.payload.status)} · {human(selectedGoal.payload.category)} · v
+                {selectedGoal.version}
+              </Text>
               <Text fontSize="sm">{goalTargetText(selectedGoal.payload)}</Text>
               {selectedGoal.payload.context && (
                 <Text color="fg.muted" fontSize="sm">
@@ -539,18 +559,18 @@ export const SeasonTimeline = ({
             </>
           ) : selectedProgram ? (
             <>
-              <Text fontWeight="medium">{selectedProgram.name}</Text>
-              <Badge alignSelf="start">{selectedProgram.status}</Badge>
               <Text color="fg.muted" fontSize="sm">
                 {selectedProgram.end
                   ? spanText({ start: selectedProgram.start, end: selectedProgram.end })
                   : dateText(selectedProgram.start) + " · End date not set"}
+                {" · "}
+                {selectedProgram.status}
               </Text>
               {selectedProgram.cycles !== undefined && (
                 <Text fontSize="sm">{selectedProgram.cycles} microcycles</Text>
               )}
               {selectedProgram.objective && <Text fontSize="sm">{selectedProgram.objective}</Text>}
-              <Button asChild colorPalette="teal" size="sm">
+              <Button asChild colorPalette="teal" size="sm" w="full">
                 <RouterLink to={`/programs/${selectedProgram.id}`}>Open program ›</RouterLink>
               </Button>
             </>
@@ -560,27 +580,28 @@ export const SeasonTimeline = ({
             </Text>
           )}
           {eligibleEntries.length > 0 && (
-            <Stack gap="2" borderTopWidth="1px" pt="3">
-              <Heading size="sm">Season entries</Heading>
-              {eligibleEntries.map((e) => (
-                <Flex key={e.key} align="center" justify="space-between" gap="2">
-                  <Stack gap="0">
-                    <Text fontSize="sm">{e.payload.title}</Text>
-                    <Text fontSize="xs" color="fg.muted">
-                      {spanText({ start: e.payload.startLocalDate, end: e.payload.endLocalDate })}
-                    </Text>
-                  </Stack>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={workspace.isError}
-                    onClick={() => setEditor({ type: "entry", version: e })}
-                  >
-                    Edit ›
-                  </Button>
-                </Flex>
-              ))}
-            </Stack>
+            <Disclosure label={"Season entries (" + eligibleEntries.length + ")"}>
+              <Stack gap="2">
+                {eligibleEntries.map((e) => (
+                  <Flex key={e.key} align="center" justify="space-between" gap="2">
+                    <Stack gap="0">
+                      <Text fontSize="sm">{e.payload.title}</Text>
+                      <Text fontSize="xs" color="fg.muted">
+                        {spanText({ start: e.payload.startLocalDate, end: e.payload.endLocalDate })}
+                      </Text>
+                    </Stack>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={workspace.isError}
+                      onClick={() => setEditor({ type: "entry", version: e })}
+                    >
+                      Edit ›
+                    </Button>
+                  </Flex>
+                ))}
+              </Stack>
+            </Disclosure>
           )}
         </Panel>
       </Grid>

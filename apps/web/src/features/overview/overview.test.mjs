@@ -6,6 +6,7 @@ import {
   selectCurrentBlock,
   selectCurrentNativeCycle,
   summarizeWeek,
+  upcomingSessions,
 } from "./overview.ts";
 
 const workout = (id, date, status, extra = {}) => ({
@@ -160,4 +161,24 @@ test("long cycles read inclusive calendar pages without gaps or duplicated dates
     { start: "2027-01-01", end: "2027-02-11" },
     { start: "2027-02-12", end: "2027-03-01" },
   ]);
+});
+
+test("overview upcoming sessions follow civil dates and explicit AM/PM order", () => {
+  const sessions = [
+    workout("tomorrow", "2026-12-27", "planned"),
+    workout("evening", "2026-12-26", "planned", { trainingPeriod: "pm" }),
+    workout("past", "2026-12-25", "planned"),
+    workout("flexible", "2026-12-26", "planned"),
+    workout("morning", "2026-12-26", "planned", { trainingPeriod: "am" }),
+    workout("completed", "2026-12-26", "completed"),
+    rest("rest", "2026-12-26"),
+  ];
+  assert.deepEqual(
+    upcomingSessions(sessions, "2026-12-26").map((s) => s.id),
+    ["morning", "evening", "flexible", "rest", "tomorrow"],
+  );
+  assert.deepEqual(
+    upcomingSessions(sessions, "2026-12-26", 2).map((s) => s.id),
+    ["morning", "evening"],
+  );
 });

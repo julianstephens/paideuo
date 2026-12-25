@@ -1,6 +1,7 @@
 import type { AnnualProgram, AnnualV2Program } from "../annual-plan/annualPlan";
 import type { CalendarSession } from "../calendar/scheduling";
 import type { ProgramSummary } from "../programs/programs";
+import { orderDaySessions } from "../calendar/schedulePlanning.ts";
 
 // Publication geometry, rather than the legacy week/block partition, is
 // authoritative for native runtime programs. An explicitly closed program is
@@ -175,4 +176,20 @@ export const nextRestDay = (sessions: CalendarSession[], today: string): string 
       .map((session) => session.scheduledDate)
       .sort()[0] ?? null
   );
+};
+
+// Keep the same explicit AM/PM order as Schedule, independently of API order.
+// A flexible session is not assigned a time based on its title or position.
+export const upcomingSessions = (sessions: CalendarSession[], today: string, limit = 5) => {
+  const days = new Map<string, CalendarSession[]>();
+  for (const session of sessions) {
+    if (session.scheduledDate < today || !["planned", "rest"].includes(session.status)) continue;
+    const day = days.get(session.scheduledDate) ?? [];
+    day.push(session);
+    days.set(session.scheduledDate, day);
+  }
+  return [...days.keys()]
+    .sort()
+    .flatMap((date) => orderDaySessions(days.get(date)!))
+    .slice(0, limit);
 };
