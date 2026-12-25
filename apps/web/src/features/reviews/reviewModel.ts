@@ -87,7 +87,13 @@ export type ReviewEvidence = {
   publicationVersion: number;
   selectionId: string;
   authorityBasis: string;
-  sessions: { id: string; date: string; revision: number; status: string; evidenceHash: string }[];
+  sessions: {
+    id: string;
+    date: string;
+    revision: number | string;
+    status: string;
+    evidenceHash: string;
+  }[];
   checkIns: { id: string; date: string; evidenceHash: string }[];
   progression: Evaluation[];
 };

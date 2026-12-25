@@ -190,13 +190,19 @@ const EvidenceDrawer = ({
                           {s.date} ·{" "}
                           <Link to={sessionCalendarUrl(s.date, s.id)}>
                             {workouts
-                              .find((w) => w.executionId === s.id && w.revision === s.revision)
+                              .find(
+                                (w) =>
+                                  (w.executionId === s.id ||
+                                    "v2-runtime:" + w.executionId === s.id) &&
+                                  (typeof s.revision !== "number" || w.revision === s.revision),
+                              )
                               ?.members.map((m) => m.title)
                               .join(" · ") || "Open session evidence"}
                           </Link>
                         </Text>
-                        <Badge>
-                          {human(s.status)} · r{s.revision}
+                        <Badge title={String(s.revision)}>
+                          {human(s.status)} ·{" "}
+                          {typeof s.revision === "number" ? "r" + s.revision : "Recorded revision"}
                         </Badge>
                       </Flex>
                     ))}

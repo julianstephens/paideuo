@@ -699,7 +699,7 @@ export const V2PublishedPlan = ({
                 </Flex>
                 {view.items.length === 0 && <Notice>No sessions in this view.</Notice>}
                 <Stack gap="0" role="list" aria-label="Published sessions">
-                  {view.items.map((workout) => {
+                  {view.items.map((workout, index) => {
                     const opened = expandedId === workout.executionId;
                     const isCompleted = enabled && completed.has(workout.executionId);
                     const source = opened ? sourceDay?.(workout.plannedLocalDate) : undefined;
@@ -724,16 +724,24 @@ export const V2PublishedPlan = ({
                           gap="2"
                           alignItems="center"
                         >
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            justifySelf="start"
-                            px="1"
-                            aria-label={"Open published day " + workout.plannedLocalDate}
-                            onClick={() => selectDay(workout.plannedLocalDate)}
-                          >
-                            {workout.plannedLocalDate}
-                          </Button>
+                          {view.items[index - 1]?.plannedLocalDate !== workout.plannedLocalDate ? (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              justifySelf="start"
+                              px="1"
+                              aria-label={"Open published day " + workout.plannedLocalDate}
+                              onClick={() => selectDay(workout.plannedLocalDate)}
+                            >
+                              {workout.plannedLocalDate}
+                            </Button>
+                          ) : (
+                            <Text px="1" fontSize="xs" color="fg.muted">
+                              {publishedWorkoutPeriod(workout) === "flexible"
+                                ? ""
+                                : publishedWorkoutPeriod(workout).toUpperCase()}
+                            </Text>
+                          )}
                           <Box gridColumn={{ base: "1", md: "auto" }} minW="0">
                             <Text fontSize="sm" fontWeight="medium" overflowWrap="anywhere">
                               {title}

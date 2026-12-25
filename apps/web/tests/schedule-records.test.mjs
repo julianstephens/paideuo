@@ -3401,8 +3401,16 @@ test("period review pins evidence and resolves a structural decision only after 
     publicationVersion: 1,
     selectionId: "selection",
     authorityBasis: digest,
-    sessions: [],
-    checkIns: [],
+    sessions: [
+      {
+        id: "v2-history:past-execution",
+        date: "2026-12-12",
+        revision: "historical-record-hash",
+        status: "completed",
+        evidenceHash,
+      },
+    ],
+    checkIns: [{ id: "recovery-record", date: "2026-12-12", evidenceHash }],
     progression: [],
   };
   const changes = [
@@ -3745,7 +3753,15 @@ test("period review pins evidence and resolves a structural decision only after 
   await page.getByRole("button", { name: "Review execution evidence", exact: true }).click();
   let evidenceDrawer = page.getByRole("dialog", { name: "Execution evidence", exact: true });
   await evidenceDrawer.waitFor();
+  assert.equal(
+    await evidenceDrawer
+      .getByRole("link", { name: "Open session evidence", exact: true })
+      .getAttribute("href"),
+    "/schedule?view=week&date=2026-12-12&session=v2-history%3Apast-execution",
+  );
+  await evidenceDrawer.getByText("Completed · Recorded revision", { exact: true }).waitFor();
   await evidenceDrawer.getByRole("button", { name: /Recovery check-ins/ }).click();
+  await evidenceDrawer.getByText("Record recovery-record", { exact: true }).waitFor();
   await evidenceDrawer.getByText(/Sleep hours: Not measured/i).waitFor();
   await evidenceDrawer.getByRole("button", { name: "Done", exact: true }).click();
   await evidenceDrawer.waitFor({ state: "hidden" });
