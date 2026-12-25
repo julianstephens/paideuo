@@ -98,7 +98,14 @@ const report = {
   periods: [{ ...periodTotals, id: "cycle-1", label: "Cycle 1", window }],
   days: [],
   analysis: {
-    counts: { eligible: 2, recorded: 1, missing: 1, indeterminate: 0, notReached: 0 },
+    counts: {
+      eligible: 2,
+      recorded: 1,
+      missing: 1,
+      unavailable: 0,
+      indeterminate: 0,
+      notReached: 0,
+    },
     rows: [],
     groups: [],
     restDays: 1,
@@ -132,31 +139,48 @@ const open = async (t, route, width = 1440) => {
   const page = await browser.newPage({
     viewport: { width, height: 900 },
     timezoneId: "UTC",
+    locale: "en-US",
     colorScheme: "dark",
   });
-  t.after(() => page.close());
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(pageErrors, [], "Application runtime errors");
+  });
+  page.setDefaultTimeout(15000);
   await page.clock.setFixedTime(new Date(now));
   await page.addInitScript(
     (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
     auth,
   );
   const requests = [];
-  await page.route("**/api/**", async (intercept) => {
-    const req = intercept.request();
-    const url = new URL(req.url());
-    requests.push({ path: url.pathname, method: req.method(), query: url.search });
-    if (url.pathname.endsWith("/auth-refresh")) return intercept.fulfill({ json: auth });
-    if (req.method() !== "GET")
-      return intercept.fulfill({ status: 400, json: { message: "Unexpected change" } });
-    if (url.pathname === "/api/paideuo/exercises") return intercept.fulfill({ json: exercises });
-    if (url.pathname === "/api/paideuo/programs") return intercept.fulfill({ json: programs });
-    if (url.pathname === "/api/paideuo/v1/metrics") return intercept.fulfill({ json: report });
-    if (url.pathname === "/api/paideuo/check-in-preferences")
-      return intercept.fulfill({
-        json: { disabled: [], hiddenCharts: metricKeys, hiddenSummary: [], durationUnit: "hours" },
-      });
-    return intercept.fulfill({ json: [] });
-  });
+  // Only intercept API endpoints. A broad **/api/** glob also matches
+  // Vite source module requests such as /src/lib/api/request.ts.
+  await page.route(
+    (url) => url.origin === origin && url.pathname.startsWith("/api/"),
+    async (intercept) => {
+      const req = intercept.request();
+      const url = new URL(req.url());
+      requests.push({ path: url.pathname, method: req.method(), query: url.search });
+      if (url.pathname.endsWith("/auth-refresh")) return intercept.fulfill({ json: auth });
+      if (req.method() !== "GET")
+        return intercept.fulfill({ status: 400, json: { message: "Unexpected change" } });
+      if (url.pathname === "/api/paideuo/exercises") return intercept.fulfill({ json: exercises });
+      if (url.pathname === "/api/paideuo/programs") return intercept.fulfill({ json: programs });
+      if (url.pathname === "/api/paideuo/v1/metrics") return intercept.fulfill({ json: report });
+      if (url.pathname === "/api/paideuo/check-in-preferences")
+        return intercept.fulfill({
+          json: {
+            disabled: [],
+            hiddenCharts: metricKeys,
+            hiddenSummary: [],
+            durationUnit: "hours",
+          },
+        });
+      return intercept.fulfill({ json: [] });
+    },
+  );
   await page.goto(origin + route);
   return { page, requests };
 };
