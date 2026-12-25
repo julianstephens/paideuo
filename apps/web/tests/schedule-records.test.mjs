@@ -171,6 +171,53 @@ const noLiveControls = async (scope) => {
   );
 };
 
+// Long phase titles must fit their controls rather than overlap the next
+// cycle label or spill outside the scrollable matrix header on mobile.
+const verifyPublishedMatrixHeader = async (programMatrix) => {
+  const header = await programMatrix.locator("thead").evaluate((thead) => {
+    const rows = Array.from(thead.rows);
+    const phaseCells = Array.from(rows[0].cells).slice(1);
+    const cycleCells = Array.from(rows[1]?.cells ?? []);
+    const boundsOK = (el, container) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      const box = container.getBoundingClientRect();
+      return (
+        text.top >= box.top - 1 &&
+        text.bottom <= box.bottom + 1 &&
+        text.left >= box.left - 1 &&
+        text.right <= box.right + 1
+      );
+    };
+    return {
+      rows: rows.length,
+      span: phaseCells.reduce((n, cell) => n + cell.colSpan, 0),
+      cycles: cycleCells.length,
+      phasesFit: phaseCells.every((cell) =>
+        boundsOK(cell.querySelector("button") ?? cell, cell.querySelector("button") ?? cell),
+      ),
+      cyclesFit: cycleCells.every((cell) => {
+        const button = cell.querySelector("button");
+        const date = cell.querySelector("p");
+        return (
+          button &&
+          date &&
+          boundsOK(button, cell) &&
+          boundsOK(date, cell) &&
+          button.getBoundingClientRect().bottom <= date.getBoundingClientRect().top + 1
+        );
+      }),
+      ordered:
+        rows.length === 2 &&
+        rows[0].getBoundingClientRect().bottom <= rows[1].getBoundingClientRect().top + 1,
+    };
+  });
+  assert.equal(header.rows, 2);
+  assert.ok(header.cycles > 0 && header.span === header.cycles);
+  assert.ok(header.phasesFit && header.cyclesFit && header.ordered);
+};
+
 // A seeded, published V2 program may contain a full season of executions.
 for (const width of [1440, 390]) {
   test(`published program workspace stays bounded at ${width}px and retains history details`, async (t) => {
@@ -252,8 +299,8 @@ for (const width of [1440, 390]) {
         const chunk = items.slice(i * 8, (i + 1) * 8);
         return {
           key: "cycle-" + i,
-          phaseKey: "phase-1",
-          phaseName: "Foundation",
+          phaseKey: i < 4 ? "phase-1" : "phase-2",
+          phaseName: i < 4 ? "Movement and Work Capacity" : "Project Specificity and Performance",
           startLocalDate: chunk[0].plannedLocalDate,
           endLocalDate: chunk.at(-1).plannedLocalDate,
           days: chunk.map((w) => ({
@@ -272,6 +319,13 @@ for (const width of [1440, 390]) {
       }),
     };
     const requests = [];
+    const workspacePath = root + "/" + id + "/v2/published-workspace";
+    const planPath = root + "/" + id + "/v2/published-executions";
+    let workspaceGate;
+    let completionFuture = 62;
+    const basisHash = "c".repeat(64);
+    let completionWrites = 0;
+
     await page.route(
       (url) => url.pathname.startsWith("/api/"),
       async (route) => {
@@ -289,8 +343,34 @@ for (const width of [1440, 390]) {
           Object.assign(program, route.request().postDataJSON());
           return route.fulfill({ json: { id } });
         }
-        if (pathname === root + "/" + id + "/v2/published-workspace")
+        if (pathname === root + "/" + id + "/v2/completion-preview")
+          return route.fulfill({
+            json: {
+              programId: id,
+              status: program.status === "completed" ? "completed" : "active",
+              authorityVersion: 1,
+              basisHash,
+              completed: 13,
+              skipped: 0,
+              outstanding: 62,
+              future: completionFuture,
+              canComplete: completionFuture === 0 && program.status !== "completed",
+            },
+          });
+        if (pathname === root + "/" + id + "/v2/complete" && route.request().method() === "POST") {
+          assert.deepEqual(route.request().postDataJSON(), {
+            confirm: true,
+            expectedAuthorityVersion: 1,
+            expectedBasisHash: basisHash,
+          });
+          completionWrites++;
+          program.status = "completed";
+          return route.fulfill({ json: { id, status: "completed" } });
+        }
+        if (pathname === workspacePath) {
+          if (workspaceGate) await workspaceGate;
           return route.fulfill({ json: matrix });
+        }
         if (pathname === root + "/" + id)
           return route.fulfill({
             json: {
@@ -305,11 +385,12 @@ for (const width of [1440, 390]) {
             json: {
               programId: id,
               enabled: true,
+              authorityVersion: 1,
+              basisHash,
               completedExecutionIds: items.slice(0, 13).map((w) => w.executionId),
             },
           });
-        if (pathname === root + "/" + id + "/v2/published-executions")
-          return route.fulfill({ json: published });
+        if (pathname === planPath) return route.fulfill({ json: published });
         return route.fulfill({ status: 404, json: {} });
       },
     );
@@ -330,6 +411,81 @@ for (const width of [1440, 390]) {
     await page.getByRole("heading", { name: "Program timeline" }).waitFor();
     const programMatrix = page.getByRole("table", { name: "Program matrix" });
     await programMatrix.waitFor();
+    const phaseLabel = programMatrix.getByText("Movement and Work Capacity", { exact: true });
+    await phaseLabel.waitFor();
+    await verifyPublishedMatrixHeader(programMatrix);
+    assert.equal(await phaseLabel.count(), 1);
+    // At narrow widths the phase band must also survive a page boundary.
+    const nextCycles = page.getByRole("button", { name: "Next cycles", exact: true });
+    if (await nextCycles.isVisible()) {
+      await nextCycles.click();
+      await programMatrix
+        .getByRole("button", { name: "Cycle 1", exact: true })
+        .waitFor({ state: "hidden" });
+      await verifyPublishedMatrixHeader(programMatrix);
+      await page.getByRole("button", { name: "Previous cycles", exact: true }).click();
+      await phaseLabel.waitFor();
+    }
+    // A real background refetch must not replace the table with the fallback
+    // summary, even while the workspace response is delayed.
+    const sameTable = programMatrix.and(page.locator('[data-refresh-test="original"]'));
+    await programMatrix.evaluate((table) => table.setAttribute("data-refresh-test", "original"));
+    const refresh = async (time, verify) => {
+      let release;
+      workspaceGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      try {
+        const planRefetched = page.waitForResponse((r) => new URL(r.url()).pathname === planPath);
+        const workspaceRequested = page.waitForRequest(
+          (r) => new URL(r.url()).pathname === workspacePath,
+        );
+        await page.clock.setFixedTime(new Date(time));
+        await page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            value: "hidden",
+          });
+          window.dispatchEvent(new Event("visibilitychange"));
+        });
+        await page.evaluate(() => {
+          delete document.visibilityState;
+          window.dispatchEvent(new Event("visibilitychange"));
+        });
+        await planRefetched;
+        await workspaceRequested;
+        // Allow the query observers and React to commit the refetched plan.
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        await verify();
+      } finally {
+        const workspaceRefetched = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === workspacePath && r.ok(),
+        );
+        release();
+        workspaceGate = undefined;
+        await workspaceRefetched;
+      }
+      await programMatrix.waitFor();
+    };
+    await refresh(now + 1000, async () => {
+      assert.equal(await sameTable.count(), 1);
+      assert.equal(await page.getByText(/Loading verified cycle boundaries/).count(), 0);
+      await verifyPublishedMatrixHeader(programMatrix);
+    });
+    assert.equal(await sameTable.count(), 1);
+    // Genuine publication changes still require verification instead of
+    // reusing a workspace from a different sealed snapshot.
+    if (width === 1440) {
+      published.seals[0].snapshotHash = "b".repeat(64);
+      await refresh(now + 2000, async () => {
+        await page.getByText(/Loading verified cycle boundaries/).waitFor();
+        assert.equal(await sameTable.count(), 0);
+      });
+      assert.equal(await sameTable.count(), 0);
+    }
     await programMatrix.getByRole("button", { name: "Cycle 1", exact: true }).click();
     await page.getByRole("table", { name: "Published microcycle day grid" }).waitFor();
     await page.getByRole("button", { name: "Program settings", exact: true }).click();
@@ -378,6 +534,39 @@ for (const width of [1440, 390]) {
       requests.some((path) => path.endsWith("/interchange/revision-state")),
       false,
     );
+    // Native completion requires a verified preview, blocks future sessions,
+    // preserves the historical matrix and no longer offers revision actions.
+    await page.getByRole("button", { name: "Program settings", exact: true }).click();
+    await settings.getByRole("button", { name: "Complete program", exact: true }).click();
+    await settings.getByText(/future sessions remain/).waitFor();
+    assert.equal(
+      await settings.getByRole("button", { name: "Complete program", exact: true }).isDisabled(),
+      true,
+    );
+    assert.equal(completionWrites, 0);
+    await settings.getByRole("button", { name: "Back", exact: true }).click();
+    completionFuture = 0;
+    await settings.getByRole("button", { name: "Complete program", exact: true }).click();
+    await settings.getByText(/Outstanding sessions retain their status/).waitFor();
+    await settings.getByRole("button", { name: "Complete program", exact: true }).click();
+    await settings.waitFor({ state: "hidden" });
+    assert.equal(completionWrites, 1);
+    await workspace.getByRole("button", { name: "Program", exact: true }).click();
+    await programMatrix.waitFor();
+    assert.equal(await page.getByRole("button", { name: "Edit schedule", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Program settings", exact: true }).click();
+    await settings.getByText("Completed", { exact: true }).waitFor();
+    assert.equal(
+      await settings.getByRole("button", { name: "Complete program", exact: true }).count(),
+      0,
+    );
+    await settings.getByRole("button", { name: "Close program settings" }).click();
+    await page.getByRole("button", { name: "Browse programs" }).click();
+    await page.getByRole("button", { name: "Completed", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Programs", exact: true })
+      .getByRole("link", { name: "Renamed season", exact: true })
+      .waitFor();
   });
 }
 
@@ -2802,6 +2991,8 @@ test("annual season goals, intentions and unpublished program dates use canonica
   };
   const library = { trainingGoal: [], seasonPlanEntry: [], sessionPrescription: [] };
   const writes = [];
+  const assessmentWrites = [];
+  const assessments = [];
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -2828,6 +3019,49 @@ test("annual season goals, intentions and unpublished program dates use canonica
         });
       if (pathname === "/api/paideuo/v2/planning-workspace")
         return route.fulfill({ json: library });
+      if (pathname === "/api/paideuo/v2/goal-assessments")
+        return route.fulfill({ json: { assessments } });
+      const goalAssessment = (goal) => ({
+        evidence: {
+          goal,
+          target: library.trainingGoal[0].latest.payload.target,
+          targetDate: library.trainingGoal[0].latest.payload.targetDate,
+          declaredStatus: library.trainingGoal[0].latest.payload.status,
+          observations: [],
+          missingReferences: [],
+        },
+        evidenceHash: "c".repeat(64),
+        status: "manual_assessment_required",
+        firstQualifying: null,
+        latest: null,
+        metByDeadline: null,
+      });
+      if (pathname === "/api/paideuo/v2/goal-assessments/preview") {
+        const { goal } = route.request().postDataJSON();
+        assert.equal(goal.version, 2);
+        return route.fulfill({ json: { ...goalAssessment(goal), version: 0 } });
+      }
+      if (pathname === "/api/paideuo/v2/goal-assessments/save") {
+        const body = route.request().postDataJSON();
+        assessmentWrites.push(body);
+        assert.equal(body.expectedEvidenceHash, "c".repeat(64));
+        assert.equal(body.goal.version, 2);
+        const receipt = {
+          key: body.goal.key,
+          version: 1,
+          contentHash: "d".repeat(64),
+          operationId: body.operationId,
+          payload: {
+            ...goalAssessment(body.goal),
+            interpretation: body.interpretation,
+            attestation: body.attestation,
+            reviewReferences: body.reviewReferences,
+          },
+        };
+        assessments.push({ key: receipt.key, latest: receipt, versions: [receipt] });
+        return route.fulfill({ json: receipt });
+      }
+
       if (pathname === "/api/paideuo/v2/planning-workspace/save") {
         const req = route.request().postDataJSON();
         writes.push(req);
@@ -2913,4 +3147,419 @@ test("annual season goals, intentions and unpublished program dates use canonica
   await page.waitForURL((url) => !url.searchParams.has("quarter"));
   await winterProgram.first().waitFor();
   assert.equal(writes.length, 3);
+  await objectives.getByRole("button", { name: "Assess", exact: true }).click();
+  dialog = page.getByRole("dialog", { name: "Assess training goal" });
+  await dialog.getByRole("button", { name: "Preview goal evidence" }).click();
+  await dialog
+    .getByLabel("Assessment interpretation")
+    .fill("Three of the four sends are documented");
+  const saveAssessment = dialog.getByRole("button", { name: "Save assessment" });
+  assert.equal(await saveAssessment.isEnabled(), false);
+  await dialog.getByLabel("Manual attestation").selectOption("uncertain");
+  await saveAssessment.click();
+  await dialog.getByText("Saved interpretation", { exact: true }).waitFor();
+  assert.equal(assessmentWrites.length, 1);
+  assert.equal(assessmentWrites[0].attestation, "uncertain");
+  assert.equal(writes.length, 3, "assessment must not edit the declared goal");
+});
+
+test("period review pins evidence and resolves a structural decision only after explicit confirmation", async (t) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    timezoneId: "UTC",
+    colorScheme: "dark",
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(15000);
+  await page.clock.setFixedTime(new Date(now));
+  await page.addInitScript(
+    (auth) => localStorage.setItem("pocketbase_auth", JSON.stringify(auth)),
+    auth,
+  );
+  const id = "native-review-program";
+  const root = "/api/paideuo/programs/" + id;
+  const digest = "a".repeat(64),
+    evidenceHash = "b".repeat(64),
+    previewHash = "c".repeat(64);
+  const program = {
+    id,
+    name: "Review program",
+    description: "",
+    objective: "",
+    status: "active",
+    scheduled: false,
+    blockCount: 0,
+    weekCount: 0,
+    blocks: [],
+    schedule: null,
+    pendingScheduleChanges: false,
+    nativeRuntime: true,
+  };
+  const model = {
+    modelVersion: 2,
+    programKey: id,
+    timezone: "UTC",
+    cycles: [],
+    instances: [],
+    relativeDays: [],
+    tracks: [],
+    contributions: [],
+  };
+  const disabled = {
+    executionEnabled: false,
+    completionEnabled: false,
+    offlineSyncAuthority: "unverified",
+  };
+  const item = {
+    ...disabled,
+    schemaVersion: 2,
+    kind: "v2_published_execution",
+    programId: id,
+    state: "published",
+    executionId: "future-execution",
+    stagingId: "future-stage",
+    logicalKey: "future-logical",
+    hostIdentity: "future-host",
+    plannedLocalDate: "2026-12-16",
+    timezone: "UTC",
+    revision: 1,
+    members: [
+      {
+        contributionIdentity: "future-contribution",
+        componentKey: "member",
+        trackKey: "strength",
+        sourceRuleKey: "rule",
+        recurrenceOrdinal: 1,
+        prescriptionVersion: 1,
+        order: 0,
+        required: true,
+        prescriptionSnapshot: { title: "Strength", sessionType: "strength" },
+      },
+    ],
+  };
+  const anchor = {
+    programId: id,
+    startLocalDate: "2026-12-01",
+    endLocalDate: "2026-12-31",
+    timezone: "UTC",
+    revision: 1,
+  };
+  const draft = {
+    draftId: "review-draft",
+    draftHash: "d".repeat(64),
+    expectedAuthorityBasis: digest,
+    expectedPublicationVersion: 1,
+    effectiveLocalDate: "2026-12-16",
+    model,
+  };
+  const period = {
+    key: "period:" + digest,
+    selector: { kind: "calendarWeek", weekStart: "2026-12-07" },
+    label: "Week of 2026-12-07",
+    window: { start: "2026-12-07", end: "2026-12-13" },
+  };
+  const proof = {
+    programId: id,
+    period,
+    asOfLocalDate: date,
+    publicationVersion: 1,
+    selectionId: "selection",
+    authorityBasis: digest,
+    sessions: [],
+    checkIns: [],
+    progression: [],
+  };
+  const changes = [
+    {
+      kind: "move",
+      identity: "future-contribution",
+      before: { plannedLocalDate: "2026-12-16" },
+      after: { plannedLocalDate: "2026-12-17" },
+    },
+  ];
+  const preview = {
+    period,
+    evidence: proof,
+    evidenceHash,
+    total: {
+      compliance: {
+        required: { scheduled: 8, completed: 6, skipped: 1 },
+        actualMinutes: 120,
+        plannedMinutes: 180,
+        measuredCompletions: 3,
+        specifiedDurations: 8,
+      },
+      recovery: { sleepHours: { mean: null, count: 0 } },
+    },
+    protectedRestDays: 2,
+    trackEvidence: {
+      tracks: [
+        {
+          trackKey: "strength",
+          name: "Strength",
+          contributions: 8,
+          contributionsInCompletedSessions: 6,
+          recordedComponents: 4,
+          timedActiveMs: null,
+        },
+      ],
+      measuredSessions: 0,
+      unknownSessions: 6,
+      attributedActiveMs: null,
+      unattributedActiveMs: null,
+    },
+  };
+  const workspace = {
+    programId: id,
+    publicationVersion: 1,
+    authorityBasis: digest,
+    periods: [period],
+    reviews: [],
+    decisions: [],
+  };
+  const writes = [];
+  const rules = [];
+  const ruleWrites = [];
+  const ref = ({ key, version, contentHash }) => ({ key, version, contentHash });
+  const append = (chains, key, body, payload) => {
+    const receipt = {
+      key,
+      version: body.expectedVersion + 1,
+      operationId: body.operationId,
+      contentHash: "f".repeat(64),
+      payload,
+    };
+    const chain = chains.find((c) => c.key === key);
+    if (chain) {
+      chain.latest = receipt;
+      chain.versions.push(receipt);
+    } else chains.push({ key, latest: receipt, versions: [receipt] });
+    return receipt;
+  };
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
+      if (pathname === "/api/paideuo/v2/planning-workspace")
+        return route.fulfill({
+          json: { progressionRule: rules, trainingGoal: [], seasonPlanEntry: [] },
+        });
+      if (pathname === "/api/paideuo/exercises")
+        return route.fulfill({
+          json: [{ id: "exercise1234567", name: "Pull-up", isLoaded: true }],
+        });
+      if (pathname === "/api/paideuo/v2/planning-workspace/save") {
+        const req = route.request().postDataJSON();
+        ruleWrites.push(req);
+        return route.fulfill({ json: append(rules, req.key, req, req.payload) });
+      }
+      if (pathname === "/api/paideuo/programs") return route.fulfill({ json: [program] });
+      if (pathname === root) return route.fulfill({ json: program });
+      if (pathname === root + "/v2/runtime")
+        return route.fulfill({
+          json: {
+            programId: id,
+            enabled: true,
+            authorityVersion: workspace.publicationVersion,
+            completedExecutionIds: [],
+          },
+        });
+      if (pathname === root + "/v2/published-executions")
+        return route.fulfill({
+          json: {
+            ...disabled,
+            schemaVersion: 2,
+            kind: "v2_published_execution_collection",
+            programId: id,
+            items: [item],
+            seals: [{ executionId: item.executionId, snapshotHash: digest }],
+          },
+        });
+      if (pathname === root + "/v2/published-workspace")
+        return route.fulfill({
+          json: {
+            kind: "published_program_workspace",
+            programId: id,
+            anchor,
+            cycles: [
+              {
+                key: "cycle-1",
+                phaseKey: "phase-1",
+                phaseName: "Project Specificity and Performance",
+                startLocalDate: item.plannedLocalDate,
+                endLocalDate: item.plannedLocalDate,
+                days: [{ date: item.plannedLocalDate, kind: "training", protectedRest: false }],
+                assignments: [
+                  {
+                    executionId: item.executionId,
+                    contributionIdentity: item.members[0].contributionIdentity,
+                    trackKey: "strength",
+                    trackName: "Strength",
+                    date: item.plannedLocalDate,
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      if (pathname === root + "/v2/structural-revision")
+        return route.fulfill({
+          json: {
+            model,
+            anchor,
+            authorityBasis: digest,
+            publicationVersion: workspace.publicationVersion,
+            drafts: [draft],
+          },
+        });
+      if (pathname === root + "/v2/period-reviews") return route.fulfill({ json: workspace });
+      if (pathname === root + "/v2/period-reviews/preview")
+        return route.fulfill({
+          json: { ...preview, version: workspace.reviews[0]?.latest.version ?? 0 },
+        });
+      if (pathname === root + "/v2/period-reviews/save") {
+        const body = route.request().postDataJSON();
+        writes.push({ action: "review", body });
+        assert.equal(body.expectedEvidenceHash, evidenceHash);
+        assert.deepEqual(body.period, period.selector);
+        return route.fulfill({
+          json: append(workspace.reviews, period.key, body, {
+            programId: id,
+            period,
+            evidence: proof,
+            evidenceHash,
+            notes: body.notes,
+          }),
+        });
+      }
+      if (pathname === root + "/v2/structural-revision/preview") {
+        assert.equal(route.request().postDataJSON().draftId, draft.draftId);
+        return route.fulfill({
+          json: {
+            draftId: draft.draftId,
+            ready: true,
+            commitEnabled: true,
+            requiresExplicitConfirmation: true,
+            publicationVersion: 1,
+            proposedPublicationVersion: 2,
+            previewId: "structure-preview:" + previewHash,
+            previewHash,
+            changes,
+            conflicts: [],
+            anchor,
+          },
+        });
+      }
+      if (pathname === root + "/v2/review-decisions/propose") {
+        const body = route.request().postDataJSON();
+        writes.push({ action: "propose", body });
+        assert.deepEqual(body.review, ref(workspace.reviews[0].latest));
+        assert.deepEqual(body.proposal, { kind: "structural", draftId: draft.draftId });
+        return route.fulfill({
+          json: append(workspace.decisions, body.key, body, {
+            programId: id,
+            review: body.review,
+            evidenceHash,
+            interpretation: body.interpretation,
+            proposal: body.proposal,
+            scope: ["cycle", "program"],
+            progressionRule: null,
+            status: "proposed",
+            previewId: "structure-preview:" + previewHash,
+            previewHash,
+            publicationVersion: 1,
+            authorityBasis: digest,
+            changes,
+            resultingRevision: null,
+          }),
+        });
+      }
+      if (pathname === root + "/v2/review-decisions/apply") {
+        const body = route.request().postDataJSON();
+        writes.push({ action: "apply", body });
+        assert.equal(body.confirm, true);
+        assert.deepEqual(body.decision, ref(workspace.decisions[0].latest));
+        const payload = {
+          ...workspace.decisions[0].latest.payload,
+          status: "applied",
+          resultingRevision: {
+            status: "committed",
+            publicationVersion: 2,
+            revisionReceiptId: "receipt",
+          },
+        };
+        workspace.publicationVersion = 2;
+        return route.fulfill({ json: append(workspace.decisions, body.key, body, payload) });
+      }
+      if (pathname.endsWith("/commit") || pathname.endsWith("/commit-successor")) {
+        writes.push({ action: "unexpected-direct-commit" });
+        return route.fulfill({ status: 500, json: {} });
+      }
+      return route.fulfill({ status: 404, json: {} });
+    },
+  );
+  // Exercise the canonical matrix (which uses clickable phase headings)
+  // at the width where the old fixed-height phase button overflowed.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(origin + "/programs/" + id + "?view=matrix");
+  const nativeMatrix = page.getByRole("table", { name: "Program matrix" });
+  await nativeMatrix
+    .getByRole("button", { name: "Project Specificity and Performance", exact: true })
+    .waitFor();
+  await verifyPublishedMatrixHeader(nativeMatrix);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + "/programs/" + id + "?view=reviews");
+  await page.getByText("6/8", { exact: true }).waitFor();
+  await page.getByLabel("What worked", { exact: true }).fill("Consistent strength work");
+  await page.getByRole("button", { name: "Save period review" }).click();
+  await page.getByText("Saved review v1", { exact: true }).waitFor();
+  assert.equal(writes.length, 1);
+  await page.getByRole("button", { name: "Create revision", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "Create a targeted revision" });
+  await dialog.getByLabel("Reason for change").fill("Move future strength session");
+  await dialog.getByLabel("Revision type").selectOption("structural");
+  await dialog.getByLabel("Working draft").selectOption(draft.draftId);
+  await dialog.getByRole("button", { name: "Preview draft changes" }).click();
+  await dialog.getByRole("button", { name: "Save proposed decision" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(
+    writes.map((w) => w.action),
+    ["review", "propose"],
+  );
+  await page.getByRole("button", { name: "Inspect decision" }).click();
+  dialog = page.getByRole("dialog", { name: "Revision review" });
+  const apply = dialog.getByRole("button", { name: "Confirm and publish revision" });
+  await apply.waitFor();
+  assert.equal(await apply.isEnabled(), false);
+  await dialog.getByText("Confirm publication of these exact changes", { exact: true }).click();
+  await apply.click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(
+    writes.map((w) => w.action),
+    ["review", "propose", "apply"],
+  );
+
+  await page.getByRole("button", { name: "Progression criteria", exact: true }).click();
+  await page.getByRole("button", { name: "Add progression rule" }).click();
+  dialog = page.getByRole("dialog", { name: "New progression criterion" });
+  await dialog.getByLabel("Rule name").fill("Pull-up progression");
+  await dialog.getByLabel("Exercise", { exact: true }).selectOption("exercise1234567");
+  await dialog.getByLabel("Component metric").selectOption("maxSetLoad");
+  await dialog.getByLabel("Threshold").fill("20");
+  await dialog.getByLabel("Minimum samples").fill("2");
+  await dialog.getByLabel("Recommendation description").fill("Increase next source prescription");
+  await dialog.getByLabel("Change scope").selectOption("source-prescription");
+  await dialog.getByRole("button", { name: "Save rule" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(ruleWrites.length, 1);
+  assert.equal(ruleWrites[0].kind, "progressionRule");
+  assert.deepEqual(ruleWrites[0].payload.metric, {
+    kind: "component",
+    exerciseId: "exercise1234567",
+    field: "maxSetLoad",
+    unit: "kg",
+  });
+  assert.equal(ruleWrites[0].payload.criterion.minimumSamples, 2);
+  assert.equal(ruleWrites[0].payload.recommendation.scope, "source-prescription");
 });

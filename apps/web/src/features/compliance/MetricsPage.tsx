@@ -22,6 +22,7 @@ import { addDays, dateKey, formatDate, localToday, monday, parseDate } from "../
 import { programKeys, programsApi } from "../programs/programs";
 import { RecoveryResults } from "../recovery/RecoveryResults";
 import { useCheckInPreferences } from "../recovery/checkInPreferences";
+import { workspacePath } from "../programs/structuralWorkspaceModel";
 import { SavedReviews } from "../reviews/SavedReviews";
 import { analysisPeriodParams } from "../analysis/periodFilters";
 import {
@@ -260,15 +261,24 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                     <Link asChild variant="underline" alignSelf="start">
                       <RouterLink
                         to={
-                          "/analysis?" + new URLSearchParams({ view: "block", program: program.id })
+                          program.nativeRuntime
+                            ? workspacePath(program.id, { view: "reviews" })
+                            : "/analysis?" +
+                              new URLSearchParams({ view: "block", program: program.id })
                         }
                       >
                         {program.nativeRuntime
-                          ? "Open cycle analysis to review a cycle"
+                          ? "Open period reviews"
                           : "Open block analysis to review a week"}
                       </RouterLink>
                     </Link>
-                    <SavedReviews ownerId={ownerId} programId={program.id} />
+                    {program.nativeRuntime ? (
+                      <Disclosure label="Earlier weekly review history">
+                        <SavedReviews ownerId={ownerId} programId={program.id} />
+                      </Disclosure>
+                    ) : (
+                      <SavedReviews ownerId={ownerId} programId={program.id} />
+                    )}
                   </>
                 )}
               </>
@@ -540,7 +550,15 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
                         preferences={preferences.data}
                         reviewUrl={
                           view === "block" && program
-                            ? (weekId) => weeklyReviewUrl(program.id, weekId)
+                            ? (weekId) =>
+                                program.nativeRuntime
+                                  ? workspacePath(program.id, {
+                                      view: "reviews",
+                                      cycle: report.data?.periods.find(
+                                        (p) => p.reviewId === weekId || p.id === weekId,
+                                      )?.id,
+                                    })
+                                  : weeklyReviewUrl(program.id, weekId)
                             : undefined
                         }
                         weekly={view === "weekly"}

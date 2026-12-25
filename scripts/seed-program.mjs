@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { pathToFileURL } from "node:url";
 import { ClientResponseError } from "pocketbase";
 import domain from "../services/backend/pb_hooks/program-model-v2-domain.cjs";
 import { authenticateSeed } from "./seed-auth.mjs";
@@ -475,7 +476,10 @@ const recordHistory = async (pb, program, today) => {
       continue;
     }
     const prescription = members[0].prescriptionSnapshot;
-    const minutes = prescription.plannedDurationMin + [-10, 0, 5, -5, 10, 0, 5][index % 7];
+    const minutes = Math.max(
+      5,
+      prescription.plannedDurationMin + [-10, 0, 5, -5, 10, 0, 5][index % 7],
+    );
     const baseRpe = { easy: 3, moderate: 5, hard: 7 }[prescription.plannedIntensity];
     const elapsedMs = minutes * 60_000;
     const stoppedAt = Date.parse(plannedLocalDate + "T17:00:00Z");
@@ -496,11 +500,38 @@ const recordHistory = async (pb, program, today) => {
       ({ componentKey, contributionIdentity, prescriptionSnapshot }) => {
         const result = {
           kind: "v2_workout_member_result",
-          components: prescriptionSnapshot.components.map(({ key }) => ({
+          components: prescriptionSnapshot.components.map(({ key, exerciseId, targets }) => ({
             componentKey: key,
             status: "completed",
+            ...(exerciseId && targets?.load && targets?.sets
+              ? {
+                  actual: {
+                    componentKey: key,
+                    sets: targets.sets,
+                    reps: targets.reps,
+                    load: targets.load,
+                    strengthSets: Array.from({ length: targets.sets }, (_, i) => ({
+                      setNumber: i + 1,
+                      reps: targets.reps,
+                      load: targets.load,
+                      rpe: 6,
+                    })),
+                  },
+                }
+              : {}),
           })),
-          completion,
+          completion: {
+            ...completion,
+            timing: {
+              ...completion.timing,
+              sections: prescriptionSnapshot.components.slice(0, 1).map(({ key }) => ({
+                target: { kind: "component", key },
+                startedAt: stoppedAt - elapsedMs,
+                stoppedAt: stoppedAt - elapsedMs + Math.floor(elapsedMs / 4),
+                activeDurationMs: Math.floor(elapsedMs / 4),
+              })),
+            },
+          },
         };
         return {
           componentKey,
@@ -595,11 +626,174 @@ const seedCheckIns = async (pb, start, end, sessions) => {
   return created;
 };
 
-const trainingDays = slots.map(({ weekday }) => weekday);
 const planDuration = (planBlocks) =>
   planBlocks.reduce((total, block) => total + block.weeks.length * 7, 0);
 
-const buildModel = (programId, planBlocks, startLocalDate, timezone) => {
+const hash = (value) => createHash("sha256").update(domain.serialize(value)).digest("hex");
+const uuid = (value) => {
+  const h = hash(value);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const ref = ({ key, version, contentHash }) => ({ key, version, contentHash });
+const post = (pb, path, body) => pb.send(path, { method: "POST", body });
+
+const trackDefinitions = [
+  {
+    key: "technique",
+    name: "Technique and volume",
+    objective: "Develop reliable movement.",
+    color: "teal",
+    defaultPriority: "required",
+  },
+  {
+    key: "strength",
+    name: "Strength and stability",
+    objective: "Develop controlled pulling strength.",
+    color: "indigo",
+    defaultPriority: "required",
+  },
+  {
+    key: "project",
+    name: "Project practice",
+    objective: "Improve the quality of hard attempts.",
+    color: "amber",
+    defaultPriority: "required",
+  },
+  {
+    key: "mobility",
+    name: "Mobility",
+    objective: "Maintain comfortable ranges of movement.",
+    color: "violet",
+    defaultPriority: "optional",
+  },
+];
+const mobilitySnapshot = {
+  title: "Evening mobility",
+  description: "A short optional evening session.",
+  notes: "",
+  sessionType: "mobility",
+  plannedIntensity: "easy",
+  optional: true,
+  plannedDurationMin: 15,
+  plannedDurationMax: 25,
+  components: [
+    {
+      key: "mobility-1",
+      name: "Hip and shoulder mobility",
+      classification: "mobility",
+      durationMin: 15,
+      instructions: "Explore comfortable ranges without forcing them.",
+    },
+  ],
+};
+const sessionSnapshot = (index, recovery, easy, exerciseId) => {
+  const template = templates[index];
+  const components = hybridComponents(index, template, recovery, easy).map(
+    ({ routine, ...component }, position) => ({
+      ...component,
+      key: `component-${position + 1}`,
+      ...(routine ? { name: `${component.name} · Round ${routine.round}` } : {}),
+      ...(index === 1 && position === 1
+        ? {
+            name: "Dumbbell row",
+            classification: "strength",
+            instructions: "Use controlled rows and record the performed sets.",
+            exerciseId,
+            targets: {
+              sets: recovery ? 1 : 2,
+              reps: "8",
+              load: { value: recovery ? 6 : 10, unit: "kg" },
+              rest_seconds: 90,
+            },
+          }
+        : {}),
+    }),
+  );
+  const duration = components.reduce((total, c) => total + (c.durationMin ?? 0), 0);
+  return {
+    title: slots[index].label + (recovery ? " · Recovery" : ""),
+    description: template.description,
+    notes: "",
+    sessionType: template.sessionType,
+    plannedIntensity: easy ? "easy" : index === 2 ? "hard" : "moderate",
+    plannedDurationMin: duration,
+    plannedDurationMax: duration + 10,
+    components,
+  };
+};
+
+// Reuse exact immutable seed versions, never update an athlete's newer versions.
+const seedLibraryEntity = async (pb, kind, key, payload) => {
+  const path = "/api/paideuo/v2/planning-workspace";
+  const operationId = `seed-project-cycle:v3:${key}`;
+  const workspace = await pb.send(path);
+  const chain = workspace[kind].find((item) => item.key === key);
+  if (chain) {
+    const original = chain.versions.find((v) => v.operationId === operationId);
+    if (!original || original.version !== 1)
+      throw new Error(`Independent planning entity: ${key}.`);
+    return original;
+  }
+  return post(pb, path + "/save", { kind, key, expectedVersion: 0, operationId, payload });
+};
+
+const seedPlanningLibrary = async (pb) => {
+  const exercisePath = "/api/paideuo/exercises";
+  const name = "Project Cycle · Dumbbell row";
+  const matching = (await pb.send(exercisePath)).filter((e) => e.name === name);
+  if (matching.length > 1 || matching.some((e) => !e.isLoaded))
+    throw new Error("The seed row exercise is ambiguous or unloaded.");
+  const exercise = matching[0] ?? (await post(pb, exercisePath, { name, isLoaded: true }));
+  const prescriptions = {};
+  const snapshots = {
+    technique: sessionSnapshot(0, false, false, exercise.id),
+    "technique-recovery": sessionSnapshot(0, true, true, exercise.id),
+    strength: sessionSnapshot(1, false, false, exercise.id),
+    "strength-recovery": sessionSnapshot(1, true, true, exercise.id),
+    mobility: mobilitySnapshot,
+  };
+  for (const [key, prescription] of Object.entries(snapshots)) {
+    prescriptions[key] = await seedLibraryEntity(pb, "sessionPrescription", `seed-project-${key}`, {
+      title: prescription.title,
+      status: "active",
+      prescription,
+      context: "Synthetic fixture for testing reusable session authoring.",
+    });
+  }
+  const recovery = await seedLibraryEntity(pb, "recoveryProtocol", "seed-project-recovery", {
+    title: "Protected recovery day",
+    purpose: "Keep a day free of hard training.",
+    status: "active",
+    activities: [
+      { title: "Easy walk", durationMinutes: 20, instructions: "Optional, comfortable pace." },
+    ],
+    assessments: ["Sleep quality", "Finger and shoulder soreness"],
+  });
+  return { exerciseId: exercise.id, prescriptions, recovery };
+};
+
+const seedGoal = (pb, id, fields, end) =>
+  seedLibraryEntity(pb, "trainingGoal", `seed-project-${id}-goal`, {
+    title: fields.name.includes("Previous")
+      ? "Establish a repeatable foundation"
+      : "Complete a quality project sequence",
+    category: "climbing",
+    targetDate: end,
+    status: "active",
+    evidenceReferences: [],
+    target: { kind: "milestone", description: fields.objective },
+    context: "Synthetic training goal for evaluating the planning and review workflow.",
+  });
+
+const buildModel = (programId, planBlocks, timezone, library, goal, variable = true) => {
+  const planning = {
+    trainingTracks: trackDefinitions,
+    trackPhaseBindings: [],
+    goalBindings: [{ goal: ref(goal) }, { goal: ref(goal), cycleKey: "block-2" }],
+    dayPolicies: [],
+    placements: [],
+    prescriptionLinks: [],
+  };
   const model = {
     modelVersion: 2,
     programKey: programId,
@@ -609,6 +803,7 @@ const buildModel = (programId, planBlocks, startLocalDate, timezone) => {
     relativeDays: [],
     tracks: [],
     contributions: [],
+    planning,
   };
   const addCycle = ({
     key,
@@ -625,9 +820,8 @@ const buildModel = (programId, planBlocks, startLocalDate, timezone) => {
       kind,
       position,
       durationDays,
-      startOffsetDays,
-      parentKey,
-      objectives,
+      ...(parentKey ? { parentKey, startOffsetDays } : {}),
+      ...(objectives ? { objectives } : {}),
     });
     model.instances.push({
       key: key + ":1",
@@ -638,7 +832,6 @@ const buildModel = (programId, planBlocks, startLocalDate, timezone) => {
       endRelativeDayExclusive: offset + durationDays + 1,
     });
   };
-
   addCycle({
     key: "cycle",
     kind: "macro",
@@ -649,204 +842,387 @@ const buildModel = (programId, planBlocks, startLocalDate, timezone) => {
   let blockOffset = 0;
   for (const [blockIndex, { name, objective, weeks }] of planBlocks.entries()) {
     const blockKey = `block-${blockIndex + 1}`;
+    const lengths =
+      variable && weeks.length === 4
+        ? blockIndex === 0
+          ? [9, 7, 6, 6]
+          : [6, 6, 7, 9]
+        : weeks.map(() => 7);
+    const blockDuration = lengths.reduce((sum, n) => sum + n, 0);
     addCycle({
       key: blockKey,
       kind: "meso",
       position: blockIndex + 1,
-      durationDays: weeks.length * 7,
+      durationDays: blockDuration,
       startOffsetDays: blockOffset,
       offset: blockOffset,
       parentKey: "cycle",
       objectives: [name, objective],
     });
+    const bindings = trackDefinitions.map((t) => ({
+      trainingTrackKey: t.key,
+      phaseKey: blockKey,
+      trackKeys: [],
+    }));
+    planning.trackPhaseBindings.push(...bindings);
+    let weekOffset = 0;
     for (const [weekIndex, [label, focus, notes]] of weeks.entries()) {
-      const key = `${blockKey}-week-${weekIndex + 1}`;
-      const offset = blockOffset + weekIndex * 7;
+      const key = `${blockKey}-cycle-${weekIndex + 1}`;
+      const durationDays = lengths[weekIndex];
       addCycle({
         key,
         kind: "micro",
         position: weekIndex + 1,
-        durationDays: 7,
-        startOffsetDays: weekIndex * 7,
-        offset,
+        durationDays,
+        startOffsetDays: weekOffset,
+        offset: blockOffset + weekOffset,
         parentKey: blockKey,
-        objectives: [label, focus],
+        objectives: [label, focus, ...notes],
       });
-      const track = {
-        key,
-        name: label,
-        scopeCycleKey: key,
-        temporalBasis: "cycle_relative",
-        recurrence: { kind: "each_cycle_instance", dayIndices: trainingDays },
-        prescriptionRules: [],
-      };
-      model.tracks.push(track);
+      weekOffset += durationDays;
       const recovery = weekIndex === weeks.length - 1;
-      for (const [index, { weekday: dayIndex, label: title }] of slots.entries()) {
-        const template = templates[index];
-        const easy = recovery && (index !== 2 || blockIndex === 0);
-        const components = hybridComponents(index, template, recovery, easy).map(
-          // Native runtime accepts component timing targets. Keep the round
-          // instructions available through the reusable routine library.
-          ({ routine, ...component }, position) => ({
-            ...component,
-            key: `component-${position + 1}`,
-            ...(routine ? { name: `${component.name} · Round ${routine.round}` } : {}),
-          }),
-        );
-        const snapshot = {
-          title,
-          description: template.description,
-          sessionType: template.sessionType,
-          notes: notes[index],
-          plannedIntensity: easy ? "easy" : index === 2 ? "hard" : "moderate",
-          plannedDurationMin: components.reduce(
-            (total, { durationMin }) => total + (durationMin ?? 0),
-            0,
-          ),
-          components,
-        };
-        const ruleKey = `day-${dayIndex}`;
-        const date = shiftDate(startLocalDate, offset + dayIndex - 1);
-        track.prescriptionRules.push({ key: ruleKey, version: 1, when: { dayIndex }, snapshot });
-        model.contributions.push({
-          trackKey: key,
-          ruleKey,
-          ordinal: 1,
-          cycleInstanceKey: key + ":1",
-          relativeDayIndex: dayIndex,
-          originalLocalDate: date,
-          plannedLocalDate: date,
-          prescriptionVersion: 1,
-          prescriptionSnapshot: snapshot,
-        });
-        model.relativeDays.push({
+      for (let dayIndex = 1; dayIndex <= durationDays; dayIndex++) {
+        const index = slots.findIndex((s) => s.weekday === dayIndex);
+        if (index < 0) {
+          model.relativeDays.push({ cycleKey: key, dayIndex, kind: "rest", protectedRest: true });
+          planning.dayPolicies.push({
+            cycleKey: key,
+            dayIndex,
+            flexibility: "fixed",
+            windows: [],
+            maxDurationMinutes: 0,
+            recoveryProtocol: ref(library.recovery),
+          });
+          continue;
+        }
+        const windows = [
+          {
+            key: "am",
+            startLocalTime: "07:00",
+            endLocalTime: "09:00",
+            location: "Climbing gym",
+            equipment: index === 1 ? ["Dumbbell"] : ["Climbing wall"],
+          },
+        ];
+        const day = { cycleKey: key, dayIndex, kind: "training", prescriptions: [] };
+        const policy = {
           cycleKey: key,
           dayIndex,
-          kind: "training",
-          prescriptions: [{ key: ruleKey, type: "workout", binding: { trackKey: key, ruleKey } }],
-        });
-      }
-      for (const dayIndex of [1, 3, 5, 7]) {
-        model.relativeDays.push({ cycleKey: key, dayIndex, kind: "rest", protectedRest: true });
+          flexibility: "movable",
+          windows,
+          maxDurationMinutes: 145,
+        };
+        model.relativeDays.push(day);
+        planning.dayPolicies.push(policy);
+        const addSession = (trackIndex, snapshot, linked, period) => {
+          const t = trackDefinitions[trackIndex],
+            trackKey = `${key}-${t.key}`,
+            ruleKey = "session";
+          const assignmentKey = t.key;
+          model.tracks.push({
+            key: trackKey,
+            name: t.name,
+            scopeCycleKey: key,
+            temporalBasis: "cycle_relative",
+            recurrence: { kind: "each_cycle_instance", dayIndices: [dayIndex] },
+            prescriptionRules: [
+              {
+                key: ruleKey,
+                version: 1,
+                when: { dayIndex },
+                snapshot: { ...snapshot, trainingPeriod: period },
+              },
+            ],
+          });
+          bindings[trackIndex].trackKeys.push(trackKey);
+          day.prescriptions.push({
+            key: assignmentKey,
+            type: "workout",
+            binding: { trackKey, ruleKey },
+          });
+          planning.placements.push({
+            cycleKey: key,
+            dayIndex,
+            assignmentKey,
+            windowKey: period,
+            startLocalTime: period === "am" ? "07:00" : "18:00",
+            order: day.prescriptions.length,
+            durationMinutes: snapshot.plannedDurationMax,
+            flexibility: "movable",
+            location: period === "am" ? "Climbing gym" : "Home",
+            equipment: period === "pm" ? ["Mat"] : index === 1 ? ["Dumbbell"] : ["Climbing wall"],
+            ...(index === 1 ? { minSpacingMinutes: 360 } : {}),
+          });
+          if (linked)
+            planning.prescriptionLinks.push({ trackKey, ruleKey, prescription: ref(linked) });
+        };
+        const variant = trackDefinitions[index].key + (recovery ? "-recovery" : "");
+        const linked = library.prescriptions[variant];
+        const snapshot = linked?.payload.prescription ?? {
+          ...sessionSnapshot(index, recovery, recovery && blockIndex === 0, library.exerciseId),
+          notes: notes[index],
+        };
+        addSession(index, snapshot, linked, "am");
+        if (index === 1) {
+          windows.push({
+            key: "pm",
+            startLocalTime: "18:00",
+            endLocalTime: "19:00",
+            location: "Home",
+            equipment: ["Mat"],
+          });
+          const mobility = library.prescriptions.mobility;
+          addSession(3, mobility.payload.prescription, mobility, "pm");
+        }
       }
     }
-    blockOffset += weeks.length * 7;
+    blockOffset += blockDuration;
   }
   return model;
 };
 
-const seedProgram = async (pb, fields, planBlocks, startLocalDate, timezone) => {
+const seedProgram = async (
+  pb,
+  fields,
+  planBlocks,
+  startLocalDate,
+  timezone,
+  library,
+  { variable = true, publish = true } = {},
+) => {
   const programsPath = "/api/paideuo/programs";
-  const programs = await pb.send(programsPath);
-  const matches = programs.filter(({ name }) => name === fields.name);
-  if (matches.length > 1 || matches.some(({ scheduled }) => scheduled)) {
+  const matches = (await pb.send(programsPath)).filter(({ name }) => name === fields.name);
+  if (matches.length > 1 || matches.some(({ scheduled }) => scheduled))
     throw new Error(`Multiple or legacy matches for ${fields.name}.`);
-  }
-  const { id } = matches[0] ?? (await pb.send(programsPath, { method: "POST", body: fields }));
-  const path = `${programsPath}/${id}/v2`;
-  const seedOperation = (step) => `seed-project-cycle:v2:${id}:${step}`;
-  const get = (route = "") => pb.send(path + route);
-  const write = (method, route, step, body) =>
-    pb.send(path + route, { method, body: { ...body, operationId: seedOperation(step) } });
-  const optional = async (route) => {
-    try {
-      return await get(route);
-    } catch (error) {
-      if (error instanceof ClientResponseError && error.status === 404) return null;
-      throw error;
-    }
-  };
-
-  const graph = await get();
-  const initial = graph.revisions.find(
-    ({ operation_id }) => operation_id === seedOperation("draft"),
-  );
-  if (!initial && graph.revisions.length)
-    throw new Error(`An independent V2 plan exists for ${fields.name}.`);
-  const model =
-    initial?.after_state.sourceModel ?? buildModel(id, planBlocks, startLocalDate, timezone);
-  if (!initial) await write("POST", "/draft", "draft", { model });
-
-  // Recover the original dates from the saved draft if the first run stopped
-  // before anchoring. Current command-line defaults apply only to new drafts.
-  const first = model.contributions[0];
-  const draftStart = shiftDate(first.originalLocalDate, 1 - first.relativeDayIndex);
-  const anchor =
-    (await optional("/anchor")) ??
-    (await write("POST", "/anchor", "anchor", {
-      startLocalDate: draftStart,
-      endLocalDate: shiftDate(draftStart, model.cycles[0].durationDays - 1),
-      timezone: model.timezone,
+  const detailsId = uuid(["seed-project-cycle:v3", fields.name]);
+  const { id } =
+    matches[0] ??
+    (await post(pb, "/api/paideuo/v2/programs/details", {
+      name: fields.name,
+      objective: fields.objective,
+      startLocalDate,
+      timezone,
+      operationId: detailsId,
     }));
-
-  if (!(await get("/published-executions")).items.length) {
-    if (!(await get("/execution-staging")).items.length) {
-      if (!(await optional("/availability"))) {
-        const weekly = slots.map(({ weekday }) => ({
-          weekday,
-          windows: [
-            {
-              key: `training-${weekday}`,
-              start: "17:00",
-              end: "19:00",
-              capacityMinutes: 120,
-              equipment: [],
-            },
-          ],
+  const path = `${programsPath}/${id}/v2`;
+  const get = (route = "") => pb.send(path + route);
+  const write = (route, body) => post(pb, path + route, body);
+  const graph = await get();
+  const canonical = graph.revisions.some((r) => r.operation_id === "phase-details:" + detailsId);
+  const legacy = graph.revisions.some(
+    (r) => r.operation_id === `seed-project-cycle:v2:${id}:draft`,
+  );
+  if (!canonical && !legacy) throw new Error(`Independent program exists for ${fields.name}.`);
+  const published = (await get("/published-executions")).items.length > 0;
+  if (legacy && !published)
+    throw new Error(
+      `Old seed draft for ${fields.name} is incomplete. Finish it with the old seeder or use a fresh test account.`,
+    );
+  let anchor, goal;
+  if (published && !publish)
+    return { id, anchor: await get("/anchor"), canonical, published: true };
+  if (published) {
+    // Old seed graphs and any subsequent athlete revisions are immutable here.
+    anchor = await get("/anchor");
+  } else {
+    const structural = await get("/structural-revision");
+    anchor = structural.anchor;
+    const operationId = `seed-project-cycle:v3:${id}:structure`;
+    const saved = structural.drafts.find((d) => d.operationId === operationId);
+    if (
+      structural.drafts.some((d) => d.operationId !== operationId) ||
+      structural.draftRevision > 1 ||
+      (structural.draftRevision &&
+        (!saved || !graph.revisions.some((r) => r.operation_id === operationId + ":commit")))
+    )
+      throw new Error(`Independent edits exist for ${fields.name}.`);
+    goal = await seedGoal(
+      pb,
+      id,
+      fields,
+      shiftDate(anchor.startLocalDate, planDuration(planBlocks) - 1),
+    );
+    if (structural.draftRevision === 0) {
+      const { draftId } =
+        saved ??
+        (await write("/structural-revision/save", {
+          operationId,
+          expectedPublicationVersion: 0,
+          expectedAuthorityBasis: structural.authorityBasis,
+          effectiveLocalDate: anchor.startLocalDate,
+          model: buildModel(id, planBlocks, anchor.timezone, library, goal, variable),
         }));
-        await write("PUT", "/availability", "availability", {
-          expectedRevision: 0,
-          spec: { timezone: anchor.timezone, weekly, exceptions: [] },
-        });
-      }
-      if (!(await optional("/composition-bindings"))) {
-        const { prescriptionContributions } = await pb.send(path + "/preview", {
-          method: "POST",
-          body: {},
-        });
-        const bindings = prescriptionContributions.map(
-          ({ identity, plannedLocalDate, prescriptionSnapshot }) => ({
-            contributionIdentity: identity,
-            mode: "standalone",
-            windowKey: `training-${dateValue(plannedLocalDate).getUTCDay() || 7}`,
-            order: 0,
-            durationMinutes: prescriptionSnapshot.plannedDurationMin,
-            equipment: [],
-          }),
+      const preview = await write("/structural-revision/preview", { draftId });
+      if (!preview.commitEnabled || preview.publicationBlockers?.length)
+        throw new Error(
+          `Seed structure blocked: ${JSON.stringify(preview.publicationBlockers ?? preview.conflicts)}`,
         );
-        await write("PUT", "/composition-bindings", "bindings", { expectedRevision: 0, bindings });
-      }
-      const { publication, revisionHash } = await pb.send(path + "/preview", {
-        method: "POST",
-        body: {},
+      await write("/structural-revision/commit", {
+        draftId,
+        operationId: operationId + ":commit",
+        previewId: preview.previewId,
+        previewHash: preview.previewHash,
       });
-      if (!publication.ready) {
-        const reasons = [...publication.conflicts, ...publication.unknown].map(({ code }) => code);
-        throw new Error(`V2 publication blocked for ${fields.name} (${reasons.join(", ")}).`);
-      }
-      await write("POST", "/publication/stage-draft", "stage", { revisionHash });
+      anchor = preview.anchor;
     }
-    const reservation = await get("/execution-reservations/preview");
-    if (reservation.ready) {
-      await write("POST", "/execution-reservations/reserve", "reserve", {
-        expectedStagingHash: reservation.stagingHash,
-      });
-    }
-    const { fingerprint } = await get("/publication/preview-commit");
-    await write("POST", "/publication/commit", "publish", { expectedFingerprint: fingerprint });
+    if (!publish) return { id, anchor, goal, canonical, published: false };
+    const preview = await write("/phase-schedule/preview", { cycleIndex: 1 });
+    if (!preview.publicationReady || !preview.publicationPreviewHash)
+      throw new Error(`Publication blocked for ${fields.name}.`);
+    await write("/phase-publication/confirm", {
+      operationId: "phase-publish:" + uuid([id, "seed-publication"]),
+      expectedPreviewHash: preview.publicationPreviewHash,
+    });
+    anchor = await get("/anchor");
   }
-
   const activation = await get("/activation/preview");
   if (activation.status === "ready" && activation.runtimeCompatible) {
-    await write("POST", "/activation/confirm", "activate", {
+    await write("/activation/confirm", {
+      operationId: `seed-project-cycle:v3:${id}:activate`,
       expectedBasisHash: activation.basisHash,
       expectedAuthorityVersion: activation.authorityVersion,
     });
   }
   if (!(await get("/runtime")).enabled)
     throw new Error(`Native V2 runtime is unavailable for ${fields.name}.`);
-  return { id, anchor };
+  // Read the exact pinned goal on reruns; do not invent a new one for old fixtures.
+  if (canonical && !goal) {
+    const workspace = await pb.send("/api/paideuo/v2/planning-workspace");
+    goal = workspace.trainingGoal.find((c) => c.key === `seed-project-${id}-goal`)?.versions[0];
+  }
+  return { id, anchor, canonical, published: true, goal };
+};
+
+// Seed season markers and evidence criteria, without changing an existing head.
+const seedReviewLibrary = async (pb, fixture, library) => {
+  if (!fixture.canonical || !fixture.goal) return;
+  const { id, anchor, goal } = fixture;
+  await seedLibraryEntity(pb, "seasonPlanEntry", `seed-project-${id}-benchmark`, {
+    title: "Project sequence benchmark",
+    kind: "benchmark",
+    status: "tentative",
+    startLocalDate: anchor.endLocalDate,
+    endLocalDate: anchor.endLocalDate,
+    programId: id,
+    goalReferences: [ref(goal)],
+    context: "Review the project sequence and movement quality.",
+  });
+  for (const [key, title, threshold, minimumSamples] of [
+    ["row-ready", "Row load is repeatable", 8, 1],
+    ["row-stretch", "Higher row load is established", 20, 1],
+    ["row-consistency", "Row load is consistent across sessions", 8, 5],
+  ]) {
+    await seedLibraryEntity(pb, "progressionRule", `seed-project-${id}-${key}`, {
+      title,
+      programId: id,
+      status: "active",
+      metric: {
+        kind: "component",
+        exerciseId: library.exerciseId,
+        field: "maxSetLoad",
+        unit: "kg",
+      },
+      criterion: { comparison: "at_least", threshold, aggregation: "latest", minimumSamples },
+      recommendation: {
+        scope: "occurrence",
+        action: "maintain",
+        description: "Review the logged sets before changing the next session.",
+      },
+    });
+  }
+};
+
+const seedReviews = async (pb, fixture, today, { propose = false } = {}) => {
+  if (!fixture.canonical || !fixture.goal) return;
+  const path = `/api/paideuo/programs/${fixture.id}/v2`;
+  const workspace = await pb.send(path + "/period-reviews");
+  if (workspace.publicationVersion !== 1) return; // Athlete has selected a successor.
+  const completed = workspace.periods.filter((p) => p.window.end < today);
+  const micro = completed.filter((p) => p.selector.kind === "microcycle");
+  const selected = [
+    micro[0],
+    micro.at(-1),
+    completed.find((p) => p.selector.kind === "mesocycle"),
+  ].filter(Boolean);
+  const fresh = [];
+  for (const period of new Map(selected.map((p) => [p.key, p])).values()) {
+    if (workspace.reviews.some((r) => r.key === period.key)) continue;
+    const preview = await post(pb, path + "/period-reviews/preview", { period: period.selector });
+    if (preview.version !== 0) continue;
+    const review = await post(pb, path + "/period-reviews/save", {
+      period: period.selector,
+      expectedVersion: 0,
+      expectedEvidenceHash: preview.evidenceHash,
+      operationId: `seed-review:${fixture.id}:${hash(period.selector).slice(0, 24)}`,
+      notes: {
+        worked: "The planned movement and strength sessions established a useful baseline.",
+        didNotWork: "Some sessions were missed; compare the actual effort and duration.",
+        recoveryObservations:
+          "Check the sleep and readiness entries against the completed sessions.",
+        adjustments:
+          "Keep the next quality session; consider reducing optional work if recovery slips.",
+      },
+    });
+    fresh.push(review);
+  }
+  const assessmentPath = "/api/paideuo/v2/goal-assessments";
+  if (
+    fresh.length &&
+    !(await pb.send(assessmentPath)).assessments.some((a) => a.key === fixture.goal.key)
+  ) {
+    const goal = ref(fixture.goal);
+    const preview = await post(pb, assessmentPath + "/preview", { goal });
+    if (preview.version === 0)
+      await post(pb, assessmentPath + "/save", {
+        goal,
+        expectedVersion: 0,
+        expectedEvidenceHash: preview.evidenceHash,
+        operationId: `seed-goal-assessment:${fixture.id}`,
+        attestation: "uncertain",
+        interpretation:
+          "The synthetic review gives a baseline, but does not establish that the milestone was achieved.",
+        reviewReferences: [ref(fresh[0])],
+      });
+  }
+  // Save a proposed decision, never apply it or publish a successor.
+  if (!propose || !fresh.length || workspace.decisions.length) return;
+  const { items } = await pb.send(path + "/published-executions");
+  const optional = items.find(
+    (i) =>
+      i.plannedLocalDate > today &&
+      i.members.length === 1 &&
+      i.members[0].prescriptionSnapshot.optional,
+  );
+  if (!optional) return;
+  const commands = [
+    {
+      commandId: "seed-recovery-adjustment",
+      scope: "occurrence",
+      kind: "skip",
+      contributionIdentity: optional.members[0].contributionIdentity,
+    },
+  ];
+  const preview = await post(pb, path + "/revisions/preview-successor", {
+    commands,
+    expectedPublicationVersion: workspace.publicationVersion,
+    expectedAuthorityBasis: workspace.authorityBasis,
+  });
+  if (!preview.commitEnabled || preview.conflicts?.length) {
+    console.log(
+      "Optional recovery adjustment was blocked by the successor preview; no decision was saved.",
+    );
+    return;
+  }
+  const key = `seed-project-${fixture.id}-recovery-decision`;
+  await post(pb, path + "/review-decisions/propose", {
+    key,
+    operationId: key,
+    expectedVersion: 0,
+    review: ref(fresh[0]),
+    interpretation:
+      "Try omitting one optional mobility session to protect recovery; review before applying.",
+    proposal: { kind: "occurrence", commands },
+  });
 };
 
 const seedMacroTargets = async (pb, program, macros) => {
@@ -1013,11 +1389,26 @@ const seedMeals = async (pb, program, dates, today, { varyPortions = false } = {
   }
 };
 
+// Close the historical fixture after all evidence and reviews are seeded.
+// Opt out when testing the completion dialog on a newly seeded account.
+const completeHistoricalProgram = async (pb, fixture) => {
+  const path = `/api/paideuo/programs/${fixture.id}/v2`;
+  const preview = await pb.send(path + "/completion-preview");
+  if (preview.status === "completed") return false;
+  if (!preview.canComplete) throw new Error("Historical seed program cannot be completed.");
+  await post(pb, path + "/complete", {
+    confirm: true,
+    expectedAuthorityVersion: preview.authorityVersion,
+    expectedBasisHash: preview.basisHash,
+  });
+  return true;
+};
+
 const seed = async () => {
   const pb = await authenticateSeed();
   const timezone = process.env.SEED_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const currentWeek = mondayOf(localDate(timezone));
-  const requestedStart = process.env.SEED_START_DATE ?? currentWeek;
+  const requestedStart = process.env.SEED_START_DATE ?? shiftDate(currentWeek, -14);
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(requestedStart) ||
     dateValue(requestedStart).getUTCDay() !== 1 ||
@@ -1027,7 +1418,8 @@ const seed = async () => {
   }
   await seedRoutines(pb);
   await seedTemplates(pb);
-  const active = await seedProgram(pb, program, blocks, requestedStart, timezone);
+  const library = await seedPlanningLibrary(pb);
+  const active = await seedProgram(pb, program, blocks, requestedStart, timezone, library);
   await seedMacroTargets(pb, active, { calories: 2400, protein: 130, carbohydrate: 290, fat: 80 });
 
   const today = localDate(active.anchor.timezone);
@@ -1042,10 +1434,30 @@ const seed = async () => {
     historyBlocks,
     historyStart,
     active.anchor.timezone,
+    library,
+    { variable: false },
   );
   await seedMacroTargets(pb, history, { calories: 2200, protein: 120, carbohydrate: 250, fat: 80 });
   const historyToday = localDate(history.anchor.timezone);
-  const historicalSessions = await recordHistory(pb, history, historyToday);
+  const historicalSessions =
+    history.canonical &&
+    (await pb.send(`/api/paideuo/programs/${history.id}/v2/period-reviews`)).publicationVersion !==
+      1
+      ? (
+          await rangeQuery(
+            pb,
+            "/api/paideuo/calendar",
+            history.anchor.startLocalDate,
+            history.anchor.endLocalDate,
+            42,
+          )
+        ).filter((s) => s.programId === history.id)
+      : await recordHistory(pb, history, historyToday);
+  if (
+    active.canonical &&
+    (await pb.send(`/api/paideuo/programs/${active.id}/v2/period-reviews`)).publicationVersion === 1
+  )
+    await recordHistory(pb, active, today);
 
   const { startLocalDate: previousStart, endLocalDate: previousEnd } = history.anchor;
   const firstTwoWeeksEnd = shiftDate(activeStart, 13);
@@ -1076,6 +1488,25 @@ const seed = async () => {
       ...activeSessions.filter(({ programId }) => programId === active.id),
     ]);
   }
+  await seedReviewLibrary(pb, active, library);
+  await seedReviewLibrary(pb, history, library);
+  await seedReviews(pb, active, today, { propose: true });
+  await seedReviews(pb, history, historyToday);
+  if (process.env.SEED_LEAVE_HISTORY_ACTIVE !== "1") await completeHistoricalProgram(pb, history);
+  const draft = await seedProgram(
+    pb,
+    {
+      name: "Climbing Performance · Draft planning sandbox (V2)",
+      objective:
+        "Explore structural edits, day policies and versioned reusable sessions before publication.",
+    },
+    blocks,
+    shiftDate(thisWeek, 7),
+    active.anchor.timezone,
+    library,
+    { publish: false },
+  );
+  console.log(`Draft sandbox: /programs/${draft.id}`);
   console.log(`Added ${createdCheckIns} daily check-ins through ${today}.`);
   console.log("Sample meal plans and food logs are available in Nutrition and Calendar.");
   console.log(
@@ -1086,15 +1517,33 @@ const seed = async () => {
   );
 };
 
-try {
-  await seed();
-} catch (error) {
-  // PocketBase errors can include request details. Print only the API message or status.
-  const detail =
-    error instanceof ClientResponseError
-      ? error.response.message ||
-        (error.status ? `HTTP ${error.status}` : "Could not reach PocketBase.")
-      : error.message;
-  console.error(`Program seed failed: ${detail}`);
-  process.exitCode = 1;
-}
+export {
+  buildModel,
+  blocks,
+  historyBlocks,
+  program,
+  historyProgram,
+  seedPlanningLibrary,
+  seedProgram,
+  recordHistory,
+  seedGoal,
+  sessionSnapshot,
+  mobilitySnapshot,
+  seedReviewLibrary,
+  seedReviews,
+  completeHistoricalProgram,
+};
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  try {
+    await seed();
+  } catch (error) {
+    // PocketBase errors can include request details. Print only the API message or status.
+    const detail =
+      error instanceof ClientResponseError
+        ? error.response.message ||
+          (error.status ? `HTTP ${error.status}` : "Could not reach PocketBase.")
+        : error.message;
+    console.error(`Program seed failed: ${detail}`);
+    process.exitCode = 1;
+  }

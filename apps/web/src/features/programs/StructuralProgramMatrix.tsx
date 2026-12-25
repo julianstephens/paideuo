@@ -244,6 +244,14 @@ export const StructuralProgramMatrix = ({
                     <Button
                       size="sm"
                       w="full"
+                      minW="0"
+                      h="auto"
+                      minH="9"
+                      px="2"
+                      py="2"
+                      whiteSpace="normal"
+                      overflowWrap="anywhere"
+                      lineHeight="short"
                       bg={{ base: color.light, _dark: color.dark }}
                       color="fg.onTrack"
                       variant="ghost"

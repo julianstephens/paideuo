@@ -4816,6 +4816,7 @@ for (const restored of [false, true])
           rmSync(join(seedMigrations, "1760000104_v2_athlete_planning.js"));
           rmSync(join(seedMigrations, "1760000105_v2_review_loop.js"));
           rmSync(join(seedMigrations, "1760000106_v2_legacy_retirement_boundary.js"));
+          rmSync(join(seedMigrations, "1760000107_v2_program_completion.js"));
         }
         const id = (n) => String(n).padStart(15, "0");
         // Legitimate PB records, including a historical snapshot differing from current authoring.

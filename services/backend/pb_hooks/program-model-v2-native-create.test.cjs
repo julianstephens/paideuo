@@ -2552,7 +2552,8 @@ test("P2 review evidence, recommendation, goal history and confirmed structural 
   assert.throws(() => structural.preview(hierarchyEvent(f, id, { draftId: saved.draftId }, "owner2"), "2027-01-05"), NotFoundError);
 
   const calendarPath = require.resolve("./calendar-sessions.js"), originalCalendar = require.cache[calendarPath];
-  require.cache[calendarPath] = { exports: { calendarTodayIn: () => "2027-01-05" } };
+  let lifecycleToday = "2027-01-05";
+  require.cache[calendarPath] = { exports: { calendarTodayIn: () => lifecycleToday } };
   const Module = require("node:module"), fs = require("node:fs"), path = require("node:path");
   const loaded = [];
   const load = (filename) => {
@@ -2642,5 +2643,38 @@ test("P2 review evidence, recommendation, goal history and confirmed structural 
     assert.equal(history.length, 2);
     assert.deepEqual(history[0].payload, firstGoal.payload);
     assert.equal(history[1].payload.latest.revision, 2);
+    // Completion is an owner-scoped lifecycle operation, never a publication
+    // or workout-history rewrite. A future session blocks the transition.
+    const lifecycle = require("./program-model-v2-lifecycle.cjs");
+    const future = call("preview_program_completion", { programId: id });
+    assert.equal(future.canComplete, false);
+    assert.ok(future.future > 0);
+    const input = { confirm: true, expectedAuthorityVersion: future.authorityVersion,
+      expectedBasisHash: future.basisHash };
+    assert.throws(() => call("complete_native_program", { programId: id, ...input }), { status: 409 });
+    lifecycleToday = "2027-02-01";
+    const previewCompletion = call("preview_program_completion", { programId: id });
+    assert.deepEqual(previewCompletion, lifecycle.previewCompletion(hierarchyEvent(f, id, {})).data);
+    assert.equal(previewCompletion.canComplete, true);
+    assert.ok(previewCompletion.outstanding > 0);
+    assert.throws(() => lifecycle.previewCompletion(hierarchyEvent(f, id, {}, "owner2")), NotFoundError);
+    assert.throws(() => lifecycle.completeNative(hierarchyEvent(f, id, { ...input, confirm: false })), { status: 400 });
+    assert.throws(() => lifecycle.completeNative(hierarchyEvent(f, id, { ...input, expectedBasisHash: "b".repeat(64) })), { status: 409 });
+    const before = structuredClone(structural.get(hierarchyEvent(f, id, {})).data);
+    const evidenceBefore = structuredClone(service.list(hierarchyEvent(f, id, {})).data);
+    const runtime = require("./program-model-v2-runtime.cjs");
+    const runtimeBefore = runtime.get(hierarchyEvent(f, id, {})).data;
+    assert.deepEqual(call("complete_native_program", { programId: id, ...input }), { id, status: "completed" });
+    assert.deepEqual(lifecycle.completeNative(hierarchyEvent(f, id, input)).data, { id, status: "completed" });
+    const closedProgram = f.table("paideuo_programs").find((p) => p.id === id);
+    assert.equal(closedProgram.getString("status"), "draft");
+    assert.equal(lifecycle.status(f.app, closedProgram), "completed");
+    assert.equal(f.table("paideuo_v2_program_completions").length, 1);
+    assert.deepEqual(structural.get(hierarchyEvent(f, id, {})).data, before);
+    assert.deepEqual(service.list(hierarchyEvent(f, id, {})).data, evidenceBefore);
+    assert.deepEqual(runtime.get(hierarchyEvent(f, id, {})).data, runtimeBefore);
+    assert.throws(() => structural.save(hierarchyEvent(f, id, { operationId: "closed-structure", model: before.model, effectiveLocalDate: before.anchor.startLocalDate,
+      expectedPublicationVersion: before.publicationVersion, expectedAuthorityBasis: before.authorityBasis })), { status: 409 });
+
   } finally { for (const filename of loaded) delete require.cache[filename]; if (originalCalendar) require.cache[calendarPath] = originalCalendar; else delete require.cache[calendarPath]; }
 });

@@ -15,6 +15,7 @@ import {
 } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ClientResponseError } from "pocketbase";
 import { Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { templateKey, templatesApi } from "../templates/templates";
@@ -42,6 +43,12 @@ type Props = {
   cycles: PublishedCycle[];
   completed: Set<string>;
   initialHistory?: boolean;
+  readOnly?: boolean;
+  proposalMode?: {
+    scope?: "occurrence" | "source-prescription";
+    futureFrom: string;
+    onPropose: (commands: V2RevisionCommand[], operationId: string) => Promise<unknown>;
+  };
   onClose: () => void;
 };
 
@@ -70,9 +77,13 @@ export const V2RevisionEditor = ({
   cycles,
   completed,
   initialHistory = false,
+  readOnly = false,
+  proposalMode,
   onClose,
 }: Props) => {
-  const [operation, setOperation] = useState<Operation>("move");
+  const [operation, setOperation] = useState<Operation>(
+    proposalMode?.scope === "source-prescription" ? "edit-source" : "move",
+  );
   const [targetId, setTargetId] = useState("");
   const [placementScope, setPlacementScope] = useState<"occurrence" | "contribution">("occurrence");
   const [sourceTargets, setSourceTargets] = useState<string[]>([]);
@@ -83,7 +94,7 @@ export const V2RevisionEditor = ({
   const [commands, setCommands] = useState<V2RevisionCommand[]>([]);
   const [preview, setPreview] = useState<V2RevisionPreview>();
   const [reviewing, setReviewing] = useState(false);
-  const [showHistory, setShowHistory] = useState(initialHistory);
+  const [showHistory, setShowHistory] = useState(initialHistory || readOnly);
   const [sourceApproved, setSourceApproved] = useState(false);
   const [commitId, setCommitId] = useState("");
   const queryClient = useQueryClient();
@@ -105,9 +116,15 @@ export const V2RevisionEditor = ({
   const member = target?.members.find((item) => item.contributionIdentity === targetId);
   const placement = ["move", "postpone", "skip"].includes(operation);
   const wholeWorkout = placement && placementScope === "occurrence";
-  const editableWorkouts = workouts.filter((workout) => !completed.has(workout.executionId));
+  const editableWorkouts = workouts.filter(
+    (workout) =>
+      !completed.has(workout.executionId) &&
+      (!proposalMode || workout.plannedLocalDate >= proposalMode.futureFrom),
+  );
   const resetPreview = () => setPreview(undefined);
   const addCommand = () => {
+    if (proposalMode && ["move", "insert"].includes(operation) && value < proposalMode.futureFrom)
+      return;
     const id = commandId();
     let command: V2RevisionCommand;
     if (operation === "move") {
@@ -219,6 +236,7 @@ export const V2RevisionEditor = ({
   const commitMutation = useMutation({
     mutationFn: () => {
       if (!preview) throw Error("Preview required.");
+      if (proposalMode) return proposalMode.onPropose(commands, commitId);
       return v2RevisionApi.commit(programId, {
         operationId: commitId,
         previewId: preview.previewId,
@@ -229,6 +247,10 @@ export const V2RevisionEditor = ({
       });
     },
     onSuccess: async () => {
+      if (proposalMode) {
+        onClose();
+        return;
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["programs", ownerId, "annual-plan"] }),
         queryClient.invalidateQueries({ queryKey: ["calendar", ownerId] }),
@@ -268,6 +290,14 @@ export const V2RevisionEditor = ({
     ["downloaded_unreconciled", "offline_execution_evidence_unverified"].includes(item.code),
   );
   const busy = previewMutation.isPending || commitMutation.isPending;
+  const uncertain =
+    !!proposalMode &&
+    commitMutation.isError &&
+    !(
+      commitMutation.error instanceof ClientResponseError &&
+      commitMutation.error.status >= 400 &&
+      commitMutation.error.status < 500
+    );
   const insertOnly = commands.length > 0 && commands.every((command) => command.kind === "insert");
   const heading = showHistory
     ? "Publication history"
@@ -283,7 +313,7 @@ export const V2RevisionEditor = ({
   return (
     <Dialog.Root
       open
-      onOpenChange={(event) => !event.open && !busy && onClose()}
+      onOpenChange={(event) => !event.open && !busy && !uncertain && onClose()}
       size="xl"
       scrollBehavior="inside"
     >
@@ -294,20 +324,27 @@ export const V2RevisionEditor = ({
             <Dialog.Header>
               <Stack gap="2" w="full">
                 <Text color="teal.fg" fontSize="xs" fontWeight="semibold" textTransform="uppercase">
-                  Active program management
+                  {proposalMode ? "Review decision" : "Active program management"}
                 </Text>
                 <Flex align="center" justify="space-between" wrap="wrap" gap="2">
                   <Dialog.Title fontSize="2xl">{heading}</Dialog.Title>
                   <Flex gap="2" wrap="wrap">
+                    {!proposalMode && !readOnly && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setShowHistory(!showHistory)}
+                      >
+                        {showHistory ? "Back to revision" : "Publication history"}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => setShowHistory(!showHistory)}
+                      variant="ghost"
+                      disabled={busy || uncertain}
+                      onClick={onClose}
                     >
-                      {showHistory ? "Back to revision" : "Publication history"}
-                    </Button>
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>
                       Close
                     </Button>
                   </Flex>
@@ -332,16 +369,22 @@ export const V2RevisionEditor = ({
                   version={publicationVersion}
                   workouts={workouts}
                   completed={completed}
-                  onCompensate={(id) => {
-                    setOperation("compensate");
-                    setReceiptId(id);
-                    setReviewing(false);
-                    setShowHistory(false);
-                    resetPreview();
-                  }}
+                  onCompensate={
+                    readOnly
+                      ? undefined
+                      : (id) => {
+                          setOperation("compensate");
+                          setReceiptId(id);
+                          setReviewing(false);
+                          setShowHistory(false);
+                          resetPreview();
+                        }
+                  }
                 />
               ) : reviewing && preview ? (
                 <RevisionReview
+                  proposalMode={!!proposalMode}
+                  uncertain={uncertain}
                   preview={preview}
                   commands={commands}
                   workouts={workouts}
@@ -358,7 +401,14 @@ export const V2RevisionEditor = ({
                   }}
                   error={
                     commitMutation.isError
-                      ? errorMessage(commitMutation.error, "Unable to publish revision.")
+                      ? errorMessage(
+                          commitMutation.error,
+                          uncertain
+                            ? "Save outcome is uncertain. Retry the same proposed decision."
+                            : proposalMode
+                              ? "Unable to save proposed decision."
+                              : "Unable to publish revision.",
+                        )
                       : previewMutation.isError
                         ? errorMessage(previewMutation.error, "Unable to refresh preview.")
                         : undefined
@@ -370,7 +420,11 @@ export const V2RevisionEditor = ({
               ) : (
                 <Stack gap="4">
                   <RevisionSteps
-                    labels={["Draft change", "Preview impact", "Confirm successor"]}
+                    labels={[
+                      "Draft change",
+                      "Preview impact",
+                      proposalMode ? "Save proposal" : "Confirm successor",
+                    ]}
                     active={0}
                   />
                   <Grid
@@ -407,11 +461,22 @@ export const V2RevisionEditor = ({
                               resetPreview();
                             }}
                           >
-                            {operations.map((item) => (
-                              <option key={item.kind} value={item.kind}>
-                                {item.label}
-                              </option>
-                            ))}
+                            {operations
+                              .filter(
+                                (item) =>
+                                  !proposalMode ||
+                                  (item.kind !== "compensate" &&
+                                    (proposalMode.scope === "source-prescription"
+                                      ? item.kind === "edit-source"
+                                      : proposalMode.scope === "occurrence"
+                                        ? item.kind !== "edit-source"
+                                        : true)),
+                              )
+                              .map((item) => (
+                                <option key={item.kind} value={item.kind}>
+                                  {item.label}
+                                </option>
+                              ))}
                           </NativeSelect.Field>
                           <NativeSelect.Indicator />
                         </NativeSelect.Root>
@@ -492,6 +557,7 @@ export const V2RevisionEditor = ({
                         <Input
                           type="date"
                           aria-label="Destination date"
+                          min={proposalMode?.futureFrom}
                           value={value}
                           onChange={(event) => setValue(event.target.value)}
                         />
@@ -823,7 +889,7 @@ const PublicationHistory = ({
   version: number;
   workouts: PublishedWorkout[];
   completed: Set<string>;
-  onCompensate: (id: string) => void;
+  onCompensate?: (id: string) => void;
 }) => (
   <Stack gap="4">
     <Grid
@@ -860,14 +926,16 @@ const PublicationHistory = ({
                 <Text fontSize="xs" color="fg.muted" overflowWrap="anywhere">
                   Receipt: {revision.revisionReceiptId}
                 </Text>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  alignSelf="start"
-                  onClick={() => onCompensate(revision.revisionReceiptId)}
-                >
-                  Preview compensating revision
-                </Button>
+                {onCompensate && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    alignSelf="start"
+                    onClick={() => onCompensate(revision.revisionReceiptId)}
+                  >
+                    Preview compensating revision
+                  </Button>
+                )}
               </Stack>
             </Box>
           ))}
@@ -921,7 +989,11 @@ const RevisionReview = ({
   onCommit,
   onDiscard,
   onRetry,
+  proposalMode,
+  uncertain,
 }: {
+  proposalMode: boolean;
+  uncertain: boolean;
   preview: V2RevisionPreview;
   commands: V2RevisionCommand[];
   workouts: PublishedWorkout[];
@@ -947,7 +1019,11 @@ const RevisionReview = ({
         labels={
           offlineBlocked
             ? ["Conflict detected", "Review executions", "Choose safe action"]
-            : ["Draft change", "Preview impact", "Confirm successor"]
+            : [
+                "Draft change",
+                "Preview impact",
+                proposalMode ? "Save proposal" : "Confirm successor",
+              ]
         }
         active={offlineBlocked ? 0 : 1}
       />
@@ -961,7 +1037,13 @@ const RevisionReview = ({
           disabled={blocked || pending}
           onClick={onCommit}
         >
-          {inserts ? "Confirm addition" : "Confirm revision"}
+          {proposalMode
+            ? uncertain
+              ? "Retry same proposed decision"
+              : "Save proposed decision"
+            : inserts
+              ? "Confirm addition"
+              : "Confirm revision"}
         </Button>
       </Flex>
       <Panel gap="2" minW="0">
@@ -1054,21 +1136,31 @@ const RevisionReview = ({
               <Stack gap="3">
                 <Heading size="sm">Choose a resolution</Heading>
                 <Flex gap="2" wrap="wrap">
-                  <Button size="sm" variant="outline" disabled={pending} onClick={onBack}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={pending || uncertain}
+                    onClick={onBack}
+                  >
                     Edit operations
                   </Button>
                   {canRemoveBlocked && (
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={pending}
+                      disabled={pending || uncertain}
                       onClick={onRemoveBlocked}
                     >
                       Retain blocked occurrences
                     </Button>
                   )}
                   {offlineBlocked && (
-                    <Button size="sm" variant="outline" disabled={pending} onClick={onRetry}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pending || uncertain}
+                      onClick={onRetry}
+                    >
                       Review after sync
                     </Button>
                   )}
@@ -1116,15 +1208,27 @@ const RevisionReview = ({
                 ? "Sync the device and release unused authority before re-evaluating. Do not discard pending results."
                 : hard.length
                   ? "No automatic reflow. Conflicts must be resolved before commit."
-                  : "Review the complete change set before confirming the successor."}
+                  : proposalMode
+                    ? "Save the proposal for a separate explicit publication decision."
+                    : "Review the complete change set before confirming the successor."}
             </Text>
             <Flex gap="2" wrap="wrap">
               {!blocked && (
-                <Button size="sm" variant="outline" disabled={pending} onClick={onBack}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending || uncertain}
+                  onClick={onBack}
+                >
                   Edit operations
                 </Button>
               )}
-              <Button size="sm" variant="outline" disabled={pending} onClick={onDiscard}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending || uncertain}
+                onClick={onDiscard}
+              >
                 Discard preview
               </Button>
             </Flex>

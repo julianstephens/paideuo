@@ -13,7 +13,11 @@ import {
   type PublishedWorkspace,
 } from "./PublishedProgramMatrix";
 import type { PublishedPlanFilter, PublishedWorkout } from "./v2PublishedPlanModel";
-import { inspectV2PublishedPlan, publishedPlanPage } from "./v2PublishedPlanModel";
+import {
+  inspectV2PublishedPlan,
+  publishedPlanPage,
+  publishedWorkspaceIdentity,
+} from "./v2PublishedPlanModel";
 import { V2RevisionEditor } from "./V2RevisionEditor";
 
 export const useV2RuntimeAccess = (programId: string, ownerId: string) =>
@@ -89,6 +93,7 @@ export const V2PublishedPlan = ({
   ownerId,
   initialView = "Program",
   initialHistory = false,
+  readOnly = false,
   navigationPath,
   sourceDay,
 }: {
@@ -96,13 +101,20 @@ export const V2PublishedPlan = ({
   ownerId: string;
   initialView?: ProgramWorkspaceView;
   initialHistory?: boolean;
+  readOnly?: boolean;
   navigationPath?: (selection?: Parameters<typeof workspacePath>[1]) => string;
   sourceDay?: (date: string) => { label: string; edit?: string } | undefined;
 }) => {
   const runtime = useV2RuntimeAccess(programId, ownerId);
   const plan = useV2PublishedPlan(programId, ownerId);
   const matrix = useQuery({
-    queryKey: ["programs", ownerId, "published-workspace", programId, plan.dataUpdatedAt],
+    queryKey: [
+      "programs",
+      ownerId,
+      "published-workspace",
+      programId,
+      publishedWorkspaceIdentity(plan.data ?? [], runtime.data?.authorityVersion),
+    ],
     queryFn: async ({ signal }) =>
       inspectPublishedWorkspace(
         await apiRequest<PublishedWorkspace>(
@@ -172,16 +184,18 @@ export const V2PublishedPlan = ({
             >
               Publication history
             </Button>
-            <Button
-              size="sm"
-              colorPalette="teal"
-              onClick={() => {
-                setRevisionHistory(false);
-                setRevisionOpen(true);
-              }}
-            >
-              Edit schedule
-            </Button>
+            {!readOnly && (
+              <Button
+                size="sm"
+                colorPalette="teal"
+                onClick={() => {
+                  setRevisionHistory(false);
+                  setRevisionOpen(true);
+                }}
+              >
+                Edit schedule
+              </Button>
+            )}
           </Flex>
         )}
       </Flex>
@@ -194,12 +208,28 @@ export const V2PublishedPlan = ({
           workouts={plan.data ?? []}
           cycles={matrix.data?.cycles ?? []}
           completed={completed}
-          initialHistory={revisionHistory}
+          initialHistory={revisionHistory || readOnly}
+          readOnly={readOnly}
           onClose={() => {
             setRevisionOpen(false);
             if (navigationPath && initialHistory) void navigate(navigationPath({ view: "matrix" }));
           }}
         />
+      )}
+      {readOnly && (
+        <Notice>
+          Closed program · Published assignments and workout history remain available.
+        </Notice>
+      )}
+      {workspaceView !== "Calendar" && matrix.isRefetchError && (
+        <Flex gap="2" align="center" wrap="wrap">
+          <Notice role="status">
+            Could not refresh cycle boundaries. Showing the last verified matrix.
+          </Notice>
+          <Button size="xs" variant="outline" onClick={() => void matrix.refetch()}>
+            Retry
+          </Button>
+        </Flex>
       )}
       {workspaceView !== "Calendar" && matrix.data ? (
         <PublishedProgramMatrix

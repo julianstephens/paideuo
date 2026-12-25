@@ -1,5 +1,16 @@
-import { Box, Button, Dialog, Flex, Heading, Portal, Stack, Text } from "@chakra-ui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  Badge,
+  Box,
+  Button,
+  Dialog,
+  Flex,
+  Grid,
+  Heading,
+  Portal,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { AppIcon } from "../../app/AppIcon";
@@ -20,13 +31,18 @@ export const ProgramWorkspaceSettings = ({
   program,
   ownerId,
   canDelete,
+  lifecycle,
+  canCompleteNative,
 }: {
   program: Program;
   ownerId: string;
   canDelete: boolean;
+  lifecycle: string;
+  canCompleteNative: boolean;
 }) => {
   const [open, setOpen] = useState(false),
-    [confirmDelete, setConfirmDelete] = useState(false);
+    [confirmDelete, setConfirmDelete] = useState(false),
+    [confirmComplete, setConfirmComplete] = useState(false);
   const client = useQueryClient(),
     navigate = useNavigate();
   const refresh = () =>
@@ -53,11 +69,37 @@ export const ProgramWorkspaceSettings = ({
       await refresh();
     },
   });
-  const pending = edit.isPending || remove.isPending;
+  const preview = useQuery({
+    queryKey: [...programKeys.owner(ownerId), "completion-preview", program.id],
+    queryFn: ({ signal }) => programsApi.completionPreview(program.id, signal),
+    enabled: open && confirmComplete && canCompleteNative,
+    retry: false,
+  });
+  const complete = useMutation({
+    mutationFn: () => {
+      if (!preview.data?.canComplete || preview.data.programId !== program.id)
+        throw new Error("Review completion again.");
+      return programsApi.completeNative(program.id, preview.data);
+    },
+    onSuccess: async () => {
+      client.setQueryData<Program>(programKeys.detail(ownerId, program.id), (old) =>
+        old ? { ...old, status: "completed" } : old,
+      );
+      client.setQueryData<ProgramSummary[]>(programKeys.list(ownerId), (old) =>
+        old?.map((p) => (p.id === program.id ? { ...p, status: "completed" } : p)),
+      );
+      setConfirmComplete(false);
+      setOpen(false);
+      await refresh();
+    },
+  });
+  const pending = edit.isPending || remove.isPending || complete.isPending;
   const close = () => {
     if (!pending) {
       setOpen(false);
       setConfirmDelete(false);
+      setConfirmComplete(false);
+      complete.reset();
       edit.reset();
       remove.reset();
     }
@@ -70,6 +112,8 @@ export const ProgramWorkspaceSettings = ({
         onClick={() => {
           setOpen(true);
           setConfirmDelete(false);
+          setConfirmComplete(false);
+          complete.reset();
         }}
       >
         Program settings
@@ -88,7 +132,11 @@ export const ProgramWorkspaceSettings = ({
             <Dialog.Content>
               <Dialog.Header alignItems="start" justifyContent="space-between">
                 <Dialog.Title>
-                  {confirmDelete ? "Delete program?" : "Program settings"}
+                  {confirmDelete
+                    ? "Delete program?"
+                    : confirmComplete
+                      ? "Complete program?"
+                      : "Program settings"}
                 </Dialog.Title>
                 <Dialog.CloseTrigger asChild position="static">
                   <Button
@@ -116,6 +164,70 @@ export const ProgramWorkspaceSettings = ({
                       </Notice>
                     )}
                   </Stack>
+                ) : confirmComplete ? (
+                  <Stack gap="4">
+                    <Text fontWeight="semibold">{program.name}</Text>
+                    <Text color="teal.fg">Active → Completed</Text>
+                    {preview.isPending ? (
+                      <Notice role="status">Checking published sessions…</Notice>
+                    ) : preview.isError ? (
+                      <Notice role="alert">
+                        {errorMessage(preview.error, "Unable to verify completion.")}{" "}
+                        <Button size="xs" variant="outline" onClick={() => void preview.refetch()}>
+                          Retry
+                        </Button>
+                      </Notice>
+                    ) : (
+                      <>
+                        <Grid templateColumns="repeat(3, minmax(0, 1fr))" gap="2">
+                          {(
+                            [
+                              ["Completed", preview.data.completed],
+                              ["Skipped", preview.data.skipped],
+                              ["Outstanding", preview.data.outstanding],
+                            ] as const
+                          ).map(([label, count]) => (
+                            <Box key={label} bg="bg.subtle" borderRadius="md" p="3" minW="0">
+                              <Heading size="lg">{count}</Heading>
+                              <Text fontSize="sm" color="fg.muted" overflowWrap="anywhere">
+                                {label}
+                              </Text>
+                            </Box>
+                          ))}
+                        </Grid>
+                        {preview.data.future > 0 ? (
+                          <Notice role="status">
+                            {preview.data.future} future sessions remain. Complete the program when
+                            no future sessions remain.
+                          </Notice>
+                        ) : !preview.data.canComplete ? (
+                          <Notice role="status">
+                            This program is no longer eligible for completion.
+                          </Notice>
+                        ) : (
+                          <Text color="fg.muted">
+                            Published assignments and recorded evidence will remain available.
+                            Outstanding sessions retain their status and can still be recorded.
+                          </Text>
+                        )}
+                      </>
+                    )}
+                    {complete.isError && (
+                      <Notice role="alert">
+                        {errorMessage(complete.error, "Unable to complete the program.")}{" "}
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            complete.reset();
+                            void preview.refetch();
+                          }}
+                        >
+                          Refresh preview
+                        </Button>
+                      </Notice>
+                    )}
+                  </Stack>
                 ) : (
                   <Stack gap="4">
                     <Box border="1px solid grey" borderRadius="md" p="4">
@@ -134,6 +246,37 @@ export const ProgramWorkspaceSettings = ({
                         }
                       />
                     </Box>
+                    <Stack borderWidth="1px" borderRadius="md" p="4" gap="3">
+                      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+                        <Heading size="md">Program lifecycle</Heading>
+                        <Badge colorPalette={lifecycle === "Completed" ? "green" : "gray"}>
+                          {lifecycle}
+                        </Badge>
+                      </Flex>
+                      {canCompleteNative ? (
+                        <>
+                          <Text fontSize="sm" color="fg.muted">
+                            End the program without changing recorded or outstanding sessions.
+                          </Text>
+                          <Button
+                            colorPalette="teal"
+                            alignSelf="start"
+                            disabled={pending}
+                            onClick={() => {
+                              complete.reset();
+                              setConfirmComplete(true);
+                            }}
+                          >
+                            Complete program
+                          </Button>
+                        </>
+                      ) : lifecycle === "Completed" ? (
+                        <Text fontSize="sm" color="fg.muted">
+                          Published assignments and workout history are preserved. Schedule editing
+                          is closed.
+                        </Text>
+                      ) : null}
+                    </Stack>
                     <Flex
                       direction="column"
                       border="1px solid"
@@ -175,6 +318,34 @@ export const ProgramWorkspaceSettings = ({
                   </Stack>
                 )}
               </Dialog.Body>
+              {confirmComplete && (
+                <Dialog.Footer justifyContent="end" gap="2">
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => {
+                      setConfirmComplete(false);
+                      complete.reset();
+                    }}
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    colorPalette="teal"
+                    loading={complete.isPending}
+                    disabled={
+                      preview.isFetching ||
+                      preview.isError ||
+                      !preview.data?.canComplete ||
+                      complete.isError ||
+                      pending
+                    }
+                    onClick={() => complete.mutate()}
+                  >
+                    Complete program
+                  </Button>
+                </Dialog.Footer>
+              )}
               {confirmDelete && (
                 <Dialog.Footer flexDirection="row" w="full" justifyContent="space-between">
                   <Button

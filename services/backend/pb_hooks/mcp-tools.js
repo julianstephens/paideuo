@@ -369,7 +369,7 @@ const listPrograms = (event, principal) => {
     id: record.id,
     externalId: record.getString("external_id"),
     name: record.getString("name"),
-    status: record.getString("status"),
+    status: require(__hooks + "/program-model-v2-lifecycle.cjs").status(event.app, record),
   }));
 };
 
@@ -425,7 +425,7 @@ const getProgram = (event, principal, args) => {
       name: record.getString("name"),
       objective: record.getString("objective"),
       description: record.getString("description"),
-      status: record.getString("status"),
+      status: require(__hooks + "/program-model-v2-lifecycle.cjs").status(tx, record),
       scheduled: Boolean(schedule),
       blocks: find(tx, "paideuo_blocks", "program = {:program}", parents, "position,id").map(
         (block) => ({

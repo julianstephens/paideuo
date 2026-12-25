@@ -235,6 +235,13 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
       program={program}
       ownerId={ownerId}
       canDelete={mode === "legacy" && program.status === "draft" && !program.scheduled}
+      lifecycle={lifecycle}
+      canCompleteNative={
+        mode === "active" &&
+        !!runtime.data?.authorityVersion &&
+        program.status !== "completed" &&
+        program.status !== "archived"
+      }
     />
   );
   const closed = program.status === "completed" || program.status === "archived";
@@ -295,7 +302,14 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           <Disclosure label="Program analysis and nutrition">
             {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
             <ProgramTargets ownerId={ownerId} program={program} />
-            <SavedReviews ownerId={ownerId} programId={program.id} />
+            <Link asChild>
+              <RouterLink to={workspacePath(program.id, { view: "reviews" })}>
+                Open period reviews
+              </RouterLink>
+            </Link>
+            <Disclosure label="Earlier weekly review history">
+              <SavedReviews ownerId={ownerId} programId={program.id} />
+            </Disclosure>
           </Disclosure>
         )}
       </Stack>
@@ -376,7 +390,12 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
             </Button>
           </Notice>
         )}
-        <V2PublishedPlan programId={program.id} ownerId={ownerId} initialView={publishedView} />
+        <V2PublishedPlan
+          programId={program.id}
+          ownerId={ownerId}
+          initialView={publishedView}
+          readOnly={closed}
+        />
         {mode === "active" && (
           <Disclosure label="Program analysis and nutrition">
             {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}

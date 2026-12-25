@@ -3,6 +3,7 @@ import { Link as RouterLink } from "react-router";
 import { Disclosure, Notice, Panel } from "../../components/ui";
 import { sessionCalendarUrl } from "../calendar/session-links";
 import { weeklyReviewUrl } from "../reviews/reviews";
+import { workspacePath } from "../programs/structuralWorkspaceModel";
 import { blockEditorPath } from "../programs/programs";
 import type {
   AnalysisCounts,
@@ -265,7 +266,12 @@ export const AnalysisOverview = ({
         <CategoryAdherence evidence={analysis} />
       </Grid>
       {report.periods.some((period) => period.reviewId) && (
-        <PeriodComparison periods={report.periods} programId={programId} unit={unit} />
+        <PeriodComparison
+          periods={report.periods}
+          programId={programId}
+          unit={unit}
+          nativeProgram={nativeProgram}
+        />
       )}
       {report.protectedRestDays != null && (
         <Text color="fg.muted" fontSize="sm">
@@ -464,8 +470,10 @@ export const PeriodComparison = ({
   periods,
   programId,
   unit,
+  nativeProgram = false,
 }: {
   periods: MetricsPeriod[];
+  nativeProgram?: boolean;
   programId?: string;
   unit: DurationUnit;
 }) => (
@@ -488,7 +496,13 @@ export const PeriodComparison = ({
             </Heading>
             {programId && period.reviewId && (
               <Link asChild variant="underline">
-                <RouterLink to={weeklyReviewUrl(programId, period.reviewId)}>
+                <RouterLink
+                  to={
+                    nativeProgram
+                      ? workspacePath(programId, { view: "reviews", cycle: period.id })
+                      : weeklyReviewUrl(programId, period.reviewId)
+                  }
+                >
                   Open cycle review
                 </RouterLink>
               </Link>
