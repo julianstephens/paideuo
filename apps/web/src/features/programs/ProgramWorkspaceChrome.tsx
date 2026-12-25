@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { Badge, Button, Flex, Heading, Stack, Text } from "@chakra-ui/react";
+import { Badge, Button, Flex, Heading, Menu, Portal, Stack, Text } from "@chakra-ui/react";
+
+import { AppIcon } from "../../app/AppIcon";
 
 export type ProgramWorkspaceView = "Program" | "Microcycle" | "Calendar";
 
@@ -22,7 +24,13 @@ export const ProgramWorkspaceHeader = ({
         <Heading as="h2" size="xl" lineHeight="short" overflowWrap="anywhere">
           {name}
         </Heading>
-        <Badge colorPalette={["Draft", "Active", "Published"].includes(status) ? "teal" : "gray"}>
+        <Badge
+          colorPalette={
+            /^(Draft|Active|Published|Working draft|Unpublished)(?:$|[ ·])/.test(status)
+              ? "teal"
+              : "gray"
+          }
+        >
           {status}
         </Badge>
       </Flex>
@@ -41,6 +49,47 @@ export const ProgramWorkspaceHeader = ({
   </Stack>
 );
 
+type WorkspaceTab = { label: string; disabled?: boolean; onSelect: () => void };
+
+export const WorkspaceViewTabs = ({
+  active,
+  tabs,
+  panelPrefix,
+}: {
+  active?: string;
+  tabs: WorkspaceTab[];
+  panelPrefix?: string;
+}) => (
+  <Flex
+    role="group"
+    aria-label="Authoring views"
+    gap={{ base: "1", sm: "3" }}
+    borderBottomWidth="1px"
+    wrap="wrap"
+  >
+    {tabs.map(({ label, disabled, onSelect }) => (
+      <Button
+        key={label}
+        size="sm"
+        variant="plain"
+        colorPalette="teal"
+        borderRadius="0"
+        px={{ base: "2", sm: "4" }}
+        h="10"
+        borderBottomWidth="3px"
+        borderColor={active === label ? "teal.solid" : "transparent"}
+        color={active === label ? "teal.fg" : "fg.muted"}
+        aria-pressed={active === label}
+        aria-controls={panelPrefix ? panelPrefix + label : undefined}
+        disabled={disabled}
+        onClick={onSelect}
+      >
+        {label}
+      </Button>
+    ))}
+  </Flex>
+);
+
 export const ProgramWorkspaceTabs = ({
   view,
   onChange,
@@ -52,32 +101,40 @@ export const ProgramWorkspaceTabs = ({
   microcycleDisabled?: boolean;
   panelPrefix?: string;
 }) => (
-  <Flex
-    role="group"
-    aria-label="Authoring views"
-    gap={{ base: "1", sm: "3" }}
-    borderBottomWidth="1px"
-    wrap="wrap"
-  >
-    {(["Program", "Microcycle", "Calendar"] as const).map((tab) => (
-      <Button
-        key={tab}
-        size="sm"
-        variant="plain"
-        colorPalette="teal"
-        borderRadius="0"
-        px={{ base: "2", sm: "4" }}
-        h="10"
-        borderBottomWidth="3px"
-        borderColor={view === tab ? "teal.solid" : "transparent"}
-        color={view === tab ? "teal.fg" : "fg.muted"}
-        aria-pressed={view === tab}
-        aria-controls={panelPrefix ? panelPrefix + tab : undefined}
-        disabled={tab === "Microcycle" && microcycleDisabled}
-        onClick={() => onChange(tab)}
-      >
-        {tab}
+  <WorkspaceViewTabs
+    active={view}
+    panelPrefix={panelPrefix}
+    tabs={(["Program", "Microcycle", "Calendar"] as const).map((tab) => ({
+      label: tab,
+      disabled: tab === "Microcycle" && microcycleDisabled,
+      onSelect: () => onChange(tab),
+    }))}
+  />
+);
+
+export type WorkspaceCommand = {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+};
+
+export const ProgramWorkspaceActions = ({ commands }: { commands: WorkspaceCommand[] }) => (
+  <Menu.Root positioning={{ placement: "bottom-end", strategy: "fixed" }}>
+    <Menu.Trigger asChild>
+      <Button size="sm" variant="outline" aria-label="Program actions" minW="9" px="2">
+        <AppIcon name="more" />
       </Button>
-    ))}
-  </Flex>
+    </Menu.Trigger>
+    <Portal>
+      <Menu.Positioner>
+        <Menu.Content minW="12rem" maxW="calc(100vw - 2rem)">
+          {commands.map(({ label, onSelect, disabled }) => (
+            <Menu.Item key={label} value={label} disabled={disabled} onSelect={onSelect}>
+              {label}
+            </Menu.Item>
+          ))}
+        </Menu.Content>
+      </Menu.Positioner>
+    </Portal>
+  </Menu.Root>
 );

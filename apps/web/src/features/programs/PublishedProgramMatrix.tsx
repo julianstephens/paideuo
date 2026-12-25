@@ -121,6 +121,7 @@ export const PublishedProgramMatrix = ({
   onDay,
   mode,
   completed,
+  showStatus = true,
 }: {
   workspace: PublishedWorkspace;
   workouts: PublishedWorkout[];
@@ -130,6 +131,7 @@ export const PublishedProgramMatrix = ({
   onDay?: (date: string) => void;
   mode: "Program" | "Microcycle";
   completed: Set<string>;
+  showStatus?: boolean;
 }) => {
   const [offset, setOffset] = useState(0),
     [width, setWidth] = useState(0);
@@ -197,7 +199,7 @@ export const PublishedProgramMatrix = ({
           </Heading>
           <Text fontSize="sm" color="fg.muted">
             {mode === "Program"
-              ? cycles.length + " microcycles · Published assignments"
+              ? cycles.length + " microcycles · Published assignments · Read-only structure"
               : cycle.startLocalDate +
                 " – " +
                 cycle.endLocalDate +
@@ -206,7 +208,7 @@ export const PublishedProgramMatrix = ({
                 " days"}
           </Text>
         </Stack>
-        <Badge colorPalette="gray">Read only</Badge>
+        {showStatus && <Badge colorPalette="gray">Read only</Badge>}
         {mode === "Microcycle" && (
           <Flex gap="2">
             <Button

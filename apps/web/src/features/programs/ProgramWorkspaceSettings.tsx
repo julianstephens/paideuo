@@ -33,16 +33,20 @@ export const ProgramWorkspaceSettings = ({
   canDelete,
   lifecycle,
   canCompleteNative,
+  controlled,
 }: {
   program: Program;
   ownerId: string;
   canDelete: boolean;
   lifecycle: string;
   canCompleteNative: boolean;
+  controlled?: { open: boolean; setOpen: (open: boolean) => void };
 }) => {
-  const [open, setOpen] = useState(false),
+  const [localOpen, setLocalOpen] = useState(false),
     [confirmDelete, setConfirmDelete] = useState(false),
     [confirmComplete, setConfirmComplete] = useState(false);
+  const open = controlled?.open ?? localOpen;
+  const setOpen = controlled?.setOpen ?? setLocalOpen;
   const client = useQueryClient(),
     navigate = useNavigate();
   const refresh = () =>
@@ -106,18 +110,20 @@ export const ProgramWorkspaceSettings = ({
   };
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          setOpen(true);
-          setConfirmDelete(false);
-          setConfirmComplete(false);
-          complete.reset();
-        }}
-      >
-        Program settings
-      </Button>
+      {!controlled && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setOpen(true);
+            setConfirmDelete(false);
+            setConfirmComplete(false);
+            complete.reset();
+          }}
+        >
+          Program settings
+        </Button>
+      )}
       <Dialog.Root
         open={open}
         onOpenChange={(event) => {

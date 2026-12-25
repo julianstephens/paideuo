@@ -1,5 +1,5 @@
-import { Badge, Button, Flex, Grid, Heading, Stack, Text } from "@chakra-ui/react";
-import type { ReactNode } from "react";
+import { Badge, Button, Dialog, Flex, Heading, Portal, Stack, Text } from "@chakra-ui/react";
+import { useState, type ReactNode } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
 import { PeriodReviewWorkspace } from "../reviews/PeriodReviewWorkspace";
 import { ProgressionRules } from "../reviews/ProgressionRules";
@@ -8,7 +8,12 @@ import { Notice, Panel } from "../../components/ui";
 import { todayInTimezone } from "../calendar/dates";
 import { PhaseCalendarReview } from "./PhaseCalendarReview";
 import type { PhasePlan } from "./PhaseProgramWorkspace";
-import { ProgramWorkspaceHeader } from "./ProgramWorkspaceChrome";
+import {
+  ProgramWorkspaceActions,
+  ProgramWorkspaceHeader,
+  WorkspaceViewTabs,
+  type WorkspaceCommand,
+} from "./ProgramWorkspaceChrome";
 import type { PublishedWorkout } from "./v2PublishedPlanModel";
 import { V2PublishedPlan } from "./V2PublishedPlan";
 import type { Program } from "./programs";
@@ -41,9 +46,12 @@ export const CanonicalProgramWorkspace = ({
   workspace,
   status,
   settings,
+  onSettings,
+  canReviseSchedule,
+  canReadHistory,
+  supplementary,
   compatibilityPlan,
   compatibilityBuilder,
-  active,
   workouts,
   completedIds,
   onRefresh,
@@ -54,9 +62,12 @@ export const CanonicalProgramWorkspace = ({
   workspace: StructuralWorkspace;
   status: string;
   settings?: ReactNode;
+  onSettings: () => void;
+  canReviseSchedule: boolean;
+  canReadHistory: boolean;
+  supplementary?: ReactNode;
   compatibilityPlan?: PhasePlan;
   compatibilityBuilder?: ReactNode;
-  active: boolean;
   workouts: PublishedWorkout[];
   completedIds: string[];
   onRefresh: () => Promise<unknown>;
@@ -64,15 +75,24 @@ export const CanonicalProgramWorkspace = ({
 }) => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const [revision, setRevision] = useState<"edit" | "history" | null>(null);
+  const [goalsOpen, setGoalsOpen] = useState(false);
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [supplementaryOpen, setSupplementaryOpen] = useState(false);
   const selectedId = params.get("draft");
   const draft = workspace.drafts.find((d) => d.draftId === selectedId);
   const requestedPhase = params.get("phase"),
     requestedCycle = params.get("cycle");
   const requestedView =
-    params.get("view") ?? (requestedCycle ? "microcycle" : requestedPhase ? "phase" : "home");
+    params.get("view") ?? (requestedCycle ? "microcycle" : requestedPhase ? "phase" : "matrix");
   // Old workspace links now land in the canonical editor whenever this
   // authority is available; the compatibility path is only a fallback.
-  const view = requestedView === "builder" ? "copy" : requestedView;
+  let view =
+    requestedView === "builder"
+      ? "copy"
+      : ["home", "drafts", "history"].includes(requestedView)
+        ? "matrix"
+        : requestedView;
   const path: Path = (selection = {}) =>
     workspacePath(program.id, { ...(draft ? { draft: draft.draftId } : {}), ...selection });
   const basePath: Path = (selection = {}) => workspacePath(program.id, selection);
@@ -80,44 +100,45 @@ export const CanonicalProgramWorkspace = ({
   const anchor = draft ? sourceAnchor(workspace, draft) : workspace.anchor;
   const cycles = microcycles(model),
     phases = mesocycles(model);
-  const cycle = cycles.find((c) => c.key === requestedCycle);
+  const cycle =
+    cycles.find((c) => c.key === requestedCycle) ??
+    (!requestedCycle && view === "microcycle" ? cycles[0] : undefined);
   const phase = phases.find((p) => p.key === (requestedPhase ?? cycle?.parentKey));
   const isPublished = workspace.publicationVersion > 0 && !draft;
   const closed = program.status === "completed" || program.status === "archived";
   const writable = !closed && (!draft || draftIsCurrent(workspace, draft));
-  const currentDrafts = workspace.drafts.filter((d) => draftIsCurrent(workspace, d));
+  const blockedEdit =
+    (view === "copy" && !writable) || (view === "review" && (!draft || !writable));
+  if (
+    blockedEdit ||
+    ![
+      "matrix",
+      "phase",
+      "microcycle",
+      "calendar",
+      "reviews",
+      "progression",
+      "copy",
+      "review",
+    ].includes(view)
+  )
+    view = "matrix";
   const today = todayInTimezone(anchor.timezone);
   const current = cycles.find((c) => {
     const dates = instanceDates(anchor, c);
     return dates.start <= today && today <= dates.end;
   });
-  const nextRest = cycles
-    .flatMap((c) =>
-      sourceDays(model, c)
-        .filter((d) => d.kind === "rest")
-        .map((d) => ({
-          date: civilOffset(anchor.startLocalDate, c.startRelativeDay + d.index - 2),
-          protectedRest: d.protectedRest,
-        })),
-    )
-    .find((d) => d.date >= today);
-  const currentWorkouts =
-    isPublished && current
-      ? workouts.filter((w) => {
-          const dates = instanceDates(anchor, current);
-          return (
-            dates.start <= w.plannedLocalDate &&
-            w.plannedLocalDate <= dates.end &&
-            w.members.some((m) => m.required && m.activity !== "rest")
-          );
-        })
-      : [];
-  const done = currentWorkouts.filter((w) => completedIds.includes(w.executionId)).length;
-  const displayStatus = draft
-    ? "Working draft"
-    : isPublished
-      ? status + " · Published v" + workspace.publicationVersion
-      : "Draft";
+  const displayStatus =
+    view === "copy" && writable
+      ? "Working draft"
+      : draft
+        ? writable
+          ? "Working draft"
+          : "Historical draft · Read only"
+        : isPublished
+          ? (status === "Published" ? "Published v" : status + " · Published v") +
+            workspace.publicationVersion
+          : "Unpublished · Draft revision " + (workspace.draftRevision ?? 0);
   const missing =
     (!!selectedId && !draft) ||
     (view !== "reviews" && ((!!requestedPhase && !phase) || (!!requestedCycle && !cycle)));
@@ -129,154 +150,356 @@ export const CanonicalProgramWorkspace = ({
     endLocalDate: workspace.anchor.endLocalDate,
     cycleCount: microcycles(workspace.model).length,
   };
+  const inspection = !missing && !["copy", "review"].includes(view);
+  const editPath = path({
+    view: "copy",
+    phase: requestedPhase ?? undefined,
+    cycle: requestedCycle ?? undefined,
+    day: params.get("day") ?? undefined,
+  });
+  const planView = isPublished && ["matrix", "microcycle", "calendar"].includes(view);
+  const structuralView = ["matrix", "microcycle", "phase"].includes(view);
+  const changeView = (selection: Parameters<Path>[0]) => {
+    setRevision(null);
+    void navigate(path(selection));
+  };
+  const commands: WorkspaceCommand[] = [];
+  if (inspection) {
+    if (
+      writable &&
+      !draft &&
+      ((isPublished && (view !== "phase" || onActivate)) || (!isPublished && !structuralView))
+    )
+      commands.push({
+        label: "Edit structure (draft copy)",
+        onSelect: () => void navigate(editPath),
+      });
+    if (!closed || workspace.drafts.length)
+      commands.push({ label: "Working drafts", onSelect: () => setDraftsOpen(true) });
+    commands.push({ label: "Linked goals", onSelect: () => setGoalsOpen(true) });
+    if (!draft && (!closed || isPublished))
+      commands.push({
+        label: "Progression criteria",
+        onSelect: () => void navigate(basePath({ view: "progression" })),
+      });
+    if (isPublished && canReadHistory)
+      commands.push({
+        label: "Publication history",
+        onSelect: () => {
+          if (planView) setRevision("history");
+          else void navigate(basePath({ view: "history" }));
+        },
+      });
+    if (draft && writable)
+      commands.push({ label: "Edit draft copy", onSelect: () => void navigate(editPath) });
+    if (draft)
+      commands.push({
+        label: workspace.publicationVersion ? "Open published plan" : "Open current draft",
+        onSelect: () => void navigate(basePath()),
+      });
+    if (!draft && !closed) commands.push({ label: "Program settings", onSelect: onSettings });
+    if (!draft && supplementary)
+      commands.push({
+        label: "Program analysis and nutrition",
+        onSelect: () => setSupplementaryOpen(true),
+      });
+  }
+  const closeDrafts = () => {
+    setDraftsOpen(false);
+    if (requestedView === "drafts") void navigate(basePath());
+  };
   return (
-    <Stack gap="4" minW="0">
-      <Flex
-        gap="2"
-        wrap="wrap"
-        align="center"
-        fontSize="sm"
-        color="fg.muted"
-        aria-label="Workspace breadcrumb"
-        as="nav"
-      >
-        <RouterLink to="/programs">Programs</RouterLink>
-        <Text>/</Text>
-        <RouterLink to={path()}>{program.name}</RouterLink>
-        {phase && (
-          <>
-            <Text>/</Text>
-            <RouterLink to={path({ phase: phase.key })}>{instanceName(model, phase)}</RouterLink>
-          </>
-        )}
-        {cycle && (
-          <>
-            <Text>/</Text>
-            <RouterLink to={path({ cycle: cycle.key })}>
-              Cycle {cycles.indexOf(cycle) + 1}
-            </RouterLink>
-          </>
-        )}
-      </Flex>
+    <Stack gap="4" minW="0" data-canonical-program-workspace>
+      {(phase || cycle) && (
+        <Flex
+          gap="2"
+          wrap="wrap"
+          align="center"
+          fontSize="sm"
+          color="fg.muted"
+          aria-label="Workspace breadcrumb"
+          as="nav"
+        >
+          <RouterLink to={path()}>{program.name}</RouterLink>
+          {phase && (
+            <>
+              <Text>/</Text>
+              <RouterLink to={path({ phase: phase.key })}>{instanceName(model, phase)}</RouterLink>
+            </>
+          )}
+          {cycle && (
+            <>
+              <Text>/</Text>
+              <Text>Cycle {cycles.indexOf(cycle) + 1}</Text>
+            </>
+          )}
+        </Flex>
+      )}
       <ProgramWorkspaceHeader
-        name={program.name}
-        objective={program.objective}
+        name={view === "phase" && phase ? instanceName(model, phase) : program.name}
         status={displayStatus}
         dates={
-          anchor.startLocalDate +
-          (anchor.endLocalDate ? " – " + anchor.endLocalDate : " · End date not set") +
-          " · " +
-          phases.length +
-          " mesocycles · " +
-          cycles.length +
-          " microcycles · " +
-          anchor.timezone
+          view === "phase" && phase
+            ? span(anchor, phase) + " · " + duration(phase) + " days · " + anchor.timezone
+            : anchor.startLocalDate +
+              (anchor.endLocalDate ? " – " + anchor.endLocalDate : " · End date not set") +
+              " · " +
+              phases.length +
+              " mesocycles · " +
+              cycles.length +
+              " microcycles · " +
+              anchor.timezone
         }
-        settings={!draft ? settings : undefined}
+        settings={
+          inspection && (
+            <Flex gap="2" wrap="wrap" align="center">
+              {closed && !draft ? (
+                <Button size="sm" variant="outline" onClick={onSettings}>
+                  Program settings
+                </Button>
+              ) : onActivate && !draft ? (
+                <Button size="sm" colorPalette="teal" onClick={onActivate}>
+                  Activate program
+                </Button>
+              ) : planView && canReviseSchedule ? (
+                <Button size="sm" colorPalette="teal" onClick={() => setRevision("edit")}>
+                  Edit schedule
+                </Button>
+              ) : writable && !isPublished && !draft && structuralView ? (
+                <Action primary to={editPath}>
+                  Edit structure
+                </Action>
+              ) : writable && view === "phase" && isPublished ? (
+                <Action primary to={editPath}>
+                  Edit draft copy
+                </Action>
+              ) : writable && draft ? (
+                <Action primary to={path({ view: "review" })}>
+                  Review proposed changes
+                </Action>
+              ) : null}
+              {!!commands.length && <ProgramWorkspaceActions commands={commands} />}
+            </Flex>
+          )
+        }
       />
-      <Flex gap="2" wrap="wrap" align="center">
-        <Action to={path()} primary={view === "home"}>
-          Overview
-        </Action>
-        <Action to={path({ view: "matrix" })} primary={view === "matrix" || view === "microcycle"}>
-          Program matrix
-        </Action>
-        {!draft && (
-          <Action to={path({ view: "calendar" })} primary={view === "calendar"}>
-            Calendar
-          </Action>
-        )}
-        <Action to={basePath({ view: "drafts" })} primary={view === "drafts"}>
-          Drafts ({currentDrafts.length})
-        </Action>
-        {isPublished && (
-          <Action
-            to={basePath({
-              view: "reviews",
-              ...(requestedCycle
-                ? { cycle: requestedCycle }
-                : requestedPhase
-                  ? { phase: requestedPhase }
-                  : {}),
-            })}
-            primary={view === "reviews"}
-          >
-            Reviews
-          </Action>
-        )}
-        {!isPublished && !draft && (
-          <Action to={basePath({ view: "progression" })} primary={view === "progression"}>
-            Progression
-          </Action>
-        )}
-        {isPublished && <Action to={basePath({ view: "history" })}>History</Action>}
-        {onActivate && !draft && (
-          <Button size="sm" colorPalette="teal" onClick={onActivate}>
-            Activate program
-          </Button>
-        )}
-      </Flex>
-      {(view === "home" || view === "phase" || view === "matrix" || view === "microcycle") && (
-        <GoalBindings
-          model={model}
-          cycleKey={
-            view === "phase" ? phase?.cycleKey : view === "microcycle" ? cycle?.cycleKey : undefined
+      {!draft && settings}
+      {blockedEdit && (
+        <Notice role="alert">
+          This version is not editable. Its retained plan remains available for inspection.
+        </Notice>
+      )}
+      {draft && inspection && (
+        <Text fontSize="sm" color="fg.muted">
+          Based on{" "}
+          {draft.expectedPublicationVersion
+            ? "publication v" + draft.expectedPublicationVersion
+            : "unpublished plan"}
+          {" · Effective " + draft.effectiveLocalDate + " · "}
+          {writable ? "Not applied to the current plan." : "Inspection only."}
+        </Text>
+      )}
+      {inspection && (
+        <WorkspaceViewTabs
+          active={
+            view === "microcycle"
+              ? "Microcycle"
+              : view === "calendar"
+                ? "Calendar"
+                : view === "reviews" || (view === "progression" && isPublished)
+                  ? "Reviews"
+                  : "Program"
           }
+          tabs={[
+            { label: "Program", onSelect: () => changeView({ view: "matrix" }) },
+            {
+              label: "Microcycle",
+              disabled: !cycles.length,
+              onSelect: () => {
+                const key = cycle?.key ?? current?.key ?? cycles[0]?.key;
+                if (key) changeView({ cycle: key });
+              },
+            },
+            ...(!draft
+              ? [{ label: "Calendar", onSelect: () => changeView({ view: "calendar" }) }]
+              : []),
+            ...(isPublished
+              ? [
+                  {
+                    label: "Reviews",
+                    onSelect: () =>
+                      changeView({
+                        view: "reviews",
+                        ...(requestedCycle
+                          ? { cycle: requestedCycle }
+                          : requestedPhase
+                            ? { phase: requestedPhase }
+                            : {}),
+                      }),
+                  },
+                ]
+              : []),
+          ]}
         />
       )}
-      {draft && (
-        <Panel gap="2">
-          <Flex align="center" gap="2" wrap="wrap">
-            <Badge colorPalette={writable ? "teal" : "orange"}>
-              {writable ? "Saved draft" : "Historical / stale draft"}
-            </Badge>
-            <Text fontSize="sm">
-              Based on{" "}
-              {draft.expectedPublicationVersion
-                ? "publication v" + draft.expectedPublicationVersion
-                : "unpublished plan"}{" "}
-              · Effective {draft.effectiveLocalDate}
-            </Text>
-          </Flex>
-          <Text fontSize="sm" color="fg.muted">
-            {writable
-              ? "This proposal is not the current plan. Changes to it do not alter scheduled workouts."
-              : "The underlying plan has changed or is closed. This snapshot is inspection only."}
-          </Text>
-          <Flex gap="2" wrap="wrap">
-            <Action to={basePath()}>
-              {workspace.publicationVersion ? "Open published plan" : "Open current draft"}
-            </Action>
-            {writable && (
-              <Action primary to={path({ view: "review" })}>
-                Review proposed changes
-              </Action>
-            )}
-            {writable && <Action to={path({ view: "copy" })}>Edit draft copy</Action>}
-          </Flex>
-        </Panel>
-      )}
-      {!missing && writable && ["phase", "matrix", "microcycle"].includes(view) && (
-        <Flex gap="2" wrap="wrap">
-          <Action
-            primary
-            to={path({
-              view: "copy",
-              phase: requestedPhase ?? undefined,
-              cycle: requestedCycle ?? undefined,
-              day: params.get("day") ?? undefined,
-            })}
-          >
-            {draft ? "Edit this working draft" : "Edit structural working copy"}
-          </Action>
-        </Flex>
+      <Dialog.Root
+        lazyMount
+        unmountOnExit
+        open={goalsOpen}
+        onOpenChange={(event) => setGoalsOpen(event.open)}
+        size="lg"
+        scrollBehavior="inside"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Linked goals</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                {program.objective && (
+                  <Text mb="3" fontSize="sm" whiteSpace="pre-wrap">
+                    {program.objective}
+                  </Text>
+                )}
+                <GoalBindings
+                  model={model}
+                  cycleKey={
+                    view === "phase"
+                      ? phase?.cycleKey
+                      : view === "microcycle"
+                        ? cycle?.cycleKey
+                        : undefined
+                  }
+                />
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button onClick={() => setGoalsOpen(false)}>Close</Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+      <Dialog.Root
+        lazyMount
+        unmountOnExit
+        open={draftsOpen || requestedView === "drafts"}
+        onOpenChange={(event) => {
+          if (!event.open) closeDrafts();
+        }}
+        size="lg"
+        scrollBehavior="inside"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Working drafts</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="3">
+                  <Text fontSize="sm" color="fg.muted">
+                    Drafts do not change the current plan until applied.
+                  </Text>
+                  {!workspace.drafts.length && <Notice>No saved structural proposals.</Notice>}
+                  {workspace.drafts.map((d) => {
+                    const available = !closed && draftIsCurrent(workspace, d);
+                    return (
+                      <Flex
+                        key={d.draftId}
+                        gap="3"
+                        borderBottomWidth="1px"
+                        py="3"
+                        align="center"
+                        justify="space-between"
+                        wrap="wrap"
+                      >
+                        <Stack gap="1" minW="0">
+                          <Text fontWeight="medium">Effective {d.effectiveLocalDate}</Text>
+                          <Text fontSize="sm" color="fg.muted">
+                            {d.expectedPublicationVersion
+                              ? "Publication v" + d.expectedPublicationVersion
+                              : "Unpublished plan"}
+                            {" · " + microcycles(d.model).length + " microcycles"}
+                          </Text>
+                          <Badge alignSelf="start" colorPalette={available ? "teal" : "gray"}>
+                            {available ? "Available" : "Stale · Read only"}
+                          </Badge>
+                        </Stack>
+                        <Button
+                          size="sm"
+                          variant={available ? "solid" : "outline"}
+                          colorPalette={available ? "teal" : "gray"}
+                          onClick={() => {
+                            setDraftsOpen(false);
+                            void navigate(
+                              basePath({
+                                draft: d.draftId,
+                                ...(available ? { view: "copy" } : {}),
+                              }),
+                            );
+                          }}
+                        >
+                          {available ? "Resume draft" : "Inspect"}
+                        </Button>
+                      </Flex>
+                    );
+                  })}
+                </Stack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button variant="outline" onClick={closeDrafts}>
+                  Close
+                </Button>
+                {!closed && (
+                  <Button
+                    colorPalette="teal"
+                    onClick={() => {
+                      setDraftsOpen(false);
+                      void navigate(basePath({ view: "copy" }));
+                    }}
+                  >
+                    Create draft copy
+                  </Button>
+                )}
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+      {supplementary && (
+        <Dialog.Root
+          lazyMount
+          unmountOnExit
+          open={supplementaryOpen}
+          onOpenChange={(event) => setSupplementaryOpen(event.open)}
+          size="xl"
+          scrollBehavior="inside"
+        >
+          <Portal>
+            <Dialog.Backdrop />
+            <Dialog.Positioner>
+              <Dialog.Content>
+                <Dialog.Header>
+                  <Dialog.Title>Program analysis and nutrition</Dialog.Title>
+                </Dialog.Header>
+                <Dialog.Body>{supplementary}</Dialog.Body>
+                <Dialog.Footer>
+                  <Button onClick={() => setSupplementaryOpen(false)}>Close</Button>
+                </Dialog.Footer>
+              </Dialog.Content>
+            </Dialog.Positioner>
+          </Portal>
+        </Dialog.Root>
       )}
       {missing ? (
         <Panel>
           <Notice role="alert">
             The selected phase, cycle or draft is no longer available in this version.
           </Notice>
-          <Action to={basePath()}>Back to program overview</Action>
+          <Action to={basePath()}>Back to program matrix</Action>
         </Panel>
       ) : view === "reviews" && isPublished ? (
         <PeriodReviewWorkspace
@@ -294,49 +517,6 @@ export const CanonicalProgramWorkspace = ({
         />
       ) : view === "progression" && !draft ? (
         <ProgressionRules owner={ownerId} programId={program.id} closed={closed} />
-      ) : view === "drafts" ? (
-        <Panel gap="3">
-          <Flex justify="space-between" align="center" wrap="wrap" gap="2">
-            <Heading size="md">Working drafts</Heading>
-            {!closed && (
-              <Action to={basePath({ view: "copy" })} primary>
-                Create draft copy
-              </Action>
-            )}
-          </Flex>
-          {!workspace.drafts.length && (
-            <Notice>No saved structural proposals. The current plan is unchanged.</Notice>
-          )}
-          {workspace.drafts.map((d) => (
-            <Flex
-              key={d.draftId}
-              gap="3"
-              borderBottomWidth="1px"
-              py="3"
-              align="center"
-              justify="space-between"
-              wrap="wrap"
-            >
-              <Stack gap="1">
-                <Text fontWeight="medium">Effective {d.effectiveLocalDate}</Text>
-                <Text fontSize="sm" color="fg.muted">
-                  {d.expectedPublicationVersion
-                    ? "Publication v" + d.expectedPublicationVersion
-                    : "Unpublished plan"}{" "}
-                  · {microcycles(d.model).length} microcycles · {d.draftId}
-                </Text>
-              </Stack>
-              <Flex gap="2" align="center">
-                <Badge colorPalette={draftIsCurrent(workspace, d) ? "teal" : "gray"}>
-                  {draftIsCurrent(workspace, d) ? "Available" : "Stale / history"}
-                </Badge>
-                <Action to={basePath({ draft: d.draftId })}>
-                  {draftIsCurrent(workspace, d) ? "Resume" : "Inspect"}
-                </Action>
-              </Flex>
-            </Flex>
-          ))}
-        </Panel>
       ) : view === "copy" && writable ? (
         <DraftCopy
           key={draft?.draftId ?? workspace.authorityBasis}
@@ -371,15 +551,24 @@ export const CanonicalProgramWorkspace = ({
           onBack={() => void navigate(basePath())}
           onRefreshDraft={onRefresh}
         />
-      ) : isPublished && ["matrix", "microcycle", "calendar", "history"].includes(view) ? (
+      ) : planView ? (
         <V2PublishedPlan
-          key={view === "history" ? "history" : "plan"}
           programId={program.id}
           ownerId={ownerId}
           initialView={
             view === "calendar" ? "Calendar" : view === "microcycle" ? "Microcycle" : "Program"
           }
-          initialHistory={view === "history"}
+          revisionMode={
+            canReadHistory && (requestedView === "history" || revision === "history")
+              ? "history"
+              : canReviseSchedule && revision === "edit"
+                ? "edit"
+                : null
+          }
+          onRevisionClose={() => {
+            setRevision(null);
+            if (requestedView === "history") void navigate(basePath({ view: "matrix" }));
+          }}
           readOnly={closed}
           navigationPath={basePath}
           sourceDay={(date) => {
@@ -412,20 +601,6 @@ export const CanonicalProgramWorkspace = ({
         />
       ) : phase && view === "phase" ? (
         <Panel gap="4">
-          <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-            <Stack gap="1">
-              <Heading size="lg">{instanceName(model, phase)}</Heading>
-              <Text fontSize="sm" color="fg.muted">
-                {span(anchor, phase)} · {duration(phase)} days
-              </Text>
-            </Stack>
-            <Flex gap="2" wrap="wrap">
-              <Action to={path({ view: "matrix" })}>Open program matrix</Action>
-              {isPublished && (
-                <Action to={basePath({ view: "reviews", phase: phase.key })}>Review phase</Action>
-              )}
-            </Flex>
-          </Flex>
           <Heading size="sm">Training emphasis</Heading>
           <Text color="fg.muted">
             {model.cycles
@@ -458,127 +633,8 @@ export const CanonicalProgramWorkspace = ({
           day={params.get("day")}
           session={params.get("session")}
         />
-      ) : view === "matrix" ? (
-        <SourceMatrix model={model} anchor={anchor} cycles={cycles} path={path} />
       ) : (
-        <>
-          <Grid
-            templateColumns={{
-              base: "1fr",
-              md: "repeat(2,minmax(0,1fr))",
-              xl: "repeat(4,minmax(0,1fr))",
-            }}
-            gap="3"
-          >
-            <Panel gap="1">
-              <Text color="fg.muted" fontSize="xs">
-                CURRENT CYCLE
-              </Text>
-              <Heading size="lg">
-                {current ? cycles.indexOf(current) + 1 + " / " + cycles.length : "—"}
-              </Heading>
-              <Text fontSize="sm">{current ? span(anchor, current) : "No cycle dated today"}</Text>
-              {current && <Action to={path({ cycle: current.key })}>Open cycle</Action>}
-              {current && isPublished && (
-                <Action to={basePath({ view: "reviews", cycle: current.key })}>Review cycle</Action>
-              )}
-            </Panel>
-            <Panel gap="1">
-              <Text color="fg.muted" fontSize="xs">
-                CURRENT CYCLE COMPLETION
-              </Text>
-              <Heading size="lg">
-                {isPublished && active && current ? done + " / " + currentWorkouts.length : "—"}
-              </Heading>
-              <Text fontSize="sm">
-                {isPublished && active
-                  ? "Required scheduled sessions"
-                  : "No active execution evidence"}
-              </Text>
-            </Panel>
-            <Panel gap="1">
-              <Text color="fg.muted" fontSize="xs">
-                NEXT REST
-              </Text>
-              <Heading size="lg">{nextRest?.date ?? "—"}</Heading>
-              <Text fontSize="sm">
-                {nextRest
-                  ? nextRest.protectedRest
-                    ? "Protected rest"
-                    : "Planned rest"
-                  : "No rest day in the remaining plan"}
-              </Text>
-            </Panel>
-            <Panel gap="1">
-              <Text color="fg.muted" fontSize="xs">
-                WORKING DRAFTS
-              </Text>
-              <Heading size="lg">{currentDrafts.length}</Heading>
-              <Text fontSize="sm">Not applied to the current plan</Text>
-              <Action to={basePath({ view: "drafts" })}>Manage drafts</Action>
-            </Panel>
-          </Grid>
-          <Flex gap="2" wrap="wrap">
-            <Action to={path({ view: "matrix" })} primary>
-              {isPublished ? "Open published plan" : "Open draft matrix"}
-            </Action>
-            {writable && !draft && (
-              <Action to={basePath({ view: "copy" })}>
-                {isPublished ? "Edit structural working copy" : "Edit canonical structure"}
-              </Action>
-            )}
-          </Flex>
-          <Panel gap="3">
-            <Heading size="md">Training phases</Heading>
-            {!phases.length && !cycles.length && (
-              <Notice>
-                No training cycles yet. Create a structural working copy to add a mesocycle.
-              </Notice>
-            )}
-            {phases.map((p) => (
-              <Flex
-                key={p.key}
-                align="center"
-                justify="space-between"
-                gap="3"
-                wrap="wrap"
-                borderBottomWidth="1px"
-                py="3"
-              >
-                <Stack gap="1">
-                  <Heading size="sm">{instanceName(model, p)}</Heading>
-                  <Text fontSize="sm" color="fg.muted">
-                    {span(anchor, p)} · {cycles.filter((c) => c.parentKey === p.key).length}{" "}
-                    microcycles
-                  </Text>
-                </Stack>
-                <Action to={path({ phase: p.key })}>Open phase</Action>
-              </Flex>
-            ))}
-            <CycleList
-              cycles={cycles.filter((c) => !phases.some((p) => p.key === c.parentKey))}
-              all={cycles}
-              anchor={anchor}
-              model={model}
-              path={path}
-            />
-          </Panel>
-          <Panel gap="2">
-            <Heading size="md">Current authority</Heading>
-            <Text fontSize="sm">
-              {workspace.publicationVersion
-                ? "Publication v" +
-                  workspace.publicationVersion +
-                  (closed ? " · " + status : active ? " · Active" : "")
-                : "Unpublished · Draft revision " + (workspace.draftRevision ?? 0)}
-            </Text>
-            <Text color="fg.muted" fontSize="sm">
-              Saved proposals do not change the current plan. Review and explicitly confirm changes
-              before applying them.
-            </Text>
-            {isPublished && <Action to={basePath({ view: "history" })}>Publication history</Action>}
-          </Panel>
-        </>
+        <SourceMatrix model={model} anchor={anchor} cycles={cycles} path={path} />
       )}
     </Stack>
   );

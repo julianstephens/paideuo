@@ -483,6 +483,10 @@ for (const width of [1440, 390]) {
       await refresh(now + 2000, async () => {
         await page.getByText(/Loading verified cycle boundaries/).waitFor();
         assert.equal(await sameTable.count(), 0);
+        assert.equal(
+          await page.getByText("Published assignments by session name", { exact: false }).count(),
+          0,
+        );
       });
       assert.equal(await sameTable.count(), 0);
     }
@@ -3199,8 +3203,32 @@ test("period review pins evidence and resolves a structural decision only after 
     modelVersion: 2,
     programKey: id,
     timezone: "UTC",
-    cycles: [],
-    instances: [],
+    cycles: [
+      {
+        key: "phase-def",
+        kind: "meso",
+        durationDays: 31,
+        objectives: ["Project Specificity and Performance"],
+      },
+      { key: "cycle-def", kind: "micro", durationDays: 1, parentKey: "phase-def" },
+    ],
+    instances: [
+      {
+        key: "phase-1",
+        cycleKey: "phase-def",
+        ordinal: 1,
+        startRelativeDay: 1,
+        endRelativeDayExclusive: 32,
+      },
+      {
+        key: "cycle-1",
+        cycleKey: "cycle-def",
+        parentKey: "phase-1",
+        ordinal: 1,
+        startRelativeDay: 16,
+        endRelativeDayExclusive: 17,
+      },
+    ],
     relativeDays: [],
     tracks: [],
     contributions: [],
@@ -3362,6 +3390,7 @@ test("period review pins evidence and resolves a structural decision only after 
             programId: id,
             enabled: true,
             authorityVersion: workspace.publicationVersion,
+            basisHash: digest,
             completedExecutionIds: [],
           },
         });
@@ -3410,9 +3439,18 @@ test("period review pins evidence and resolves a structural decision only after 
             anchor,
             authorityBasis: digest,
             publicationVersion: workspace.publicationVersion,
-            drafts: [draft],
+            drafts: [
+              draft,
+              {
+                ...draft,
+                draftId: "historical-draft",
+                expectedPublicationVersion: 0,
+                effectiveLocalDate: "2026-12-01",
+              },
+            ],
           },
         });
+      if (pathname === root + "/v2/revisions") return route.fulfill({ json: [] });
       if (pathname === root + "/v2/period-reviews") return route.fulfill({ json: workspace });
       if (pathname === root + "/v2/period-reviews/preview")
         return route.fulfill({
@@ -3502,14 +3540,97 @@ test("period review pins evidence and resolves a structural decision only after 
   // Exercise the canonical matrix (which uses clickable phase headings)
   // at the width where the old fixed-height phase button overflowed.
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(origin + "/programs/" + id + "?view=matrix");
+  await page.goto(origin + "/programs/" + id);
   const nativeMatrix = page.getByRole("table", { name: "Program matrix" });
   await nativeMatrix
     .getByRole("button", { name: "Project Specificity and Performance", exact: true })
     .waitFor();
   await verifyPublishedMatrixHeader(nativeMatrix);
+  const tabs = page.getByRole("group", { name: "Authoring views" });
+  const actions = page.getByRole("button", { name: "Program actions", exact: true });
+  const chooseAction = async (name) => {
+    await actions.click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  assert.equal(await tabs.count(), 1);
+  assert.equal(await tabs.getByRole("button").count(), 4);
+  assert.equal(
+    await tabs.getByRole("button", { name: "Program", exact: true }).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(await page.getByRole("button", { name: "Edit schedule", exact: true }).count(), 1);
+  assert.equal(await page.getByText("CURRENT CYCLE", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("region", { name: "Linked training goals" }).count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Program settings", exact: true }).count(),
+    0,
+  );
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+
+  // The new navigation keeps the matrix authoritative and opens secondary tools on demand.
+  await tabs.getByRole("button", { name: "Microcycle", exact: true }).click();
+  await page.getByRole("table", { name: "Published microcycle day grid" }).waitFor();
+  assert.equal(await tabs.count(), 1);
+  await page.getByRole("button", { name: "Edit schedule", exact: true }).click();
+  let workspaceDialog = page.getByRole("dialog", { name: "Revise active program" });
+  await workspaceDialog.waitFor();
+  await workspaceDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await chooseAction("Publication history");
+  workspaceDialog = page.getByRole("dialog", { name: "Publication history" });
+  await workspaceDialog.waitFor();
+  await workspaceDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await page.getByRole("table", { name: "Published microcycle day grid" }).waitFor();
+  await chooseAction("Linked goals");
+  workspaceDialog = page.getByRole("dialog", { name: "Linked goals" });
+  await workspaceDialog.getByText("No objectives linked to this scope.").waitFor();
+  await workspaceDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await chooseAction("Program settings");
+  workspaceDialog = page.getByRole("dialog", { name: "Program settings" });
+  await workspaceDialog.getByRole("button", { name: "Complete program", exact: true }).waitFor();
+  await workspaceDialog.getByRole("button", { name: "Close program settings" }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+
+  await chooseAction("Working drafts");
+  workspaceDialog = page.getByRole("dialog", { name: "Working drafts" });
+  await workspaceDialog.getByText("Available", { exact: true }).waitFor();
+  assert.equal(await workspaceDialog.getByRole("button", { name: "Resume draft" }).count(), 1);
+  assert.equal(
+    await workspaceDialog.getByRole("button", { name: "Inspect", exact: true }).count(),
+    1,
+  );
+  assert.equal(await workspaceDialog.getByText("historical-draft", { exact: true }).count(), 0);
+  await workspaceDialog.getByRole("button", { name: "Inspect", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await page.getByText("Historical draft · Read only", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Edit schedule" }).count(), 0);
+  await actions.click();
+  assert.equal(
+    await page.getByRole("menuitem", { name: "Edit draft copy", exact: true }).count(),
+    0,
+  );
+  await page.getByRole("menuitem", { name: "Open published plan", exact: true }).click();
+  await nativeMatrix.waitFor();
+  await chooseAction("Working drafts");
+  workspaceDialog = page.getByRole("dialog", { name: "Working drafts" });
+  await workspaceDialog.getByRole("button", { name: "Resume draft" }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Working draft", exact: true }).waitFor();
+  assert.equal(await tabs.count(), 0, "the draft graph owns its navigation");
+  // Legacy home and drafts URLs remain usable; no write from opening any of these surfaces.
+  await page.goto(origin + "/programs/" + id + "?view=home");
+  await nativeMatrix.waitFor();
+  await page.goto(origin + "/programs/" + id + "?view=drafts");
+  workspaceDialog = page.getByRole("dialog", { name: "Working drafts" });
+  await workspaceDialog.waitFor();
+  await workspaceDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await nativeMatrix.waitFor();
+  assert.equal(writes.length, 0);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(origin + "/programs/" + id + "?view=reviews");
+  await tabs.getByRole("button", { name: "Reviews", exact: true }).click();
   await page.getByText("6/8", { exact: true }).waitFor();
   await page.getByLabel("What worked", { exact: true }).fill("Consistent strength work");
   await page.getByRole("button", { name: "Save period review" }).click();
@@ -3540,7 +3661,7 @@ test("period review pins evidence and resolves a structural decision only after 
     ["review", "propose", "apply"],
   );
 
-  await page.getByRole("button", { name: "Progression criteria", exact: true }).click();
+  await chooseAction("Progression criteria");
   await page.getByRole("button", { name: "Add progression rule" }).click();
   dialog = page.getByRole("dialog", { name: "New progression criterion" });
   await dialog.getByLabel("Rule name").fill("Pull-up progression");
@@ -3562,4 +3683,36 @@ test("period review pins evidence and resolves a structural decision only after 
   });
   assert.equal(ruleWrites[0].payload.criterion.minimumSamples, 2);
   assert.equal(ruleWrites[0].payload.recommendation.scope, "source-prescription");
+
+  // Completed programs retain all read paths and cannot reopen structural or schedule authoring.
+  program.status = "completed";
+  await page.goto(origin + "/programs/" + id + "?view=copy");
+  await nativeMatrix.waitFor();
+  await page.getByText(/This version is not editable/).waitFor();
+  await page.getByText("Completed · Published v2", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Edit schedule", exact: true }).count(), 0);
+  await actions.click();
+  assert.equal(
+    await page.getByRole("menuitem", { name: "Edit structure (draft copy)", exact: true }).count(),
+    0,
+  );
+  await page.getByRole("menuitem", { name: "Working drafts", exact: true }).click();
+  workspaceDialog = page.getByRole("dialog", { name: "Working drafts" });
+  await workspaceDialog.getByRole("button", { name: "Inspect", exact: true }).first().waitFor();
+  assert.equal(await workspaceDialog.getByRole("button", { name: "Resume draft" }).count(), 0);
+  assert.equal(await workspaceDialog.getByRole("button", { name: "Create draft copy" }).count(), 0);
+  await workspaceDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await chooseAction("Publication history");
+  workspaceDialog = page.getByRole("dialog", { name: "Publication history" });
+  await workspaceDialog.waitFor();
+  assert.equal(await workspaceDialog.getByRole("button", { name: "Back to revision" }).count(), 0);
+  await workspaceDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await workspaceDialog.waitFor({ state: "hidden" });
+  await tabs.getByRole("button", { name: "Reviews", exact: true }).click();
+  await page.getByText("Saved review v1", { exact: true }).waitFor();
+  assert.deepEqual(
+    writes.map((w) => w.action),
+    ["review", "propose", "apply"],
+  );
 });

@@ -168,6 +168,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   const navigate = useNavigate();
   const editable = isProgramEditable(program.status);
   const [activationReview, setActivationReview] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [publishedView, setPublishedView] = useState<"Program" | "Calendar">("Program");
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -230,20 +231,18 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
     );
 
   const lifecycle = programWorkspaceStatus(program.status, mode);
-  const settings = (
-    <ProgramWorkspaceSettings
-      program={program}
-      ownerId={ownerId}
-      canDelete={mode === "legacy" && program.status === "draft" && !program.scheduled}
-      lifecycle={lifecycle}
-      canCompleteNative={
-        mode === "active" &&
-        !!runtime.data?.authorityVersion &&
-        program.status !== "completed" &&
-        program.status !== "archived"
-      }
-    />
-  );
+  const settingsProps = {
+    program,
+    ownerId,
+    canDelete: mode === "legacy" && program.status === "draft" && !program.scheduled,
+    lifecycle,
+    canCompleteNative:
+      mode === "active" &&
+      !!runtime.data?.authorityVersion &&
+      program.status !== "completed" &&
+      program.status !== "archived",
+  };
+  const settings = <ProgramWorkspaceSettings {...settingsProps} />;
   const closed = program.status === "completed" || program.status === "archived";
   const canonical = structural.data;
   const canonicalMatching =
@@ -277,42 +276,49 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         />
       ) : undefined;
     return (
-      <Stack gap="4" minW="0">
-        <CanonicalProgramWorkspace
-          program={program}
-          ownerId={ownerId}
-          workspace={canonical}
-          status={lifecycle}
-          settings={settings}
-          compatibilityPlan={initial ? (phasePlan.data ?? undefined) : undefined}
-          compatibilityBuilder={builder}
-          active={mode === "active"}
-          workouts={published.data ?? []}
-          completedIds={runtime.data?.completedExecutionIds ?? []}
-          onRefresh={() =>
-            Promise.all([
-              sync(),
-              queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) }),
-              queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) }),
-            ])
-          }
-          onActivate={mode === "sealed" && !closed ? () => setActivationReview(true) : undefined}
-        />
-        {mode === "active" && (
-          <Disclosure label="Program analysis and nutrition">
-            {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
-            <ProgramTargets ownerId={ownerId} program={program} />
-            <Link asChild>
-              <RouterLink to={workspacePath(program.id, { view: "reviews" })}>
-                Open period reviews
-              </RouterLink>
-            </Link>
-            <Disclosure label="Earlier weekly review history">
-              <SavedReviews ownerId={ownerId} programId={program.id} />
-            </Disclosure>
-          </Disclosure>
-        )}
-      </Stack>
+      <CanonicalProgramWorkspace
+        program={program}
+        ownerId={ownerId}
+        workspace={canonical}
+        status={lifecycle}
+        settings={
+          <ProgramWorkspaceSettings
+            {...settingsProps}
+            controlled={{ open: settingsOpen, setOpen: setSettingsOpen }}
+          />
+        }
+        onSettings={() => setSettingsOpen(true)}
+        canReviseSchedule={
+          mode === "active" &&
+          !closed &&
+          !!runtime.data?.authorityVersion &&
+          !!runtime.data.basisHash
+        }
+        canReadHistory={!!runtime.data?.authorityVersion && !!runtime.data.basisHash}
+        supplementary={
+          mode === "active" ? (
+            <Stack gap="3">
+              {program.scheduled && <ProgramCompliance ownerId={ownerId} programId={program.id} />}
+              <ProgramTargets ownerId={ownerId} program={program} />
+              <Disclosure label="Earlier weekly review history">
+                <SavedReviews ownerId={ownerId} programId={program.id} />
+              </Disclosure>
+            </Stack>
+          ) : undefined
+        }
+        compatibilityPlan={initial ? (phasePlan.data ?? undefined) : undefined}
+        compatibilityBuilder={builder}
+        workouts={published.data ?? []}
+        completedIds={runtime.data?.completedExecutionIds ?? []}
+        onRefresh={() =>
+          Promise.all([
+            sync(),
+            queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) }),
+            queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) }),
+          ])
+        }
+        onActivate={mode === "sealed" && !closed ? () => setActivationReview(true) : undefined}
+      />
     );
   }
   // The first authority check must settle before choosing a builder. Later
