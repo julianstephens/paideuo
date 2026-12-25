@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Dialog,
+  Drawer,
   Flex,
   Grid,
   Heading,
@@ -18,7 +19,12 @@ import {
 import { useState } from "react";
 import { FormField, Notice, Panel } from "../../components/ui";
 import { canonicalTrackColor, trackColorMap } from "./phaseTrackColors";
-import { StructuralProgramMatrix } from "./StructuralProgramMatrix";
+import {
+  ProgramWorkspaceActions,
+  ProgramWorkspaceHeader,
+  type WorkspaceCommand,
+} from "./ProgramWorkspaceChrome";
+import { StructuralProgramMatrix, type MatrixCell } from "./StructuralProgramMatrix";
 import { PlanningTrackDialog } from "./PlanningTrackDialog";
 import { DayPlanningDialog } from "./DayPlanningDialog";
 import { SessionPlacementDialog } from "./SessionPlacementDialog";
@@ -54,6 +60,14 @@ import {
 } from "./structuralWorkspaceModel";
 
 type Props = {
+  programName: string;
+  dates: string;
+  onSettings: () => void;
+  onOpenDrafts: () => void;
+  onOpenCurrentPlan: () => void;
+  onOpenProgression: () => void;
+  onReset?: () => void;
+  savePending: boolean;
   model: StructuralModel;
   basis: EditBasis;
   locked: boolean;
@@ -87,6 +101,14 @@ type Modal = {
 };
 type SelectedSession = { key?: string; track: string; snapshot: SourcePrescription };
 export const StructuralGraphEditor = ({
+  programName,
+  dates,
+  onSettings,
+  onOpenDrafts,
+  onOpenCurrentPlan,
+  onOpenProgression,
+  onReset,
+  savePending,
   model,
   basis,
   locked,
@@ -116,6 +138,18 @@ export const StructuralGraphEditor = ({
   const [pending, setPending] = useState<{ model: StructuralModel; title: string }>();
   const [selectedDay, setSelectedDay] = useState(Number(initialDay) || 1);
   const [multi, setMulti] = useState<number[]>([]);
+  const [selectDays, setSelectDays] = useState(false);
+  const [selectCells, setSelectCells] = useState(false);
+  const [matrixCells, setMatrixCells] = useState<MatrixCell[]>([]);
+  const [matrixAnchor, setMatrixAnchor] = useState<MatrixCell>();
+  const changeCellSelectionMode = (active: boolean) => {
+    setSelectCells(active);
+    if (!active) {
+      setMatrixCells([]);
+      setMatrixAnchor(undefined);
+    }
+  };
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const [scopeWanted, setScope] = useState<EditScope>("pattern");
   const [offset, setOffset] = useState(0);
   const [modal, setModal] = useState<Modal>();
@@ -150,6 +184,7 @@ export const StructuralGraphEditor = ({
     setSelected(key);
     setSelectedDay(targetDay);
     setMulti([]);
+    setSelectDays(false);
     setOffset(Math.floor((targetDay - 1) / 10) * 10);
     setError("");
   };
@@ -158,7 +193,7 @@ export const StructuralGraphEditor = ({
     const next = editStructuralModel(model, basis, e);
     onChange(next);
     setError("");
-    setMessage("Change applied to working copy. Save and review to update the plan.");
+    setMessage("Working copy updated.");
   };
   const run = (e: StructuralEdit) => {
     try {
@@ -302,7 +337,7 @@ export const StructuralGraphEditor = ({
     renamePhase: "Edit mesocycle",
     resizePattern: "Microcycle settings",
     daySettings: "Relative day settings",
-    cycleSettings: "Cycle settings",
+    cycleSettings: "Manage cycle structure",
     macroSettings: "Macrocycle settings",
     appendIndependent: "Add independent microcycle",
     addTrack: "Add training track",
@@ -344,6 +379,7 @@ export const StructuralGraphEditor = ({
           : "") +
         " min";
   const openCycle = (key: string, day?: number) => {
+    changeCellSelectionMode(false);
     pickCycle(key, day);
     setView("microcycle");
   };
@@ -423,68 +459,158 @@ export const StructuralGraphEditor = ({
     typeof phaseDef?.objectives?.[1] === "string" ? phaseDef.objectives[1] : undefined;
   const sessionCount = (i: (typeof cycles)[number]) =>
     sourceDays(model, i).reduce((n, d) => n + d.sessions.length, 0);
+  const commands: WorkspaceCommand[] = [
+    { label: "Draft settings", onSelect: onSettings, disabled: savePending },
+    { label: "Linked goals", onSelect: () => setGoalsOpen(true) },
+    ...(view === "program"
+      ? [
+          {
+            label: "Add macrocycle",
+            onSelect: () => open({ kind: "appendMacro" }),
+            disabled: locked,
+          },
+          ...(macro
+            ? [{ label: "Macrocycle settings", onSelect: () => open({ kind: "macroSettings" }) }]
+            : []),
+          {
+            label: selectCells ? "Finish selecting cells" : "Select cells",
+            onSelect: () => changeCellSelectionMode(!selectCells),
+            disabled: locked || !cycles.length,
+          },
+        ]
+      : []),
+    ...(view === "phase" && phase
+      ? [
+          ...([-1, 1] as const).map((direction) => ({
+            label: "Move phase " + (direction < 0 ? "earlier" : "later"),
+            disabled: locked || !instanceEditable(phase, basis),
+            onSelect: () => run({ kind: "moveCycle", instance: phase.key, direction }),
+          })),
+          {
+            label: "Remove phase",
+            disabled: locked || !instanceEditable(phase, basis),
+            onSelect: () => open({ kind: "removeCycle", key: phase.key }),
+          },
+        ]
+      : []),
+    ...(view === "microcycle"
+      ? [
+          {
+            label: "Manage cycle structure",
+            disabled: !cycle,
+            onSelect: () => open({ kind: "cycleSettings" }),
+          },
+          {
+            label: selectDays ? "Finish selecting days" : "Select days",
+            disabled: !canInstance,
+            onSelect: () => {
+              setSelectDays(!selectDays);
+              setMulti([]);
+            },
+          },
+        ]
+      : []),
+    { label: "Progression criteria", onSelect: onOpenProgression, disabled: savePending },
+    { label: "Working drafts", onSelect: onOpenDrafts, disabled: savePending },
+    {
+      label: basis.published ? "Open published plan" : "Open current draft",
+      onSelect: onOpenCurrentPlan,
+      disabled: savePending,
+    },
+    ...(onReset
+      ? [{ label: "Reset unsaved structural edits", onSelect: onReset, disabled: savePending }]
+      : []),
+  ];
   return (
     <Stack gap="4" minW="0">
+      <ProgramWorkspaceHeader
+        name={programName}
+        status="Working draft"
+        dates={dates}
+        settings={<ProgramWorkspaceActions label="Draft actions" commands={commands} />}
+      />
       <Flex
         gap="2"
         wrap="wrap"
         borderBottomWidth="1px"
-        pb="2"
         align="center"
         as="nav"
         aria-label="Draft editor views"
       >
-        <Button
-          variant={view === "program" || view === "phase" ? "solid" : "ghost"}
-          colorPalette="teal"
-          size="sm"
-          onClick={() => setView("program")}
-        >
-          Program
-        </Button>
-        <Button
-          variant={view === "microcycle" || view === "day" ? "solid" : "ghost"}
-          colorPalette="teal"
-          size="sm"
-          disabled={!cycle}
-          onClick={() => setView("microcycle")}
-        >
-          Microcycle
-        </Button>
-        {phase && view !== "program" && (
-          <Button variant="ghost" size="sm" onClick={() => setView("phase")}>
-            {instanceName(model, phase)}
+        {(
+          [
+            {
+              label: "Program",
+              value: "program",
+              active: view === "program" || view === "phase",
+              disabled: false,
+            },
+            {
+              label: "Microcycle",
+              value: "microcycle",
+              active: view === "microcycle" || view === "day",
+              disabled: !cycle,
+            },
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.value}
+            variant="plain"
+            color={tab.active ? "teal.fg" : "fg.muted"}
+            borderRadius="0"
+            borderBottomWidth="3px"
+            borderColor={tab.active ? "teal.solid" : "transparent"}
+            aria-pressed={tab.active}
+            size="sm"
+            h="10"
+            px="4"
+            disabled={tab.disabled}
+            onClick={() => {
+              changeCellSelectionMode(false);
+              setView(tab.value);
+            }}
+          >
+            {tab.label}
           </Button>
-        )}
-        {view === "day" && detail && (
-          <Text fontSize="sm" color="fg.muted">
-            / Day {detail.index}
-          </Text>
-        )}
+        ))}
       </Flex>
-      {view === "program" && (
-        <GoalBindings model={model} basis={basis} locked={locked} onChange={onChange} />
-      )}
-      {view === "phase" && phase && (
-        <GoalBindings
-          key={phase.cycleKey}
-          model={model}
-          cycleKey={phase.cycleKey}
-          basis={basis}
-          locked={locked}
-          onChange={onChange}
-        />
-      )}
-      {view === "microcycle" && cycle && (
-        <GoalBindings
-          key={cycle.cycleKey}
-          model={model}
-          cycleKey={cycle.cycleKey}
-          basis={basis}
-          locked={locked}
-          onChange={onChange}
-        />
-      )}
+      <Dialog.Root
+        lazyMount
+        unmountOnExit
+        open={goalsOpen}
+        onOpenChange={(e) => setGoalsOpen(e.open)}
+        size="lg"
+        scrollBehavior="inside"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Linked goals</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <GoalBindings
+                  model={model}
+                  cycleKey={
+                    view === "phase"
+                      ? phase?.cycleKey
+                      : view === "microcycle" || view === "day"
+                        ? cycle?.cycleKey
+                        : undefined
+                  }
+                  basis={basis}
+                  locked={locked}
+                  onChange={onChange}
+                />
+              </Dialog.Body>
+              <Dialog.Footer>
+                <Button onClick={() => setGoalsOpen(false)}>Done</Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
       {view === "program" && (
         <>
           <Flex gap="2" wrap="wrap" align="center" justify="space-between">
@@ -494,23 +620,10 @@ export const StructuralGraphEditor = ({
                 size="sm"
                 variant="outline"
                 disabled={locked}
-                onClick={() => open({ kind: "appendMacro" })}
-              >
-                + Add macrocycle
-              </Button>
-              <Button
-                size="sm"
-                colorPalette="teal"
-                disabled={locked}
                 onClick={() => open({ kind: "appendPhase" })}
               >
                 + Add mesocycle
               </Button>
-              {macro && (
-                <Button size="sm" variant="outline" onClick={() => open({ kind: "macroSettings" })}>
-                  Macrocycle settings
-                </Button>
-              )}
             </Flex>
           </Flex>
           {!cycles.length ? (
@@ -521,10 +634,17 @@ export const StructuralGraphEditor = ({
               basis={basis}
               locked={locked}
               activeCycle={cycle?.key}
+              selecting={selectCells}
+              selected={matrixCells}
+              setSelected={setMatrixCells}
+              anchor={matrixAnchor}
+              setAnchor={setMatrixAnchor}
+              onSelectingChange={changeCellSelectionMode}
               onCycle={openCycle}
               onPhase={(key) => {
                 const next = cycles.find((c) => c.parentKey === key);
                 if (next) pickCycle(next.key);
+                changeCellSelectionMode(false);
                 setView("phase");
               }}
               onAddTrack={() => open({ kind: "addTrack" })}
@@ -571,7 +691,7 @@ export const StructuralGraphEditor = ({
           >
             <Stack minW="0">
               <Panel gap="2">
-                <Heading size="sm">Training emphasis</Heading>
+                <Heading size="sm">Phase targets</Heading>
                 <Text fontSize="sm">{phaseObjective || "No training objective set."}</Text>
                 <Flex gap="2" wrap="wrap">
                   {[
@@ -586,21 +706,9 @@ export const StructuralGraphEditor = ({
                     </Badge>
                   ))}
                 </Flex>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  alignSelf="end"
-                  disabled={locked || !patternEditable(model, phase.cycleKey, basis)}
-                  onClick={() => open({ kind: "renamePhase", name: instanceName(model, phase) })}
-                >
-                  Edit objectives ›
-                </Button>
               </Panel>
               <Panel gap="3" minW="0">
                 <Heading size="md">Microcycles</Heading>
-                <Text fontSize="sm" color="fg.muted">
-                  Select a cycle to place sessions or modify the pattern.
-                </Text>
                 <Box overflowX="auto" tabIndex={0} role="region" aria-label="Phase microcycles">
                   <Table.Root size="sm" minW="550px">
                     <Table.Header>
@@ -676,26 +784,6 @@ export const StructuralGraphEditor = ({
                 )}{" "}
                 protected rest days
               </Text>
-              {([-1, 1] as const).map((direction) => (
-                <Button
-                  key={direction}
-                  size="xs"
-                  variant="outline"
-                  disabled={locked || !instanceEditable(phase, basis)}
-                  onClick={() => run({ kind: "moveCycle", instance: phase.key, direction })}
-                >
-                  Move phase {direction < 0 ? "earlier" : "later"}
-                </Button>
-              ))}
-              <Button
-                size="xs"
-                variant="outline"
-                colorPalette="red"
-                disabled={locked || !instanceEditable(phase, basis)}
-                onClick={() => open({ kind: "removeCycle", key: phase.key })}
-              >
-                Remove phase
-              </Button>
             </Panel>
           </Grid>
         </>
@@ -704,12 +792,21 @@ export const StructuralGraphEditor = ({
         <>
           <Flex justify="space-between" align="center" wrap="wrap" gap="2">
             <Stack gap="0">
+              {phase && (
+                <Button
+                  size="xs"
+                  variant="plain"
+                  alignSelf="start"
+                  px="0"
+                  onClick={() => setView("phase")}
+                >
+                  {instanceName(model, phase)} ›
+                </Button>
+              )}
               <Heading size="md">
                 {view === "day"
                   ? "Day " + detail.index + " · " + date(detail.index)
-                  : (phase ? instanceName(model, phase) + " · " : "") +
-                    "Cycle " +
-                    (cycles.indexOf(cycle) + 1)}
+                  : "Cycle " + (cycles.indexOf(cycle) + 1)}
               </Heading>
               <Text fontSize="sm" color="fg.muted">
                 {view === "day"
@@ -729,7 +826,14 @@ export const StructuralGraphEditor = ({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => open({ kind: "cycleSettings" })}
+                    disabled={!canStructure}
+                    onClick={() =>
+                      open({
+                        kind: "resizePattern",
+                        days: days.length,
+                        name: instanceName(model, cycle),
+                      })
+                    }
                   >
                     Cycle settings
                   </Button>
@@ -874,24 +978,26 @@ export const StructuralGraphEditor = ({
                               </Text>
                             </Stack>
                           </Button>
-                          <label>
-                            <input
-                              type="checkbox"
-                              aria-label={"Select day " + d.index}
-                              disabled={!canInstance}
-                              checked={multi.includes(d.index)}
-                              onChange={(e) =>
-                                setMulti((s) =>
-                                  e.target.checked
-                                    ? [...s, d.index]
-                                    : s.filter((n) => n !== d.index),
-                                )
-                              }
-                            />{" "}
-                            <Text as="span" fontSize="2xs">
-                              Select
-                            </Text>
-                          </label>
+                          {selectDays && (
+                            <label>
+                              <input
+                                type="checkbox"
+                                aria-label={"Select day " + d.index}
+                                disabled={!canInstance}
+                                checked={multi.includes(d.index)}
+                                onChange={(e) =>
+                                  setMulti((s) =>
+                                    e.target.checked
+                                      ? [...s, d.index]
+                                      : s.filter((n) => n !== d.index),
+                                  )
+                                }
+                              />{" "}
+                              <Text as="span" fontSize="2xs">
+                                Select
+                              </Text>
+                            </label>
+                          )}
                         </Table.ColumnHeader>
                       ))}
                     </Table.Row>
@@ -927,17 +1033,6 @@ export const StructuralGraphEditor = ({
                               >
                                 {trackDisplayName(model, t.key)}
                               </Button>
-                              {t.key && (
-                                <Button
-                                  size="xs"
-                                  variant="ghost"
-                                  colorPalette="teal"
-                                  disabled={!canInstance || detail.kind === "rest"}
-                                  onClick={() => addSession(detail.index, t.key)}
-                                >
-                                  + Add session
-                                </Button>
-                              )}
                             </Stack>
                           </Table.Cell>
                           {shown.map((d) => {
@@ -953,7 +1048,7 @@ export const StructuralGraphEditor = ({
                                     <Button
                                       key={s.key}
                                       h="auto"
-                                      minH="14"
+                                      minH="10"
                                       p="2"
                                       w="full"
                                       whiteSpace="normal"
@@ -986,9 +1081,9 @@ export const StructuralGraphEditor = ({
                                     t.key && (
                                       <Button
                                         h="auto"
-                                        minH="12"
+                                        minH="10"
                                         size="xs"
-                                        variant="outline"
+                                        variant="ghost"
                                         disabled={!canInstance}
                                         onClick={() => addSession(d.index, t.key)}
                                         aria-label={
@@ -1024,8 +1119,9 @@ export const StructuralGraphEditor = ({
               </Box>
               <Flex gap="2" wrap="wrap" justify="space-between" align="center">
                 <Text fontSize="sm" color="fg.muted">
-                  Open a day planner to inspect its full plan; select a session cell to edit its
-                  prescription.
+                  {selectDays
+                    ? multi.length + " selected"
+                    : "Day " + detail.index + " · " + dayLabel(detail)}
                 </Text>
                 <Flex gap="2" wrap="wrap">
                   <Button
@@ -1198,29 +1294,24 @@ export const StructuralGraphEditor = ({
                           {placement ? "Edit placement" : "Place session"}
                         </Button>
 
-                        <Button
-                          size="xs"
+                        <ProgramWorkspaceActions
+                          label={"Session actions for " + s.prescription.title}
                           disabled={!canInstance}
-                          onClick={() => open({ kind: "assignSession", key: s.key })}
-                        >
-                          Change track
-                        </Button>
-                        <Button
-                          size="xs"
-                          disabled={!canInstance}
-                          onClick={() => open({ kind: "moveSession", key: s.key })}
-                        >
-                          Move
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          colorPalette="red"
-                          disabled={!canInstance}
-                          onClick={() => open({ kind: "removeSession", key: s.key })}
-                        >
-                          Remove
-                        </Button>
+                          commands={[
+                            {
+                              label: "Change track",
+                              onSelect: () => open({ kind: "assignSession", key: s.key }),
+                            },
+                            {
+                              label: "Move",
+                              onSelect: () => open({ kind: "moveSession", key: s.key }),
+                            },
+                            {
+                              label: "Remove",
+                              onSelect: () => open({ kind: "removeSession", key: s.key }),
+                            },
+                          ]}
+                        />
                       </Flex>
                     </Box>
                   );
@@ -1299,11 +1390,6 @@ export const StructuralGraphEditor = ({
                     )}
                   </Stack>
                 )}
-                <Heading size="sm">Pattern scope</Heading>
-                <Text fontSize="sm" color="fg.muted">
-                  {repeats.length} repeats share this day. Session changes can target one cycle or
-                  the shared pattern.
-                </Text>
               </Panel>
             </Grid>
           )}
@@ -1316,20 +1402,38 @@ export const StructuralGraphEditor = ({
         </Text>
       )}
       {modal && (
-        <Dialog.Root
+        <Drawer.Root
           open
+          placement="end"
+          size="md"
           onOpenChange={(e) => {
             if (!e.open) close();
           }}
         >
           <Portal>
-            <Dialog.Backdrop />
-            <Dialog.Positioner>
-              <Dialog.Content>
-                <Dialog.Header>
-                  <Dialog.Title>{pending ? pending.title : title[modal.kind]}</Dialog.Title>
-                </Dialog.Header>
-                <Dialog.Body>
+            <Drawer.Backdrop
+              top={{ base: 0, lg: "4.5rem" }}
+              h={{ base: "100dvh", lg: "calc(100dvh - 4.5rem)" }}
+            />
+            <Drawer.Positioner
+              top={{ base: 0, lg: "4.5rem" }}
+              h={{ base: "100dvh", lg: "calc(100dvh - 4.5rem)" }}
+            >
+              <Drawer.Content
+                data-structural-settings-drawer
+                maxW={{ base: "100vw", md: "520px" }}
+                bg="bg.panel"
+                borderStartWidth="1px"
+              >
+                <Drawer.Header borderBottomWidth="1px">
+                  <Drawer.Title>{pending ? pending.title : title[modal.kind]}</Drawer.Title>
+                  <Drawer.CloseTrigger asChild>
+                    <Button size="xs" variant="ghost" aria-label="Close structural settings">
+                      ×
+                    </Button>
+                  </Drawer.CloseTrigger>
+                </Drawer.Header>
+                <Drawer.Body py="5" overflowY="auto">
                   <Stack gap="3">
                     {pending ? (
                       <Notice>
@@ -1457,19 +1561,6 @@ export const StructuralGraphEditor = ({
                             <Text fontSize="sm">
                               {caption(cycle)} · {days.length} days · {repeats.length} repeats
                             </Text>
-                            <Button
-                              variant="outline"
-                              disabled={!canStructure}
-                              onClick={() =>
-                                open({
-                                  kind: "resizePattern",
-                                  days: days.length,
-                                  name: instanceName(model, cycle),
-                                })
-                              }
-                            >
-                              Edit pattern name and length
-                            </Button>
                             <Button
                               variant="outline"
                               disabled={!canInstance}
@@ -1648,8 +1739,8 @@ export const StructuralGraphEditor = ({
                     )}
                     {error && <Notice role="alert">{error}</Notice>}
                   </Stack>
-                </Dialog.Body>
-                <Dialog.Footer>
+                </Drawer.Body>
+                <Drawer.Footer borderTopWidth="1px" bg="bg.chrome">
                   <Button variant="outline" onClick={close}>
                     Cancel
                   </Button>
@@ -1689,11 +1780,11 @@ export const StructuralGraphEditor = ({
                           : "Apply to working copy"}
                     </Button>
                   )}
-                </Dialog.Footer>
-              </Dialog.Content>
-            </Dialog.Positioner>
+                </Drawer.Footer>
+              </Drawer.Content>
+            </Drawer.Positioner>
           </Portal>
-        </Dialog.Root>
+        </Drawer.Root>
       )}
       {trackDialog && (
         <PlanningTrackDialog
@@ -1816,7 +1907,7 @@ export const StructuralGraphEditor = ({
           onApply={(snapshot, track, editScope, reuse) => {
             const next = sessionEdit(snapshot, track, editScope, reuse);
             onChange(next);
-            setMessage("Change applied to working copy. Save and review to update the plan.");
+            setMessage("Working copy updated.");
             setError("");
             if (
               !session.key &&

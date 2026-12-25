@@ -2698,9 +2698,37 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
     },
   );
   await page.goto(origin + "/programs/" + id + "?view=copy");
-  await page.getByLabel("Link season objective").selectOption(trainingGoal.key);
-  await page.getByRole("button", { name: "+ Add mesocycle", exact: true }).click();
+  const draftActions = page.getByRole("button", { name: "Draft actions", exact: true });
+  const chooseDraftAction = async (name) => {
+    await draftActions.click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  await draftActions.waitFor();
+  assert.equal(await page.getByRole("navigation", { name: "Draft editor views" }).count(), 1);
+  assert.equal(await page.getByRole("heading", { name: "Working draft", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("region", { name: "Linked training goals" }).count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "+ Add macrocycle", exact: true }).count(),
+    0,
+  );
+  await chooseDraftAction("Add macrocycle");
   let dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Macrocycle name").waitFor();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await chooseDraftAction("Draft settings");
+  await dialog.getByLabel("Proposed start date").waitFor();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await chooseDraftAction("Linked goals");
+  await dialog.getByLabel("Link season objective").selectOption(trainingGoal.key);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await chooseDraftAction("Open current draft");
+  await page.getByRole("dialog", { name: "Discard unsaved edits?" }).waitFor();
+  await dialog.getByRole("button", { name: "Keep editing", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "+ Add mesocycle", exact: true }).click();
   await dialog.getByLabel("Mesocycle name").fill("Foundation");
   await dialog.getByLabel("Microcycle length (days)").fill("9");
   await dialog.getByLabel("Number of repeats").fill("2");
@@ -2802,6 +2830,19 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await page.getByText("Build repeatable climbing volume", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Open ›", exact: true }).first().click();
   await page.getByRole("region", { name: "Draft microcycle matrix" }).waitFor();
+  await page.getByRole("button", { name: "Cycle settings", exact: true }).click();
+  await dialog.getByLabel("Pattern name").waitFor();
+  assert.equal(await dialog.getByLabel("Microcycle length (days)").inputValue(), "9");
+  assert.equal(await dialog.getByLabel("Edit scope").inputValue(), "pattern");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("checkbox", { name: "Select day 1", exact: true }).count(), 0);
+  await chooseDraftAction("Select days");
+  await page.getByRole("checkbox", { name: "Select day 1", exact: true }).check();
+  await page.getByRole("button", { name: "Clear selection" }).waitFor();
+  await chooseDraftAction("Finish selecting days");
+  assert.equal(await page.getByRole("checkbox", { name: "Select day 1", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Clear selection" }).count(), 0);
   await page.getByRole("button", { name: "Add session to Climbing, Day 1", exact: true }).click();
   await dialog.getByRole("button", { name: "Create ›", exact: true }).click();
   await dialog.getByLabel("Session name").fill("Volume");
@@ -2827,10 +2868,17 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   assert.equal(await page.getByText("Limit", { exact: true }).count(), 0);
   await page.getByRole("button", { name: "Open Day 1 planner" }).click();
   await page.getByRole("heading", { name: "Sessions", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Change track", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Session actions for Volume", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Change track", exact: true }).click();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Back to cycle" }).click();
   await page.getByRole("button", { name: "Program", exact: true }).click();
   await page.getByRole("region", { name: "Draft program matrix" }).waitFor();
-  await page.getByRole("button", { name: "Select cells", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: "Done selecting", exact: true }).count(), 0);
+  await chooseDraftAction("Select cells");
+  await page.getByRole("button", { name: "Done selecting", exact: true }).waitFor();
   const filledCell = page.getByRole("button", {
     name: "Limit, Cycle 2, 1 assignments",
     exact: true,
@@ -2850,6 +2898,8 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
   await dialog.getByRole("button", { name: "Apply to draft" }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Limit, Cycle 1, 0 assignments", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Done selecting", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: "Done selecting", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Climbing", exact: true }).click();
   await dialog.getByLabel("Track focus").fill("Build climbing capacity");
   assert.equal(
@@ -2906,6 +2956,13 @@ test("canonical editor saves a scoped microcycle override and confirms the exact
     .getByRole("button", { name: "Edit session Board practice, Day 2", exact: true })
     .click();
   await dialog.getByRole("button", { name: "Create new version", exact: true }).click();
+  const componentActions = dialog.getByRole("button", { name: /^Component actions for / });
+  await componentActions.waitFor();
+  assert.equal(await dialog.getByRole("button", { name: "Up", exact: true }).count(), 0);
+  await componentActions.click();
+  await page.getByRole("menuitem", { name: "Move up", exact: true }).waitFor();
+  assert.ok(await page.getByRole("menuitem", { name: "Move up", exact: true }).isDisabled());
+  await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
   await dialog.getByLabel("Attempt cap per problem").fill("4");
   await dialog.getByRole("button", { name: "Save prescription", exact: true }).click();
@@ -3617,7 +3674,8 @@ test("period review pins evidence and resolves a structural decision only after 
   workspaceDialog = page.getByRole("dialog", { name: "Working drafts" });
   await workspaceDialog.getByRole("button", { name: "Resume draft" }).click();
   await workspaceDialog.waitFor({ state: "hidden" });
-  await page.getByRole("heading", { name: "Working draft", exact: true }).waitFor();
+  await page.getByText("Working draft", { exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "Draft editor views" }).waitFor();
   assert.equal(await tabs.count(), 0, "the draft graph owns its navigation");
   // Legacy home and drafts URLs remain usable; no write from opening any of these surfaces.
   await page.goto(origin + "/programs/" + id + "?view=home");

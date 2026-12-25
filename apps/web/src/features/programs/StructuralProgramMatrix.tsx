@@ -1,7 +1,7 @@
 import {
   Box,
   Button,
-  Dialog,
+  Drawer,
   Flex,
   NativeSelect,
   Portal,
@@ -9,7 +9,7 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { FormField, Notice } from "../../components/ui";
 import { canonicalTrackColor, colorForTrack, trackColorMap } from "./phaseTrackColors";
 import { editStructuralModel, instanceEditable, type EditBasis } from "./structuralEditingModel";
@@ -23,13 +23,20 @@ import {
   type StructuralModel,
 } from "./structuralWorkspaceModel";
 
-type Cell = { cycle: string; track: string; title: string };
+export type MatrixCell = { cycle: string; track: string; title: string };
+type Cell = MatrixCell;
 const cellKey = (cell: Cell) => JSON.stringify([cell.cycle, cell.track, cell.title]);
 type Props = {
   model: StructuralModel;
   basis: EditBasis;
   locked: boolean;
   activeCycle?: string;
+  selecting: boolean;
+  selected: Cell[];
+  setSelected: Dispatch<SetStateAction<Cell[]>>;
+  anchor?: Cell;
+  setAnchor: Dispatch<SetStateAction<Cell | undefined>>;
+  onSelectingChange: (selecting: boolean) => void;
   onCycle: (key: string, day?: number) => void;
   onPhase: (key: string) => void;
   onAddTrack: () => void;
@@ -42,6 +49,12 @@ export const StructuralProgramMatrix = ({
   basis,
   locked,
   activeCycle,
+  selecting,
+  selected,
+  setSelected,
+  anchor,
+  setAnchor,
+  onSelectingChange,
   onCycle,
   onPhase,
   onAddTrack,
@@ -75,9 +88,6 @@ export const StructuralProgramMatrix = ({
       ),
     ].map((title) => ({ track, title })),
   );
-  const [selected, setSelected] = useState<Cell[]>([]);
-  const [anchor, setAnchor] = useState<Cell>();
-  const [selecting, setSelecting] = useState(false);
   const [bulk, setBulk] = useState(false);
   const [operation, setOperation] = useState("copy");
   const [destination, setDestination] = useState("");
@@ -90,9 +100,10 @@ export const StructuralProgramMatrix = ({
     (data[cycles.findIndex((c) => c.key === cell.cycle)] ?? []).filter(
       (s) => trackIdentity(model, s.trackKey) === cell.track && s.prescription.title === cell.title,
     );
-  const selection = selected.filter((c) => sessions(c).length);
+  const selection = selecting ? selected.filter((c) => sessions(c).length) : [];
   const assignments = selection.flatMap((c) => sessions(c).map((s) => ({ ...s, cycle: c.cycle })));
   const select = (cell: Cell, range: boolean) => {
+    onSelectingChange(true);
     let next = [cell];
     if (range && anchor) {
       const a = cycles.findIndex((c) => c.key === anchor.cycle),
@@ -179,21 +190,15 @@ export const StructuralProgramMatrix = ({
     <Stack gap="3" minW="0">
       <Flex justify="space-between" align="center" gap="2" wrap="wrap">
         <Text fontSize="sm" color="fg.muted">
-          Select a phase or cycle header to drill down. Shift-click cells to select a range.
+          {selecting
+            ? "Select populated cells. Shift-click to select a range."
+            : "Select a phase or cycle header to drill down. Shift-click cells to select a range."}
         </Text>
-        <Button
-          size="sm"
-          variant={selecting ? "solid" : "outline"}
-          disabled={locked}
-          aria-pressed={selecting}
-          onClick={() => {
-            setSelecting(!selecting);
-            setSelected([]);
-            setAnchor(undefined);
-          }}
-        >
-          Select cells
-        </Button>
+        {selecting && (
+          <Button size="sm" variant="outline" onClick={() => onSelectingChange(false)}>
+            Done selecting
+          </Button>
+        )}
       </Flex>
       {cycles.length > 8 && (
         <Flex gap="2" align="center">
@@ -221,10 +226,10 @@ export const StructuralProgramMatrix = ({
         aria-label="Draft program matrix"
         minW="0"
       >
-        <Table.Root size="sm" minW={180 + visible.length * 110 + "px"} tableLayout="fixed">
+        <Table.Root size="sm" minW={210 + visible.length * 110 + "px"} tableLayout="fixed">
           <Table.Header>
             <Table.Row>
-              <Table.ColumnHeader w="180px" rowSpan={2}>
+              <Table.ColumnHeader w="210px" rowSpan={2}>
                 Training sessions
               </Table.ColumnHeader>
               {visible.map((c, i) => {
@@ -366,7 +371,8 @@ export const StructuralProgramMatrix = ({
                             <Button
                               size="sm"
                               w="full"
-                              variant="outline"
+                              variant="ghost"
+                              h="8"
                               bg={
                                 ss.length
                                   ? { base: color.light, _dark: color.dark }
@@ -374,7 +380,7 @@ export const StructuralProgramMatrix = ({
                               }
                               color={ss.length ? "fg.onTrack" : "fg"}
                               borderColor={checked ? "focusRing" : "border"}
-                              borderWidth={checked ? "2px" : "1px"}
+                              borderWidth={checked ? "2px" : "0"}
                               aria-label={
                                 r.title +
                                 ", Cycle " +
@@ -424,6 +430,12 @@ export const StructuralProgramMatrix = ({
           + Add training track
         </Button>
         <Box flex="1" />
+        {!selecting && (
+          <Text fontSize="sm" color="fg.muted">
+            {cycles.length} microcycles ·{" "}
+            {new Set(cycles.map((c) => c.parentKey).filter(Boolean)).size} mesocycles
+          </Text>
+        )}
         {!!selection.length && (
           <>
             <Text fontSize="sm">{selection.length} selected cells</Text>
@@ -454,22 +466,40 @@ export const StructuralProgramMatrix = ({
         )}
       </Flex>
       {bulk && (
-        <Dialog.Root
+        <Drawer.Root
           open
+          placement="end"
+          size="md"
           onOpenChange={(e) => {
             if (!e.open) close();
           }}
         >
           <Portal>
-            <Dialog.Backdrop />
-            <Dialog.Positioner>
-              <Dialog.Content>
-                <Dialog.Header>
-                  <Dialog.Title>
+            <Drawer.Backdrop
+              top={{ base: 0, lg: "4.5rem" }}
+              h={{ base: "100dvh", lg: "calc(100dvh - 4.5rem)" }}
+            />
+            <Drawer.Positioner
+              top={{ base: 0, lg: "4.5rem" }}
+              h={{ base: "100dvh", lg: "calc(100dvh - 4.5rem)" }}
+            >
+              <Drawer.Content
+                data-bulk-edit-drawer
+                maxW={{ base: "100vw", md: "520px" }}
+                bg="bg.panel"
+                borderStartWidth="1px"
+              >
+                <Drawer.Header borderBottomWidth="1px">
+                  <Drawer.Title>
                     {preview ? "Review bulk impact" : "Edit selected cells"}
-                  </Dialog.Title>
-                </Dialog.Header>
-                <Dialog.Body>
+                  </Drawer.Title>
+                  <Drawer.CloseTrigger asChild>
+                    <Button size="xs" variant="ghost" aria-label="Close bulk editor">
+                      ×
+                    </Button>
+                  </Drawer.CloseTrigger>
+                </Drawer.Header>
+                <Drawer.Body py="5" overflowY="auto">
                   <Stack gap="3">
                     <Text>
                       {selection.length} selected cells · {assignments.length} assignments
@@ -535,8 +565,8 @@ export const StructuralProgramMatrix = ({
                     )}
                     {error && <Notice role="alert">{error}</Notice>}
                   </Stack>
-                </Dialog.Body>
-                <Dialog.Footer>
+                </Drawer.Body>
+                <Drawer.Footer borderTopWidth="1px" bg="bg.chrome">
                   <Button variant="outline" onClick={preview ? () => setPreview(undefined) : close}>
                     {preview ? "Back" : "Cancel"}
                   </Button>
@@ -559,11 +589,11 @@ export const StructuralProgramMatrix = ({
                         ? "Preview copy"
                         : "Preview removal"}
                   </Button>
-                </Dialog.Footer>
-              </Dialog.Content>
-            </Dialog.Positioner>
+                </Drawer.Footer>
+              </Drawer.Content>
+            </Drawer.Positioner>
           </Portal>
-        </Dialog.Root>
+        </Drawer.Root>
       )}
     </Stack>
   );

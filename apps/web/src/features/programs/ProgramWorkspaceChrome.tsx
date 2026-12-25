@@ -118,14 +118,24 @@ export type WorkspaceCommand = {
   disabled?: boolean;
 };
 
-export const ProgramWorkspaceActions = ({ commands }: { commands: WorkspaceCommand[] }) => (
-  <Menu.Root positioning={{ placement: "bottom-end", strategy: "fixed" }}>
+export const ProgramWorkspaceActions = ({
+  commands,
+  label = "Program actions",
+  disabled = false,
+  withinOverlay = false,
+}: {
+  commands: WorkspaceCommand[];
+  label?: string;
+  disabled?: boolean;
+  withinOverlay?: boolean;
+}) => (
+  <Menu.Root positioning={{ placement: "bottom-end", strategy: "fixed", hideWhenDetached: true }}>
     <Menu.Trigger asChild>
-      <Button size="sm" variant="outline" aria-label="Program actions" minW="9" px="2">
+      <Button size="sm" variant="outline" aria-label={label} disabled={disabled} minW="9" px="2">
         <AppIcon name="more" />
       </Button>
     </Menu.Trigger>
-    <Portal>
+    <Portal disabled={withinOverlay}>
       <Menu.Positioner>
         <Menu.Content minW="12rem" maxW="calc(100vw - 2rem)">
           {commands.map(({ label, onSelect, disabled }) => (
