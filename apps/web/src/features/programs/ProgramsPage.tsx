@@ -64,17 +64,23 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   return (
     <Stack gap="5" minW="0">
       {!creating && (
-        <Flex align="center" justify="space-between" gap="2" wrap="wrap">
-          <PageHeader title="Programs" />
+        <Flex
+          align="center"
+          justify={browserVisible ? "space-between" : "start"}
+          gap="2"
+          wrap="wrap"
+        >
+          {browserVisible && <PageHeader title="Programs" />}
           {programId && (
             <Button
-              variant="outline"
+              variant={browserVisible ? "outline" : "ghost"}
               size="sm"
+              aria-label={browserVisible ? "Focus on program" : "Browse programs"}
               aria-expanded={browserVisible}
               aria-controls="program-browser"
               onClick={() => setBrowseOpen((open) => !open)}
             >
-              {browserVisible ? "Focus on program" : "Browse programs"}
+              {browserVisible ? "Focus on program" : "‹ Programs"}
             </Button>
           )}
         </Flex>

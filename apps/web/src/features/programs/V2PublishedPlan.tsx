@@ -93,6 +93,8 @@ export const V2PublishedPlan = ({
   ownerId,
   initialView = "Program",
   initialHistory = false,
+  revisionMode,
+  onRevisionClose,
   readOnly = false,
   navigationPath,
   sourceDay,
@@ -101,6 +103,8 @@ export const V2PublishedPlan = ({
   ownerId: string;
   initialView?: ProgramWorkspaceView;
   initialHistory?: boolean;
+  revisionMode?: "edit" | "history" | null;
+  onRevisionClose?: () => void;
   readOnly?: boolean;
   navigationPath?: (selection?: Parameters<typeof workspacePath>[1]) => string;
   sourceDay?: (date: string) => { label: string; edit?: string } | undefined;
@@ -145,9 +149,13 @@ export const V2PublishedPlan = ({
       if (key) void navigate(navigationPath({ cycle: key }));
     } else void navigate(navigationPath({ view: view === "Calendar" ? "calendar" : "matrix" }));
   };
-  const [summaryPage, setSummaryPage] = useState(0);
   const [revisionOpen, setRevisionOpen] = useState(initialHistory);
   const [revisionHistory, setRevisionHistory] = useState(initialHistory);
+  const canonical = !!navigationPath;
+  const showRevision = canonical
+    ? revisionMode != null
+    : revisionOpen && (revisionHistory || !readOnly);
+  const historyMode = canonical ? revisionMode === "history" : revisionHistory;
   const [filter, setFilter] = useState<PublishedPlanFilter>();
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string>();
@@ -157,49 +165,44 @@ export const V2PublishedPlan = ({
   const completedCount = (plan.data ?? []).filter((w) => completed.has(w.executionId)).length;
   const enabled = runtime.data?.enabled === true;
   if (plan.data?.length === 0 && !plan.isError) return null;
-  const titles = new Map<string, number>();
-  for (const workout of plan.data ?? [])
-    for (const member of workout.members) {
-      titles.set(member.title, (titles.get(member.title) ?? 0) + 1);
-    }
-  const summaryPageCount = Math.max(1, Math.ceil(titles.size / 8));
-  const summaryIndex = Math.min(summaryPage, summaryPageCount - 1);
   return (
     <Stack gap="4" minW="0">
-      <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-        <ProgramWorkspaceTabs
-          view={workspaceView}
-          onChange={setWorkspaceView}
-          microcycleDisabled={!!navigationPath && !matrix.data?.cycles.length}
-        />
-        {enabled && runtime.data?.authorityVersion && runtime.data.basisHash && (
-          <Flex gap="2" wrap="wrap">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setRevisionHistory(true);
-                setRevisionOpen(true);
-              }}
-            >
-              Publication history
-            </Button>
-            {!readOnly && (
+      {!canonical && (
+        <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+          <ProgramWorkspaceTabs
+            view={workspaceView}
+            onChange={setWorkspaceView}
+            microcycleDisabled={!!navigationPath && !matrix.data?.cycles.length}
+          />
+          {enabled && runtime.data?.authorityVersion && runtime.data.basisHash && (
+            <Flex gap="2" wrap="wrap">
               <Button
                 size="sm"
-                colorPalette="teal"
+                variant="outline"
                 onClick={() => {
-                  setRevisionHistory(false);
+                  setRevisionHistory(true);
                   setRevisionOpen(true);
                 }}
               >
-                Edit schedule
+                Publication history
               </Button>
-            )}
-          </Flex>
-        )}
-      </Flex>
-      {revisionOpen && runtime.data?.authorityVersion && runtime.data.basisHash && (
+              {!readOnly && (
+                <Button
+                  size="sm"
+                  colorPalette="teal"
+                  onClick={() => {
+                    setRevisionHistory(false);
+                    setRevisionOpen(true);
+                  }}
+                >
+                  Edit schedule
+                </Button>
+              )}
+            </Flex>
+          )}
+        </Flex>
+      )}
+      {showRevision && runtime.data?.authorityVersion && runtime.data.basisHash && (
         <V2RevisionEditor
           programId={programId}
           ownerId={ownerId}
@@ -208,15 +211,15 @@ export const V2PublishedPlan = ({
           workouts={plan.data ?? []}
           cycles={matrix.data?.cycles ?? []}
           completed={completed}
-          initialHistory={revisionHistory || readOnly}
-          readOnly={readOnly}
+          initialHistory={historyMode || readOnly}
+          readOnly={readOnly || !enabled}
           onClose={() => {
-            setRevisionOpen(false);
-            if (navigationPath && initialHistory) void navigate(navigationPath({ view: "matrix" }));
+            if (canonical) onRevisionClose?.();
+            else setRevisionOpen(false);
           }}
         />
       )}
-      {readOnly && (
+      {readOnly && !canonical && (
         <Notice>
           Closed program · Published assignments and workout history remain available.
         </Notice>
@@ -238,6 +241,7 @@ export const V2PublishedPlan = ({
           cycleKey={cycleKey}
           mode={workspaceView}
           completed={completed}
+          showStatus={!canonical}
           onPhase={
             navigationPath ? (key) => void navigate(navigationPath({ phase: key })) : undefined
           }
@@ -255,118 +259,31 @@ export const V2PublishedPlan = ({
           }}
         />
       ) : null}
-      {workspaceView === "Program" && !matrix.data && (
+      {workspaceView !== "Calendar" && !matrix.data && (
         <Panel gap="3" minW="0">
-          <Flex align="center" justify="space-between" wrap="wrap" gap="2">
-            <Heading as="h3" size="md">
-              Program timeline
-            </Heading>
-            <Badge colorPalette="gray">Read only</Badge>
-          </Flex>
-          <Text fontSize="sm" color="fg.muted">
-            {matrix.isPending
-              ? "Loading verified cycle boundaries…"
-              : "Cycle boundaries could not be verified; showing sealed assignments."}{" "}
-            · {enabled ? "Record workouts in Android Today." : "Not active."}
-          </Text>
-          {plan.isPending ? (
-            <Notice role="status">Loading published plan…</Notice>
-          ) : plan.isError ? (
+          <Heading as="h3" size="md">
+            {workspaceView === "Program" ? "Program timeline" : "Microcycle"}
+          </Heading>
+          {plan.isError ? (
             <Notice role="alert">Published plan unavailable or inconsistent.</Notice>
+          ) : plan.isPending || matrix.isPending ? (
+            <Notice role="status">Loading verified cycle boundaries…</Notice>
           ) : (
             <>
-              <Grid templateColumns="repeat(3, minmax(0, 1fr))" gap="2">
-                <Box bg="bg.subtle" p="3" borderRadius="md">
-                  <Heading size="lg">{view.total}</Heading>
-                  <Text fontSize="xs" color="fg.muted">
-                    Sessions
-                  </Text>
-                </Box>
-                <Box bg="bg.subtle" p="3" borderRadius="md">
-                  <Heading size="lg">{enabled ? completedCount : "—"}</Heading>
-                  <Text fontSize="xs" color="fg.muted">
-                    Completed
-                  </Text>
-                </Box>
-                <Box bg="bg.subtle" p="3" borderRadius="md">
-                  <Heading size="lg">{view.upcomingCount}</Heading>
-                  <Text fontSize="xs" color="fg.muted">
-                    Today or later
-                  </Text>
-                </Box>
-              </Grid>
-              <Text fontSize="sm" color="fg.muted">
-                Published assignments by session name. Open Calendar to see individual dates and
-                results.
-              </Text>
-              <Stack gap="0" borderWidth="1px" borderRadius="md" p="3">
-                {[...titles]
-                  .slice(summaryIndex * 8, (summaryIndex + 1) * 8)
-                  .map(([title, count]) => (
-                    <Flex
-                      key={title}
-                      justify="space-between"
-                      align="center"
-                      gap="2"
-                      fontSize="sm"
-                      py="2"
-                      borderBottomWidth="1px"
-                    >
-                      <Text overflowWrap="anywhere">{title}</Text>
-                      <Text fontVariantNumeric="tabular-nums">{count}</Text>
-                    </Flex>
-                  ))}
-              </Stack>
-              {summaryPageCount > 1 && (
-                <Flex justify="space-between" align="center" gap="2" wrap="wrap">
-                  <Text fontSize="xs" color="fg.muted">
-                    Session types {summaryIndex * 8 + 1}–
-                    {Math.min(titles.size, (summaryIndex + 1) * 8)} of {titles.size}
-                  </Text>
-                  <Flex gap="2">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={summaryIndex === 0}
-                      onClick={() => setSummaryPage(summaryIndex - 1)}
-                    >
-                      Previous types
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={summaryIndex + 1 >= summaryPageCount}
-                      onClick={() => setSummaryPage(summaryIndex + 1)}
-                    >
-                      Next types
-                    </Button>
-                  </Flex>
-                </Flex>
-              )}
-              <Button
-                alignSelf="start"
-                variant="outline"
-                onClick={() => setWorkspaceView("Calendar")}
-              >
-                View published schedule
-              </Button>
+              <Notice role="alert">
+                Cycle boundaries could not be verified. The sealed assignments are available in
+                Calendar.
+              </Notice>
+              <Flex gap="2" wrap="wrap">
+                <Button size="sm" variant="outline" onClick={() => void matrix.refetch()}>
+                  Retry boundaries
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setWorkspaceView("Calendar")}>
+                  View published schedule
+                </Button>
+              </Flex>
             </>
           )}
-        </Panel>
-      )}
-      {workspaceView === "Microcycle" && !matrix.data && (
-        <Panel gap="3">
-          <Heading as="h3" size="md">
-            Microcycle
-          </Heading>
-          <Notice>
-            {matrix.isPending
-              ? "Loading verified microcycle boundaries…"
-              : "The published microcycle boundaries could not be verified. The saved schedule and workout history are available in Calendar."}
-          </Notice>
-          <Button alignSelf="start" variant="outline" onClick={() => setWorkspaceView("Calendar")}>
-            View published schedule
-          </Button>
         </Panel>
       )}
       <Box
@@ -378,7 +295,7 @@ export const V2PublishedPlan = ({
             <Heading as="h3" size="lg">
               Published plan
             </Heading>
-            <Badge colorPalette="gray">Read only</Badge>
+            {!canonical && <Badge colorPalette="gray">Read only</Badge>}
           </Flex>
           {plan.isPending ? (
             <Notice role="status">Loading published plan…</Notice>

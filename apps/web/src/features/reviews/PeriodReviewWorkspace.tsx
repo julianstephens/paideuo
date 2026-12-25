@@ -7,7 +7,6 @@ import { errorMessage } from "../../lib/api/request";
 import { sessionCalendarUrl } from "../calendar/session-links";
 import { workspacePath, type StructuralWorkspace } from "../programs/structuralWorkspaceModel";
 import type { PublishedWorkout } from "../programs/v2PublishedPlanModel";
-import { ProgressionRules } from "./ProgressionRules";
 import { NewDecision, ResolveDecision } from "./ReviewDecisionDialog";
 import { reviewApi, reviewKey, useReviews, useSealedWrite } from "./reviewApi";
 import {
@@ -59,7 +58,6 @@ export const PeriodReviewWorkspace = ({
 }) => {
   const query = useReviews(owner, programId);
   const [selected, setSelected] = useState("");
-  const [tab, setTab] = useState<"review" | "rules">("review");
   const w = query.data;
   const periods = w
     ? [
@@ -75,27 +73,7 @@ export const PeriodReviewWorkspace = ({
     ) ?? periods[0];
   return (
     <Stack gap="4">
-      <Flex gap="2" wrap="wrap">
-        <Button
-          size="sm"
-          variant={tab === "review" ? "solid" : "outline"}
-          colorPalette={tab === "review" ? "teal" : "gray"}
-          onClick={() => setTab("review")}
-        >
-          Period reviews
-        </Button>
-        <Button
-          size="sm"
-          variant={tab === "rules" ? "solid" : "outline"}
-          colorPalette={tab === "rules" ? "teal" : "gray"}
-          onClick={() => setTab("rules")}
-        >
-          Progression criteria
-        </Button>
-      </Flex>
-      {tab === "rules" ? (
-        <ProgressionRules owner={owner} programId={programId} closed={closed} />
-      ) : query.isPending ? (
+      {query.isPending ? (
         <Panel>
           <Text>Loading review periods…</Text>
         </Panel>
