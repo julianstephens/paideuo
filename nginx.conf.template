@@ -3,6 +3,8 @@ server {
     root /usr/share/nginx/html;
 
     location ~ ^/(?:api/|\.well-known/oauth-(?:authorization-server$|protected-resource/)) {
+        # 5 MiB raw cover, or its base64 MCP envelope. Backend validates actual upload size.
+        client_max_body_size 8m;
         resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
         resolver_timeout 5s;
         set $pocketbase_upstream "${POCKETBASE_URL}";

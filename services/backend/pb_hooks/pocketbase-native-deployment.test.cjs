@@ -109,11 +109,7 @@ test("future forward migrations require no workflow configuration update", (t) =
   writeFileSync(join(f.home, "1760000001_prefix_collections.js"), "");
   const result = f.plan(f.home);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
-    "native",
-    ...expected,
-    future,
-  ]);
+  assert.deepEqual(result.stdout.trim().split("\n"), ["native", ...expected, future]);
 });
 
 test("stopped checkpointed WAL DB is readable on a read-only mount without creating sidecars", (t) => {
@@ -213,7 +209,6 @@ test("migration diagnostics expose known failures without leaking record values"
   assert.match(report("Error: SQL failure private-data"), /Unclassified migration error/);
 });
 
-
 test("structural draft schema cannot appear without its full migration journal and write fences", (t) => {
   const f = fixture(t);
   f.activated();
@@ -221,16 +216,22 @@ test("structural draft schema cannot appear without its full migration journal a
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000103/);
   f.journal("1760000103_v2_structural_revision_drafts.js");
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000103/);
-  f.db.exec("CREATE INDEX idx_v2_structural_draft_operation ON paideuo_v2_structural_revision_drafts(id)");
+  f.db.exec(
+    "CREATE INDEX idx_v2_structural_draft_operation ON paideuo_v2_structural_revision_drafts(id)",
+  );
   for (const action of ["UPDATE", "DELETE"])
-    f.db.exec("CREATE TRIGGER pmv2_structural_draft_" + action.toLowerCase() +
-      " BEFORE " + action + " ON paideuo_v2_structural_revision_drafts BEGIN SELECT 1; END");
+    f.db.exec(
+      "CREATE TRIGGER pmv2_structural_draft_" +
+        action.toLowerCase() +
+        " BEFORE " +
+        action +
+        " ON paideuo_v2_structural_revision_drafts BEGIN SELECT 1; END",
+    );
   const result = f.plan();
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.stdout.includes("1760000103_v2_structural_revision_drafts.js"));
   assert.equal(f.db.prepare("SELECT id FROM paideuo_v2_cutover_authority").get().id, "preserved");
 });
-
 
 test("planning library migration rejects partial schema and recognizes exact applied schema", (t) => {
   const f = fixture(t);
@@ -240,13 +241,28 @@ test("planning library migration rejects partial schema and recognizes exact app
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000104/);
   f.journal(migration);
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000104/);
-  for (const kind of ["session_prescriptions", "training_goals", "season_plan_entries", "recovery_protocols"]) {
+  for (const kind of [
+    "session_prescriptions",
+    "training_goals",
+    "season_plan_entries",
+    "recovery_protocols",
+  ]) {
     const name = "paideuo_v2_" + kind;
     if (kind !== "session_prescriptions") f.collection(name);
     for (const field of ["version", "operation"])
       f.db.exec("CREATE INDEX idx_v2_" + kind + "_" + field + " ON " + name + "(id)");
     for (const action of ["UPDATE", "DELETE"])
-      f.db.exec("CREATE TRIGGER pmv2_" + kind + "_" + action.toLowerCase() + " BEFORE " + action + " ON " + name + " BEGIN SELECT 1; END");
+      f.db.exec(
+        "CREATE TRIGGER pmv2_" +
+          kind +
+          "_" +
+          action.toLowerCase() +
+          " BEFORE " +
+          action +
+          " ON " +
+          name +
+          " BEGIN SELECT 1; END",
+      );
   }
   const result = f.plan();
   assert.equal(result.status, 0, result.stderr);
@@ -261,13 +277,28 @@ test("review loop migration rejects partial schema and recognizes exact applied 
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000105/);
   f.journal(migration);
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000105/);
-  for (const kind of ["progression_rules", "training_period_reviews", "review_decisions", "goal_assessments"]) {
+  for (const kind of [
+    "progression_rules",
+    "training_period_reviews",
+    "review_decisions",
+    "goal_assessments",
+  ]) {
     const name = "paideuo_v2_" + kind;
     if (kind !== "progression_rules") f.collection(name);
     for (const field of ["version", "operation"])
       f.db.exec("CREATE INDEX idx_v2_" + kind + "_" + field + " ON " + name + "(id)");
     for (const action of ["UPDATE", "DELETE"])
-      f.db.exec("CREATE TRIGGER pmv2_" + kind + "_" + action.toLowerCase() + " BEFORE " + action + " ON " + name + " BEGIN SELECT 1; END");
+      f.db.exec(
+        "CREATE TRIGGER pmv2_" +
+          kind +
+          "_" +
+          action.toLowerCase() +
+          " BEFORE " +
+          action +
+          " ON " +
+          name +
+          " BEGIN SELECT 1; END",
+      );
   }
   const result = f.plan();
   assert.equal(result.status, 0, result.stderr);
@@ -280,8 +311,18 @@ test("legacy retirement migration requires the full set of fences", (t) => {
   const migration = "1760000106_v2_legacy_retirement_boundary.js";
   const { programPaths } = require("./program-model-v2-legacy-retirement.cjs");
   const tables = Object.keys(programPaths);
-  const fence = (table, action) => f.db.exec("CREATE TRIGGER pmv2_retire_" + table + "_" + action +
-    " BEFORE " + action.toUpperCase() + " ON " + table + " BEGIN SELECT 1; END");
+  const fence = (table, action) =>
+    f.db.exec(
+      "CREATE TRIGGER pmv2_retire_" +
+        table +
+        "_" +
+        action +
+        " BEFORE " +
+        action.toUpperCase() +
+        " ON " +
+        table +
+        " BEGIN SELECT 1; END",
+    );
   fence("paideuo_v2_cutover_authority", "insert");
   assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000106/);
   f.journal(migration);
@@ -291,6 +332,25 @@ test("legacy retirement migration requires the full set of fences", (t) => {
     for (const action of ["insert", "update", "delete"])
       if (table !== "paideuo_v2_cutover_authority" || action !== "insert") fence(table, action);
   }
+  const result = f.plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes(migration));
+});
+
+test("library image migration requires the private ledger and indexes", (t) => {
+  const f = fixture(t);
+  f.activated();
+  const migration = "1760000201_library_images.js";
+  f.collection("paideuo_library_images");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000201/);
+  f.journal(migration);
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000201/);
+  for (const index of [
+    "idx_library_image_active",
+    "idx_library_image_owner",
+    "idx_library_image_cleanup",
+  ])
+    f.db.exec("CREATE INDEX " + index + " ON paideuo_library_images(id)");
   const result = f.plan();
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.stdout.includes(migration));

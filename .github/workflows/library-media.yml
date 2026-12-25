@@ -1,0 +1,78 @@
+name: Library media
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/library-media.yml"
+      - "services/backend/pb_hooks/library-image*"
+      - "services/backend/pb_hooks/mcp*"
+      - "services/backend/pb_migrations/**"
+      - "services/backend/tests/library-media*"
+      - "services/backend/tests/fixtures/library-image*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  garage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Install PocketBase (pinned)
+        run: |
+          pocketbase_dir="$RUNNER_TEMP/pocketbase"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            https://github.com/pocketbase/pocketbase/releases/download/v0.40.1/pocketbase_0.40.1_linux_amd64.zip \
+            --output "$RUNNER_TEMP/pocketbase.zip"
+          unzip -j "$RUNNER_TEMP/pocketbase.zip" pocketbase -d "$pocketbase_dir"
+          echo "$pocketbase_dir" >> "$GITHUB_PATH"
+      - name: Run media integration with disposable private Garage bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="$RUNNER_TEMP/garage.toml"
+          cat > "$config" <<CONFIG
+          metadata_dir = "/tmp/meta"
+          data_dir = "/tmp/data"
+          db_engine = "sqlite"
+          replication_factor = 1
+          rpc_bind_addr = "[::]:3901"
+          rpc_public_addr = "127.0.0.1:3901"
+          rpc_secret = "$(openssl rand -hex 32)"
+          [s3_api]
+          s3_region = "garage"
+          api_bind_addr = "[::]:3900"
+          root_domain = ".s3.garage.localhost"
+          public_endpoint = "http://127.0.0.1:3900"
+          CONFIG
+          export GARAGE_DEFAULT_ACCESS_KEY="GK$(openssl rand -hex 16)"
+          export GARAGE_DEFAULT_SECRET_KEY="$(openssl rand -hex 32)"
+          export GARAGE_DEFAULT_BUCKET="paideuo-media-ci"
+          echo "::add-mask::$GARAGE_DEFAULT_ACCESS_KEY"
+          echo "::add-mask::$GARAGE_DEFAULT_SECRET_KEY"
+          trap 'docker rm -f paideuo-media-garage >/dev/null 2>&1 || true; rm -f "$config"' EXIT
+          docker run -d --name paideuo-media-garage -p 127.0.0.1:3900:3900 \
+            -v "$config:/etc/garage.toml:ro" \
+            -e GARAGE_DEFAULT_ACCESS_KEY -e GARAGE_DEFAULT_SECRET_KEY -e GARAGE_DEFAULT_BUCKET \
+            dxflrs/garage:v2.6.0 /garage server --single-node --default-bucket
+          ready=false
+          for attempt in $(seq 1 60); do
+            if docker exec paideuo-media-garage /garage bucket info "$GARAGE_DEFAULT_BUCKET" >/dev/null 2>&1 &&
+              curl -s --max-time 2 -o /dev/null http://127.0.0.1:3900; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+          export PAIDEUO_MEDIA_S3_ENDPOINT="http://127.0.0.1:3900"
+          export PAIDEUO_MEDIA_S3_REGION="garage"
+          export PAIDEUO_MEDIA_S3_BUCKET="$GARAGE_DEFAULT_BUCKET"
+          export PAIDEUO_MEDIA_S3_ACCESS_KEY="$GARAGE_DEFAULT_ACCESS_KEY"
+          export PAIDEUO_MEDIA_S3_SECRET_KEY="$GARAGE_DEFAULT_SECRET_KEY"
+          node --test services/backend/pb_hooks/library-images.test.cjs services/backend/tests/library-media.integration.test.mjs

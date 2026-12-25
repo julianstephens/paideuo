@@ -1,3 +1,4 @@
+import * as media from "./schemas/library-media.mjs";
 import * as calendar from "./schemas/calendar.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
@@ -20,6 +21,7 @@ export const openapi = {
   servers: [{ url: "/" }],
   security: [{ pocketBaseSession: [] }],
   tags: [
+    { name: "Library media", description: "Private optional covers for reusable library items." },
     {
       name: "Calendar and execution",
       description: "Dated sessions, prescriptions and logged workouts.",
@@ -41,6 +43,7 @@ export const openapi = {
     },
   ],
   paths: {
+    ...media.paths,
     ...calendar.paths,
     ...nutrition.paths,
     ...recovery.paths,
@@ -69,6 +72,8 @@ export const openapi = {
       403: errorResponse("The service credential lacks the required grant."),
       404: errorResponse("The requested resource is unavailable to this owner."),
       409: errorResponse("The request conflicts with the current state."),
+      413: errorResponse("The image upload exceeds the size limit."),
+      503: errorResponse("Library image storage is unavailable."),
       429: errorResponse("The nutrition request budget was exceeded."),
     },
     schemas: {
@@ -77,6 +82,7 @@ export const openapi = {
         message: text,
         data: { type: "object", additionalProperties: true },
       }),
+      ...media.schemas,
       ...calendar.schemas,
       ...nutrition.schemas,
       ...recovery.schemas,
