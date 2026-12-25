@@ -217,7 +217,34 @@ export const PublishedProgramMatrix = ({
                 " days"}
           </Text>
         </Flex>
-        {showStatus && <Badge colorPalette="gray">Read only</Badge>}
+        {showStatus && mode === "Microcycle" && <Badge colorPalette="gray">Read only</Badge>}
+        {mode === "Program" && cycles.length > window.pageSize && (
+          <Flex gap="2" align="center" wrap="wrap">
+            <Button
+              size="xs"
+              minH={{ base: "11", md: "6" }}
+              h={{ base: "11", md: "6" }}
+              variant="outline"
+              disabled={!window.start}
+              onClick={() => setOffset(Math.max(0, window.start - window.pageSize))}
+            >
+              Previous cycles
+            </Button>
+            <Text fontSize="xs">
+              Cycles {window.start + 1}–{window.end} of {cycles.length}
+            </Text>
+            <Button
+              size="xs"
+              minH={{ base: "11", md: "6" }}
+              h={{ base: "11", md: "6" }}
+              variant="outline"
+              disabled={window.end === cycles.length}
+              onClick={() => setOffset(window.end)}
+            >
+              Next cycles
+            </Button>
+          </Flex>
+        )}
         {mode === "Microcycle" && (
           <Flex gap="2">
             <Button
@@ -241,29 +268,6 @@ export const PublishedProgramMatrix = ({
       </Flex>
       {mode === "Program" ? (
         <>
-          {cycles.length > window.pageSize && (
-            <Flex gap="2" align="center" wrap="wrap">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!window.start}
-                onClick={() => setOffset(Math.max(0, window.start - window.pageSize))}
-              >
-                Previous cycles
-              </Button>
-              <Text fontSize="xs">
-                Cycles {window.start + 1}–{window.end} of {cycles.length}
-              </Text>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={window.end === cycles.length}
-                onClick={() => setOffset(window.end)}
-              >
-                Next cycles
-              </Button>
-            </Flex>
-          )}
           <Box
             borderWidth="1px"
             borderRadius="md"

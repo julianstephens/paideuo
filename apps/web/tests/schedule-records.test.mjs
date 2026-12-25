@@ -418,6 +418,9 @@ for (const width of [1440, 390]) {
     await phaseLabel.waitFor();
     await verifyPublishedMatrixHeader(programMatrix);
     assert.equal(await phaseLabel.count(), 1);
+    // The compact compatibility view must still disclose degraded structural authority.
+    await page.getByRole("alert").filter({ hasText: "Structural workspace unavailable" }).waitFor();
+    await page.getByRole("button", { name: "Retry structure", exact: true }).waitFor();
     assert.equal(
       await phaseLabel.evaluate((el) => getComputedStyle(el).color),
       "rgb(255, 255, 255)",

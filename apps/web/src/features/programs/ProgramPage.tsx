@@ -375,7 +375,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
         ? `${first.plannedLocalDate} – ${last.plannedLocalDate} · ${first.timezone === last.timezone && workouts.every((w) => w.timezone === first.timezone) ? first.timezone : "Multiple timezones"} · Published sessions`
         : undefined;
     return (
-      <Stack gap="4" minW="0">
+      <Stack gap={{ base: "3", md: "1.5" }} minW="0">
         <ProgramWorkspaceHeader
           name={program.name}
           status={lifecycle}
@@ -389,12 +389,30 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
           </Button>
         )}
         {mode === "active" && structural.isError && (
-          <Notice role="alert">
-            Structural workspace unavailable; showing the verified published schedule.{" "}
-            <Button size="xs" onClick={() => void structural.refetch()}>
+          <Flex
+            role="alert"
+            align="center"
+            justify="space-between"
+            wrap="wrap"
+            gap="1"
+            bg="red.subtle"
+            color="red.fg"
+            borderRadius="md"
+            px="2"
+            py="0.5"
+          >
+            <Text fontSize="sm">
+              Structural workspace unavailable; showing the verified published schedule.
+            </Text>
+            <Button
+              size="xs"
+              minH={{ base: "11", md: "6" }}
+              h={{ base: "11", md: "6" }}
+              onClick={() => void structural.refetch()}
+            >
               Retry structure
             </Button>
-          </Notice>
+          </Flex>
         )}
         <V2PublishedPlan
           programId={program.id}
