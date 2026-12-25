@@ -3502,6 +3502,15 @@ test("annual season goals, intentions and unpublished program dates use canonica
     .getByRole("button", { name: /Winter foundation/ })
     .first()
     .waitFor();
+  const trainingDetail = page.getByRole("button", { name: "Show training detail", exact: true });
+  assert.equal(await trainingDetail.getAttribute("aria-expanded"), "false");
+  assert.equal(
+    await page.getByRole("heading", { name: "Planned structure", exact: true }).count(),
+    0,
+  );
+  await trainingDetail.click();
+  await page.getByRole("heading", { name: "Planned structure", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Hide training detail", exact: true }).click();
   await page.getByRole("button", { name: "+ Add goal", exact: true }).first().click();
   let dialog = page.getByRole("dialog", { name: "Add season objective" });
   await dialog.getByLabel("Goal name").fill("Three V7 benchmarks");
@@ -3559,7 +3568,14 @@ test("annual season goals, intentions and unpublished program dates use canonica
   await page.waitForURL((url) => !url.searchParams.has("quarter"));
   await winterProgram.first().waitFor();
   assert.equal(writes.length, 3);
-  await objectives.getByRole("button", { name: "Assess", exact: true }).click();
+  await objectives.getByRole("button", { name: /Four V7 benchmarks/ }).click();
+  const selection = page.getByRole("region", { name: "Season selection", exact: true });
+  await selection.getByRole("heading", { name: "Four V7 benchmarks" }).waitFor();
+  await page.setViewportSize({ width: 390, height: 900 });
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  );
+  await selection.getByRole("button", { name: "Assess goal", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Assess training goal" });
   await dialog.getByRole("button", { name: "Preview goal evidence" }).click();
   await dialog
