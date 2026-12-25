@@ -2380,6 +2380,14 @@ for (const width of [1440, 390]) {
       await scheduled
         .getByRole("button", { name: "Monday, December 14, 2026", exact: true })
         .click();
+      // Date selection updates the router asynchronously. Open day is present
+      // for both dates, so wait for the Monday selection and restored cards
+      // rather than clicking the still-rendered Tuesday action.
+      await scheduled
+        .getByRole("button", { name: "Monday, December 14, 2026", exact: true, pressed: true })
+        .waitFor();
+      await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
+      assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
       await scheduled.getByRole("button", { name: "Open day", exact: true }).click();
     } else {
       await scheduled.getByText("Protected rest", { exact: true }).waitFor();
