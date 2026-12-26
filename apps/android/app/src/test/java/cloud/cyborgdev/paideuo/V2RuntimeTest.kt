@@ -67,7 +67,7 @@ class V2RuntimeTest {
                 assertEquals(9, read.context(published.plannedLocalDate).workouts.single().dayCount)
                 assertTrue(read.context(day.date).restDays.single().protectedRest)
                 assertEquals(1, server.requestCount)
-                assertEquals("/api/paideuo/calendar/overview?start=2027-01-05&end=2027-01-11", server.request().path)
+                assertEquals("/api/paideuo/calendar/overview?start=2027-01-05&end=2027-01-11", checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path)
                 assertTrue(repository.cached(day.copy(date = published.plannedLocalDate)).isEmpty())
                 // Rest-only date: no second detailed read and no fabricated binding.
                 assertTrue(repository.refresh(day, "token", read).isEmpty())
@@ -112,8 +112,8 @@ class V2RuntimeTest {
                 assertTrue(read.matchesDay(day.date, downloaded))
                 assertFalse(read.matchesDay(day.date, downloaded.map { it.copy(revision = "moved") }))
                 assertEquals(4, server.requestCount)
-                assertEquals("/api/paideuo/calendar/overview?start=${day.date}&end=2027-01-12", server.request().path)
-                assertEquals("/api/paideuo/calendar?start=${day.date}&end=${day.date}", server.request().path)
+                assertEquals("/api/paideuo/calendar/overview?start=${day.date}&end=2027-01-12", checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path)
+                assertEquals("/api/paideuo/calendar?start=${day.date}&end=${day.date}", checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path)
             }
             db.close()
             db = open()
