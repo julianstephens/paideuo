@@ -86,6 +86,8 @@ const set = (db, owner, kind, id, revision, bytes, objects = storage) => {
   requireOwned(db, owner, kind, id);
   assertExpected(active(db, owner, kind, id), revision);
   const images = objects.render(bytes);
+  // Fail deterministic configuration errors before reserving a cleanup receipt.
+  objects.checkConfiguration();
   const variants = { display: images.display.metadata, thumbnail: images.thumbnail.metadata };
   let pendingId;
   // Reserve a durable cleanup receipt before starting any object writes.
