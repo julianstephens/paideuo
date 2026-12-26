@@ -158,13 +158,30 @@ internal class ScheduleRepository(
 ) {
     @Volatile private var lastConflicts = emptyList<V2CacheConflict>()
 
-    suspend fun refresh(day: ScheduleDay, token: String): List<CachedWorkout> {
+    suspend fun overview(day: ScheduleDay, token: String): ScheduleOverviewResponse {
+        val end = java.time.LocalDate.parse(day.date).plusDays(6).toString()
+        return api.scheduleOverview(token, day.date, end).validate(day.date, end)
+    }
+
+    // Fetch full snapshots in one bounded batch only for the selected day.
+    // A verified empty overview day still reconciles and clears stale cache.
+    suspend fun refresh(day: ScheduleDay, token: String, overview: ScheduleOverviewResponse? = null): List<CachedWorkout> {
         val account = ExecutionAccount(day.origin, day.ownerId)
         downloadAuthority?.retryPendingReleases(account, token)
         val publications = mutableMapOf<String, Pair<V2RuntimeAccess, V2PublishedExecutionEnvelope>>()
-        val workouts = api.schedule(token, day.date, day.date)
+        require(overview == null || day.date in overview.start..overview.end)
+        val rows = if (overview != null && overview.day(day.date).isEmpty()) emptyList()
+            else api.schedule(token, day.date, day.date)
+        val workouts = rows
             .map { apiJson.decodeFromJsonElement<CalendarSession>(it) to it }
             .filter { (session, _) -> session.scheduledDate == day.date }
+            .sortedBy { (session, _) ->
+                if (session.status.value == "rest") 3 else when (session.prescription.trainingPeriod?.value) {
+                    "am" -> 0
+                    "pm" -> 1
+                    else -> 2
+                }
+            }
             .mapIndexed { position, (session, payload) ->
                 val prescription = session.prescription
                 val binding = if (session.id.startsWith("v2-runtime:") && session.status.value == "planned") {
@@ -207,28 +224,16 @@ internal class ScheduleRepository(
         return reconciled
     }
 
-    // Preview is intentionally read-only: a calendar row does not grant execution authority.
+    // Preview is read-only and never writes Room or grants download authority.
     internal suspend fun upcoming(day: ScheduleDay, token: String?): List<ScheduleEntry> {
+        if (token != null) return overview(day, token).upcoming(day.date)
         val start = java.time.LocalDate.parse(day.date).plusDays(1)
-        val end = start.plusDays(5)
-        val entries = if (token != null) {
-            api.schedule(token, start.toString(), end.toString()).map {
-                apiJson.decodeFromJsonElement<CalendarSession>(it)
-            }.filter { it.scheduledDate in start.toString()..end.toString() }
-                .map { session ->
-                    val p = session.prescription
-                    ScheduleEntry(session.id, session.scheduledDate, p.title, p.sessionType.value,
-                        workoutDuration(p.plannedDurationMin, p.plannedDurationMax), session.status.value.titleLabel())
-                }
-        } else {
-            (0L..5L).flatMap { offset ->
-                cached(day.copy(date = start.plusDays(offset).toString())).map {
-                    ScheduleEntry(it.sessionId, it.date, it.title, it.prescriptionOrNull()?.sessionType?.value,
-                        workoutDuration(it.durationMin, it.durationMax), it.status.titleLabel())
-                }
+        return (0L..5L).flatMap { offset ->
+            cached(day.copy(date = start.plusDays(offset).toString())).map {
+                ScheduleEntry(it.sessionId, it.date, it.title, it.prescriptionOrNull()?.sessionType?.value,
+                    workoutDuration(it.durationMin, it.durationMax), it.status.titleLabel())
             }
-        }
-        return entries.filter { it.status in setOf("Planned", "Rest") }.sortedBy { it.date }
+        }.filter { it.status in setOf("Planned", "Rest") }.sortedBy { it.date }
     }
 
     fun observe(day: ScheduleDay, id: String) = dao.observeWorkout(day.origin, day.ownerId, day.date, id)

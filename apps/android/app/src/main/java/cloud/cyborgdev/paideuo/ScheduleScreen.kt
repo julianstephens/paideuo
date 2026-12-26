@@ -77,6 +77,8 @@ data class ScheduleEntry(
     val duration: String?,
     val status: String,
     val sessionLabel: String? = null,
+    val trainingPeriod: String? = null,
+    val optional: Boolean? = null,
 )
 
 internal data class TodaySummary(
@@ -95,9 +97,19 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
     val openWorkout = unfinished?.takeIf { it.state == ExecutionState.active || it.state == ExecutionState.paused }
     val restOnly = isPrescribedRestDay &&
         openWorkout?.scheduledDate != selectedDate && local.values.none { it.state != ExecutionState.ready }
-    val cachedIds = workouts.map { it.sessionId }.toSet()
+    val cachedIds = (preview?.cards?.map { it.id } ?: workouts.map { it.sessionId }).toSet()
     val titleCounts = workouts.groupingBy { it.title }.eachCount()
-    val cached = workouts.map { workout ->
+    val cached = preview?.cards?.let { cards ->
+        val titleCounts = cards.groupingBy { it.title }.eachCount()
+        cards.mapIndexed { position, card ->
+            val status = when (local[card.id]?.state) {
+                ExecutionState.finished -> "Saved on this device"
+                ExecutionState.synced -> "Synced"
+                else -> card.status.titleLabel()
+            }
+            card.entry().copy(status = status, sessionLabel = "Session ${position + 1}".takeIf { (titleCounts[card.title] ?: 0) > 1 })
+        }
+    } ?: workouts.map { workout ->
         val status = when (local[workout.sessionId]?.state) {
             ExecutionState.finished -> "Saved on this device"
             ExecutionState.synced -> "Synced"
@@ -117,7 +129,13 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
     val localOnly = local.values.filter { attempt ->
         attempt.sessionId !in cachedIds &&
             attempt.state in listOf(ExecutionState.finished, ExecutionState.synced) &&
-            !workouts.any { it.representsSyncedLegacyHistory(attempt) }
+            !workouts.any { it.representsSyncedLegacyHistory(attempt) } &&
+            preview?.cards.orEmpty().none { card ->
+                preview?.day?.let { it.origin == attempt.origin && it.ownerId == attempt.ownerId && it.date == attempt.scheduledDate } == true &&
+                card.id == "v2-history:${attempt.sessionId}" && card.status == "completed" &&
+                    card.revision.startsWith("v2-history:") && card.scheduledDate == attempt.scheduledDate &&
+                    attempt.state == ExecutionState.synced && attempt.cleanSyncedLegacyHistory()
+            }
     }.map { attempt ->
         val snapshot = attempt.prescription
         ScheduleEntry(
@@ -149,12 +167,14 @@ private fun CachedWorkout.representsSyncedLegacyHistory(attempt: WorkoutExecutio
 
     // A previously marked synced execution may still need strength-set
     // follow-up or reconciliation. Retain that local card rather than hiding it.
-    return runCatching {
-        val progress = attempt.progress
-        !attempt.needsStrengthSetSync && progress.syncPayload == null &&
+    return attempt.cleanSyncedLegacyHistory()
+}
+
+private fun WorkoutExecution.cleanSyncedLegacyHistory(): Boolean = runCatching {
+        val progress = this.progress
+        !needsStrengthSetSync && progress.syncPayload == null &&
             !progress.editsAfterSyncAttempt && progress.conflictRevision == null && !progress.reviewing
     }.getOrDefault(false)
-}
 
 // Both the preview and its full list are strictly later than the selected day.
 internal fun ScheduleState.laterScheduleEntries(): List<ScheduleEntry> {
@@ -200,7 +220,8 @@ internal fun TodayScreen(
     }
 
     val native = nativeTodayState(state, summary, executions, isToday)
-    val nativeDay = state.workouts.any { it.sessionId.startsWith("v2-runtime:") } ||
+    val nativeDay = state.preview?.cards.orEmpty().any { it.id.startsWith("v2-runtime:") } ||
+        state.workouts.any { it.sessionId.startsWith("v2-runtime:") } ||
         executions.any { it.isV2Runtime && it.scheduledDate == date }
     fun openEntry(entry: ScheduleEntry) {
         if (entry.id.startsWith("v2-runtime:") || (nativeDay && entry.date == date && entry.status == "Planned")) onMenu(entry.date)

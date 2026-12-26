@@ -32,16 +32,13 @@ import { workspacePath } from "../programs/structuralWorkspaceModel";
 import { V2RevisionEditor } from "../programs/V2RevisionEditor";
 import { colorById, unassignedColor } from "../programs/phaseTrackColors";
 import {
-  cycleContextsOn,
   daySessionGroups,
   isRestSession,
   orderDaySessions,
-  protectedRestDates,
   scheduleAdjustment,
   scheduleInsertionOptions,
   schedulePeriod,
   scheduleView,
-  type ScheduleProgramContext,
   type ScheduleView,
 } from "./schedulePlanning";
 import { useScheduleContexts } from "./useScheduleContexts";
@@ -71,19 +68,26 @@ import {
 } from "./dates";
 import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
 import type {
-  CalendarReport,
+  ScheduleCard,
+  ScheduleOverview,
   CalendarSession,
   SessionExecution,
   SessionExecutionState,
 } from "./scheduling";
-import { calendarKey, schedulingApi } from "./scheduling";
+import { calendarKey, schedulingApi, scheduleOverviewKey, scheduleSessionKey } from "./scheduling";
+import {
+  adjustmentCandidate,
+  overviewDayContexts,
+  overviewRestDates,
+  updateScheduleCard,
+} from "./scheduleOverview";
 import { selectedCalendarSession } from "./session-links";
 import {
   CompletionForm,
   CompletionResults,
   clearCompletionDraft,
   completionDraftKey,
-  hasCompletionDraft,
+  hasStoredCompletionDraft,
 } from "./SessionCompletion";
 import { HeartRateCheck } from "./HeartRateCheck";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
@@ -103,11 +107,14 @@ const sessionStatuses = {
 };
 type DisplayStatus = keyof typeof sessionStatuses;
 
-const displayStatus = (session: CalendarSession, ownerId: string): DisplayStatus => {
+const displayStatus = (
+  session: Pick<ScheduleCard, "id" | "revision" | "status" | "scheduledDate" | "timezone">,
+  ownerId: string,
+): DisplayStatus => {
   if (session.status !== "planned") return session.status;
   if (
     hasTimerDraft(timerDraftKey(ownerId, session.id)) ||
-    hasCompletionDraft(completionDraftKey(ownerId, session.id, session.revision), session)
+    hasStoredCompletionDraft(completionDraftKey(ownerId, session.id, session.revision))
   ) {
     return "draft";
   }
@@ -118,25 +125,26 @@ const OptionalLabel = ({
   session,
   onCard = false,
 }: {
-  session: CalendarSession;
+  session: ScheduleCard | CalendarSession;
   onCard?: boolean;
 }) =>
-  session.status !== "rest" && session.prescription.optional ? (
+  session.status !== "rest" &&
+  ("prescription" in session ? session.prescription.optional : session.optional) ? (
     <Text as="span" fontSize="xs" fontWeight="medium" color={onCard ? "fg.onTrack" : "fg.muted"}>
       Optional
     </Text>
   ) : null;
 
-const PlannedRestLabel = ({ sessions }: { sessions: CalendarSession[] }) =>
+const PlannedRestLabel = ({ sessions }: { sessions: ScheduleCard[] }) =>
   sessions.length > 0 && sessions.every(({ status }) => status === "rest") ? (
     <Text fontSize="xs" fontWeight="medium" color="fg.muted" px="1">
       Planned rest
     </Text>
   ) : null;
 
-const actualSummary = (session: CalendarSession, compact = false) => {
-  const duration = session.completion?.actualDurationMin;
-  const rpe = session.completion?.sessionRpe;
+const actualSummary = (session: ScheduleCard, compact = false) => {
+  const duration = session.actualDurationMin;
+  const rpe = session.sessionRpe;
   return [
     duration == null ? (compact ? "— min" : "Duration unlogged") : `${duration} min`,
     rpe == null ? (compact ? "— RPE" : "RPE unlogged") : `${rpe} RPE`,
@@ -268,10 +276,11 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     else next.set("program", "none");
     setParams(next);
   };
-  const queryKey = [...calendarKey(ownerId), start, end] as const;
+  const queryKey = scheduleOverviewKey(ownerId, start, end);
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => schedulingApi.calendar(start, end, signal),
+    queryFn: ({ signal }) => schedulingApi.overview(start, end, signal),
+    staleTime: 30_000,
     refetchInterval: 60_000,
     retry: false,
   });
@@ -304,7 +313,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
     { length: Math.round((last.getTime() - first.getTime()) / 86400000) + 1 },
     (_, index) => addDays(first, index),
   );
-  const byDay = new Map<string, CalendarSession[]>();
+  const byDay = new Map<string, ScheduleCard[]>();
   for (const session of query.data?.sessions ?? []) {
     if (!byDay.has(session.scheduledDate)) byDay.set(session.scheduledDate, []);
     byDay.get(session.scheduledDate)?.push(session);
@@ -313,26 +322,70 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   const todayKey = dateKey(today);
   const selectedDate = dateKey(date);
   const selectedSessions = byDay.get(selectedDate) ?? [];
+  const selectedCard = selectedCalendarSession(query.data?.sessions, params);
+  const adjustedSession = query.data?.sessions.find((s) => s.id === adjustmentId);
+  const requestedIds = new Set<string>();
+  // Even focused day and workout detail are read-only until a deliberate
+  // adjustment request. Eligibility here is only an affordance; the editor
+  // must wait for exact verified runtime/publication authority.
+  const canRequestAdjustment = (card: ScheduleCard) =>
+    adjustmentCandidate(card, todayInTimezone(card.timezone)) &&
+    query.data?.cycles.some(
+      (cycle) =>
+        cycle.programId === card.programId &&
+        cycle.cycleKey === card.cycleKey &&
+        cycle.source === "native" &&
+        ["active", "draft"].includes(cycle.programStatus),
+    );
+  if (adjustedSession && canRequestAdjustment(adjustedSession))
+    requestedIds.add(adjustedSession.programId!);
+  if (intentDate) {
+    for (const { cycle, day } of overviewDayContexts(query.data, intentDate)) {
+      if (
+        cycle.source === "native" &&
+        ["active", "draft"].includes(cycle.programStatus) &&
+        !day.protectedRest &&
+        intentDate >= todayInTimezone(cycle.timezone)
+      )
+        requestedIds.add(cycle.programId);
+    }
+  }
+  if (scheduleEditor) requestedIds.add(scheduleEditor.programId);
   const {
     contexts,
     loading: contextLoading,
     unavailable: contextUnavailable,
-  } = useScheduleContexts(ownerId, query.data?.sessions ?? []);
+  } = useScheduleContexts(ownerId, [...requestedIds], draftChooser);
   const insertionOptions = intentDate ? scheduleInsertionOptions(contexts, intentDate) : [];
   const draftContexts = contexts.filter((c) => c.runtime?.authorityVersion && c.runtime.basisHash);
   const editorContext =
     scheduleEditor && draftContexts.find((c) => c.programId === scheduleEditor.programId);
-  const restDates = protectedRestDates(contexts);
-  const dayContexts = cycleContextsOn(contexts, selectedDate);
-  const adjustedSession = query.data?.sessions.find((s) => s.id === adjustmentId);
+  const restDates = overviewRestDates(query.data);
+  const dayContexts = overviewDayContexts(query.data, selectedDate);
   const adjustment = adjustedSession && scheduleAdjustment(adjustedSession, contexts);
   const preferences = useCheckInPreferences(ownerId);
   const nutritionDisplay = {
     today: todayKey,
     tolerance: preferences.data?.calendarMacroTolerance ?? defaultCalendarMacroTolerance,
   };
-  const selected = selectedCalendarSession(query.data?.sessions, params);
-  const statusFor = (session: CalendarSession) => displayStatus(session, ownerId);
+  const detail = useQuery({
+    queryKey: selectedCard
+      ? scheduleSessionKey(ownerId, selectedCard)
+      : [...calendarKey(ownerId), "session", "none"],
+    queryFn: ({ signal }) =>
+      schedulingApi.session(selectedCard!.id, selectedCard!.scheduledDate, signal),
+    enabled: !!selectedCard,
+    retry: false,
+    staleTime: 0,
+    // Revision changes in the overview trigger a new verified detail read.
+  });
+  const selected =
+    selectedCard &&
+    detail.data?.id === selectedCard.id &&
+    detail.data.scheduledDate === selectedCard.scheduledDate
+      ? detail.data
+      : undefined;
+  const statusFor = (session: ScheduleCard) => displayStatus(session, ownerId);
   const todaySessions = byDay.get(todayKey) ?? [];
   const leadSession =
     todaySessions.find((session) => statusFor(session) === "draft") ??
@@ -352,8 +405,20 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   );
   const periodProgramIds = Array.from(
     new Set([
-      ...periodSessions.flatMap((s) => (s.programId ? [s.programId] : [])),
-      ...(query.data?.trainingWeeks ?? []).map((w) => w.programId),
+      ...periodSessions.flatMap((s) =>
+        s.programId &&
+        !s.id.startsWith("v2-runtime:") &&
+        !s.id.startsWith("v2-history:") &&
+        !query.data?.cycles.some((c) => c.programId === s.programId && c.source === "native")
+          ? [s.programId]
+          : [],
+      ),
+      ...(query.data?.trainingWeeks ?? [])
+        .filter(
+          (w) =>
+            !query.data?.cycles.some((c) => c.programId === w.programId && c.source === "native"),
+        )
+        .map((w) => w.programId),
     ]),
   );
   const programDetails = useQueries({
@@ -392,13 +457,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       (d) => d >= start && d <= end && (!isMonth || d.startsWith(dateKey(date).slice(0, 7))),
     ),
   ]).size;
-  const periodContexts = contexts.flatMap((context) =>
-    context.workspace.cycles.flatMap((cycle, index) =>
-      cycle.startLocalDate <= end && cycle.endLocalDate >= start
-        ? [{ context, cycle, index: index + 1 }]
-        : [],
-    ),
-  );
+  const periodContexts = query.data?.cycles ?? [];
   const nutritionDetailDay = nutritionDetails && nutritionByDate.get(nutritionDetails.date);
 
   if (selectedRevision) {
@@ -451,21 +510,25 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             {focusedDay
               ? dayContexts.length
                 ? dayContexts
-                    .map(({ context, cycle, cycleIndex, dayIndex }) =>
-                      [context.name, cycle.phaseName, "Cycle " + cycleIndex + ", Day " + dayIndex]
+                    .map(({ cycle, day }) =>
+                      [
+                        cycle.programName,
+                        cycle.phaseName,
+                        "Cycle " + cycle.cycleIndex + ", Day " + day.day,
+                      ]
                         .filter(Boolean)
                         .join(" · "),
                     )
                     .join(" / ")
                 : fullDate(selectedDate)
-              : [period, ...new Set(periodContexts.map(({ context }) => context.name))].join(" · ")}
+              : [period, ...new Set(periodContexts.map((cycle) => cycle.programName))].join(" · ")}
           </Text>
         </Stack>
         {focusedDay && dayContexts.length === 1 && (
           <Button asChild size="sm" variant="outline">
             <RouterLink
-              to={workspacePath(dayContexts[0].context.programId, {
-                cycle: dayContexts[0].cycle.key,
+              to={workspacePath(dayContexts[0].cycle.programId, {
+                cycle: dayContexts[0].cycle.cycleKey,
               })}
             >
               Open cycle
@@ -546,7 +609,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           </Button>
         </Flex>
       )}
-      {query.isSuccess && params.has("session") && !selected && (
+      {query.isSuccess && params.has("session") && !selectedCard && (
         <Flex align="center" gap="2" wrap="wrap">
           <Notice>The selected session is unavailable in this calendar period.</Notice>
           <Button size="sm" onClick={() => selectSession()}>
@@ -569,7 +632,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 {selectedSessions.filter((s) => !isRestSession(s)).length} scheduled sessions
               </Text>
             </Flex>
-            <ProtectedRestCards date={selectedDate} contexts={contexts} />
+            <ProtectedRestCards date={selectedDate} overview={query.data} />
             {query.isSuccess && !selectedSessions.length && !restDates.has(selectedDate) && (
               <Notice>No sessions scheduled for this date.</Notice>
             )}
@@ -585,16 +648,15 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     <Flex gap="2" align="start" justify="space-between" wrap="wrap">
                       <Stack gap="1" minW="0">
                         <Heading as="h3" size="md">
-                          {session.prescription.title}
+                          {session.title}
                         </Heading>
                         <Text fontSize="xs" color="fg.muted">
                           {[
-                            workoutTypes[session.prescription.sessionType].label,
+                            workoutTypes[session.sessionType].label,
                             formatPlannedDuration(
-                              session.prescription.plannedDurationMin,
-                              session.prescription.plannedDurationMax,
+                              session.plannedDurationMin,
+                              session.plannedDurationMax,
                             ) ?? "Duration unspecified",
-                            session.prescription.components.length + " components",
                           ].join(" · ")}
                         </Text>
                       </Stack>
@@ -603,20 +665,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     {session.programName && (
                       <Text fontSize="xs" color="fg.muted">
                         {session.programName}
-                      </Text>
-                    )}
-                    {session.prescription.components.length > 0 && (
-                      <Text fontSize="sm" borderTopWidth="1px" pt="2">
-                        {session.prescription.components
-                          .slice(0, 3)
-                          .map((c) => {
-                            const sets = c.targets?.sets;
-                            const reps = c.targets?.reps;
-                            return c.name + (sets != null && reps ? " " + sets + " × " + reps : "");
-                          })
-                          .join(" · ")}
-                        {session.prescription.components.length > 3 &&
-                          " · +" + (session.prescription.components.length - 3) + " more"}
                       </Text>
                     )}
                     {session.status === "completed" && (
@@ -628,7 +676,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                       <Button variant="outline" size="sm" onClick={() => selectSession(session.id)}>
                         {session.status === "completed" ? "Review execution" : "View prescription"}
                       </Button>
-                      {scheduleAdjustment(session, contexts) && (
+                      {canRequestAdjustment(session) && (
                         <Button
                           colorPalette="teal"
                           size="sm"
@@ -646,46 +694,40 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               sessions={daySessionGroups(selectedSessions).rest}
               select={selectSession}
               statusFor={statusFor}
-              contexts={contexts}
             />
           </Panel>
           <Panel as="section" p="3" gap="3" aria-label="Day context">
             <Heading as="h2" size="md">
               Day context
             </Heading>
-            {contextLoading && (
-              <Text fontSize="xs" color="fg.muted">
-                Checking cycle context…
-              </Text>
-            )}
-            {contextUnavailable && (
-              <Notice>Some published cycle boundaries could not be verified.</Notice>
-            )}
-            {dayContexts.map(({ context, cycle, cycleIndex, dayIndex, day }) => {
-              const nextRest = context.workspace.cycles
-                .flatMap((c) => c.days)
-                .find((d) => d.date > selectedDate && d.protectedRest);
+            {query.isError && <Notice>Published cycle context could not be loaded.</Notice>}
+            {dayContexts.map(({ cycle, day }) => {
+              const nextRest = query.data?.restDays.find(
+                (d) => d.programId === cycle.programId && d.date > selectedDate && d.protectedRest,
+              );
               return (
-                <Stack key={context.programId} gap="1" borderBottomWidth="1px" pb="2">
+                <Stack
+                  key={cycle.programId + "/" + cycle.cycleKey}
+                  gap="1"
+                  borderBottomWidth="1px"
+                  pb="2"
+                >
                   <Link asChild fontWeight="semibold">
-                    <RouterLink to={workspacePath(context.programId, { cycle: cycle.key })}>
-                      {context.name}
+                    <RouterLink to={workspacePath(cycle.programId, { cycle: cycle.cycleKey })}>
+                      {cycle.programName}
                     </RouterLink>
                   </Link>
                   <Text fontSize="sm">
-                    {cycle.phaseName && cycle.phaseName + " · "}Cycle {cycleIndex}
+                    {cycle.phaseName && cycle.phaseName + " · "}Cycle {cycle.cycleIndex}
                   </Text>
                   <Text fontSize="sm" color="fg.muted">
-                    Day {dayIndex} of {cycle.days.length} ·{" "}
+                    Day {day.day} of {cycle.dayCount} ·{" "}
                     {day.protectedRest ? "Protected rest" : day.kind}
                   </Text>
-                  {context.runtime?.authorityVersion && (
-                    <Text fontSize="xs" color="fg.muted">
-                      Published v{context.runtime.authorityVersion}
-                    </Text>
-                  )}
                   {nextRest && (
-                    <Text fontSize="sm">Next protected rest · {fullDate(nextRest.date)}</Text>
+                    <Text fontSize="sm">
+                      Next protected rest in view · {fullDate(nextRest.date)}
+                    </Text>
                   )}
                 </Stack>
               );
@@ -764,7 +806,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   Open day
                 </Button>
               </Flex>
-              <ProtectedRestCards date={selectedDate} contexts={contexts} />
+              <ProtectedRestCards date={selectedDate} overview={query.data} />
               {!selectedSessions.length && !restDates.has(selectedDate) && query.isSuccess && (
                 <Notice>No sessions scheduled for this date.</Notice>
               )}
@@ -772,7 +814,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 sessions={selectedSessions}
                 select={selectSession}
                 statusFor={statusFor}
-                contexts={contexts}
               />
             </Stack>
           ) : (
@@ -885,7 +926,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                             color="fg.muted"
                             overflowWrap="anywhere"
                           >
-                            {restDates.has(key) ? "Protected rest" : "Rest"}
+                            {query.data?.restDays.some((d) => d.date === key && d.protectedRest)
+                              ? "Protected rest"
+                              : "Rest"}
                           </Text>
                         )}
                       </Stack>
@@ -907,7 +950,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                           overscrollBehaviorY: "contain",
                         }}
                       >
-                        <ProtectedRestCards date={key} contexts={contexts} />
+                        <ProtectedRestCards date={key} overview={query.data} />
                         {query.isSuccess && !sessions.length && !hasRest && (
                           <Text fontSize="xs" color="fg.muted" px="1">
                             No sessions
@@ -918,7 +961,6 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                           select={selectSession}
                           statusFor={statusFor}
                           compact
-                          contexts={contexts}
                         />
                       </Stack>
                     )}
@@ -938,15 +980,16 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 {visibleRestDays} rest {visibleRestDays === 1 ? "day" : "days"}
               </Text>
               <Flex gap="2" wrap="wrap" fontSize="xs" color="fg.muted">
-                {periodContexts.map(({ context, cycle, index }) => (
-                  <Link asChild key={context.programId + "/" + cycle.key}>
-                    <RouterLink to={workspacePath(context.programId, { cycle: cycle.key })}>
-                      {context.name} · {cycle.phaseName ? cycle.phaseName + " · " : ""}Cycle {index}
+                {periodContexts.map((cycle) => (
+                  <Link asChild key={cycle.programId + "/" + cycle.cycleKey}>
+                    <RouterLink to={workspacePath(cycle.programId, { cycle: cycle.cycleKey })}>
+                      {cycle.programName} · {cycle.phaseName ? cycle.phaseName + " · " : ""}Cycle{" "}
+                      {cycle.cycleIndex}
                     </RouterLink>
                   </Link>
                 ))}
                 {query.data?.trainingWeeks
-                  ?.filter((w) => !contexts.some((c) => c.programId === w.programId))
+                  ?.filter((w) => !periodContexts.some((c) => c.programId === w.programId))
                   .map((w) => (
                     <Link asChild key={w.programId + "/" + w.startDate}>
                       <RouterLink to={workspacePath(w.programId)}>
@@ -966,11 +1009,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               </Button>
             )}
           </Flex>
-          {contextUnavailable && (
-            <Text fontSize="xs" color="fg.muted">
-              Some published cycle context is unavailable.
-            </Text>
-          )}
+
           {programDetails.some((p) => p.isError) && (
             <Notice role="alert">Some program changes could not be checked.</Notice>
           )}
@@ -998,7 +1037,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                       px="0"
                       onClick={() => selectSession(session.id)}
                     >
-                      {session.prescription.title}
+                      {session.title}
                     </Button>
                     <Text fontSize="xs" color="fg.muted">
                       {fullDate(session.scheduledDate)} · Already scheduled
@@ -1018,8 +1057,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
       {adjustmentId && !adjustment && (
         <Flex gap="2" wrap="wrap">
           <Notice role="status">
-            The selected session is no longer available for adjustment. Refresh the schedule before
-            trying again.
+            {contextLoading
+              ? "Checking publication and schedule authority…"
+              : "The selected session is no longer available for adjustment. Refresh the schedule before trying again."}
           </Notice>
           <Button size="sm" variant="outline" onClick={() => setAdjustmentId(undefined)}>
             Dismiss adjustment
@@ -1239,25 +1279,25 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 <Stack gap="1">
                   <Flex align="center" gap="2" wrap="wrap">
                     <Heading as="h3" size="lg">
-                      {leadSession.prescription.title}
+                      {leadSession.title}
                     </Heading>
                     <StatusBadge status={statusFor(leadSession)} />
                     <OptionalLabel session={leadSession} />
                   </Flex>
                   <Text fontSize="sm" color="fg.muted">
                     {[
-                      workoutTypes[leadSession.prescription.sessionType].label,
+                      workoutTypes[leadSession.sessionType].label,
                       ...(leadSession.status === "completed"
                         ? actualSummary(leadSession)
                         : [
                             formatPlannedDuration(
-                              leadSession.prescription.plannedDurationMin,
-                              leadSession.prescription.plannedDurationMax,
+                              leadSession.plannedDurationMin,
+                              leadSession.plannedDurationMax,
                             ),
                             formatPlannedRpe(
-                              leadSession.prescription.plannedRpeMin,
-                              leadSession.prescription.plannedRpeMax,
-                            ) ?? leadSession.prescription.plannedIntensity,
+                              leadSession.plannedRpeMin,
+                              leadSession.plannedRpeMax,
+                            ) ?? leadSession.plannedIntensity,
                           ]),
                     ]
                       .filter(Boolean)
@@ -1300,7 +1340,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                   <Flex key={session.id} gap="2" justify="space-between" align="center" wrap="wrap">
                     <Stack gap="0">
                       <Flex align="baseline" gap="2" wrap="wrap">
-                        <Text fontWeight="semibold">{session.prescription.title}</Text>
+                        <Text fontWeight="semibold">{session.title}</Text>
                         <StatusBadge status={statusFor(session)} />
                         <OptionalLabel session={session} />
                       </Flex>
@@ -1364,13 +1404,55 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
           trigger={() => checkInTrigger.current}
         />
       )}
-      {selected &&
+      {selectedCard && !selected && (
+        <Dialog.Root
+          open
+          onOpenChange={({ open }) => {
+            if (!open) selectSession();
+          }}
+        >
+          <Portal>
+            <Dialog.Backdrop />
+            <Dialog.Positioner>
+              <Dialog.Content>
+                <Dialog.Header>
+                  <Dialog.Title>{selectedCard.title}</Dialog.Title>
+                </Dialog.Header>
+                <Dialog.Body>
+                  <Notice role={detail.isError ? "alert" : "status"}>
+                    {detail.isError
+                      ? errorMessage(detail.error, "Unable to load workout details.")
+                      : "Loading workout details…"}
+                  </Notice>
+                </Dialog.Body>
+                <Dialog.Footer>
+                  <Button variant="outline" onClick={() => selectSession()}>
+                    Close
+                  </Button>
+                  {detail.isError && (
+                    <Button
+                      onClick={() => {
+                        void query.refetch();
+                        void detail.refetch();
+                      }}
+                    >
+                      Refresh schedule
+                    </Button>
+                  )}
+                </Dialog.Footer>
+              </Dialog.Content>
+            </Dialog.Positioner>
+          </Portal>
+        </Dialog.Root>
+      )}
+      {selectedCard &&
+        selected &&
         (selected.id.startsWith("v2-runtime:") || selected.id.startsWith("v2-history:") ? (
           <V2SessionDetail
             session={selected}
             close={() => selectSession(undefined)}
             adjust={
-              scheduleAdjustment(selected, contexts)
+              selected.status === "planned" && canRequestAdjustment(selectedCard)
                 ? () => {
                     selectSession(undefined);
                     setAdjustmentId(selected.id);
@@ -1383,28 +1465,37 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
             key={selected.id}
             session={selected}
             editResults={params.get("log") === "true"}
-            status={statusFor(selected)}
+            status={displayStatus(selected, ownerId)}
             onEditResultsChange={(editing) => selectSession(selected.id, editing)}
             ownerId={ownerId}
             close={() => selectSession(undefined)}
             onMoved={(date) => navigate(new Date(date + "T00:00:00Z"), view)}
             onExecuted={(state) => {
               selectSession(selected.id);
-              queryClient.setQueryData<CalendarReport>(
+              const updatedCard = updateScheduleCard(selectedCard, state);
+              queryClient.setQueryData<CalendarSession>(scheduleSessionKey(ownerId, updatedCard), {
+                ...selected,
+                ...state,
+              });
+              queryClient.setQueryData<ScheduleOverview>(
                 queryKey,
                 (report) =>
                   report && {
                     ...report,
-                    sessions: report.sessions.map((session) =>
-                      session.id === selected.id ? { ...session, ...state } : session,
+                    sessions: report.sessions.map((card) =>
+                      card.id === selected.id ? updatedCard : card,
                     ),
                   },
               );
             }}
             reload={async () => {
-              const { data, error } = await query.refetch();
+              const { data, error } = await detail.refetch();
               if (error) throw error;
-              return data?.sessions.find(({ id }) => id === selected.id);
+              if (data) {
+                queryClient.setQueryData(scheduleSessionKey(ownerId, data), data);
+              }
+              await query.refetch();
+              return data;
             }}
           />
         ))}
@@ -1412,22 +1503,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   );
 };
 
-const calendarTrackColor = (session: CalendarSession, contexts: ScheduleProgramContext[]) => {
-  const context = contexts.find((c) => c.programId === session.programId);
-  const executionId = session.id.startsWith("v2-runtime:")
-    ? session.id.slice("v2-runtime:".length)
-    : undefined;
-  const assignments =
-    context?.workspace.cycles
-      .flatMap((c) => c.assignments)
-      .filter((a) => a.executionId === executionId) ?? [];
-  const trackColors = assignments.map(
-    (a) =>
-      context?.workspace.planning?.trainingTracks?.find((t) => t.key === a.trainingTrackKey)
-        ?.color ?? a.trackColor,
-  );
-  const track = trackColors[0];
-  if (track && trackColors.every((c) => c === track)) {
+const calendarTrackColor = (session: ScheduleCard) => {
+  const track = session.tracks[0]?.color;
+  if (track && session.tracks.every((t) => t.color === track)) {
     const color = colorById(track);
     if (color) return color;
   }
@@ -1439,22 +1517,16 @@ const calendarTrackColor = (session: CalendarSession, contexts: ScheduleProgramC
     other: "neutral",
     rest: "neutral",
   };
-  return colorById(colors[session.prescription.sessionType]) ?? unassignedColor;
+  return colorById(colors[session.sessionType]) ?? unassignedColor;
 };
 
-const ProtectedRestCards = ({
-  date,
-  contexts,
-}: {
-  date: string;
-  contexts: ScheduleProgramContext[];
-}) => (
+const ProtectedRestCards = ({ date, overview }: { date: string; overview?: ScheduleOverview }) => (
   <>
-    {cycleContextsOn(contexts, date)
-      .filter(({ day }) => day.protectedRest)
-      .map(({ context }) => (
+    {(overview?.restDays ?? [])
+      .filter((day) => day.date === date)
+      .map((day) => (
         <Stack
-          key={context.programId}
+          key={day.programId}
           gap="1"
           p="2"
           bg="bg.rest"
@@ -1466,10 +1538,14 @@ const ProtectedRestCards = ({
             Rest
           </Text>
           <Text fontSize="sm" fontWeight="semibold">
-            Protected rest
+            {day.protectedRest ? "Protected rest" : "Planned rest"}
           </Text>
           <Text fontSize="xs" color="fg.muted">
-            {context.name}
+            {
+              overview?.cycles.find(
+                (cycle) => cycle.programId === day.programId && cycle.cycleKey === day.cycleKey,
+              )?.programName
+            }
           </Text>
         </Stack>
       ))}
@@ -1481,21 +1557,19 @@ const SessionButtons = ({
   select,
   statusFor,
   compact = false,
-  contexts = [],
 }: {
-  sessions: CalendarSession[];
+  sessions: ScheduleCard[];
   select: (id: string) => void;
-  statusFor: (session: CalendarSession) => DisplayStatus;
+  statusFor: (session: ScheduleCard) => DisplayStatus;
   compact?: boolean;
-  contexts?: ScheduleProgramContext[];
 }) =>
   sessions.map((session) => {
-    const { title, sessionType, plannedDurationMin, plannedDurationMax } = session.prescription;
+    const { title, sessionType, plannedDurationMin, plannedDurationMax } = session;
     const planned = formatPlannedDuration(plannedDurationMin, plannedDurationMax);
     const type = workoutTypes[sessionType];
     const status = statusFor(session);
     const rest = isRestSession(session);
-    const color = calendarTrackColor(session, contexts);
+    const color = calendarTrackColor(session);
     const explicitPeriod = schedulePeriod(session);
     return (
       <Button

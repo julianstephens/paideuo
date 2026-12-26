@@ -9,33 +9,32 @@ import {
   inspectV2PublishedPlan,
   publishedWorkspaceIdentity,
 } from "../programs/v2PublishedPlanModel";
-import type { CalendarSession } from "./scheduling";
 import type { ScheduleProgramContext, ScheduleRuntime } from "./schedulePlanning";
 
-// Discover active native programs even on a rest-only week. For historical
-// dates, inspect only programs actually represented in the calendar report.
-export const useScheduleContexts = (ownerId: string, sessions: CalendarSession[]) => {
+// No publication/runtime/workspace fan-out for a passive calendar. Discover
+// all open programs only for the explicit drafts chooser. The other callers
+// supply exact program ids from the compact overview.
+export const useScheduleContexts = (ownerId: string, requestedIds: string[], discover: boolean) => {
+  const enabled = discover || requestedIds.length > 0;
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
     queryFn: ({ signal }) => programsApi.list(signal),
+    enabled,
     retry: false,
   });
   const summaries: ProgramSummary[] = Array.isArray(programs.data) ? programs.data : [];
-  const ids = [
-    ...new Set([
-      ...summaries
-        .filter((p) => p.nativeRuntime && (p.status === "active" || p.status === "draft"))
-        .map((p) => p.id),
-      ...sessions.flatMap((s) =>
-        s.programId &&
-        (s.id.startsWith("v2-runtime:") ||
-          (s.id.startsWith("v2-history:") &&
-            summaries.some((p) => p.id === s.programId && p.nativeRuntime)))
-          ? [s.programId]
-          : [],
-      ),
-    ]),
-  ];
+  const ids = enabled
+    ? [
+        ...new Set([
+          ...requestedIds,
+          ...(discover
+            ? summaries
+                .filter((p) => p.nativeRuntime && (p.status === "active" || p.status === "draft"))
+                .map((p) => p.id)
+            : []),
+        ]),
+      ]
+    : [];
   const plans = useQueries({
     queries: ids.map((id) => ({
       queryKey: ["programs", ownerId, "v2-published", id],
@@ -98,7 +97,7 @@ export const useScheduleContexts = (ownerId: string, sessions: CalendarSession[]
     return [
       {
         programId: id,
-        name: summary?.name ?? sessions.find((s) => s.programId === id)?.programName ?? "Program",
+        name: summary?.name ?? "Program",
         status: programs.isError ? undefined : summary?.status,
         workspace,
         workouts,
@@ -116,10 +115,15 @@ export const useScheduleContexts = (ownerId: string, sessions: CalendarSession[]
   return {
     contexts,
     loading:
-      programs.isPending ||
-      ids.some((_, i) => plans[i].isPending || runtimes[i].isPending || workspaces[i].isFetching),
+      (enabled && programs.isPending) ||
+      ids.some(
+        (_, i) =>
+          plans[i].isPending ||
+          runtimes[i].isPending ||
+          (!!plans[i].data && !runtimes[i].isPending && workspaces[i].isPending),
+      ),
     unavailable:
-      programs.isError ||
+      (enabled && programs.isError) ||
       ids.some((_, i) => plans[i].isError || runtimes[i].isError || workspaces[i].isError),
   };
 };

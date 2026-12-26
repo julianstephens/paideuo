@@ -337,7 +337,7 @@ private fun Train(
                         else nav.openSessionDetail(date, session.entry.id)
                     },
                     onStart = { session ->
-                        if (session.running || (session.canStart(state.offline) && unfinished == null)) {
+                        if (session.running || (!state.loading && session.canStart(state.offline) && unfinished == null)) {
                             if (!session.running) planner.changeExecution(session.entry.id, session.execution?.id, ExecutionState.active, date)
                             nav.openTrainWorkout(date, session.entry.id, true)
                         }
@@ -390,7 +390,7 @@ private fun Train(
                     onBack = { nav.popBackStack() },
                     onStart = {
                         if (current?.state in listOf(ExecutionState.active, ExecutionState.paused) ||
-                            (workout?.status == "planned" && (workout.canStartFromCache() || (!schedule.offline && workout.canStartOnline())) && unfinished == null)) {
+                            (!schedule.loading && workout?.status == "planned" && (workout.canStartFromCache() || (!schedule.offline && workout.canStartOnline())) && unfinished == null)) {
                             if (current == null || current.state == ExecutionState.ready) {
                                 planner.changeExecution(id, current?.id, ExecutionState.active, date)
                             }
@@ -590,6 +590,7 @@ private fun Train(
                             action = currentAction,
                             otherOpen = unfinished?.sessionId?.let { it != id } == true,
                             onStart = {
+                                if (schedule.loading && (current == null || current.state == ExecutionState.ready)) return@Workout
                                 entry.savedStateHandle[SHOW_WORKOUT_EXECUTION] = true
                                 if (current == null || current.state == ExecutionState.ready) {
                                     planner.changeExecution(id, current?.id, ExecutionState.active, date)
@@ -756,7 +757,8 @@ private fun Workout(
                 }
             },
             position = position,
-            actionEnabled = downloaded && !blocked && !busy && selectionLoaded && pendingJump == null,
+            actionEnabled = downloaded && !blocked && !busy && selectionLoaded && pendingJump == null &&
+                (!loading || (execution != null && execution.state != ExecutionState.ready)),
             showAction = showAction,
             messages = messages,
             error = action?.error,

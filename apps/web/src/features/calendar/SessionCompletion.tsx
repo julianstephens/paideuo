@@ -133,6 +133,10 @@ const completionDefaults = (session: CalendarSession): CompletionDraft => {
   };
 };
 
+// The form writes only modified drafts. The compact card does not carry component
+// defaults, so use presence for the schedule badge and exact comparison for detail.
+export const hasStoredCompletionDraft = (key: string) => !!readDraft(key);
+
 export const hasCompletionDraft = (key: string, session: CalendarSession) => {
   const draft = readDraft(key);
   return !!draft && JSON.stringify(draft) !== JSON.stringify(completionDefaults(session));

@@ -50,6 +50,26 @@ class ScheduleStateTest {
     }
 
     @Test
+    fun compactPreviewRendersBeforeDownloadButCannotStartAnExecution() {
+        val date = LocalDate.parse(rest.date)
+        val day = ScheduleDay(rest.origin, rest.ownerId, rest.date)
+        val card = ScheduleOverviewCard("v2-runtime:one", "v2-runtime:program:seal", rest.date, "program",
+            "planned", "Strength", "strength", 40, 50, "cycle", emptyList(), trainingPeriod = "am", optional = false)
+        val completed = card.copy(id = "completed", status = "completed", trainingPeriod = "pm", optional = true)
+        val state = ScheduleState(date = date, loading = true, preview = ScheduleDayPreview(day, listOf(card, completed)))
+        val summary = state.todaySummary(null, emptyList())
+        assertEquals(card.id, summary.featured?.id)
+        assertEquals(listOf(completed.id), summary.history.map { it.id })
+        assertTrue(state.workouts.isEmpty())
+        val plan = state.dayTrainingPlan(null, emptyList())
+        assertTrue(plan.sessions.none { it.canStart(false) })
+        assertEquals(listOf(TrainingPeriod.Morning, TrainingPeriod.Evening), plan.groups.map { it.period })
+        assertEquals(1, plan.optional.size)
+        assertFalse(state.isPrescribedRestDay)
+        assertTrue(state.copy(preview = ScheduleDayPreview(day, listOf(card.copy(status = "rest")))).isPrescribedRestDay)
+    }
+
+    @Test
     fun retrospectiveOneOffResultsBelongToSelectedDayNotUpcomingDays() {
         val date = LocalDate.parse(rest.date)
         val completed = rest.copy(sessionId = "one-off", title = "Free climbing", status = "completed")

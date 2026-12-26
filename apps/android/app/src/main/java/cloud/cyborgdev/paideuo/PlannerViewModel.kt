@@ -31,6 +31,9 @@ data class ScheduleState(
     val nativeContext: V2TrainingContext? = null,
     val upcoming: List<ScheduleEntry> = emptyList(),
     val revisionConflicts: List<V2CacheConflict> = emptyList(),
+    // Transient, account/date-scoped display only, never inserted into the
+    // execution cache. Cleared after the selected day's verified download.
+    val preview: ScheduleDayPreview? = null,
 ) {
     internal val unavailable: Boolean get() = error || offline
     internal val notice: String? get() = when {
@@ -43,7 +46,8 @@ data class ScheduleState(
     internal val nativeRest: V2RestDay?
         get() = nativeContext?.takeIf { it.date == date.toString() }?.restDays?.singleOrNull { it.date == date.toString() }
     internal val isPrescribedRestDay: Boolean
-        get() = (workouts.isNotEmpty() || nativeRest != null) && workouts.all { it.status == "rest" }
+        get() = preview?.cards?.let { (it.isNotEmpty() || nativeRest != null) && it.all { card -> card.status == "rest" } }
+            ?: ((workouts.isNotEmpty() || nativeRest != null) && workouts.all { it.status == "rest" })
 }
 
 data class ExecutionActionState(
@@ -499,40 +503,29 @@ internal class PlannerViewModel(
             val day = ScheduleDay(origin, checkNotNull(auth.ownerId), date.toString())
             try {
                 if (isOffline()) {
-                    mutableSchedule.value = ScheduleState(date, repository.cached(day), offline = true)
+                    val cached = repository.cached(day)
+                    val upcoming = repository.upcoming(day, null)
+                    if (active == auth && mutableSchedule.value.date == date)
+                        mutableSchedule.value = ScheduleState(date, cached, offline = true, upcoming = upcoming)
                 } else {
-                    val workouts = repository.refresh(day, auth.token)
+                    val overview = repository.overview(day, auth.token)
+                    if (active != auth || mutableSchedule.value.date != date) return@launch
+                    // Render the selected date and upcoming days immediately; the
+                    // full prescription/authority download is independent of list display.
                     mutableSchedule.value = ScheduleState(
-                        date,
-                        workouts,
-                        revisionConflicts = repository.revisionConflicts(),
+                        date, loading = true, nativeContext = overview.context(day.date),
+                        upcoming = overview.upcoming(day.date), preview = ScheduleDayPreview(day, overview.day(day.date)),
                     )
-                    // Context is presentation-only. Failure must not discard an authorized
-                    // schedule or transform an unknown state into "not activated".
-                    val context = try {
-                        api.v2TrainingContext(auth.token, day.date).takeIf { it.date == day.date }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: HttpException) {
-                        if (error.isExpiredSession()) throw error
-                        null
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (active == auth && mutableSchedule.value.date == date && !isOffline())
-                        mutableSchedule.value = mutableSchedule.value.copy(nativeContext = context)
+                    val workouts = repository.refresh(day, auth.token, overview)
+                    if (active != auth || mutableSchedule.value.date != date) return@launch
+                    // If a revision landed between the compact read and the full
+                    // download, don't associate stale cycle context with it.
+                    val context = overview.context(day.date).takeIf { overview.matchesDay(day.date, workouts) }
+                    mutableSchedule.value = ScheduleState(
+                        date, workouts, nativeContext = context,
+                        upcoming = overview.upcoming(day.date), revisionConflicts = repository.revisionConflicts(),
+                    )
                 }
-                val upcoming = try {
-                    repository.upcoming(day, auth.token.takeUnless { isOffline() })
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    try { repository.upcoming(day, null) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { emptyList() }
-                }
-                if (active == auth && mutableSchedule.value.date == date)
-                    mutableSchedule.value = mutableSchedule.value.copy(upcoming = upcoming)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -549,7 +542,15 @@ internal class PlannerViewModel(
                         emptyList()
                     }
                     val offline = !cacheFailed && error is IOException && isOffline()
-                    mutableSchedule.value = ScheduleState(date, cached, error = !offline, offline = offline)
+                    val upcoming = try {
+                        repository.upcoming(day, null)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (active == auth && mutableSchedule.value.date == date)
+                        mutableSchedule.value = ScheduleState(date, cached, error = !offline, offline = offline, upcoming = upcoming)
                 }
             }
         }

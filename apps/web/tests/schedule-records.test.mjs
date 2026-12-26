@@ -25,6 +25,70 @@ const makeSession = (id, title, status = "planned") => ({
   completion: null,
   componentResults: [],
 });
+const overviewFixture = (params, sessions, cycles = [], restDays = [], summary) => {
+  const start = params.get("start"),
+    end = params.get("end");
+  const inRange = (date) => date >= start && date <= end;
+  return {
+    start,
+    end,
+    sessions: sessions
+      .filter((session) => inRange(session.scheduledDate))
+      .map((session) => ({
+        id: session.id,
+        revision: session.revision,
+        scheduledDate: session.scheduledDate,
+        originalDate: session.originalDate ?? session.scheduledDate,
+        timezone: session.timezone,
+        programId: session.programId ?? null,
+        programName: session.programName ?? null,
+        manuallyMoved: session.manuallyMoved ?? false,
+        status: session.status,
+        title: session.prescription.title,
+        sessionType: session.prescription.sessionType,
+        optional: session.prescription.optional ?? false,
+        trainingPeriod: session.prescription.trainingPeriod ?? null,
+        plannedDurationMin: session.prescription.plannedDurationMin ?? null,
+        plannedDurationMax: session.prescription.plannedDurationMax ?? null,
+        plannedRpeMin: session.prescription.plannedRpeMin ?? null,
+        plannedRpeMax: session.prescription.plannedRpeMax ?? null,
+        plannedIntensity: session.prescription.plannedIntensity ?? null,
+        completedDate: session.completion?.completedDate ?? null,
+        actualDurationMin: session.completion?.actualDurationMin ?? null,
+        sessionRpe: session.completion?.sessionRpe ?? null,
+        sessionLoad: session.sessionLoad ?? null,
+        measurementState: null,
+        cycleKey:
+          cycles.find(
+            (c) =>
+              c.programId === session.programId &&
+              c.days.some((d) => d.date === session.scheduledDate),
+          )?.cycleKey ?? null,
+        tracks: session.programId
+          ? [{ key: "track-program", name: "Strength", color: "indigo" }]
+          : [],
+      })),
+    cycles: cycles
+      .filter((c) => c.startDate <= end && c.endDate >= start)
+      .map((c) => ({
+        ...c,
+        days: c.days.filter((d) => inRange(d.date)),
+      })),
+    restDays: restDays.filter((d) => inRange(d.date)),
+    unactivated: false,
+    summary: summary ?? { scheduled: 2, completed: 1, required: { scheduled: 2, completed: 1 } },
+    trainingWeeks: [],
+  };
+};
+const detailFixture = (pathname, params, sessions) => {
+  const prefix = calendar + "/sessions/";
+  if (!pathname.startsWith(prefix)) return undefined;
+  const id = decodeURIComponent(pathname.slice(prefix.length));
+  return (
+    sessions.find((session) => session.id === id && session.scheduledDate === params.get("date")) ??
+    null
+  );
+};
 const planned = makeSession("planned", "Planned strength");
 const rest = makeSession("rest", "Recovery day", "rest");
 const timing = {
@@ -103,10 +167,12 @@ const openSchedule = async (
     [planned, android, rest].map((session) => [session.id, structuredClone(session)]),
   );
   const writes = [];
+  const requests = [];
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
-      const { pathname } = new URL(route.request().url());
+      const { pathname, searchParams } = new URL(route.request().url());
+      requests.push(pathname);
       const method = route.request().method();
       if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
       if (healthStatus && pathname === "/api/paideuo/v1/google-health" && method === "GET")
@@ -163,6 +229,11 @@ const openSchedule = async (
         sessions.set(session.id, { ...session, ...state });
         return route.fulfill({ json: state });
       }
+      if (pathname === calendar + "/overview")
+        return route.fulfill({ json: overviewFixture(searchParams, [...sessions.values()]) });
+      const detail = detailFixture(pathname, searchParams, [...sessions.values()]);
+      if (detail !== undefined)
+        return route.fulfill(detail ? { json: detail } : { status: 404, json: {} });
       if (pathname === calendar)
         return route.fulfill({
           json: {
@@ -176,7 +247,7 @@ const openSchedule = async (
     },
   );
   await page.goto(origin + path);
-  return { page, writes, dialog: page.getByRole("dialog") };
+  return { page, writes, requests, dialog: page.getByRole("dialog") };
 };
 
 const sessionQuery = (id) => "?view=week&date=" + date + "&session=" + id;
@@ -2293,6 +2364,36 @@ for (const width of [1440, 390]) {
       prescription: { ...items[i].members[0].prescriptionSnapshot },
       completion: status === "completed" ? android.completion : null,
     }));
+    const cycles = workspace.cycles.map((cycle, i) => ({
+      programId: id,
+      programName: program.name,
+      programStatus: program.status,
+      source: "native",
+      timezone: workspace.anchor.timezone,
+      cycleKey: cycle.key,
+      cycleName: "Cycle " + (i + 1),
+      phaseKey: cycle.phaseKey,
+      phaseName: cycle.phaseName,
+      cycleIndex: i + 1,
+      dayCount: cycle.days.length,
+      startDate: cycle.startLocalDate,
+      endDate: cycle.endLocalDate,
+      days: cycle.days.map((day, j) => ({ ...day, day: j + 1 })),
+    }));
+    const restDays = cycles.flatMap((cycle) =>
+      cycle.days
+        .filter((day) => day.kind === "rest")
+        .map((day) => ({
+          programId: id,
+          cycleKey: cycle.cycleKey,
+          cycleName: cycle.cycleName,
+          date: day.date,
+          day: day.day,
+          dayCount: cycle.dayCount,
+          protectedRest: day.protectedRest,
+        })),
+    );
+    const requests = [];
     const writes = [];
     await page.route(
       (url) => url.pathname.startsWith("/api/"),
@@ -2301,6 +2402,20 @@ for (const width of [1440, 390]) {
         const method = route.request().method();
         if (pathname.endsWith("/auth-refresh")) return route.fulfill({ json: auth });
         if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
+        requests.push(pathname);
+        if (pathname === calendar + "/overview")
+          return route.fulfill({
+            json: overviewFixture(searchParams, calendarSessions, cycles, restDays, {
+              scheduled: 3,
+              completed: 1,
+              required: { scheduled: 3, completed: 1 },
+            }),
+          });
+        if (method === "GET") {
+          const detail = detailFixture(pathname, searchParams, calendarSessions);
+          if (detail !== undefined)
+            return route.fulfill(detail ? { json: detail } : { status: 404, json: {} });
+        }
         if (pathname === calendar)
           return route.fulfill({
             json: {
@@ -2390,6 +2505,20 @@ for (const width of [1440, 390]) {
         );
     await scheduled.getByRole("button", { name: /Morning strength/ }).waitFor();
     assert.deepEqual(await dailyCardTitles(), ["Morning strength", "Evening mobility"]);
+    // Passive week view: exactly one compact scheduling request and no full
+    // calendar, per-program authority fan-out or workout detail.
+    assert.equal(requests.filter((r) => r === calendar + "/overview").length, 1);
+    assert.equal(
+      requests.filter(
+        (r) =>
+          r === calendar ||
+          r.startsWith(calendar + "/sessions/") ||
+          r === root ||
+          r.startsWith(path),
+      ).length,
+      0,
+    );
+
     if (width === 390) {
       assert.equal(await scheduled.getByRole("button", { name: /Board practice/ }).count(), 0);
       await scheduled
@@ -2432,6 +2561,15 @@ for (const width of [1440, 390]) {
       .getByRole("region", { name: "Day context", exact: true })
       .getByText(/Day 1 of 4/)
       .waitFor();
+    assert.equal(requests.filter((r) => r.startsWith(calendar + "/sessions/")).length, 0);
+    assert.equal(requests.filter((r) => r.startsWith(path)).length, 0);
+    await training.getByRole("button", { name: "Review execution", exact: true }).click();
+    const details = page.getByRole("dialog", { name: "Morning strength", exact: true });
+    await details.getByText("Recorded completion (read only).").waitFor();
+    assert.equal(requests.filter((r) => r.startsWith(calendar + "/sessions/")).length, 1);
+    await details.getByRole("button", { name: "Close", exact: true }).click();
+    await details.waitFor({ state: "hidden" });
+    assert.equal(requests.filter((r) => r.startsWith(path)).length, 0);
     await training.getByRole("button", { name: "Adjust schedule", exact: true }).waitFor();
     assert.equal(
       await training.getByRole("button", { name: "Adjust schedule", exact: true }).count(),
@@ -2525,6 +2663,25 @@ for (const width of [1440, 390]) {
     );
   });
 }
+
+test("schedule overview renders without full reads; opening a card requests exactly its detail", async (t) => {
+  const { page, requests, dialog } = await openSchedule(t, "/schedule?date=" + date);
+  const scheduled = page.getByRole("region", { name: "Scheduled sessions", exact: true });
+  const workout = scheduled.getByRole("button", { name: /Android strength/ });
+  await workout.waitFor();
+  assert.equal(requests.filter((r) => r === calendar + "/overview").length, 1);
+  assert.equal(
+    requests.filter((r) => r === calendar || r.startsWith(calendar + "/sessions/")).length,
+    0,
+  );
+  await workout.click();
+  await dialog.getByText("Synced from Android", { exact: true }).waitFor();
+  assert.deepEqual(
+    requests.filter((r) => r.startsWith(calendar + "/sessions/")),
+    [calendar + "/sessions/synced"],
+  );
+  assert.equal(requests.filter((r) => r === calendar).length, 0);
+});
 
 test("Schedule keeps planning, daily check-ins and manual backfill without starting a workout", async (t) => {
   const { page, dialog, writes } = await openSchedule(t, "/schedule?view=week&date=" + date);
