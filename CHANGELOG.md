@@ -1,3 +1,7 @@
+## v2.0.5
+
+- Fix bug where completions could not sync past heart rate data
+
 ## v2.0.4
 
 - Update UI
