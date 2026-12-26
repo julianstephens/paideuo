@@ -243,6 +243,8 @@ test("MCP advertises ingestion and direct program editing tools", () => {
     "fetch_metrics",
     "list_workouts",
     "get_workout",
+    "get_schedule_overview",
+    "get_schedule_session",
     "create_one_off_workout",
     "edit_one_off_workout",
     "delete_one_off_workout",

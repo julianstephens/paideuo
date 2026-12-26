@@ -2859,6 +2859,43 @@ test("terminal successor preserves seals, blocks downloaded authority and suppor
     "training context must not repeat the selection and completion evidence queries",
   );
 
+  // The compact read uses the verified calendar selection, including a
+  // rest-only window, and does not re-read full native authority or results.
+  const overviewService = require("./schedule-overview.cjs");
+  const nativeCalendar = require("./program-model-v2-native-calendar.cjs");
+  const restDate = context.data.restDays.find((day) => day.protectedRest).date;
+  const params = { owner: "owner1", start: restDate, end: restDate };
+  let overviewFenceQueries = 0;
+  f.app.db = () => ({
+    newQuery: (...args) => {
+      overviewFenceQueries++;
+      return originalDb().newQuery(...args);
+    },
+  });
+  const evidenceReads = [];
+  f.app.findRecordsByFilter = (table, ...args) => {
+    evidenceReads.push(table);
+    return findRecords(table, ...args);
+  };
+  try {
+    f.app.runInTransaction((db) => {
+      const inspected = nativeCalendar.inspect(db, params);
+      const compact = overviewService.context(db, params, { native: inspected, sessions: inspected.sessions }, []);
+      assert.deepEqual(compact.sessions, []);
+      assert.equal(compact.cycles.length, 1);
+      assert.equal(compact.cycles[0].days.length, 1);
+      assert.equal(compact.cycles[0].days[0].date, restDate);
+      assert.equal(compact.cycles[0].days[0].protectedRest, true);
+      assert.equal(compact.restDays[0].date, restDate);
+      assert.equal(compact.unactivated, false);
+    });
+    assert.equal(overviewFenceQueries, 1);
+    assert.equal(evidenceReads.filter((table) => table === "paideuo_v2_execution_results").length, 1);
+  } finally {
+    f.app.db = originalDb;
+    f.app.findRecordsByFilter = findRecords;
+  }
+
   const before = structuredClone(f.table("paideuo_v2_published_executions").map((r) => r.values));
   const service = require("./program-model-v2-program-termination.cjs");
   const mcp = require("./mcp-v2-program.cjs"),

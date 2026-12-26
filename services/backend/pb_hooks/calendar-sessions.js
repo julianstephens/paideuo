@@ -107,7 +107,7 @@ const state = (row, completion, status = row.getString("status"), componentResul
 
 const weekMs = 7 * 86_400_000;
 
-const trainingWeeks = (db, { owner, start, end }, dates) => {
+const trainingWeeks = (db, { owner, start, end }, dates, planning) => {
   const first = dates.parse(start).getTime();
   const last = dates.parse(end).getTime();
   const schedules = db.findRecordsByFilter(
@@ -119,8 +119,9 @@ const trainingWeeks = (db, { owner, start, end }, dates) => {
     { owner, end },
   );
   db.expandRecords(schedules, ["program"], null);
-  const migrated = require("./program-model-v2-calendar-read.cjs").reader(db, owner);
-  const workspaces = new Map(migrated.planning().map((entry) => [entry.programId, entry]));
+  const entries =
+    planning ?? require("./program-model-v2-calendar-read.cjs").reader(db, owner).planning();
+  const workspaces = new Map(entries.map((entry) => [entry.programId, entry]));
   return schedules.flatMap((schedule) => {
     const program = schedule.expandedOne("program");
     const entry = workspaces.get(program.id);

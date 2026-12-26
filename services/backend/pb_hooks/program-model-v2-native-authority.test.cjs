@@ -780,7 +780,11 @@ test("bounded REST and MCP calendar reads batch fence queries and retain all evi
     const event = (args) => ({
       app: f.db,
       auth: { id: owner },
-      request: { url: { query: () => ({ get: (key) => args[key] ?? null }) } },
+      request: {
+        pathValue: (key) => args[key],
+        url: { query: () => ({ get: (key) => args[key] ?? null }) },
+      },
+      response: { header: () => ({ set: () => {} }) },
       json: (status, value) => ({ status, value }),
     });
     const rest = (args) => routes.get("GET /api/paideuo/calendar")(event(args)).value;
@@ -815,6 +819,19 @@ test("bounded REST and MCP calendar reads batch fence queries and retain all evi
         sessionRpe: http.completion?.sessionRpe ?? null,
         completionNotes: http.completion?.notes ?? null,
       });
+    }
+    // Exact details, including recorded history, are the same canonical
+    // objects in the overview's separate detail endpoint and MCP tool.
+    for (const session of restFull) {
+      const args = { id: session.id, date: session.scheduledDate };
+      assert.deepEqual(
+        verifyWork(() => routes.get("GET /api/paideuo/calendar/sessions/{id}")(event(args)).value),
+        session,
+      );
+      assert.deepEqual(
+        verifyWork(() => mcp.callTool(event(args), principal, "get_schedule_session", args)),
+        session,
+      );
     }
     const narrow = { start: "2027-01-02", end: "2027-01-02" };
     assert.deepEqual(

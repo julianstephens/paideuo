@@ -3098,6 +3098,17 @@ test("published contracts validate live calendar, execution, nutrition and check
     assert.equal(session.id, id);
     const report = await expect(calendar, range + "&summary=true", "GET", 200);
     assert.deepEqual(report.sessions, [session]);
+    const overviewPath = calendar + "/overview";
+    const overview = await expect(overviewPath, overviewPath + `?start=${day}&end=${day}`, "GET", 200);
+    assert.equal(overview.sessions[0].id, id);
+    assert.equal(overview.sessions[0].revision, session.revision);
+    assert.deepEqual(overview.summary, report.summary);
+    assert.deepEqual(overview.trainingWeeks, report.trainingWeeks);
+    const detailRoute = calendar + "/sessions/{id}";
+    const detailUrl = detailRoute.replace("{id}", id) + `?date=${day}`;
+    assert.deepEqual(await expect(detailRoute, detailUrl, "GET", 200), session);
+    await expect(detailRoute, detailRoute.replace("{id}", id) + "?date=2026-01-06", "GET", 404);
+    await expect(overviewPath, overviewPath + "?start=2026-01-01&end=2026-02-12", "GET", 400);
 
     const executionRoute = calendar + "/sessions/{id}/execution";
     const execution = executionRoute.replace("{id}", id);
@@ -3537,6 +3548,8 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
       for (const name of [
         "list_workouts",
         "get_workout",
+        "get_schedule_overview",
+        "get_schedule_session",
         "create_one_off_workout",
         "edit_one_off_workout",
         "delete_one_off_workout",
@@ -3569,6 +3582,11 @@ test("ChatGPT OAuth discovers MCP, authorizes a Paideuo user, and rotates creden
           }
         }
         assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
+      }
+      for (const name of ["get_schedule_overview", "get_schedule_session"]) {
+        const tool = catalog.result.tools.find((tool) => tool.name === name);
+        assert.equal(tool.annotations.readOnlyHint, true);
+        assert.deepEqual(tool.securitySchemes[0].scopes, ["paideuo:mcp", "workouts:read"]);
       }
       const heartRateTool = catalog.result.tools.find(({ name }) => name === heartRateToolName);
       assert.equal(heartRateTool.annotations.readOnlyHint, true);

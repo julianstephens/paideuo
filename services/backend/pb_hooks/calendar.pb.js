@@ -251,122 +251,60 @@ routerAdd(
   "GET",
   "/api/paideuo/calendar",
   (event) => {
-    const dates = require(__hooks + "/calendar-dates.js");
-    const {
-      completionCollection,
-      completionData,
-      componentResultCollection,
-      ownerFilter,
-      state,
-      statusFor,
-      calendarTodayIn,
-      trainingWeeks,
-    } = require(__hooks + "/calendar-sessions.js");
+    const calendar = require(__hooks + "/calendar-range.cjs");
     const query = event.request.url.query();
     const start = query.get("start");
     const end = query.get("end");
-    const first = dates.parse(start);
-    const last = dates.parse(end);
-    if (!first || !last || last < first || last - first > 41 * 86400000) {
+    if (!calendar.validRange(start, end)) {
       throw new BadRequestError("Choose a valid calendar range of up to 42 days.");
     }
     const includeSummary = query.get("summary") === "true";
-    const { calculate } = require(__hooks + "/compliance.js");
+    const params = { owner: event.auth.id, start, end };
     let result;
     event.app.runInTransaction((tx) => {
-      const range = "deleted = false && scheduled_date >= {:start} && scheduled_date <= {:end}";
-      const params = { owner: event.auth.id, start, end };
-      const rows = tx.findRecordsByFilter(
-        "paideuo_scheduled_sessions",
-        ownerFilter() + " && " + range,
-        "scheduled_date,slot_position,schedule,source_prescription_id,id",
-        0,
-        0,
-        params,
-      );
-      const completions = tx.findRecordsByFilter(
-        completionCollection,
-        ownerFilter("session.") +
-          " && session.scheduled_date >= {:start} && session.scheduled_date <= {:end}",
-        "",
-        0,
-        0,
-        params,
-      );
-      const bySession = new Map(completions.map((record) => [record.getString("session"), record]));
-      const componentResultRecords = tx.findRecordsByFilter(
-        componentResultCollection,
-        ownerFilter("session.") +
-          " && session.scheduled_date >= {:start} && session.scheduled_date <= {:end}",
-        "session,planned_position,id",
-        0,
-        0,
-        params,
-      );
-      const { resultData } = require(__hooks + "/component-results.js");
-      const resultsBySession = new Map();
-      for (const record of componentResultRecords) {
-        const sessionId = record.getString("session");
-        if (!resultsBySession.has(sessionId)) resultsBySession.set(sessionId, []);
-        resultsBySession.get(sessionId).push(resultData(record));
-      }
-      tx.expandRecords(rows, ["schedule.program"], null);
-      const now = new DateTime();
-      const todayByTimezone = new Map();
-      const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, params.owner);
-      const sessions = rows.map((row) => {
-        const schedule = row.expandedOne("schedule");
-        const program = schedule?.expandedOne("program");
-        const timezone = (schedule ?? row).getString("timezone");
-        if (!todayByTimezone.has(timezone)) {
-          todayByTimezone.set(timezone, calendarTodayIn(timezone, now));
-        }
-        return v2.project(row, {
-          id: row.id,
-          programId: program?.id ?? null,
-          programName: program?.getString("name") ?? null,
-          timezone,
-          scheduledDate: row.getString("scheduled_date"),
-          originalDate: row.getString("original_date"),
-          manuallyMoved: row.getBool("manually_moved"),
-          ...state(
-            row,
-            completionData(bySession.get(row.id)),
-            statusFor(row, todayByTimezone.get(timezone)),
-            resultsBySession.get(row.id) ?? [],
-          ),
-          prescription: JSON.parse(row.getString("prescription_snapshot")),
-        });
-      });
-      const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
-      for (const session of native.read(tx, { owner: params.owner, start, end })) {
-        if (!todayByTimezone.has(session.timezone))
-          todayByTimezone.set(session.timezone, calendarTodayIn(session.timezone, now));
-        sessions.push(native.enrich(session));
-      }
-      if (new Set(sessions.map((session) => session.id)).size !== sessions.length)
-        throw new ApiError(409, "Calendar execution identities require reconciliation.");
-      sessions.sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+      const range = calendar.read(tx, params);
       result = includeSummary
         ? {
-            sessions,
-            trainingWeeks: trainingWeeks(tx, params, dates),
-            summary: calculate(
-              sessions.map((session) => ({
-                today: todayByTimezone.get(session.timezone),
-                status: session.status,
-                scheduledDate: session.scheduledDate,
-                planned: session.prescription.plannedDurationMin ?? null,
-                plannedIntensity: session.prescription.plannedIntensity ?? null,
-                actual: session.completion?.actualDurationMin ?? null,
-                prescription: session.prescription,
-                componentResults: session.componentResults,
-              })),
-            ),
+            sessions: range.sessions,
+            trainingWeeks: calendar.trainingWeeks(tx, params, range.migrated.planning()),
+            summary: calendar.summary(range),
           }
-        : sessions;
+        : range.sessions;
     });
     return event.json(200, result);
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
+  "/api/paideuo/calendar/overview",
+  (event) => {
+    const query = event.request.url.query();
+    event.response.header().set("Cache-Control", "no-store");
+    return event.json(
+      200,
+      require(__hooks + "/schedule-overview.cjs").overview(event.app, event.auth.id, {
+        start: query.get("start"),
+        end: query.get("end"),
+      }),
+    );
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
+  "/api/paideuo/calendar/sessions/{id}",
+  (event) => {
+    event.response.header().set("Cache-Control", "no-store");
+    return event.json(
+      200,
+      require(__hooks + "/schedule-overview.cjs").detail(event.app, event.auth.id, {
+        id: event.request.pathValue("id"),
+        date: event.request.url.query().get("date"),
+      }),
+    );
   },
   $apis.requireAuth("paideuo_users"),
 );
