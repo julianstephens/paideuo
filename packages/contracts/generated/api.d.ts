@@ -77,6 +77,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/calendar/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a compact schedule for up to 42 inclusive days
+         * @description A display-only snapshot: scheduled cards, date-clipped cycle context, unambiguous rest days and compliance totals from one verified transaction. No component prescriptions, result evidence or execution authority. Use the session detail endpoint with id and scheduledDate when a full prescription or completion is needed.
+         */
+        get: operations["getScheduleOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/calendar/attention": {
         parameters: {
             query?: never;
@@ -135,7 +155,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read full calendar session detail at its scheduled civil date
+         * @description Use a card's id and scheduledDate. A moved, deleted or foreign workout is not found. Includes the full canonical prescription and completion evidence; execution and download authorization still use their existing workflows.
+         */
+        get: operations["getScheduleSession"];
         put?: never;
         post?: never;
         /** Delete a session and its execution data */
@@ -3244,6 +3268,101 @@ export interface components {
             sessions: components["schemas"]["CalendarSession"][];
             summary: components["schemas"]["CalendarSummary"];
             trainingWeeks: components["schemas"]["CalendarTrainingWeek"][];
+        };
+        ScheduleTrack: {
+            key: string;
+            name: string;
+            color: string | null;
+        };
+        ScheduleCard: {
+            id: string;
+            revision: string;
+            programId: string | null;
+            programName: string | null;
+            /** Format: date */
+            scheduledDate: string;
+            /** Format: date */
+            originalDate: string;
+            timezone: string;
+            manuallyMoved: boolean;
+            /** @enum {string} */
+            status: "planned" | "completed" | "skipped" | "rest";
+            title: string;
+            /** @enum {string} */
+            sessionType: "climbing" | "strength" | "conditioning" | "mobility" | "other" | "rest";
+            optional: boolean;
+            trainingPeriod: ("am" | "pm") | null;
+            /** Format: int64 */
+            plannedDurationMin: number | null;
+            /** Format: int64 */
+            plannedDurationMax: number | null;
+            plannedRpeMin: number | null;
+            plannedRpeMax: number | null;
+            plannedIntensity: ("easy" | "moderate" | "hard" | "maximal") | null;
+            /** Format: date */
+            completedDate: string | null;
+            /** Format: int64 */
+            actualDurationMin: number | null;
+            sessionRpe: number | null;
+            sessionLoad: number | null;
+            measurementState: ("complete" | "incomplete" | "resolved-unavailable" | "indeterminate" | "not-applicable") | null;
+            cycleKey: string | null;
+            tracks: components["schemas"]["ScheduleTrack"][];
+        };
+        ScheduleCycleDay: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            day: number;
+            /** @enum {string} */
+            kind: "training" | "rest" | "mixed" | "unspecified";
+            protectedRest: boolean;
+        };
+        ScheduleCycleContext: {
+            programId: string;
+            programName: string;
+            /** @enum {string} */
+            programStatus: "draft" | "active" | "completed" | "archived";
+            /** @enum {string} */
+            source: "native" | "migrated";
+            timezone: string;
+            cycleKey: string;
+            cycleName: string;
+            phaseKey: string | null;
+            phaseName: string | null;
+            /** Format: int64 */
+            cycleIndex: number;
+            /** Format: int64 */
+            dayCount: number;
+            /** Format: date */
+            startDate: string;
+            /** Format: date */
+            endDate: string;
+            days: components["schemas"]["ScheduleCycleDay"][];
+        };
+        ScheduleRestDay: {
+            programId: string;
+            cycleKey: string;
+            cycleName: string;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            day: number;
+            /** Format: int64 */
+            dayCount: number;
+            protectedRest: boolean;
+        };
+        ScheduleOverview: {
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+            sessions: components["schemas"]["ScheduleCard"][];
+            cycles: components["schemas"]["ScheduleCycleContext"][];
+            restDays: components["schemas"]["ScheduleRestDay"][];
+            unactivated: boolean;
+            trainingWeeks: components["schemas"]["CalendarTrainingWeek"][];
+            summary: components["schemas"]["CalendarSummary"];
         };
         SessionId: {
             id: string;
@@ -6968,6 +7087,34 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    getScheduleOverview: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOverview"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
     listAttentionCandidates: {
         parameters: {
             query?: {
@@ -7046,6 +7193,36 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getScheduleSession: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSession"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
         };
     };
     deleteSession: {

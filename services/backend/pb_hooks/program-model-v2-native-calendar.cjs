@@ -22,7 +22,7 @@ const collect = (db, { owner, programId, start, end }, retainSelections) => {
       return false;
     }
   });
-  if (!installed.length) return { sessions: [], represented: new Map() }; // Pre-native migration schema.
+  if (!installed.length) return { sessions: [], represented: new Map(), programNames: new Map() }; // Pre-native migration schema.
   if (installed.length !== tables.length) fail();
   const ids = new Set();
   const filter =
@@ -68,18 +68,16 @@ const collect = (db, { owner, programId, start, end }, retainSelections) => {
         continue;
       sessions.push(session);
     }
-    if (first) represented.set(id, { selection, first });
+    if (first) represented.set(id, { selection, first, name });
   }
   sessions.sort(compareSessions);
   // Preserve the original order of programs (their first dated execution or
   // observation, including those outside the requested window).
+  const ordered = [...represented].sort((a, b) => compareSessions(a[1].first, b[1].first));
   return {
     sessions,
-    represented: new Map(
-      [...represented]
-        .sort((a, b) => compareSessions(a[1].first, b[1].first))
-        .map(([id, entry]) => [id, entry.selection]),
-    ),
+    represented: new Map(ordered.map(([id, entry]) => [id, entry.selection])),
+    programNames: new Map(ordered.map(([id, entry]) => [id, entry.name])),
   };
 };
 const inspect = (db, options) => collect(db, options, true);

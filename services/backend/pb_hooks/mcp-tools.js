@@ -10,6 +10,7 @@ const { metricsOutput, publishedToolScopes } = require(__hooks + "/nutrition-con
 
 const heartRateTool = "get_workout_heart_rate_recording";
 const heartRateScope = "heart-rate:read";
+const scheduleReadTools = new Set(["get_schedule_overview", "get_schedule_session"]);
 
 const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
@@ -208,6 +209,36 @@ const tools = [
         end: { type: "string", format: "date" },
       },
       required: ["view"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_schedule_overview",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Read a compact schedule for up to 42 inclusive days, with workout cards, cycle and rest context, and compliance totals. No execution authority or full prescriptions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: { type: "string", format: "date" },
+        end: { type: "string", format: "date" },
+      },
+      required: ["start", "end"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_schedule_session",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Read full calendar session detail for an owned workout at its scheduled civil date (use the id and scheduledDate from get_schedule_overview). Refresh the schedule after a move or deletion.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        date: { type: "string", format: "date" },
+      },
+      required: ["id", "date"],
       additionalProperties: false,
     },
   },
@@ -877,6 +908,13 @@ const callTool = (event, principal, name, args = {}) => {
     });
     return result.status ? serviceResult(result) : result;
   }
+  if (scheduleReadTools.has(name)) {
+    requireScope(principal, "workouts:read");
+    const schedule = require(__hooks + "/schedule-overview.cjs");
+    return name === "get_schedule_overview"
+      ? schedule.overview(event.app, principal.ownerId, args)
+      : schedule.detail(event.app, principal.ownerId, args);
+  }
   if (name === "list_workouts") return listWorkouts(event, principal, args);
   if (name === "get_workout") return getWorkout(event, principal, args);
   if (name === "create_one_off_workout") return createOneOffWorkout(event, principal, args);
@@ -901,6 +939,7 @@ const oauthScopesForTool = (oauthScope, name) => {
   const toolScope =
     (mediaMcp.names.has(name) ? mediaMcp.scope(name) : null) ??
     exerciseScope ??
+    (scheduleReadTools.has(name) ? "workouts:read" : null) ??
     (v2Mcp.executionOperations.has(name)
       ? v2Mcp.readOnly.has(name)
         ? "workouts:read"
@@ -980,7 +1019,9 @@ const handle = (event, options = {}) => {
   const body = event.requestInfo().body;
   if (
     body?.method === "tools/call" &&
-    (body.params?.name === heartRateTool || mediaMcp.names.has(body.params?.name))
+    (body.params?.name === heartRateTool ||
+      mediaMcp.names.has(body.params?.name) ||
+      scheduleReadTools.has(body.params?.name))
   ) {
     event.response.header().set("Cache-Control", "no-store");
   }
