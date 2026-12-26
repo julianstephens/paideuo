@@ -246,6 +246,16 @@ test("analysis prioritizes an active native program and retains secondary views"
   assert.notEqual(await evidence.getAttribute("open"), null);
   await page.getByLabel("Additional analysis views").selectOption("settings");
   await page.waitForURL((url) => url.searchParams.get("view") === "settings");
-  await page.getByRole("tab", { name: "Overview", exact: true }).click();
-  await page.waitForURL((url) => url.searchParams.get("view") === "block");
+  // A URL change can precede React Router's render of the controlled tabs.
+  // Wait for Settings to become selected before attempting to leave it.
+  await page.getByRole("tab", { name: "Settings", exact: true, selected: true }).waitFor();
+  await page.getByRole("tab", { name: "Overview", exact: true, selected: false }).click();
+  await page.waitForURL(
+    (url) =>
+      url.searchParams.get("view") === "block" &&
+      url.searchParams.get("program") === "active-program",
+  );
+  await page.getByRole("tab", { name: "Overview", exact: true, selected: true }).waitFor();
+  await page.getByRole("button", { name: "Current cycle", pressed: true }).waitFor();
+  await page.getByRole("heading", { name: "Insights for next cycle" }).waitFor();
 });
