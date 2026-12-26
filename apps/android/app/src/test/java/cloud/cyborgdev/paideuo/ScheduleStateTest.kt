@@ -65,6 +65,7 @@ class ScheduleStateTest {
         assertTrue(plan.sessions.none { it.canStart(false) })
         assertEquals(listOf(TrainingPeriod.Morning, TrainingPeriod.Evening), plan.groups.map { it.period })
         assertEquals(1, plan.optional.size)
+        assertTrue(plan.optional.single().done)
         assertFalse(state.isPrescribedRestDay)
         assertTrue(state.copy(preview = ScheduleDayPreview(day, listOf(card.copy(status = "rest")))).isPrescribedRestDay)
     }
