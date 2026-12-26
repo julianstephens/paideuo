@@ -136,6 +136,12 @@ export const HeartRateCheck = ({
           Next automatic sync {recordingTime.format(status.data.nextSyncAt)}.
         </Text>
       )}
+      {canLink && !status.data?.eligible && (
+        <Notice>
+          Heart-rate sync needs the actual workout time. Edit completion details to add the start
+          and end times, or link an imported Google Health exercise below.
+        </Notice>
+      )}
       {canLink && status.data?.eligible && (!recording || recording.stale) && (
         <Button
           size="sm"

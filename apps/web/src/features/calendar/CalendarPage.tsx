@@ -1679,6 +1679,13 @@ const SessionDetail = ({
   const sync = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) }),
+      queryClient.invalidateQueries({
+        queryKey: ["google-health-workout-check", ownerId, session.id],
+      }),
+      queryClient.invalidateQueries({ queryKey: ["google-health-recording", ownerId, session.id] }),
+      queryClient.invalidateQueries({
+        queryKey: ["google-health-exercise-link", ownerId, session.id],
+      }),
       queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) }),
       queryClient.invalidateQueries({ queryKey: ["aerobic-benchmark-setup", ownerId] }),
       session.programId &&

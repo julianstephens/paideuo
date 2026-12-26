@@ -45,6 +45,7 @@ internal fun nativeTodayState(
     local.firstOrNull { it.state == ExecutionState.synced }?.let { return NativeTodayState.Completion(it) }
     return NativeTodayState.Unactivated.takeIf {
         isToday && !schedule.loading && !schedule.unavailable && !summary.restOnly &&
+            summary.history.isEmpty() && summary.recovery.isEmpty() && summary.upcoming.isEmpty() &&
             schedule.nativeContext?.let { it.date == schedule.date.toString() && it.unactivated } == true
     }
 }

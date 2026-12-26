@@ -23,6 +23,7 @@ import {
 import type { CalendarSession, ComponentResult, SessionCompletion } from "./scheduling";
 import type { ComponentObservation } from "./scheduling";
 import { LegacyWorkoutTiming, SavedWorkoutTiming, useLegacyWorkoutTiming } from "./WorkoutTimer";
+import { retrospectiveTiming } from "./retrospectiveTiming";
 
 type ComponentResultDraft = {
   componentKey: string;
@@ -65,6 +66,8 @@ const nullableNumber = (value: string) => (value === "" ? null : Number(value));
 type CompletionDraft = {
   completedDate: string;
   duration: string;
+  actualStart?: string;
+  actualEnd?: string;
   rpe: string;
   notes: string;
   componentResults: ComponentResultDraft[];
@@ -154,15 +157,31 @@ export const CompletionForm = ({
 }) => {
   const timer = useLegacyWorkoutTiming(legacyTimerKey);
   const openLegacyDraft = timer.draft?.stoppedAt === null;
-  const timing = timer.timing ?? session.completion?.timing;
-  const timedMinutes = timing
-    ? Math.round((timing.activeDurationMs ?? timing.stoppedAt - timing.startedAt) / 60000)
-    : null;
   const today = todayInTimezone(session.timezone);
   const [defaults] = useState(() => completionDefaults(session));
   const [draft] = useState(() => readDraft(draftKey) ?? defaults);
   const [completedDate, setDate] = useState(draft.completedDate);
   const [duration, setDuration] = useState(draft.duration);
+  const [actualStart, setActualStart] = useState(draft.actualStart ?? "");
+  const [actualEnd, setActualEnd] = useState(draft.actualEnd ?? "");
+  const [validationTime, setValidationTime] = useState(Date.now);
+  const savedTiming = session.completion?.timing;
+  // Do not replace timed component evidence or an open browser timer with manual timestamps.
+  const canEnterTiming = !timer.draft && !savedTiming?.sections.length;
+  const manual = canEnterTiming
+    ? retrospectiveTiming(
+        actualStart,
+        actualEnd,
+        duration,
+        validationTime,
+        duration === defaults.duration ? savedTiming?.activeDurationMs : undefined,
+      )
+    : {};
+  const enteringTiming = canEnterTiming && Boolean(actualStart || actualEnd);
+  const timing = timer.timing ?? manual.timing ?? savedTiming;
+  const timedMinutes = timing
+    ? Math.round((timing.activeDurationMs ?? timing.stoppedAt - timing.startedAt) / 60000)
+    : null;
   const [rpe, setRpe] = useState(draft.rpe);
   const [notes, setNotes] = useState(draft.notes);
   const [unavailableMeasurements, setUnavailable] = useState(draft.unavailableMeasurements ?? []);
@@ -175,6 +194,8 @@ export const CompletionForm = ({
   const draftValue = JSON.stringify({
     completedDate,
     duration,
+    ...(actualStart ? { actualStart } : {}),
+    ...(actualEnd ? { actualEnd } : {}),
     rpe,
     notes,
     unavailableMeasurements,
@@ -270,11 +291,12 @@ export const CompletionForm = ({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || !canSave || invalidLoads || openLegacyDraft || unfinished) return;
+        if (pending || !canSave || invalidLoads || openLegacyDraft || unfinished || manual.error)
+          return;
         save({
           completedDate,
           actualDurationMin: timing ? null : duration === "" ? null : Number(duration),
-          ...(timer.timing ? { timing: timer.timing } : {}),
+          ...((timer.timing ?? manual.timing) ? { timing: timer.timing ?? manual.timing } : {}),
           sessionRpe: rpe === "" ? null : Number(rpe),
           notes,
           unavailableMeasurements: unavailableMeasurements.filter((value) =>
@@ -399,8 +421,10 @@ export const CompletionForm = ({
               type="number"
               min={0}
               step={1}
-              value={timedMinutes ?? (openLegacyDraft ? "" : duration)}
-              readOnly={Boolean(timing) || openLegacyDraft}
+              value={
+                enteringTiming ? duration : (timedMinutes ?? (openLegacyDraft ? "" : duration))
+              }
+              readOnly={(Boolean(timing) && !enteringTiming) || openLegacyDraft}
               disabled={pending}
               onChange={(event) => setDuration(event.target.value)}
             />
@@ -428,6 +452,53 @@ export const CompletionForm = ({
             )}
           </FormField>
         </Grid>
+        {canEnterTiming && (
+          <Disclosure
+            label={
+              savedTiming ? "Correct actual workout time" : "Add actual workout time (optional)"
+            }
+          >
+            <Stack gap="2">
+              <Text fontSize="sm" color="fg.muted">
+                Enter when you actually trained, not when you logged the completion. Google Health
+                uses this window to find heart-rate samples. Times use your device timezone (
+                {Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                {savedTiming && " Leave both fields blank to keep the saved timing."}
+              </Text>
+              <Grid templateColumns="repeat(auto-fit, minmax(min(100%, 14rem), 1fr))" gap="2">
+                <FormField minW="0">
+                  <span>Actual start</span>
+                  <Input
+                    type="datetime-local"
+                    value={actualStart}
+                    disabled={pending}
+                    onChange={(event) => {
+                      setActualStart(event.target.value);
+                      setValidationTime(Date.now());
+                    }}
+                  />
+                </FormField>
+                <FormField minW="0">
+                  <span>Actual end</span>
+                  <Input
+                    type="datetime-local"
+                    value={actualEnd}
+                    disabled={pending}
+                    onChange={(event) => {
+                      setActualEnd(event.target.value);
+                      setValidationTime(Date.now());
+                    }}
+                  />
+                </FormField>
+              </Grid>
+              <Text fontSize="sm" color="fg.muted">
+                Leave training duration blank to use elapsed time; otherwise the entered active
+                minutes are preserved.
+              </Text>
+            </Stack>
+          </Disclosure>
+        )}
+        {manual.error && <Notice role="alert">{manual.error}</Notice>}
         {!timer.draft && !timing && (
           <Text fontSize="sm" color="fg.muted">
             Exclude optional recovery from training duration.
@@ -776,7 +847,13 @@ export const CompletionForm = ({
           <Button
             type="submit"
             loading={pending}
-            disabled={!canSave || invalidLoads || openLegacyDraft || Boolean(unfinished)}
+            disabled={
+              !canSave ||
+              invalidLoads ||
+              openLegacyDraft ||
+              Boolean(unfinished) ||
+              Boolean(manual.error)
+            }
           >
             {session.status === "completed" ? "Save completion details" : "Save completion"}
           </Button>
