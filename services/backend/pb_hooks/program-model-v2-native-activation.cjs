@@ -65,18 +65,18 @@ const selectionStatements = () =>
       " BEGIN SELECT RAISE(ABORT, 'Native V2 publication selection is immutable'); END",
   );
 const requireFences = (db) => {
+  // Read the schema once, but still require every exact immutable fence.
+  // Do not cache across transactions: a missing or altered trigger must fail shut.
+  const actual = arrayOf(new DynamicModel({ name: "", sql: "" }));
+  try {
+    db.db().newQuery("SELECT name, sql FROM sqlite_schema WHERE type='trigger'").all(actual);
+  } catch {
+    fail("Native V2 authority write fences are unavailable.");
+  }
+  const byName = new Map(Array.from(actual, (row) => [row.name, row.sql]));
   for (const sql of [...statements(), ...selectionStatements()]) {
-    const name = sql.split(" ")[2];
-    const row = new DynamicModel({ sql: "" });
-    try {
-      db.db()
-        .newQuery("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name={:name}")
-        .bind({ name })
-        .one(row);
-    } catch {
-      fail("Native V2 authority write fences are unavailable.");
-    }
-    if (row.sql !== sql) fail("Native V2 authority write fences require reconciliation.");
+    if (byName.get(sql.split(" ")[2]) !== sql)
+      fail("Native V2 authority write fences require reconciliation.");
   }
 };
 const checkStorage = (db, programId, owner) => {

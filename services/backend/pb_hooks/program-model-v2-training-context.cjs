@@ -13,11 +13,13 @@ const read = (event) => {
   let result;
   event.app.runInTransaction((db) => {
     const native = require("./program-model-v2-native-calendar.cjs");
-    const sessions = native.read(db, { owner });
+    const end = require("./program-model-v2-projection.cjs").addCivilDays(date, 6);
+    const { sessions, represented } = native.inspect(db, { owner, start: date, end });
     const programs = db.findRecordsByFilter("paideuo_programs", "owner = {:owner}", "id", 0, 0, {
       owner,
     });
-    const nativeIds = new Set(sessions.map((s) => s.programId));
+    // Even programs outside the visible range can affect lifecycle and reconciliation.
+    const nativeIds = new Set(represented.keys());
     const lifecycle = require("./program-model-v2-lifecycle.cjs");
     const activeIds = new Set(
       programs
@@ -54,18 +56,17 @@ const read = (event) => {
     );
     const workouts = [];
     const restDays = [];
-    const end = require("./program-model-v2-projection.cjs").addCivilDays(date, 6);
     // Closed native plans are historical context, not active schedule authority.
     for (const id of new Set([...nativeIds, ...activeIds])) {
       const entry = migrated.find((item) => item.programId === id);
-      const selected = entry ?? require("./program-model-v2-native-read.cjs").read(db, id, owner);
+      const selected = entry ?? represented.get(id);
       const ws =
         entry?.workspace ??
-        require("./program-model-v2-published-workspace.cjs").workspace(
+        require("./program-model-v2-published-workspace.cjs").fromVerifiedSelection(
           db,
           id,
           owner,
-          selected.plan,
+          selected,
         );
       for (const c of ws.cycles) {
         c.days.forEach((day, index) => {
