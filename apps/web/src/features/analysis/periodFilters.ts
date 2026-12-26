@@ -32,3 +32,18 @@ export const analysisPeriodParams = (
     end: dateKey(today),
   };
 };
+
+// The analysis route owns the selected section. Preserve its report filters when
+// switching to secondary tools, and restore the last report period on return.
+export const analysisSectionSearch = (
+  current: URLSearchParams,
+  section: string,
+  previousPeriod: string | undefined,
+): URLSearchParams => {
+  const next = new URLSearchParams(current);
+  next.set("view", section === "overview" ? (previousPeriod ?? "weekly") : section);
+  if (previousPeriod) next.set("period", previousPeriod);
+  else next.delete("period");
+  next.delete("tab");
+  return next;
+};
