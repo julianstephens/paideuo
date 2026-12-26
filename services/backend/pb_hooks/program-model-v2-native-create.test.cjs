@@ -2121,9 +2121,12 @@ test("structural draft versions cycle boundaries, commits through native authori
   const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
   global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
   global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
-  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => {
-    row.sql = triggerSql.get(name);
-  } }) }) });
+  global.arrayOf = () => [];
+  f.app.db = () => ({
+    newQuery: () => ({
+      all: (rows) => rows.push(...Array.from(triggerSql, ([name, sql]) => ({ name, sql }))),
+    }),
+  });
   const activationPreview = activation.preview(hierarchyEvent(f, id, {})).data;
   activation.confirm(hierarchyEvent(f, id, {
     operationId: "activate-structure", expectedBasisHash: activationPreview.basisHash, expectedAuthorityVersion: 0,
@@ -2313,7 +2316,12 @@ test("unpublished canonical structural drafts preserve intentions, allow variabl
   const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
   global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
   global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
-  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => { row.sql = triggerSql.get(name); } }) }) });
+  global.arrayOf = () => [];
+  f.app.db = () => ({
+    newQuery: () => ({
+      all: (rows) => rows.push(...Array.from(triggerSql, ([name, sql]) => ({ name, sql }))),
+    }),
+  });
   const activated = activation.preview(hierarchyEvent(f, id, {})).data;
   activation.confirm(hierarchyEvent(f, id, { operationId: "initial-canonical-selection",
     expectedBasisHash: activated.basisHash, expectedAuthorityVersion: 0 }));
@@ -2473,7 +2481,12 @@ test("athlete planning versions pin shared sessions, protect owner boundaries, a
   const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
   global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
   global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
-  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => { row.sql = triggerSql.get(name); } }) }) });
+  global.arrayOf = () => [];
+  f.app.db = () => ({
+    newQuery: () => ({
+      all: (rows) => rows.push(...Array.from(triggerSql, ([name, sql]) => ({ name, sql }))),
+    }),
+  });
   const activated = activation.preview(hierarchyEvent(f, programId, {})).data;
   activation.confirm(hierarchyEvent(f, programId, { operationId: "planning-selection", expectedBasisHash: activated.basisHash, expectedAuthorityVersion: 0 }));
   const selected = program("get_program_structural_revision");
@@ -2513,9 +2526,12 @@ test("P2 review evidence, recommendation, goal history and confirmed structural 
   const triggerSql = new Map([...activation.statements(), ...activation.selectionStatements()].map((sql) => [sql.split(" ")[2], sql]));
   global.DynamicModel = class { constructor(fields) { Object.assign(this, fields); } };
   global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
-  f.app.db = () => ({ newQuery: () => ({ bind: ({ name }) => ({ one: (row) => {
-    row.sql = triggerSql.get(name);
-  } }) }) });
+  global.arrayOf = () => [];
+  f.app.db = () => ({
+    newQuery: () => ({
+      all: (rows) => rows.push(...Array.from(triggerSql, ([name, sql]) => ({ name, sql }))),
+    }),
+  });
   const activationPreview = activation.preview(hierarchyEvent(f, id, {})).data;
   activation.confirm(hierarchyEvent(f, id, {
     operationId: "activate-structure", expectedBasisHash: activationPreview.basisHash, expectedAuthorityVersion: 0,
@@ -2785,13 +2801,10 @@ test("terminal successor preserves seals, blocks downloaded authority and suppor
     }
   };
   global.$security.randomStringWithAlphabet = () => String(++next).padStart(15, "0");
+  global.arrayOf = () => [];
   f.app.db = () => ({
     newQuery: () => ({
-      bind: ({ name }) => ({
-        one: (row) => {
-          row.sql = triggerSql.get(name);
-        },
-      }),
+      all: (rows) => rows.push(...Array.from(triggerSql, ([name, sql]) => ({ name, sql }))),
     }),
   });
   const activationPreview = activation.preview(hierarchyEvent(f, id, {})).data;
@@ -2805,6 +2818,47 @@ test("terminal successor preserves seals, blocks downloaded authority and suppor
   const native = require("./program-model-v2-native-read.cjs"),
     lifecycle = require("./program-model-v2-lifecycle.cjs");
   const original = native.read(f.app, id, "owner1");
+  // Training context reuses the audited publication from the calendar instead
+  // of re-reading seals, receipts and result evidence to obtain cycle labels.
+  const trainingContext = require("./program-model-v2-training-context.cjs");
+  const contextReads = [];
+  let contextFenceQueries = 0;
+  const originalDb = f.app.db;
+  f.app.db = () => {
+    const db = originalDb();
+    return {
+      newQuery: (...args) => {
+        contextFenceQueries++;
+        return db.newQuery(...args);
+      },
+    };
+  };
+  const findRecords = f.app.findRecordsByFilter;
+  f.app.findRecordsByFilter = (table, ...args) => {
+    contextReads.push(table);
+    return findRecords(table, ...args);
+  };
+  const contextDate = original.plan.items[0].plannedLocalDate;
+  const context = trainingContext.read({
+    app: f.app,
+    auth: { id: "owner1" },
+    request: { url: { query: () => ({ get: () => contextDate }) } },
+    json: (status, data) => ({ status, data }),
+  });
+  f.app.findRecordsByFilter = findRecords;
+  f.app.db = originalDb;
+  assert.equal(context.status, 200);
+  assert.equal(contextFenceQueries, 1, "training context must verify the native selection once");
+  assert.deepEqual(context.data.workouts.map((w) => [w.sessionId, w.day, w.dayCount, w.tracks]), [
+    ["v2-runtime:" + original.plan.items[0].executionId, 1, 3, ["Climbing"]],
+  ]);
+  assert.ok(context.data.restDays.some((day) => day.protectedRest));
+  assert.equal(
+    contextReads.filter((table) => table === "paideuo_v2_execution_results").length,
+    1,
+    "training context must not repeat the selection and completion evidence queries",
+  );
+
   const before = structuredClone(f.table("paideuo_v2_published_executions").map((r) => r.values));
   const service = require("./program-model-v2-program-termination.cjs");
   const mcp = require("./mcp-v2-program.cjs"),

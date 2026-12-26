@@ -52,9 +52,11 @@ const setup = (timerReady = false, options = {}) => {
     programId: "program1",
     executionId: "execution" + n,
     stagingId: "stage" + n,
-    logicalKey: "host:" + n,
+    logicalKey: "host:" + (options.count ? String(n).padStart(3, "0") : n),
     hostIdentity: options.explicitHost ? "climb-" + n : "host-" + n,
-    plannedLocalDate: options.sameDate ? "2027-01-01" : "2027-01-0" + n,
+    plannedLocalDate: options.sameDate
+      ? "2027-01-01"
+      : new Date(Date.UTC(2027, 0, n)).toISOString().slice(0, 10),
     timezone: "America/New_York",
     revision: 1,
     executionEnabled: false,
@@ -62,7 +64,7 @@ const setup = (timerReady = false, options = {}) => {
     offlineSyncAuthority: "unverified",
     members: [member("climb-" + n, 0), member("strength-" + n, 1)],
   });
-  const snapshots = [snapshot(1), snapshot(2)];
+  const snapshots = Array.from({ length: options.count ?? 2 }, (_, i) => snapshot(i + 1));
   const fingerprint = hash(
     snapshots.map((s) => ({
       reservationId: s.executionId,
@@ -313,14 +315,15 @@ const activationSetup = (timerReady = false, options) => {
   };
   let nextId = 0;
   f.db.findCollectionByNameOrId = (name) => ({ name });
+  global.arrayOf = () => [];
+  f.fenceQueries = 0;
   f.db.db = () => ({
-    newQuery: () => ({
-      bind: ({ name }) => ({
-        one: (row) => {
-          if (!triggerSql.has(name)) throw Error("missing fence");
-          row.sql = triggerSql.get(name);
-        },
-      }),
+    newQuery: (sql) => ({
+      all: (rows) => {
+        assert.equal(sql, "SELECT name, sql FROM sqlite_schema WHERE type='trigger'");
+        f.fenceQueries++;
+        rows.push(...Array.from(triggerSql, ([name, sql]) => ({ name, sql })));
+      },
     }),
   });
   f.db.runInTransaction = (fn) => {
@@ -660,6 +663,199 @@ test("ordinary native runtime and dated consumers agree without disposable opt-i
   invalid.componentResults[0].result.completion.timing.sections[0].target.key = "foreign";
   assert.throws(() => nativeRead.assertResult(f.published, invalid), /reconciliation/);
 });
+test("six-month native plan returns only the selected week after one complete fence audit", () => {
+  const f = activationSetup(true, { count: 180 });
+  confirm(f.event(f.input()));
+  const owner = "owner1";
+  const full = nativeCalendar.read(f.db, { owner });
+  assert.equal(full.length, 180);
+  const start = "2027-03-01";
+  const end = "2027-03-07";
+  f.fenceQueries = 0;
+  const week = nativeCalendar.inspect(f.db, { owner, start, end });
+  assert.equal(f.fenceQueries, 1);
+  assert.deepEqual(
+    week.sessions,
+    full.filter((session) => session.scheduledDate >= start && session.scheduledDate <= end),
+  );
+  assert.equal(week.sessions.length, 7);
+  assert.equal(week.represented.get("program1").plan.items.length, 180);
+  const outside = nativeCalendar.inspect(f.db, {
+    owner,
+    start: "2028-01-01",
+    end: "2028-01-07",
+  });
+  assert.deepEqual(outside.sessions, []);
+  assert.deepEqual([...outside.represented.keys()], ["program1"]);
+  assert.equal(nativeCalendar.inspect(f.db, { owner: "owner2" }).represented.size, 0);
+  // Damage a seal on an execution outside the requested week. Never optimize
+  // away the complete selection audit.
+  f.tables.paideuo_v2_published_executions[0].fields.snapshot_hash = "tampered";
+  assert.throws(() => nativeCalendar.inspect(f.db, { owner, start, end }), /reconciliation/);
+});
+
+test("bounded REST and MCP calendar reads batch fence queries and retain all evidence checks", () => {
+  const f = completedFixture(true);
+  const owner = "owner1";
+  const selection = nativeRead.read(f.db, "program1", owner);
+  const history = {
+    ...nativeRead.ready(selection, "Native program")[0],
+    id: "recorded",
+    owner,
+    scheduledDate: "2027-01-03",
+    originalDate: "2027-01-03",
+  };
+  f.tables.paideuo_v2_recorded_workouts.push(
+    f.record(history.id, {
+      owner,
+      program: "program1",
+      record: history,
+      record_hash: $security.sha256(serialize(history)),
+    }),
+  );
+
+  // Use the actual HTTP route and MCP dispatch. PocketBase's JSVM loads
+  // hook .js files as CommonJS, so mirror that loader in Node.
+  const Module = require("node:module");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const loaded = [];
+  const load = (filename) => {
+    if (require.cache[filename]) return require.cache[filename].exports;
+    const source = new Module(filename, module);
+    source.filename = filename;
+    source.paths = Module._nodeModulePaths(__dirname);
+    source.require = (id) =>
+      id.endsWith(".js") && id.startsWith(__dirname) ? load(id) : require(id);
+    require.cache[filename] = source;
+    loaded.push(filename);
+    source._compile(fs.readFileSync(filename, "utf8"), filename);
+    return source.exports;
+  };
+  const routes = new Map();
+  global.__hooks = __dirname;
+  global.routerAdd = (method, url, handler) => routes.set(method + " " + url, handler);
+  global.$apis = { requireAuth: () => null };
+  global.Timezone = class {
+    constructor(name) {
+      this.name = name;
+    }
+    string() {
+      return this.name;
+    }
+  };
+  global.DateTime = class {
+    time() {
+      return { in: () => ({ format: () => "2027-01-01" }) };
+    }
+  };
+  f.db.expandRecords = () => {};
+  for (const table of [
+    "paideuo_scheduled_sessions",
+    "paideuo_session_completions",
+    "paideuo_workout_component_results",
+    "paideuo_program_display_metadata",
+  ])
+    f.tables[table] = [];
+  f.db.hasTable = (table) => Object.hasOwn(f.tables, table);
+  const queries = new Map();
+  const find = f.db.findRecordsByFilter;
+  f.db.findRecordsByFilter = (table, ...args) => {
+    queries.set(table, (queries.get(table) ?? 0) + 1);
+    return find(table, ...args);
+  };
+  try {
+    for (const name of [
+      "calendar-dates.js",
+      "calendar-sessions.js",
+      "training-load.js",
+      "compliance.js",
+      "component-results.js",
+      "import-schemas.js",
+    ])
+      load(path.join(__dirname, name));
+    load(path.join(__dirname, "calendar.pb.js"));
+    const mcp = load(path.join(__dirname, "mcp-tools.js"));
+    const principal = { type: "service", ownerId: owner, scopes: new Set(["workouts:read"]) };
+    const event = (args) => ({
+      app: f.db,
+      auth: { id: owner },
+      request: { url: { query: () => ({ get: (key) => args[key] ?? null }) } },
+      json: (status, value) => ({ status, value }),
+    });
+    const rest = (args) => routes.get("GET /api/paideuo/calendar")(event(args)).value;
+    const call = (args) => mcp.callTool(event(args), principal, "list_workouts", args);
+    const verifyWork = (fn) => {
+      f.fenceQueries = 0;
+      queries.clear();
+      const value = fn();
+      assert.equal(f.fenceQueries, 1, "one schema query for every native fence");
+      // One full evidence audit, not a query for each dated session.
+      assert.equal(queries.get("paideuo_v2_execution_results"), 1);
+      assert.equal(queries.get("paideuo_program_display_metadata"), 1);
+      return value;
+    };
+    const full = { start: "2027-01-01", end: "2027-01-03" };
+    const restFull = verifyWork(() => rest(full));
+    const mcpFull = verifyWork(() => call(full));
+    assert.deepEqual(
+      restFull.map((session) => [session.id, session.status]),
+      [
+        ["v2-runtime:execution1", "completed"],
+        ["v2-runtime:execution2", "planned"],
+        ["v2-runtime:recorded", "completed"],
+      ],
+    );
+    for (const [i, session] of mcpFull.entries()) {
+      const { sessionLoad: _load, measurementCompleteness: _completeness, ...http } = restFull[i];
+      assert.deepEqual(session, {
+        ...http,
+        completedDate: http.completion?.completedDate ?? null,
+        actualDurationMin: http.completion?.actualDurationMin ?? null,
+        sessionRpe: http.completion?.sessionRpe ?? null,
+        completionNotes: http.completion?.notes ?? null,
+      });
+    }
+    const narrow = { start: "2027-01-02", end: "2027-01-02" };
+    assert.deepEqual(
+      verifyWork(() => rest(narrow)),
+      restFull.slice(1, 2),
+    );
+    assert.deepEqual(
+      verifyWork(() => call(narrow)),
+      mcpFull.slice(1, 2),
+    );
+    const empty = { start: "2027-02-01", end: "2027-02-07" };
+    assert.deepEqual(
+      verifyWork(() => rest(empty)),
+      [],
+    );
+    assert.deepEqual(
+      verifyWork(() => call(empty)),
+      [],
+    );
+
+    // An out-of-window recorded workout and completion must still be verified.
+    const record = f.tables.paideuo_v2_recorded_workouts[0];
+    const hash = record.fields.record_hash;
+    record.fields.record_hash = "tampered";
+    assert.throws(() => rest(narrow), /reconciliation/);
+    assert.throws(() => call(narrow), /reconciliation/);
+    record.fields.record_hash = hash;
+    f.fields.request_hash = "tampered";
+    assert.throws(() => rest(narrow), /reconciliation/);
+    assert.throws(() => call(narrow), /reconciliation/);
+    // No cross-request cache can hide a changed fence.
+    f.triggerSql.delete(f.triggerSql.keys().next().value);
+    assert.throws(() => rest(narrow), /fences/);
+    assert.throws(() => call(narrow), /fences/);
+  } finally {
+    for (const filename of loaded) delete require.cache[filename];
+    for (const name of ["__hooks", "routerAdd", "$apis", "Timezone", "DateTime"])
+      delete global[name];
+  }
+});
+
 test("grouped routines and mixed optional members enter ordinary consumers; invalid prescriptions fail closed", () => {
   const f = activationSetup(),
     input = f.input();

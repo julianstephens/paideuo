@@ -5,7 +5,10 @@ const reader = require("./program-model-v2-native-read.cjs");
 const fail = () => {
   throw new ApiError(409, "Native V2 calendar requires reconciliation.");
 };
-const read = (db, { owner, programId, start, end }) => {
+// All selections belong to this transaction only; never cache across requests.
+const compareSessions = (a, b) =>
+  a.scheduledDate.localeCompare(b.scheduledDate) || a.id.localeCompare(b.id);
+const collect = (db, { owner, programId, start, end }, retainSelections) => {
   const tables = [
     "paideuo_v2_native_authority",
     "paideuo_v2_activation_receipts",
@@ -19,7 +22,7 @@ const read = (db, { owner, programId, start, end }) => {
       return false;
     }
   });
-  if (!installed.length) return []; // Pre-native migration schema.
+  if (!installed.length) return { sessions: [], represented: new Map() }; // Pre-native migration schema.
   if (installed.length !== tables.length) fail();
   const ids = new Set();
   const filter =
@@ -31,6 +34,7 @@ const read = (db, { owner, programId, start, end }) => {
       ids.add(row.getString("program"));
   const sessions = [];
   const seen = new Set();
+  const represented = new Map();
   for (const id of ids) {
     const programs = db.findRecordsByFilter(
       "paideuo_programs",
@@ -43,10 +47,8 @@ const read = (db, { owner, programId, start, end }) => {
     if (programs.length !== 1) fail();
     const selection = reader.read(db, id, owner);
     if (!selection) fail();
-    const projected = reader.ready(
-      selection,
-      require("./program-model-v2-lifecycle.cjs").metadata(db, programs[0]).name || id,
-    );
+    const name = require("./program-model-v2-lifecycle.cjs").metadata(db, programs[0]).name || id;
+    const projected = reader.ready(selection, name);
     // Valid recorded observations do not become invisible merely because a
     // selected prescription cannot currently be executed. Still require a
     // verified selection and disjoint IDs; never bypass evidence integrity.
@@ -54,21 +56,34 @@ const read = (db, { owner, programId, start, end }) => {
       db,
       id,
       owner,
-      require("./program-model-v2-lifecycle.cjs").metadata(db, programs[0]).name || id,
+      name,
       new Set(selection.plan.items.map((item) => item.executionId)),
     );
+    let first;
     for (const session of [...(projected ?? []), ...history]) {
       if (seen.has(session.id)) fail();
       seen.add(session.id);
+      if (retainSelections && (!first || compareSessions(session, first) < 0)) first = session;
       if ((start && session.scheduledDate < start) || (end && session.scheduledDate > end))
         continue;
       sessions.push(session);
     }
+    if (first) represented.set(id, { selection, first });
   }
-  return sessions.sort(
-    (a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.id.localeCompare(b.id),
-  );
+  sessions.sort(compareSessions);
+  // Preserve the original order of programs (their first dated execution or
+  // observation, including those outside the requested window).
+  return {
+    sessions,
+    represented: new Map(
+      [...represented]
+        .sort((a, b) => compareSessions(a[1].first, b[1].first))
+        .map(([id, entry]) => [id, entry.selection]),
+    ),
+  };
 };
+const inspect = (db, options) => collect(db, options, true);
+const read = (db, options) => collect(db, options, false).sessions;
 const enrich = (session) => {
   const { sessionLoad } = require(__hooks + "/training-load.js");
   const { evaluateCompleteness } = require(__hooks + "/measurement-completeness.cjs");
@@ -96,4 +111,4 @@ const attention = (sessions, todayFor) =>
         ))
     );
   });
-module.exports = { read, enrich, attention };
+module.exports = { read, inspect, enrich, attention };

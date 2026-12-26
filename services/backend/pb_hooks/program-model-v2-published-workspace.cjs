@@ -149,9 +149,7 @@ const selectedPublication = (db, programId, owner) => {
   if (installed.length !== tables.length) fail();
   return require("./program-model-v2-native-read.cjs").read(db, programId, owner);
 };
-const workspace = (db, programId, owner, published) => {
-  const selected = selectedPublication(db, programId, owner);
-  if (selected && !same(selected.plan, published)) fail();
+const buildWorkspace = (db, programId, owner, published, selected) => {
   if (!published.items.length) throw new NotFoundError("No published program.");
   const anchorRows = rows(db, "paideuo_v2_schedule_anchors", programId);
   if (anchorRows.length !== 1 || anchorRows[0].getString("owner") !== owner) fail();
@@ -259,6 +257,17 @@ const workspace = (db, programId, owner, published) => {
     fail();
   }
 };
+const workspace = (db, programId, owner, published) => {
+  const selected = selectedPublication(db, programId, owner);
+  if (selected && !same(selected.plan, published)) fail();
+  return buildWorkspace(db, programId, owner, published, selected);
+};
+// Internal read path only: selection was verified by the native reader in
+// this same transaction. Never pass a client snapshot or reuse across requests.
+const fromVerifiedSelection = (db, programId, owner, selected) => {
+  if (selected?.basis.programId !== programId || selected.basis.ownerId !== owner) fail();
+  return buildWorkspace(db, programId, owner, selected.plan, selected);
+};
 const read = (event) => {
   const programId = event.request.pathValue("programId"),
     owner = event.auth.id;
@@ -268,9 +277,9 @@ const read = (event) => {
     const published =
       selected?.plan ??
       require("./program-model-v2-published-consumer.cjs").inventory(db, programId, owner);
-    result = workspace(db, programId, owner, published);
+    result = buildWorkspace(db, programId, owner, published, selected);
   });
   return event.json(200, result);
 };
-module.exports = { build, read, workspace };
+module.exports = { build, read, workspace, fromVerifiedSelection };
 
