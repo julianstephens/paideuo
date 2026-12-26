@@ -50,6 +50,36 @@ class ScheduleStateTest {
     }
 
     @Test
+    fun retrospectiveOneOffResultsBelongToSelectedDayNotUpcomingDays() {
+        val date = LocalDate.parse(rest.date)
+        val completed = rest.copy(sessionId = "one-off", title = "Free climbing", status = "completed")
+        val evening = rest.copy(sessionId = "evening", status = "planned")
+        val sameDay = ScheduleEntry("evening", rest.date, "Evening", "mobility", "10 min", "Planned")
+        val tomorrow = sameDay.copy(id = "tomorrow", date = date.plusDays(1).toString())
+        val yesterday = sameDay.copy(id = "yesterday", date = date.minusDays(1).toString())
+        val restDate = date.plusDays(2).toString()
+        val context = V2TrainingContext(rest.date, true, emptyList(), listOf(
+            V2RestDay(rest.date, 1, 3, "Capacity"),
+            V2RestDay(tomorrow.date, 2, 3, "Capacity"),
+            V2RestDay(restDate, 3, 3, "Capacity"),
+        ))
+        val state = ScheduleState(date = date, workouts = listOf(completed, evening),
+            nativeContext = context, upcoming = listOf(tomorrow, yesterday, sameDay, tomorrow))
+        val summary = state.todaySummary(null, emptyList())
+        assertEquals(listOf(completed.sessionId), summary.history.map { it.id })
+        assertEquals(evening.sessionId, summary.featured?.id)
+        assertTrue(summary.upcoming.isEmpty())
+        assertEquals(listOf(tomorrow, ScheduleEntry(NATIVE_REST_MENU, restDate, "Rest day", "mobility", null, "Rest")),
+            state.laterScheduleEntries())
+
+        val completedOnly = state.copy(workouts = listOf(completed))
+        val completedSummary = completedOnly.todaySummary(null, emptyList())
+        assertNull(completedSummary.featured)
+        assertEquals(listOf(completed.sessionId), completedSummary.history.map { it.id })
+        assertNull(nativeTodayState(completedOnly, completedSummary, emptyList(), true))
+    }
+
+    @Test
     fun restOnlyDayKeepsAnOffDatePausedWorkoutAvailable() {
         val date = LocalDate.parse(rest.date)
         val paused = openWorkout("earlier", date.minusDays(2)).copy(state = ExecutionState.paused)

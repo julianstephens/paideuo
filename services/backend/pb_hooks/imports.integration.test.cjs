@@ -6300,17 +6300,30 @@ for (const useCollectionsExport of [false, true]) {
         await assert.rejects(remove(other), { status: 404 });
 
         const [session] = await client.send(`${calendar}?start=${date}&end=${date}`);
-        const saved = await client.send(`${calendar}/sessions/${id}/execution`, {
+        // The athlete first backfills a completed workout without its original wall-clock time.
+        const recorded = await client.send(`${calendar}/sessions/${id}/execution`, {
           method: "PATCH",
           body: {
             action: "complete",
             revision: session.revision,
+            completion: { completedDate: date, actualDurationMin: 1 },
+          },
+        });
+        assert.equal((await client.send(endpoint)).eligible, false);
+        await assert.rejects(run(), { status: 400 });
+        // Correcting the existing completion enables sync for the historical interval.
+        const saved = await client.send(`${calendar}/sessions/${id}/execution`, {
+          method: "PATCH",
+          body: {
+            action: "edit-completion",
+            revision: recorded.revision,
             completion: {
               completedDate: date,
               timing: { startedAt: start, stoppedAt: stop, sections: [] },
             },
           },
         });
+        assert.equal(saved.completion.actualDurationMin, 1);
         assert.deepEqual(await client.send(endpoint), {
           available: true,
           connected: false,

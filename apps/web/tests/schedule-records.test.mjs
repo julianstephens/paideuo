@@ -76,7 +76,11 @@ after(async () => {
   await server?.close();
 });
 
-const openSchedule = async (t, path, { width = 1440, timerDrafts = {}, healthStatus } = {}) => {
+const openSchedule = async (
+  t,
+  path,
+  { width = 1440, timerDrafts = {}, healthStatus, workoutHealth = false } = {},
+) => {
   const page = await browser.newPage({
     viewport: { width, height: 900 },
     timezoneId: "UTC",
@@ -114,6 +118,22 @@ const openSchedule = async (t, path, { width = 1440, timerDrafts = {}, healthSta
         method === "POST"
       )
         return route.fulfill({ json: { categories: [] } });
+      if (workoutHealth && method === "GET") {
+        const check = pathname.match(
+          /^\/api\/paideuo\/v1\/google-health\/workouts\/([^/]+)\/check$/,
+        );
+        if (check)
+          return route.fulfill({
+            json: {
+              available: true,
+              connected: true,
+              eligible: Boolean(sessions.get(check[1])?.completion?.timing),
+              nextSyncAt: null,
+              summary: null,
+              recording: null,
+            },
+          });
+      }
       if (pathname.endsWith("/summary_range")) return route.fulfill({ json: { days: [] } });
       if (method !== "GET") {
         const body = route.request().postDataJSON();
@@ -2542,6 +2562,32 @@ test("Schedule keeps planning, daily check-ins and manual backfill without start
       },
     },
   ]);
+});
+
+test("a backfilled workout can be corrected with its earlier actual interval for heart-rate sync", async (t) => {
+  const { dialog, writes } = await openSchedule(t, "/schedule" + sessionQuery(planned.id), {
+    workoutHealth: true,
+  });
+  await dialog.getByRole("button", { name: "Record completed workout" }).click();
+  await dialog.getByLabel("Training duration (minutes)").fill("45");
+  await dialog.getByRole("button", { name: "Save completion", exact: true }).click();
+  await dialog.getByText(/Heart-rate sync needs the actual workout time/).waitFor();
+  await dialog.getByRole("button", { name: "Edit completion details" }).click();
+  await dialog.getByText("Add actual workout time (optional)", { exact: true }).click();
+  await dialog.getByLabel("Actual start").fill(date + "T07:00");
+  const save = dialog.getByRole("button", { name: "Save completion details" });
+  assert.equal(await save.isDisabled(), true);
+  await dialog.getByLabel("Actual end").fill(date + "T08:00");
+  await save.click();
+  await dialog.getByRole("button", { name: "Sync heart rate", exact: true }).waitFor();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].body.action, "edit-completion");
+  assert.deepEqual(writes[1].body.completion.timing, {
+    startedAt: Date.parse(date + "T07:00Z"),
+    stoppedAt: Date.parse(date + "T08:00Z"),
+    activeDurationMs: 45 * 60000,
+    sections: [],
+  });
 });
 
 test("legacy logging links open results on narrow screens and preserve results when closed", async (t) => {

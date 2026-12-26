@@ -132,7 +132,7 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
     val featured = planned.firstOrNull().takeIf { openWorkout == null }
     val dayLabel = when {
         restOnly -> "Rest day"
-        workouts.any { it.status != "rest" } || openWorkout?.scheduledDate == selectedDate -> "Training day"
+        entries.any { it.status != "Rest" } || openWorkout?.scheduledDate == selectedDate -> "Training day"
         loading && workouts.isEmpty() -> null
         else -> "Training schedule"
     }
@@ -154,6 +154,18 @@ private fun CachedWorkout.representsSyncedLegacyHistory(attempt: WorkoutExecutio
         !attempt.needsStrengthSetSync && progress.syncPayload == null &&
             !progress.editsAfterSyncAttempt && progress.conflictRevision == null && !progress.reviewing
     }.getOrDefault(false)
+}
+
+// Both the preview and its full list are strictly later than the selected day.
+internal fun ScheduleState.laterScheduleEntries(): List<ScheduleEntry> {
+    val selectedDate = date.toString()
+    val sessions = upcoming.filter { it.date > selectedDate && it.status in setOf("Planned", "Rest") }
+    val rest = nativeContext?.restDays.orEmpty().filter { day ->
+        day.date > selectedDate && sessions.none { it.date == day.date }
+    }.map {
+        ScheduleEntry(NATIVE_REST_MENU, it.date, "Rest day", "mobility", null, "Rest")
+    }
+    return (sessions + rest).sortedBy { it.date }.distinctBy { it.date to it.id }
 }
 
 private const val UPCOMING_PREVIEW_COUNT = 3
@@ -190,17 +202,12 @@ internal fun TodayScreen(
     val native = nativeTodayState(state, summary, executions, isToday)
     val nativeDay = state.workouts.any { it.sessionId.startsWith("v2-runtime:") } ||
         executions.any { it.isV2Runtime && it.scheduledDate == date }
-    val menuFeatured = nativeDay && (summary.featured != null || summary.openWorkout?.scheduledDate == date ||
-        native is NativeTodayState.Completion)
     fun openEntry(entry: ScheduleEntry) {
         if (entry.id.startsWith("v2-runtime:") || (nativeDay && entry.date == date && entry.status == "Planned")) onMenu(entry.date)
         else onWorkout(entry.date, entry.id, false)
     }
-    val futureRest = state.nativeContext?.restDays.orEmpty().filter { it.date > date &&
-        state.upcoming.none { entry -> entry.date == it.date } }.map {
-        ScheduleEntry(NATIVE_REST_MENU, it.date, "Rest day", "mobility", null, "Rest")
-    }
-    val planned = (if (menuFeatured) emptyList() else summary.upcoming) + (state.upcoming + futureRest).sortedBy { it.date }
+    val later = state.laterScheduleEntries()
+    val history = summary.history.filter { it.id != (native as? NativeTodayState.Completion)?.sessionId }
     PullToRefreshBox(
         isRefreshing = state.loading,
         onRefresh = { onDate(state.date) },
@@ -269,7 +276,7 @@ internal fun TodayScreen(
             if (summary.restOnly) {
                 item(key = "today-rest") {
                     HighlightedWorkoutCard("Rest day", null, null, if (state.nativeRest?.protectedRest == false) "Scheduled rest" else "Protected rest", PaideuoIcon.Clock) {
-                        Text("No required training today.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (isToday) "No required training today." else "No required training on this date.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         state.nativeRest?.let {
                             Text("Day ${it.day} of ${it.dayCount} · ${it.cycleName}", color = PaideuoPale)
                         }
@@ -321,35 +328,14 @@ internal fun TodayScreen(
                             isToday = isToday, dayMenu = nativeDay) { openEntry(featured) }
                     }
                 }
-                if (planned.isNotEmpty()) {
-                    item(key = "today-upcoming") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Coming up", Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                            TextButton(onClick = { onViewAllUpcoming(date) }) {
-                                Text("View all")
-                                PaideuoGlyph(PaideuoIcon.Forward, tint = PaideuoMint)
-                            }
-                        }
-                        upcomingRangeLabel(planned)?.let {
-                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        }
+                if (summary.upcoming.isNotEmpty()) {
+                    item(key = "today-remaining") {
+                        TodaySectionHeading(if (isToday) "Remaining today" else "Sessions on this date")
                     }
-                    val upcoming = planned.take(UPCOMING_PREVIEW_COUNT)
-                    items(upcoming, key = { "workout-${it.date}-${it.id}" }) { entry ->
-                        ScheduledWorkout(entry, showDate = entry.date != date) {
-                            if (entry.date != date) selectDate(LocalDate.parse(entry.date))
-                            else if (entry.status == "Rest") onRecovery(entry.date, entry.id)
-                            else openEntry(entry)
-                        }
+                    items(summary.upcoming, key = { "workout-${it.date}-${it.id}" }) { entry ->
+                        ScheduledWorkout(entry) { openEntry(entry) }
                     }
                 }
-                item(key = "today-shortcuts") { TodayShortcuts(onTab, onLogMeal) }
-
                 if (!summary.restOnly && summary.recovery.isNotEmpty()) {
                     item(key = "today-recovery") { TodaySectionHeading("Scheduled recovery") }
                     items(summary.recovery, key = { "workout-${it.id}" }) { entry ->
@@ -357,11 +343,37 @@ internal fun TodayScreen(
                     }
                 }
             }
-            val history = summary.history.filter { it.id != (native as? NativeTodayState.Completion)?.sessionId }
             if (history.isNotEmpty()) {
-                item(key = "today-history") { TodaySectionHeading("Workout history") }
+                item(key = "today-history") {
+                    TodaySectionHeading(if (isToday) "Today's results" else "Results on this date")
+                }
                 items(history, key = { "workout-${it.id}" }) { entry ->
                     ScheduledWorkout(entry) { openEntry(entry) }
+                }
+            }
+            if (native != NativeTodayState.Unactivated) {
+                item(key = "today-shortcuts") { TodayShortcuts(onTab, onLogMeal) }
+            }
+            if (later.isNotEmpty()) {
+                item(key = "later-heading") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Upcoming days", Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        TextButton(onClick = { onViewAllUpcoming(date) }) {
+                            Text("View all")
+                            PaideuoGlyph(PaideuoIcon.Forward, tint = PaideuoMint)
+                        }
+                    }
+                    upcomingRangeLabel(later)?.let {
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                items(later.take(UPCOMING_PREVIEW_COUNT), key = { "later-${it.date}-${it.id}" }) { entry ->
+                    ScheduledWorkout(entry, showDate = true) { selectDate(LocalDate.parse(entry.date)) }
                 }
             }
         }
@@ -400,14 +412,15 @@ private fun TodayShortcuts(onTab: (TrainTab) -> Unit, onLogMeal: () -> Unit) {
 @Composable
 internal fun UpcomingScheduleScreen(
     entries: List<ScheduleEntry>,
+    selectedDate: LocalDate,
     onBack: () -> Unit,
     onEntry: (ScheduleEntry) -> Unit,
 ) {
     val range = remember(entries) { upcomingRangeLabel(entries) }
     PaideuoScreen(header = { PaideuoHeader("Back to schedule", onBack, showTrain = false) }, contentSpacing = 10.dp) {
         PaideuoTitle(
-            title = "Coming up",
-            context = "Selected day",
+            title = "Upcoming days",
+            context = "After ${selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}",
             subtitle = range,
             modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
             titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 38.sp),
