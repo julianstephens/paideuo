@@ -67,4 +67,6 @@ const run = (app, owner, name, args) => {
   }
   return media.set(app, owner, args.itemKind, args.itemId, args.expectedRevision, bytes);
 };
-module.exports = { tools, names, scope, run };
+const publicErrorMessage = (error) =>
+  require("./library-image-storage.cjs").publicErrorMessage(error);
+module.exports = { tools, names, scope, run, publicErrorMessage };

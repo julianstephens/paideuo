@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fixtures = require("../tests/fixtures/library-image-fixtures.json");
 const format = require("./library-image-format.cjs");
 const media = require("./library-images.cjs");
+const storage = require("./library-image-storage.cjs");
 const owner = "111111111111111";
 const other = "222222222222222";
 const id = "333333333333333";
@@ -126,6 +127,7 @@ const fixture = () => {
   };
   const keys = new Set();
   const objects = {
+    checkConfiguration: () => {},
     render: () => variants,
     put: (_owner, rev) => keys.add(rev),
     get: (_owner, rev) => {
@@ -231,4 +233,95 @@ test("a concurrent successful replacement wins without deleting its active objec
   assert.equal(media.get(f.db, owner, "exercise", id).image.revision, winner);
   media.cleanup(f.db, f.objects, Date.parse("2026-12-27T00:00:00Z"));
   assert.deepEqual([...f.keys], [winner]);
+});
+
+test("S3 configuration and provider failures return fixed, credential-free diagnostics", () => {
+  const values = {
+    BUCKET: " media-bucket ",
+    REGION: " garage ",
+    ENDPOINT: " https://garage.example.test ",
+    ACCESS_KEY: "test-access-key",
+    SECRET_KEY: "test-secret-key",
+  };
+  global.$os = { getenv: (name) => values[name.replace("PAIDEUO_MEDIA_S3_", "")] || "" };
+  let fail,
+    closed = 0,
+    opens = 0;
+  global.$filesystem = {
+    s3: (...args) => {
+      opens++;
+      assert.deepEqual(args, [
+        "media-bucket",
+        "garage",
+        "https://garage.example.test",
+        "test-access-key",
+        "test-secret-key",
+        true,
+      ]);
+      return {
+        upload: () => {
+          if (fail) throw new Error(fail);
+        },
+        close: () => closed++,
+      };
+    },
+  };
+  const images = { display: { bytes: [1] }, thumbnail: { bytes: [2] } };
+  const put = () => storage.put(owner, id, images);
+  try {
+    delete values.REGION;
+    assert.throws(put, { status: 503, message: /not configured/ });
+    assert.equal(opens, 0);
+    values.REGION = " garage ";
+    values.ENDPOINT = "ftp://garage.example.test";
+    assert.throws(put, { status: 503, message: /endpoint is invalid/ });
+    assert.equal(opens, 0);
+    values.ENDPOINT = "https://garage.example.test/media-bucket";
+    assert.throws(put, { status: 503, message: /endpoint is invalid/ });
+    assert.equal(opens, 0);
+    values.ENDPOINT = " https://garage.example.test ";
+    for (const [detail, expected] of [
+      ["403 SignatureDoesNotMatch: test-secret-key", /rejected S3 authentication/],
+      ["403 AccessDenied: test-access-key", /denied access/],
+      ["404 NoSuchBucket", /bucket was not found/],
+      ["x509: certificate signed by unknown authority", /could not establish TLS/],
+      ["dial tcp: lookup garage: no such host", /could not reach Garage/],
+      ["context deadline exceeded", /timed out/],
+      ["503 ServiceUnavailable", /unavailable or overloaded/],
+      ["unexpected <Error>test-secret-key</Error>", /could not write the image/],
+    ]) {
+      fail = detail;
+      assert.throws(put, (error) => {
+        assert.equal(error.status, 503);
+        assert.match(error.message, expected);
+        assert.equal(storage.publicErrorMessage(error), error.message);
+        assert.doesNotMatch(error.message, /test-(?:access|secret)-key|<Error>/);
+        return true;
+      });
+    }
+    fail = undefined;
+    put();
+    assert.equal(closed, opens);
+    assert.equal(storage.publicErrorMessage(new ApiError(503, "raw test-secret-key")), null);
+  } finally {
+    delete global.$os;
+    delete global.$filesystem;
+  }
+});
+
+test("missing storage configuration does not create an abandoned receipt or remove an active image", () => {
+  const f = fixture();
+  const first = media.set(f.db, owner, "exercise", id, "none", [], f.objects).image.revision;
+  assert.throws(
+    () =>
+      media.set(f.db, owner, "exercise", id, first, [], {
+        ...f.objects,
+        checkConfiguration: () => {
+          throw new ApiError(503, "not configured");
+        },
+      }),
+    { status: 503 },
+  );
+  assert.equal(f.rows().length, 1);
+  assert.equal(media.get(f.db, owner, "exercise", id).image.revision, first);
 });

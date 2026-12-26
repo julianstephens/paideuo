@@ -51,3 +51,50 @@ Static JPEG, PNG and WebP up to 5 MiB, at most 8192 pixels on a side and 16,777,
 The native collection `paideuo_library_images` is not directly accessible to users; a partial unique index enforces one active revision per owner/item. Pending rows precede object writes, both objects are uploaded before swapping the active revision, and retired/pending receipts remain eligible for reclamation. The hourly cleanup retires orphaned active rows and abandoned pending rows, and deletes retired revisions after a 24-hour grace period. Failed cleanup retains the receipt for retry. Object keys are scoped by owner/revision, not by filenames or mutable titles. Do not attach a bucket lifecycle rule that deletes active objects.
 
 Back up the SQLite database and Garage bucket together for recovery; keep the bucket private. A database-only restore cannot recover lost objects, and objects created after a restored backup may require operator reconciliation against the active database ledger. Test storage with the dedicated Garage CI workflow or a disposable bucket before enabling uploads. Production migrations do not require storage credentials and do not modify existing library or evidence records.
+
+## Troubleshooting HTTP/MCP 503
+
+If `list_library_images` works but `set_library_image` returns 503, the
+metadata database and MCP authentication may be healthy while the image object
+store is failing. REST and MCP use the same storage service. Earlier releases
+masked all storage failures as "The operation failed." The current release
+returns a fixed diagnostic when it can identify the cause, without returning
+the raw S3 response, credentials, object keys or signed URLs.
+
+Check the environment of the **running PocketBase container**, not the web
+container or the host shell. This example prints only whether each variable is
+present, not its value:
+
+```sh
+docker exec <pocketbase-container> sh -c '
+  for name in BUCKET REGION ENDPOINT ACCESS_KEY SECRET_KEY; do
+    var="PAIDEUO_MEDIA_S3_$name"
+    if [ -n "$(printenv "$var")" ]; then
+      printf "%s: present\n" "$var"
+    else
+      printf "%s: missing\n" "$var"
+    fi
+  done
+'
+```
+
+- **Not configured:** supply all five variables and recreate the container with
+  them; restarting an existing container does not change its environment.
+- **Authentication rejected:** verify the exact Garage key and secret, Garage
+  S3 region, server clock and that a reverse proxy preserves the signed Host
+  and request path. Do not paste credentials or raw authorization headers.
+- **Access denied / bucket not found:** check the dedicated bucket exists and
+  the application key has read and write grants on it (not merely a key created
+  in Garage). Use the S3 API origin without a bucket suffix.
+- **TLS / connection / timeout:** verify the S3 API is reachable from the
+  PocketBase container. For an internal plain HTTP endpoint, explicitly
+  include `http://`; for production HTTPS, ensure the container trusts the
+  certificate. Do not disable certificate verification.
+- **Could not write/read:** check Garage and reverse-proxy logs for the failed
+  request, including storage capacity and service availability. Do not retry
+  indefinitely or switch to public storage.
+
+After correcting the configuration, retry with the current image revision
+(`none` when no cover exists). Failed writes leave the previous image active;
+potentially partial objects retain a cleanup receipt. If no storage write was
+attempted because configuration is missing, no receipt is created.

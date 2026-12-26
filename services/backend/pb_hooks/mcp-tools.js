@@ -963,11 +963,13 @@ const jsonRpc = (event, principal, request, { oauthScope }) => {
     } catch (error) {
       if (error.rpcCode === -32601) throw error;
       const status = error.status ?? (error.name === "ImportValidationError" ? 400 : 500);
+      const mediaFailure = status >= 500 && mediaMcp.names.has(params.name);
+      const mediaError = mediaFailure ? mediaMcp.publicErrorMessage(error) : null;
       return toolResult(
         {
           status,
-          message: status < 500 ? error.message : "The operation failed.",
-          ...(error.details ? { details: error.details } : {}),
+          message: status < 500 ? error.message : (mediaError ?? "The operation failed."),
+          ...(!mediaFailure && error.details ? { details: error.details } : {}),
         },
         true,
       );

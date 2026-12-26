@@ -610,3 +610,58 @@ test("library image MCP uses program read/write grants and exposes no storage ke
   }
   assert.deepEqual(callTool(event({}), reader, "list_library_images", {}), { items: [] });
 });
+
+test("MCP preserves safe media 503 diagnostics but masks unrecognized provider errors", (t) => {
+  const media = require("./library-images.cjs");
+  const storage = require("./library-image-storage.cjs");
+  const details = "403 AccessDenied: private URL and test-secret";
+  global.$os = { getenv: () => "test-value" };
+  global.$filesystem = {
+    s3: () => ({
+      upload: () => {
+        throw Error(details);
+      },
+      close: () => {},
+    }),
+  };
+  t.mock.method(media, "set", () => storage.put("owner", "revision", { display: { bytes: [] } }));
+  const body = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "set_library_image",
+      arguments: {
+        itemKind: "exercise",
+        itemId: "123456789012345",
+        expectedRevision: "none",
+        imageBase64: "AAAA",
+      },
+    },
+  };
+  const request = () => ({
+    ...event(body),
+    response: { header: () => ({ set: () => {} }) },
+  });
+  try {
+    const result = handle(request()).value.result;
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.status, 503);
+    assert.match(result.structuredContent.message, /denied access/);
+    assert.doesNotMatch(JSON.stringify(result), /private URL|test-secret/);
+    t.mock.method(media, "set", () => {
+      const error = new ApiError(503, details);
+      error.details = { raw: details };
+      throw error;
+    });
+    const unexpected = handle(request()).value.result;
+    assert.equal(unexpected.isError, true);
+    assert.deepEqual(unexpected.structuredContent, {
+      status: 503,
+      message: "The operation failed.",
+    });
+  } finally {
+    delete global.$os;
+    delete global.$filesystem;
+  }
+});
