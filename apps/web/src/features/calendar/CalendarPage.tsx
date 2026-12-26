@@ -279,7 +279,9 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
   const queryKey = scheduleOverviewKey(ownerId, start, end);
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => schedulingApi.overview(start, end, signal),
+    // A bounded, owner/range-keyed read can finish after an observer unmounts.
+    // Keep the in-flight promise across StrictMode remounts and quick navigation.
+    queryFn: () => schedulingApi.overview(start, end),
     staleTime: 30_000,
     refetchInterval: 60_000,
     retry: false,

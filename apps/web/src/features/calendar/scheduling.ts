@@ -94,7 +94,7 @@ export const schedulingApi = {
       undefined,
       signal,
     ),
-  overview: (start: string, end: string, signal: AbortSignal) =>
+  overview: (start: string, end: string, signal?: AbortSignal) =>
     apiRequest<ScheduleOverview>(
       "/api/paideuo/calendar/overview?" + new URLSearchParams({ start, end }),
       "GET",
