@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -176,6 +177,60 @@ test(
       assert.equal(closed.status, "completed");
       assert.equal(closed.scheduled, false);
       assert.equal((await pb.send(historicalPath + "/completion-preview")).canComplete, false);
+      // Reuse the completed seeded plan, preserving deeply authored relative
+      // placements and pinned prescriptions without copying dated goals/history.
+      const reusePreview = await pb.send(historicalPath + "/reuse-preview");
+      const reuseBody = {
+        name: "Seed lifecycle reuse",
+        objective: reusePreview.objective,
+        startLocalDate: date(14),
+        timezone: "America/New_York",
+        expectedBasisHash: reusePreview.basisHash,
+        operationId: randomUUID(),
+      };
+      const copy = await pb.send(historicalPath + "/reuse", { method: "POST", body: reuseBody });
+      const copyPath = `/api/paideuo/programs/${copy.id}/v2`;
+      const copiedStructure = await pb.send(copyPath + "/structural-revision");
+      assert.equal(copiedStructure.publicationVersion, 0);
+      assert.equal(copiedStructure.anchor.startLocalDate, date(14));
+      assert.equal(copiedStructure.anchor.timezone, "America/New_York");
+      assert.deepEqual(copiedStructure.model.planning.goalBindings, []);
+      assert.ok(copiedStructure.model.tracks.length > 0);
+      assert.equal((await pb.send(copyPath + "/published-executions")).items.length, 0);
+      assert.equal(
+        (await pb.send(historicalPath + "/reuse", { method: "POST", body: reuseBody })).id,
+        copy.id,
+      );
+      assert.deepEqual(await pb.send(historicalPath + "/published-executions"), before[0]);
+
+      // End the active seed early; retain every completed and past/today seal.
+      const priorPlan = await pb.send(path + "/published-executions");
+      const ending = await pb.send(path + "/termination-preview");
+      assert.equal(ending.ready, true);
+      assert.ok(ending.canceledCount > 0 && ending.retainedCount > 0);
+      const endBody = { confirm: true, operationId: randomUUID(), previewHash: ending.previewHash };
+      const ended = await pb.send(path + "/terminate", { method: "POST", body: endBody });
+      assert.equal(ended.lifecycleStatus, "completed");
+      const afterPlan = await pb.send(path + "/published-executions");
+      const retained = priorPlan.items.filter(
+        (item) =>
+          item.plannedLocalDate <= date(0) ||
+          runtime.completedExecutionIds.includes(item.executionId),
+      );
+      assert.deepEqual(afterPlan.items, retained);
+      assert.deepEqual(
+        (await pb.send(path + "/runtime")).completedExecutionIds,
+        runtime.completedExecutionIds,
+      );
+      assert.equal(
+        (await pb.send(path + "/terminate", { method: "POST", body: endBody })).replayed,
+        true,
+      );
+      const endedProgram = (await pb.send("/api/paideuo/programs")).find(
+        (p) => p.id === current.id,
+      );
+      assert.equal(endedProgram.status, "completed");
+      assert.equal(endedProgram.endedEarly, true);
     } catch (error) {
       // The isolated database contains only synthetic test data.
       console.error(output);

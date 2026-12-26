@@ -104,6 +104,7 @@ const ProgramEditor = ({ program, ownerId }: { program: Program; ownerId: string
   const mode = programEditorMode(
     { status: runtime.status, enabled: runtime.data?.enabled },
     { status: published.status, count: published.data?.length ?? 0 },
+    program.status === "completed" && !!runtime.data?.authorityVersion && !!runtime.data.basisHash,
   );
   const anchor = useQuery({
     queryKey: [...programKeys.owner(ownerId), "v2-anchor", program.id],

@@ -148,7 +148,10 @@ const loadSuccessor = (db, programId, owner, selection) => {
     selection.getString("request_hash") !== receipt.getString("request_hash") ||
     selection.getString("basis_hash") !== result.basisHash ||
     !Array.isArray(selectedIds) ||
-    !selectedIds.length
+    (!selectedIds.length &&
+      !require("./program-model-v2-lifecycle.cjs").hasCompletionProof(
+        db, programId, owner, version, result.basisHash,
+      ))
   )
     fail("Successor selection does not match its publication receipt.");
   const rows = publicationRows(db, programId, owner, selectedIds);

@@ -99,10 +99,12 @@ export const activationRequest = (
 export const programEditorMode = (
   runtime: { status: "pending" | "error" | "success"; enabled?: boolean },
   publication: { status: "pending" | "error" | "success"; count: number },
+  terminalNative = false,
 ) => {
   if (runtime.status === "error" || publication.status === "error") return "unavailable";
   if (runtime.status !== "success" || publication.status !== "success") return "loading";
-  if (runtime.enabled === true) return publication.count > 0 ? "active" : "unavailable";
+  if (runtime.enabled === true)
+    return publication.count > 0 || terminalNative ? "active" : "unavailable";
   if (publication.count > 0) return "sealed";
   return runtime.enabled === false ? "legacy" : "unavailable";
 };

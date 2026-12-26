@@ -2421,6 +2421,74 @@ export interface paths {
         patch: operations["updateComponentRanges"];
         trace?: never;
     };
+    "/api/paideuo/programs/{programId}/v2/reuse-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verify the authored source program */
+        get: operations["previewV2ProgramReuse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/reuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a new unpublished program from the verified source */
+        post: operations["reuseV2Program"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/termination-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review future assignment withdrawal and retained history */
+        get: operations["previewV2ProgramTermination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/programs/{programId}/v2/terminate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically withdraw eligible future sessions and close the program */
+        post: operations["terminateV2Program"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/programs/{programId}/v2/revisions": {
         parameters: {
             query?: never;
@@ -6117,6 +6185,79 @@ export interface components {
             revision: string | null;
             /** @enum {string} */
             action: "reset";
+        };
+        V2ProgramReusePreview: {
+            programId: string;
+            name: string;
+            objective: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            basisHash: string;
+            timezone: string;
+            /** Format: date */
+            startLocalDate: string;
+            /** Format: date */
+            endLocalDate: string;
+            /** Format: int64 */
+            microcycles: number;
+        };
+        V2ProgramReuseRequest: {
+            name: string;
+            objective?: string;
+            /** Format: date */
+            startLocalDate: string;
+            timezone: string;
+            /** Format: uuid */
+            operationId: string;
+            expectedBasisHash: string;
+        };
+        V2ProgramReuseReceipt: {
+            id: string;
+            sourceProgramId: string;
+            replayed: boolean;
+        };
+        V2ProgramTerminationPreview: {
+            programId: string;
+            ready: boolean;
+            previewHash: string;
+            /** Format: int64 */
+            publicationVersion: number;
+            /** Format: int64 */
+            canceledCount: number;
+            /** Format: int64 */
+            retainedCount: number;
+            /** Format: int64 */
+            completedCount: number;
+            conflicts: {
+                code: string;
+                /** @enum {string} */
+                severity: "hard";
+                message: string;
+                executionId?: string;
+            }[];
+        };
+        V2ProgramTerminationRequest: {
+            /** @constant */
+            confirm: true;
+            /** Format: uuid */
+            operationId: string;
+            previewHash: string;
+        };
+        V2ProgramTerminationReceipt: {
+            id: string;
+            /** @enum {string} */
+            lifecycleStatus: "completed";
+            /** @enum {string} */
+            status: "committed";
+            operationId: string;
+            previewId: string;
+            previewHash: string;
+            /** Format: int64 */
+            previousPublicationVersion: number;
+            /** Format: int64 */
+            publicationVersion: number;
+            revisionReceiptId: string;
+            replayed: boolean;
         };
         V2RevisionCommand: components["schemas"]["V2MoveCommand"] | components["schemas"]["V2PostponeCommand"] | components["schemas"]["V2SkipCommand"] | components["schemas"]["V2InsertCommand"] | components["schemas"]["V2ReplacePrescriptionCommand"] | components["schemas"]["V2EditSourceCommand"] | components["schemas"]["V2ResizeCycleCommand"] | components["schemas"]["V2CompensateCommand"];
         V2MoveCommand: {
@@ -10795,6 +10936,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComponentRangeState"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    previewV2ProgramReuse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ProgramReusePreview"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    reuseV2Program: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2ProgramReuseRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ProgramReuseReceipt"];
+                };
+            };
+            /** @description Committed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ProgramReuseReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    previewV2ProgramTermination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ProgramTerminationPreview"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    terminateV2Program: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2ProgramTerminationRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ProgramTerminationReceipt"];
+                };
+            };
+            /** @description Committed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ProgramTerminationReceipt"];
                 };
             };
             400: components["responses"]["400"];

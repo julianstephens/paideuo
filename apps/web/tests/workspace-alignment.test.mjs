@@ -246,6 +246,24 @@ test("analysis prioritizes an active native program and retains secondary views"
   assert.notEqual(await evidence.getAttribute("open"), null);
   await page.getByLabel("Additional analysis views").selectOption("settings");
   await page.waitForURL((url) => url.searchParams.get("view") === "settings");
-  await page.getByRole("tab", { name: "Overview", exact: true }).click();
-  await page.waitForURL((url) => url.searchParams.get("view") === "block");
+  await page.getByRole("tab", { name: "Settings", exact: true, selected: true }).waitFor();
+  const overview = page.getByRole("tab", { name: "Overview", exact: true, selected: false });
+  const target = new URL(await overview.getAttribute("href"), page.url());
+  assert.equal(target.searchParams.get("view"), "block");
+  assert.equal(target.searchParams.get("program"), "active-program");
+  await overview.click();
+  const isCurrentReport = (url) =>
+    url.searchParams.get("view") === "block" &&
+    url.searchParams.get("program") === "active-program";
+  await page.waitForURL(isCurrentReport);
+  await page.getByRole("tab", { name: "Overview", exact: true, selected: true }).waitFor();
+  await page.getByRole("button", { name: "Current cycle", pressed: true }).waitFor();
+  await page.getByRole("heading", { name: "Insights for next cycle" }).waitFor();
+
+  // Keyboard activation must follow the same route after an externally selected tab.
+  await page.getByLabel("Additional analysis views").selectOption("settings");
+  await page.getByRole("tab", { name: "Settings", exact: true, selected: true }).waitFor();
+  await overview.press("Enter");
+  await page.waitForURL(isCurrentReport);
+  await page.getByRole("button", { name: "Current cycle", pressed: true }).waitFor();
 });

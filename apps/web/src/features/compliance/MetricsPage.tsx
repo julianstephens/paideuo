@@ -26,7 +26,7 @@ import { useCheckInPreferences } from "../recovery/checkInPreferences";
 import { workspacePath } from "../programs/structuralWorkspaceModel";
 import { displayProgramStatus } from "../programs/workspace";
 import { SavedReviews } from "../reviews/SavedReviews";
-import { analysisPeriodParams } from "../analysis/periodFilters";
+import { analysisPeriodParams, analysisSectionSearch } from "../analysis/periodFilters";
 import {
   AnalysisOverview,
   MeasurementEvidence,
@@ -221,14 +221,8 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
 
   const currentSection = dashboard ? "overview" : requestedView;
   const mainSections = ["overview", "reviews", "exercises"];
-  const changeSection = (value: string) => {
-    const previousPeriod = rangeView ? view : savedPeriod;
-    updateParams({
-      view: value === "overview" ? (previousPeriod ?? "weekly") : value,
-      period: previousPeriod ?? null,
-      tab: null,
-    });
-  };
+  const sectionSearch = (value: string) =>
+    analysisSectionSearch(params, value, rangeView ? view : savedPeriod);
   return (
     <Stack gap="3" minW="0">
       <Stack gap="1">
@@ -239,20 +233,26 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
           Compare prescribed training with actual work, then use the evidence to revise your plan.
         </Text>
       </Stack>
-      <Tabs.Root
-        value={currentSection}
-        onValueChange={({ value }) => changeSection(value)}
-        variant="line"
-        lazyMount
-        unmountOnExit
-      >
+      <Tabs.Root value={currentSection} variant="line" lazyMount unmountOnExit>
         <Flex align="center" gap="2" wrap="wrap" justify="space-between">
           <Tabs.List aria-label="Analysis views" flexWrap="wrap">
             {Object.entries(sections)
               .filter(([key]) => mainSections.includes(key) || currentSection === key)
               .map(([key, label]) => (
-                <Tabs.Trigger key={key} value={key}>
-                  {label}
+                <Tabs.Trigger key={key} value={key} asChild>
+                  {/* The URL is the source of truth, including when a secondary
+                      view was selected outside the tab widget. */}
+                  <RouterLink
+                    to={{ search: sectionSearch(key).toString() }}
+                    onKeyDown={(event) => {
+                      if (event.key === " ") {
+                        event.preventDefault();
+                        event.currentTarget.click();
+                      }
+                    }}
+                  >
+                    {label}
+                  </RouterLink>
                 </Tabs.Trigger>
               ))}
           </Tabs.List>
@@ -261,7 +261,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
               aria-label="Additional analysis views"
               value={mainSections.includes(currentSection) ? "" : currentSection}
               onChange={(e) => {
-                if (e.target.value) changeSection(e.target.value);
+                if (e.target.value) setParams(sectionSearch(e.target.value));
               }}
             >
               <option value="">More analysis views</option>
