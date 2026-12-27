@@ -296,6 +296,53 @@ routerAdd(
 
 routerAdd(
   "GET",
+  "/api/paideuo/calendar/recovery/logs",
+  (event) => {
+    const query = event.request.url.query();
+    event.response.header().set("Cache-Control", "no-store");
+    return event.json(
+      200,
+      require(__hooks + "/program-model-v2-recovery-logs.cjs").list(event.app, event.auth.id, {
+        start: query.get("start"),
+        end: query.get("end"),
+      }),
+    );
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/calendar/recovery/logs",
+  (event) => {
+    event.response.header().set("Cache-Control", "no-store");
+    return event.json(
+      200,
+      require(__hooks + "/program-model-v2-recovery-logs.cjs").save(
+        event.app,
+        event.auth.id,
+        event.requestInfo().body,
+      ),
+    );
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "GET",
+  "/api/paideuo/calendar/recovery/{occurrenceKey}/logs",
+  (event) => {
+    event.response.header().set("Cache-Control", "no-store");
+    return event.json(
+      200,
+      require(__hooks + "/program-model-v2-recovery-logs.cjs").get(event.app, event.auth.id, {
+        occurrenceKey: event.request.pathValue("occurrenceKey"),
+      }),
+    );
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
   "/api/paideuo/calendar/recovery/{occurrenceKey}",
   (event) => {
     event.response.header().set("Cache-Control", "no-store");

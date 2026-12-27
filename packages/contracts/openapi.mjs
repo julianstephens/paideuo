@@ -72,7 +72,7 @@ export const openapi = {
       403: errorResponse("The service credential lacks the required grant."),
       404: errorResponse("The requested resource is unavailable to this owner."),
       409: errorResponse("The request conflicts with the current state."),
-      413: errorResponse("The image upload exceeds the size limit."),
+      413: errorResponse("The request or stored evidence exceeds the size limit."),
       503: errorResponse("Library image storage is unavailable."),
       429: errorResponse("The nutrition request budget was exceeded."),
     },

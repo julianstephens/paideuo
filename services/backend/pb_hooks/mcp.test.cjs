@@ -588,6 +588,28 @@ test("native runtime MCP uses workout scopes and exposes the stable attempt cont
   assert.equal(submit.annotations.readOnlyHint, false);
 });
 
+test("recovery log MCP grants separately protect read and append operations", () => {
+  const principal = {
+    ...credentials.servicePrincipalFromEvent(),
+    scopes: new Set(["programs:read"]),
+  };
+  for (const [name, scope] of [
+    ["get_recovery_log", "workouts:read"],
+    ["list_recovery_logs", "workouts:read"],
+    ["save_recovery_log", "workouts:write"],
+  ]) {
+    assert.ok(tools.some((tool) => tool.name === name));
+    assert.throws(
+      () => callTool(event({}), principal, name, {}),
+      new RegExp("Missing required scope: " + scope),
+    );
+    assert.throws(
+      () =>
+        callTool(event({}), { type: "user", ownerId: "owner", oauthScopes: new Set() }, name, {}),
+      new RegExp("Missing required scope: " + scope),
+    );
+  }
+});
 test("library image MCP uses program read/write grants and exposes no storage keys", () => {
   const reader = credentials.servicePrincipalFromEvent();
   const list = handle(event({ jsonrpc: "2.0", id: 1, method: "tools/list" }), {

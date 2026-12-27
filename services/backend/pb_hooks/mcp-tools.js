@@ -16,6 +16,14 @@ const scheduleReadTools = new Set([
   "get_schedule_recovery",
 ]);
 
+const recoveryLogScopes = {
+  get_recovery_log: "workouts:read",
+  list_recovery_logs: "workouts:read",
+  save_recovery_log: "workouts:write",
+};
+const recoveryDigest = { type: "string", pattern: "^[a-f0-9]{64}$" };
+const recoveryDate = { type: "string", format: "date" };
+
 const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
   ...Array.from(programEdits.operations.values(), ({ tool }) => tool),
@@ -290,6 +298,84 @@ const tools = [
         snapshotHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
       },
       required: ["occurrenceKey", "date", "snapshotHash"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_recovery_log",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Get an owner's recovery occurrence evidence and immutable correction history. Unlogged occurrences have no latest receipt.",
+    inputSchema: {
+      type: "object",
+      properties: { occurrenceKey: recoveryDigest },
+      required: ["occurrenceKey"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_recovery_logs",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "List latest recovery evidence for up to 42 civil dates, including historical prescriptions no longer assigned. Separate from workouts and recovery check-ins.",
+    inputSchema: {
+      type: "object",
+      properties: { start: recoveryDate, end: recoveryDate },
+      required: ["start", "end"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_recovery_log",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Record explicit outcomes for all activities of a published recovery occurrence. Use the exact snapshot hash and date, expected log version (0 for first save), and a stable operation ID for retries. Corrections append; never complete a workout or auto-confirm recovery.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        schemaVersion: { type: "integer", enum: [1] },
+        occurrenceKey: recoveryDigest,
+        snapshotHash: recoveryDigest,
+        date: recoveryDate,
+        expectedVersion: { type: "integer", minimum: 0, maximum: 2147483646 },
+        operationId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+        activities: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: {
+            type: "object",
+            properties: {
+              componentKey: { type: "string", pattern: "^recovery:[a-f0-9]{64}$" },
+              status: { enum: ["unresolved", "completed_as_prescribed", "modified", "skipped"] },
+              resolvedAt: {
+                type: ["integer", "null"],
+                description: "Unix milliseconds; null only for unresolved.",
+              },
+              reason: { type: "string", minLength: 1, maxLength: 10000 },
+              actualDurationSeconds: { type: "integer", minimum: 0, maximum: 86400 },
+            },
+            required: ["componentKey", "status", "resolvedAt"],
+            additionalProperties: false,
+          },
+        },
+        notes: { type: "string", maxLength: 10000 },
+      },
+      required: [
+        "schemaVersion",
+        "occurrenceKey",
+        "snapshotHash",
+        "date",
+        "expectedVersion",
+        "operationId",
+        "activities",
+        "notes",
+      ],
       additionalProperties: false,
     },
   },
@@ -984,6 +1070,16 @@ const callTool = (event, principal, name, args = {}) => {
     });
     return result.status ? serviceResult(result) : result;
   }
+  if (Object.hasOwn(recoveryLogScopes, name)) {
+    const scope = recoveryLogScopes[name];
+    if (principal.oauthScopes && !principal.oauthScopes.has(scope))
+      throw rpcError(403, `Missing required scope: ${scope}.`);
+    requireScope(principal, scope);
+    const recovery = require(__hooks + "/program-model-v2-recovery-logs.cjs");
+    if (name === "get_recovery_log") return recovery.get(event.app, principal.ownerId, args);
+    if (name === "list_recovery_logs") return recovery.list(event.app, principal.ownerId, args);
+    return recovery.save(event.app, principal.ownerId, args);
+  }
   if (scheduleReadTools.has(name)) {
     requireScope(principal, "workouts:read");
     const schedule = require(__hooks + "/schedule-overview.cjs");
@@ -1018,6 +1114,7 @@ const oauthScopesForTool = (oauthScope, name) => {
     (mediaMcp.names.has(name) ? mediaMcp.scope(name) : null) ??
     exerciseScope ??
     (scheduleReadTools.has(name) ? "workouts:read" : null) ??
+    (Object.hasOwn(recoveryLogScopes, name) ? recoveryLogScopes[name] : null) ??
     (name === "correct_workout_component_executions" ? "workouts:write" : null) ??
     (v2Mcp.executionOperations.has(name)
       ? v2Mcp.readOnly.has(name)
@@ -1107,7 +1204,8 @@ const handle = (event, options = {}) => {
     body?.method === "tools/call" &&
     (body.params?.name === heartRateTool ||
       mediaMcp.names.has(body.params?.name) ||
-      scheduleReadTools.has(body.params?.name))
+      scheduleReadTools.has(body.params?.name) ||
+      Object.hasOwn(recoveryLogScopes, body.params?.name))
   ) {
     event.response.header().set("Cache-Control", "no-store");
   }

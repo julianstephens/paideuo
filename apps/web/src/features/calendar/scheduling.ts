@@ -45,6 +45,13 @@ export type ScheduleCycleContext = components["schemas"]["ScheduleCycleContext"]
 export type ScheduleRecoveryAssignment = components["schemas"]["ScheduleRecoveryAssignment"];
 export type ScheduleRecoverySnapshot = components["schemas"]["ScheduleRecoverySnapshot"];
 
+export type RecoveryActivityLog = components["schemas"]["RecoveryActivityLog"];
+export type RecoveryLogWrite = components["schemas"]["RecoveryLogWrite"];
+export type RecoveryLogReceipt = components["schemas"]["RecoveryLogReceipt"];
+export type RecoveryLogSaveResponse = components["schemas"]["RecoveryLogSaveResponse"];
+export type RecoveryLogHistory = components["schemas"]["RecoveryLogHistory"];
+export type RecoveryLogRange = components["schemas"]["RecoveryLogRange"];
+
 const schedulePath = (programId: string) =>
   `/api/paideuo/programs/${encodeURIComponent(programId)}/schedule`;
 
@@ -113,6 +120,22 @@ export const schedulingApi = {
       undefined,
       signal,
     ),
+  recoveryLog: (occurrenceKey: string, signal?: AbortSignal) =>
+    apiRequest<RecoveryLogHistory>(
+      "/api/paideuo/calendar/recovery/" + encodeURIComponent(occurrenceKey) + "/logs",
+      "GET",
+      undefined,
+      signal,
+    ),
+  recoveryLogs: (start: string, end: string, signal?: AbortSignal) =>
+    apiRequest<RecoveryLogRange>(
+      "/api/paideuo/calendar/recovery/logs?" + new URLSearchParams({ start, end }),
+      "GET",
+      undefined,
+      signal,
+    ),
+  saveRecoveryLog: (request: RecoveryLogWrite) =>
+    apiRequest<RecoveryLogSaveResponse>("/api/paideuo/calendar/recovery/logs", "POST", request),
   session: (id: string, date: string, signal?: AbortSignal) =>
     apiRequest<CalendarSession>(
       sessionPath(id) + "?" + new URLSearchParams({ date }),

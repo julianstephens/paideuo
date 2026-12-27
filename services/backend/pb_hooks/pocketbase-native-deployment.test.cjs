@@ -1,3 +1,4 @@
+/* oxlint-disable import/no-commonjs */
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const {
@@ -21,7 +22,7 @@ const expected = readdirSync(migrations)
   .filter((name) => /^\d{10}_.*\.js$/.test(name) && Number(name.slice(0, 10)) > 1760000074)
   .sort();
 
-function fixture(t) {
+const fixture = (t) => {
   const home = mkdtempSync(join(tmpdir(), "paideuo-release-plan-"));
   const path = join(home, "data.db");
   const db = new DatabaseSync(path);
@@ -53,7 +54,7 @@ function fixture(t) {
     );
   };
   return { home, path, db, close, collection, journal, plan, activated };
-}
+};
 
 test("legacy collection imports remain eligible without a V2 cutover marker", (t) => {
   const f = fixture(t);
@@ -351,6 +352,33 @@ test("library image migration requires the private ledger and indexes", (t) => {
     "idx_library_image_cleanup",
   ])
     f.db.exec("CREATE INDEX " + index + " ON paideuo_library_images(id)");
+  const result = f.plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes(migration));
+});
+
+test("recovery evidence migration requires durable private ledger indexes and immutability guards", (t) => {
+  const f = fixture(t);
+  f.activated();
+  const migration = "1760000203_v2_recovery_logs.js";
+  f.collection("paideuo_v2_recovery_logs");
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000203/);
+  f.journal(migration);
+  assert.match(f.plan().stderr, /Migration journal\/schema disagree: 1760000203/);
+  for (const index of [
+    "idx_v2_recovery_log_version",
+    "idx_v2_recovery_log_operation",
+    "idx_v2_recovery_log_date",
+  ])
+    f.db.exec("CREATE INDEX " + index + " ON paideuo_v2_recovery_logs(id)");
+  for (const action of ["update", "delete"])
+    f.db.exec(
+      "CREATE TRIGGER pmv2_recovery_log_" +
+        action +
+        " BEFORE " +
+        action +
+        " ON paideuo_v2_recovery_logs BEGIN SELECT 1; END",
+    );
   const result = f.plan();
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.stdout.includes(migration));

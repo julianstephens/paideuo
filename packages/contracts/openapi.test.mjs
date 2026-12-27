@@ -149,3 +149,42 @@ test("canonical draft transfer advertises an independent import and explicit pri
   ]);
   assert.deepEqual(schemas.V2CanonicalDraftImportReceipt.properties.publicationVersion.enum, [0]);
 });
+
+test("recovery log contracts pin versioned evidence and expose separate history and append routes", () => {
+  const base = "/api/paideuo/calendar/recovery";
+  const { get, post } = openapi.paths[base + "/logs"];
+  assert.equal(
+    get.responses[200].content["application/json"].schema.$ref,
+    "#/components/schemas/RecoveryLogRange",
+  );
+  assert.equal(
+    post.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/RecoveryLogWrite",
+  );
+  assert.equal(
+    post.responses[200].content["application/json"].schema.$ref,
+    "#/components/schemas/RecoveryLogSaveResponse",
+  );
+  assert.ok(post.responses[409]);
+  assert.equal(
+    openapi.paths[base + "/{occurrenceKey}/logs"].get.responses[200].content["application/json"]
+      .schema.$ref,
+    "#/components/schemas/RecoveryLogHistory",
+  );
+  assert.deepEqual(openapi.components.schemas.RecoveryLogWrite.required, [
+    "schemaVersion",
+    "occurrenceKey",
+    "snapshotHash",
+    "date",
+    "expectedVersion",
+    "operationId",
+    "activities",
+    "notes",
+  ]);
+  assert.deepEqual(openapi.components.schemas.RecoveryActivityLog.properties.status.enum, [
+    "unresolved",
+    "completed_as_prescribed",
+    "modified",
+    "skipped",
+  ]);
+});

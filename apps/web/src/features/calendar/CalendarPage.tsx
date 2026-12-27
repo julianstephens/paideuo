@@ -68,6 +68,7 @@ import {
   todayInTimezone,
 } from "./dates";
 import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
+import { RecoveryLogDisclosure, RecoveryHistoryDisclosure } from "./RecoveryLog";
 import type {
   ScheduleCard,
   ScheduleOverview,
@@ -757,6 +758,13 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 </Stack>
               );
             })}
+            <RecoveryHistoryDisclosure
+              ownerId={ownerId}
+              date={selectedDate}
+              assignedHashes={dayContexts.flatMap(({ day }) =>
+                day.recovery?.state === "assigned" ? [day.recovery.snapshotHash] : [],
+              )}
+            />
             <CalendarDayTotals sessions={selectedSessions} />
             <Disclosure label="Daily details">
               <Stack gap="3">
@@ -1606,6 +1614,7 @@ const RecoveryPrescription = ({
               Assess: {value.assessments.join("; ")}
             </Text>
           )}
+          <RecoveryLogDisclosure snapshot={value} ownerId={ownerId} />
         </>
       )}
     </Stack>
