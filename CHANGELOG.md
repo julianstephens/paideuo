@@ -1,3 +1,8 @@
+## v2.0.6
+
+- Fix schedule page performance bug
+- Fix MCP image upload bug
+
 ## v2.0.5
 
 - Fix bug where completions could not sync past heart rate data
