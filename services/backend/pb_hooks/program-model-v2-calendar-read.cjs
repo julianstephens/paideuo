@@ -1,6 +1,7 @@
 /* oxlint-disable import/no-commonjs */
 const { serialize } = require("./program-model-v2-domain.cjs");
 const { verifiedEvidence } = require("./program-model-v2-result-integrity.cjs");
+const { hasActual, projectedExecution } = require("./component-execution.cjs");
 const digest = (value) => $security.sha256(serialize(value));
 const fail = () => {
   throw new ApiError(409, "Migrated calendar requires reconciliation.");
@@ -21,36 +22,43 @@ const projectResult = (published, attempt) => {
     actualDurationMin: Math.round(result.completion.timing.activeDurationMs / 60000),
     sessionRpe: result.completion.sessionRpe ?? null,
   };
-  const componentResults = result.components
-    .filter((c) => c.status === "completed" && c.actual)
-    .map(({ actual: a }) => ({
-      componentKey: a.componentKey,
-      load: a.load ?? null,
-      sets: a.sets ?? null,
-      reps: a.reps ?? null,
-      rpe: a.rpe ?? null,
-      durationMin: a.durationMin ?? null,
-      rounds: a.rounds ?? null,
-      runningMin: null,
-      walkingMin: null,
-      continuousBoutMin: null,
-      aerobicModality: null,
-      notes: a.notes ?? "",
-      observation: null,
-      ...(a.strengthSets?.length
-        ? {
-            strengthSets: a.strengthSets.map((s) => ({
-              ...s,
-              load: s.load ?? null,
-              reps: s.reps ?? null,
-              rpe: s.rpe ?? null,
-              recordedAt: s.recordedAt ?? null,
-              notes: s.notes ?? "",
-            })),
-          }
-        : {}),
-    }));
-  return { prescription, status: "completed", completion, componentResults };
+  const componentResults = result.components.filter(hasActual).map(({ actual: a }) => ({
+    componentKey: a.componentKey,
+    load: a.load ?? null,
+    sets: a.sets ?? null,
+    reps: a.reps ?? null,
+    rpe: a.rpe ?? null,
+    durationMin: a.durationMin ?? null,
+    rounds: a.rounds ?? null,
+    runningMin: null,
+    walkingMin: null,
+    continuousBoutMin: null,
+    aerobicModality: null,
+    notes: a.notes ?? "",
+    observation: null,
+    ...(a.strengthSets?.length
+      ? {
+          strengthSets: a.strengthSets.map((s) => ({
+            ...s,
+            load: s.load ?? null,
+            reps: s.reps ?? null,
+            rpe: s.rpe ?? null,
+            recordedAt: s.recordedAt ?? null,
+            notes: s.notes ?? "",
+          })),
+        }
+      : {}),
+  }));
+  const componentExecutions = result.components
+    .map((c) => projectedExecution(c, c.componentKey))
+    .filter(Boolean);
+  return {
+    prescription,
+    status: "completed",
+    completion,
+    componentResults,
+    ...(componentExecutions.length ? { componentExecutions } : {}),
+  };
 };
 
 const reader = (db, owner) => {

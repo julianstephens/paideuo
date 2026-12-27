@@ -168,6 +168,7 @@ const validTimingTarget = (target, components) =>
     Number.isSafeInteger(target.round) &&
     target.round > 0 &&
     components.some((c) => c.routine?.id === target.id && c.routine.round === target.round));
+const { validMemberComponent } = require("./component-execution.cjs");
 const resultValid = (result, member, attempt) => {
   if (
     !fields(result, ["kind", "components", "completion"]) ||
@@ -183,9 +184,9 @@ const resultValid = (result, member, attempt) => {
     result.components.length !== keys.length ||
     !result.components.every(
       (c, i) =>
-        fields(c, ["componentKey", "status", "actual"]) &&
+        fields(c, ["componentKey", "status", "actual", "execution"]) &&
         c.componentKey === keys[i] &&
-        ["completed", "skipped"].includes(c.status) &&
+        validMemberComponent(c) &&
         (c.actual == null || actualValid(c.actual, c.componentKey)),
     )
   )
@@ -284,7 +285,7 @@ const validateRuntimeEvidence = (attempt, snapshot) => {
     );
   if (!shared[0] || shared.some((c) => JSON.stringify(c) !== JSON.stringify(shared[0])))
     return false;
-  return attempt.componentResults.every((c) => {
+  const valid = attempt.componentResults.every((c) => {
     const member = byKey.get(c?.componentKey);
     return (
       member &&
@@ -292,5 +293,11 @@ const validateRuntimeEvidence = (attempt, snapshot) => {
       resultValid(c.result, member, attempt)
     );
   });
+  if (!valid) return false;
+  // Old clients send no explicit lifecycle. Once an attempt opts in, every
+  // sealed component must be represented, including unresolved and optional.
+  const components = attempt.componentResults.flatMap((c) => c.result.components);
+  const explicit = components.filter((c) => c.execution !== undefined).length;
+  return explicit === 0 || explicit === components.length;
 };
 module.exports = { scope, access, get, validateRuntimeEvidence };

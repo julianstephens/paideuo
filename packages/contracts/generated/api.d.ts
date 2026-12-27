@@ -2985,6 +2985,17 @@ export interface components {
             value: number;
             unit: string;
         };
+        ComponentExecution: {
+            componentKey: string;
+            /** @enum {string} */
+            status: "unresolved" | "completed_as_prescribed" | "modified" | "skipped";
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            resolvedAt: number | null;
+            reason?: string;
+        };
         StrengthSetLoad: {
             value: number;
             unit: string;
@@ -3190,6 +3201,8 @@ export interface components {
             status: "planned" | "completed" | "skipped" | "rest";
             completion: components["schemas"]["SessionCompletion"] | null;
             componentResults: components["schemas"]["ComponentResult"][];
+            /** @description Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements. */
+            componentExecutions?: components["schemas"]["ComponentExecution"][];
             sessionLoad: number | null;
             measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
         };
@@ -3199,6 +3212,8 @@ export interface components {
             status: "planned" | "completed" | "skipped" | "rest";
             completion: components["schemas"]["SessionCompletion"] | null;
             componentResults: components["schemas"]["ComponentResult"][];
+            /** @description Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements. */
+            componentExecutions?: components["schemas"]["ComponentExecution"][];
             sessionLoad: number | null;
             measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
             id: string;

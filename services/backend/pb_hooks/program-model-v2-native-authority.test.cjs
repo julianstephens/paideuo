@@ -2118,3 +2118,92 @@ test("successor scheduling projects current sealed dates and replacement lineage
   selection.plan.items[0].members[0].sourceRuleKey = "foreign";
   assert.throws(() => effectiveProjection(graph, historical, selection), /reconciliation/);
 });
+
+test("explicit lifecycle survives sealed receipt verification without inferring legacy participation", () => {
+  const f = completedFixture(true);
+  const legacy = nativeRead.sessions(nativeRead.read(f.db, "program1", "owner1"), "Native")[0];
+  assert.equal(legacy.componentExecutions, undefined);
+  assert.equal(legacy.componentResults.length, 2);
+  const resolvedAt = Date.parse(f.attempt.finishedAt) + 1000;
+  // Both members use the same snapshot-local component key; their outcomes
+  // must remain independently attributed even when one has measured actuals.
+  const byMember = new Map(f.attempt.componentResults.map((c) => [c.componentKey, c]));
+  const [first, second] = [...f.published.members].sort((a, b) => a.order - b.order);
+  const a = byMember.get(first.componentKey);
+  const b = byMember.get(second.componentKey);
+  a.result.components[0].execution = { status: "modified", resolvedAt, reason: "Less load" };
+  b.result.components[0].status = "skipped";
+  b.result.components[0].execution = { status: "unresolved", resolvedAt: null };
+  for (const c of [a, b]) c.resultHash = f.digest(c.result);
+  f.fields.request_hash = f.digest(f.attempt);
+  f.fields.acknowledgement = acknowledgement(f.attempt, "result1", "accepted");
+  const selected = nativeRead.read(f.db, "program1", "owner1");
+  const [session, planned] = nativeRead.sessions(selected, "Native");
+  assert.deepEqual(session.componentExecutions, [
+    { componentKey: "v2-component:0", status: "modified", resolvedAt, reason: "Less load" },
+    { componentKey: "v2-component:1", status: "unresolved", resolvedAt: null },
+  ]);
+  assert.deepEqual(session.componentResults, legacy.componentResults);
+  assert.equal(planned.componentExecutions, undefined);
+  const completeness = require("./measurement-completeness.cjs").evaluateCompleteness;
+  assert.deepEqual(completeness(session), completeness(legacy));
+  // A status change is protected by the same sealed member hash and receipt.
+  a.result.components[0].execution.reason = "Tampered";
+  assert.throws(() => nativeRead.read(f.db, "program1", "owner1"), /reconciliation/);
+});
+
+test("explicit lifecycle submission is atomic, replayable and rejects changed retry evidence", () => {
+  const f = completedFixture(true);
+  f.tables.paideuo_v2_execution_results.pop();
+  const find = f.db.findRecordsByFilter;
+  f.db.findRecordsByFilter = (table, filter, sort, limit, offset, params) =>
+    table === "paideuo_v2_execution_reservations" && params.executionId
+      ? find(table, filter, sort, limit, offset, {
+          ...params,
+          id: params.executionId,
+          executionId: undefined,
+        })
+      : find(table, filter, sort, limit, offset, params);
+  const resolvedAt = Date.parse(f.attempt.finishedAt);
+  for (const c of f.attempt.componentResults) {
+    c.result.components[0].execution = { status: "completed_as_prescribed", resolvedAt };
+    c.resultHash = f.digest(c.result);
+  }
+  global.__hooks = __dirname;
+  global.$security.randomStringWithAlphabet = () => "receipt120test1";
+  try {
+    const { submit } = require("./program-model-v2-execution-results.cjs");
+    const request = (body) => ({
+      ...f.event(body),
+      request: { pathValue: (key) => (key === "programId" ? "program1" : f.published.executionId) },
+    });
+    const malformed = structuredClone(f.attempt);
+    delete malformed.componentResults[0].result.components[0].execution;
+    malformed.componentResults[0].resultHash = f.digest(malformed.componentResults[0].result);
+    assert.throws(() => submit(request(malformed)), { status: 409 });
+    assert.equal(f.tables.paideuo_v2_execution_results.length, 0);
+    const accepted = submit(request(f.attempt));
+    assert.equal(accepted.status, 201);
+    assert.equal(f.tables.paideuo_v2_execution_results.length, 1);
+    const replay = submit(request(f.attempt));
+    assert.equal(replay.status, 200);
+    assert.equal(replay.value.status, "replayed");
+    assert.equal(replay.value.receiptId, accepted.value.receiptId);
+    const changed = structuredClone(f.attempt);
+    changed.componentResults[0].result.components[0].execution = {
+      status: "modified",
+      resolvedAt,
+      reason: "Different outcome",
+    };
+    changed.componentResults[0].resultHash = f.digest(changed.componentResults[0].result);
+    assert.throws(() => submit(request(changed)), { status: 409 });
+    assert.equal(f.tables.paideuo_v2_execution_results.length, 1);
+    assert.equal(
+      nativeRead.read(f.db, "program1", "owner1").completed.get(f.published.executionId)
+        .componentResults[0].result.components[0].execution.status,
+      "completed_as_prescribed",
+    );
+  } finally {
+    delete global.__hooks;
+  }
+});
