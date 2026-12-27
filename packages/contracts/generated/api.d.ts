@@ -202,7 +202,7 @@ export interface paths {
         head?: never;
         /**
          * Complete, edit, skip or restore a session
-         * @description Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.
+         * @description Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, component executions, timing and aerobic measurements preserve saved data on completion edits. Explicit component executions replace the lifecycle list; new completions must include every snapshot key when supplied. Edits may clear the list or declare unresolved. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.
          */
         patch: operations["updateSessionExecution"];
         trace?: never;
@@ -3140,6 +3140,7 @@ export interface components {
             action: "complete" | "edit-completion";
             completion: components["schemas"]["SessionCompletionInput"];
             componentResults?: components["schemas"]["ComponentResultInput"][];
+            componentExecutions?: components["schemas"]["ComponentExecution"][];
         };
         ChangeSkippedSession: {
             revision: string;

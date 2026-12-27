@@ -39,25 +39,53 @@ const projectedExecution = (component, componentKey) =>
 const hasActual = (component) =>
   component.actual != null && (own(component, "execution") || component.status === "completed");
 
-const validProjection = (executions, prescription) => {
-  if (executions === undefined) return true;
-  if (!Array.isArray(executions)) return false;
-  const keys = new Set(prescription.components.map((component) => component.key));
+// Imported and edited outcomes have a single canonical representation. Do
+// not normalize omitted fields into an empty list at the request boundary.
+const normalizeEntries = (executions, limit = 1000) => {
+  if (!Array.isArray(executions) || executions.length > limit)
+    throw Error("Provide at most 1,000 component execution outcomes.");
   const seen = new Set();
-  return executions.every((entry) => {
-    if (!object(entry)) return false;
+  return executions.map((entry) => {
+    if (!object(entry)) throw Error("Invalid component execution outcome.");
     const { componentKey, ...lifecycle } = entry;
     if (
       typeof componentKey !== "string" ||
       !componentKey ||
-      !keys.has(componentKey) ||
       seen.has(componentKey) ||
       !validLifecycle(lifecycle)
     )
-      return false;
+      throw Error("Component execution outcomes require unique keys and valid explicit statuses.");
     seen.add(componentKey);
-    return true;
+    return {
+      componentKey,
+      status: lifecycle.status,
+      resolvedAt: lifecycle.resolvedAt,
+      ...(own(lifecycle, "reason") ? { reason: lifecycle.reason } : {}),
+    };
   });
+};
+
+const normalizeForSnapshot = (executions, prescription, requireAll = false, limit = 1000) => {
+  const entries = normalizeEntries(executions, limit);
+  const components = prescription.components ?? [];
+  const keys = new Map(components.map((component, position) => [component.key, position]));
+  if (
+    keys.size !== components.length ||
+    entries.some((entry) => !keys.has(entry.componentKey)) ||
+    (requireAll && entries.length !== components.length)
+  )
+    throw Error("Component execution outcomes must match the scheduled workout snapshot.");
+  return entries.sort((a, b) => keys.get(a.componentKey) - keys.get(b.componentKey));
+};
+
+const validProjection = (executions, prescription) => {
+  if (executions === undefined) return true;
+  try {
+    normalizeForSnapshot(executions, prescription, false, Infinity);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 module.exports = {
@@ -66,4 +94,6 @@ module.exports = {
   projectedExecution,
   hasActual,
   validProjection,
+  normalizeEntries,
+  normalizeForSnapshot,
 };

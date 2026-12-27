@@ -667,6 +667,7 @@ const normalizeWorkoutResults = (value, context) => {
       "sessionRpe",
       "notes",
       "components",
+      "componentExecutions",
       "replaceExistingCompletion",
     ],
     ["sourceWorkoutKey", "completedDate", "components"],
@@ -786,6 +787,16 @@ const normalizeWorkoutResults = (value, context) => {
   );
   unique(components, (item) => item.key, "result components");
   unique(components, (item) => item.plannedPosition, "result components");
+  let componentExecutions;
+  if (data.componentExecutions !== undefined) {
+    try {
+      componentExecutions = require(__hooks + "/component-execution.cjs").normalizeEntries(
+        data.componentExecutions,
+      );
+    } catch (error) {
+      fail(error.message);
+    }
+  }
   return {
     sourceSessionId: authorize(
       data.sourceSessionId,
@@ -805,6 +816,7 @@ const normalizeWorkoutResults = (value, context) => {
     sessionRpe: finite(data.sessionRpe, "session RPE", 1, 10, true),
     notes: text(data.notes ?? "", "workout notes", 10000),
     components,
+    ...(componentExecutions === undefined ? {} : { componentExecutions }),
     replaceExistingCompletion:
       data.replaceExistingCompletion === undefined
         ? false

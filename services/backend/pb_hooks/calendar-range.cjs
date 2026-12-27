@@ -39,6 +39,7 @@ const read = (tx, params, retainSelections = false) => {
     params,
   );
   const bySession = new Map(completions.map((record) => [record.getString("session"), record]));
+  const lifecycle = require(__hooks + "/component-execution-store.cjs");
   const componentResultRecords = tx.findRecordsByFilter(
     componentResultCollection,
     ownerFilter("session.") +
@@ -79,6 +80,7 @@ const read = (tx, params, retainSelections = false) => {
         completionData(bySession.get(row.id)),
         statusFor(row, todayByTimezone.get(timezone)),
         resultsBySession.get(row.id) ?? [],
+        lifecycle.read(bySession.get(row.id)),
       ),
       prescription: JSON.parse(row.getString("prescription_snapshot")),
     });

@@ -121,6 +121,7 @@ source.require = (id) => {
   if (id === path.join(__hooks, "workout-prescriptions.js")) {
     return (prescription) => prescription;
   }
+  if (id === path.join(__hooks, "component-execution-store.cjs")) return require(id);
   if (id === path.join(__hooks, "calendar-sessions.js")) {
     return {
       ownerFilter: (prefix = "") =>
@@ -241,6 +242,7 @@ test("MCP advertises ingestion and direct program editing tools", () => {
     "preview_import",
     "commit_import",
     "record_workout",
+    "correct_workout_component_executions",
     "submit_check_ins",
     "fetch_metrics",
     "list_workouts",

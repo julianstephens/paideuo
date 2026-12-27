@@ -301,6 +301,10 @@ const oldProjection = (db, row, owner, programId, timezone) => {
       durationMin: c.durationMin ?? null,
     })),
   };
+  const componentExecutions = require("./component-execution-store.cjs").read(
+    completionRows[0],
+    prescription,
+  );
   return {
     id: row.id,
     owner,
@@ -308,6 +312,7 @@ const oldProjection = (db, row, owner, programId, timezone) => {
     timezone,
     status,
     prescription,
+    ...(componentExecutions !== undefined ? { componentExecutions } : {}),
     scheduledDate: row.getString("scheduled_date"),
     originalDate: row.getString("original_date"),
     manuallyMoved: row.getBool("manually_moved"),

@@ -3099,7 +3099,12 @@ test("published contracts validate live calendar, execution, nutrition and check
     const report = await expect(calendar, range + "&summary=true", "GET", 200);
     assert.deepEqual(report.sessions, [session]);
     const overviewPath = calendar + "/overview";
-    const overview = await expect(overviewPath, overviewPath + `?start=${day}&end=${day}`, "GET", 200);
+    const overview = await expect(
+      overviewPath,
+      overviewPath + `?start=${day}&end=${day}`,
+      "GET",
+      200,
+    );
     assert.equal(overview.sessions[0].id, id);
     assert.equal(overview.sessions[0].revision, session.revision);
     assert.deepEqual(overview.summary, report.summary);
@@ -8059,3 +8064,329 @@ routerAdd("POST", "/api/test/process-weight-export", (event) => {
     );
   });
 }
+
+test("component lifecycle migration, REST, import and MCP preserve independent evidence", async () => {
+  await withPocketBase(
+    async ({ admin, baseUrl, upgrade }) => {
+      const owner = await createAuthedUser(admin, baseUrl, "lifecycle-owner");
+      const foreign = await createAuthedUser(admin, baseUrl, "lifecycle-foreign");
+      const date = "2026-01-05";
+      const resolvedAt = Date.parse(date + "T12:00:00Z");
+      const components = [
+        {
+          key: "first-round",
+          name: "Pull up",
+          instructions: "",
+          durationMin: null,
+          classification: "strength",
+        },
+        {
+          key: "second-round",
+          name: "Pull up",
+          instructions: "",
+          durationMin: null,
+          classification: "strength",
+        },
+        { key: "optional", name: "Mobility", instructions: "", durationMin: null, optional: true },
+        { key: "cooldown", name: "Cool down", instructions: "", durationMin: null },
+      ];
+      const create = (operationId, snapshot = {}, scheduledDate = date) =>
+        admin.collection("paideuo_scheduled_sessions").create({
+          owner: owner.userId,
+          timezone: "UTC",
+          operation_id: operationId,
+          scheduled_date: scheduledDate,
+          original_date: scheduledDate,
+          slot_position: 1,
+          prescription_snapshot: {
+            title: "Lifecycle",
+            sessionType: "strength",
+            notes: "",
+            description: "",
+            components,
+            ...snapshot,
+          },
+          status: "planned",
+        });
+      const calendar = (day = date) =>
+        owner.client.send(`/api/paideuo/calendar?start=${day}&end=${day}`);
+      const read = async (id, day = date) => (await calendar(day)).find((row) => row.id === id);
+      const completion = {
+        completedDate: date,
+        actualDurationMin: 20,
+        sessionRpe: 7,
+        notes: "Recorded workout",
+      };
+      const actual = [{ componentKey: "first-round", sets: 2, reps: "5", rpe: 7 }];
+      const patch = (current, changes = {}) =>
+        owner.client.send(`/api/paideuo/calendar/sessions/${current.id}/execution`, {
+          method: "PATCH",
+          body: { action: "complete", revision: current.revision, completion, ...changes },
+        });
+      const legacy = await create("lifecycle-legacy");
+      const before = await patch(await read(legacy.id), { componentResults: actual });
+      assert.equal(before.componentExecutions, undefined);
+      await upgrade();
+      const historical = await read(legacy.id);
+      assert.equal(historical.revision, before.revision);
+      assert.equal(historical.componentExecutions, undefined);
+      assert.deepEqual(historical.componentResults, before.componentResults);
+
+      const planned = await read((await create("lifecycle-new")).id);
+      const outcomes = [
+        { componentKey: "first-round", status: "modified", resolvedAt, reason: "Reduced reps" },
+        { componentKey: "second-round", status: "completed_as_prescribed", resolvedAt },
+        { componentKey: "optional", status: "skipped", resolvedAt, reason: "Time" },
+        { componentKey: "cooldown", status: "unresolved", resolvedAt: null },
+      ];
+      for (const componentExecutions of [
+        outcomes.slice(1),
+        [outcomes[0], ...outcomes],
+        [{ ...outcomes[0], componentKey: "foreign" }, ...outcomes.slice(1)],
+        [{ ...outcomes[0], resolvedAt: null }, ...outcomes.slice(1)],
+      ])
+        await assert.rejects(() => patch(planned, { componentExecutions }), { status: 400 });
+      await assert.rejects(
+        () => patch(planned, { action: "skip", componentExecutions: outcomes }),
+        { status: 400 },
+      );
+      const saved = await patch(planned, {
+        componentExecutions: [...outcomes].reverse(),
+        componentResults: actual,
+      });
+      assert.deepEqual(saved.componentExecutions, outcomes);
+      assert.deepEqual(
+        await patch(planned, { componentExecutions: outcomes, componentResults: actual }),
+        saved,
+      );
+      assert.equal((await read(planned.id)).revision, saved.revision);
+      assert.deepEqual((await read(planned.id)).componentExecutions, outcomes);
+
+      const corrected = [...outcomes];
+      corrected[0] = { componentKey: "first-round", status: "unresolved", resolvedAt: null };
+      await assert.rejects(
+        () => patch(planned, { componentExecutions: corrected, componentResults: actual }),
+        { status: 409 },
+      );
+      await assert.rejects(
+        () =>
+          patch(
+            { ...saved, id: planned.id },
+            {
+              action: "edit-completion",
+              componentExecutions: corrected,
+              componentResults: [{ componentKey: "first-round", notes: injectedFailureMarker }],
+            },
+          ),
+        { status: 400 },
+      );
+      assert.equal((await read(planned.id)).revision, saved.revision);
+      assert.deepEqual((await read(planned.id)).componentExecutions, outcomes);
+      const edited = await patch(
+        { ...saved, id: planned.id },
+        { action: "edit-completion", componentExecutions: corrected },
+      );
+      assert.notEqual(edited.revision, saved.revision);
+      assert.deepEqual(edited.componentResults, saved.componentResults);
+      assert.deepEqual(edited.measurementCompleteness, saved.measurementCompleteness);
+      const olderClient = await patch(
+        { ...edited, id: planned.id },
+        { action: "edit-completion", completion: { ...completion, notes: "Old client" } },
+      );
+      assert.deepEqual(olderClient.componentExecutions, corrected);
+
+      const issue = async (account, scopes, allowHistoryRewrite = false) =>
+        (
+          await account.client.send("/api/paideuo/v1/service-credentials/issue", {
+            method: "POST",
+            body: { label: "lifecycle", scopes, allowHistoryRewrite },
+          })
+        ).plaintextToken;
+      const scopes = ["workouts:read", "workouts:write", "imports:commit"];
+      const writer = await issue(owner, scopes, true);
+      const noHistory = await issue(owner, scopes);
+      const intruder = await issue(foreign, scopes, true);
+      const call = async (token, name, args) =>
+        (
+          await serviceImportRequest(baseUrl, "/api/paideuo/v1/service/mcp", token, {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          })
+        ).result;
+      const correction = {
+        id: planned.id,
+        revision: olderClient.revision,
+        componentExecutions: [outcomes[0]],
+      };
+      const denied = await call(noHistory, "correct_workout_component_executions", correction);
+      assert.equal(denied.structuredContent.status, 403);
+      const wrongOwner = await call(intruder, "correct_workout_component_executions", correction);
+      assert.equal(wrongOwner.structuredContent.status, 404);
+      const detail = (await call(writer, "get_schedule_session", { id: planned.id, date }))
+        .structuredContent;
+      assert.equal(detail.revision, olderClient.revision);
+      assert.deepEqual(detail.componentExecutions, corrected);
+      const mcp = (await call(writer, "correct_workout_component_executions", correction))
+        .structuredContent;
+      assert.deepEqual(mcp.componentExecutions, correction.componentExecutions);
+      assert.deepEqual(mcp.componentResults, saved.componentResults);
+      assert.deepEqual(mcp.completion, olderClient.completion);
+      assert.deepEqual(
+        (await call(writer, "correct_workout_component_executions", correction)).structuredContent,
+        mcp,
+      );
+      const stale = await call(writer, "correct_workout_component_executions", {
+        ...correction,
+        componentExecutions: [],
+      });
+      assert.equal(stale.structuredContent.status, 409);
+      const cleared = (
+        await call(writer, "correct_workout_component_executions", {
+          ...correction,
+          revision: mcp.revision,
+          componentExecutions: [],
+        })
+      ).structuredContent;
+      assert.equal(cleared.componentExecutions, undefined);
+      assert.deepEqual(cleared.componentResults, saved.componentResults);
+      assert.equal((await read(planned.id)).componentExecutions, undefined);
+
+      // Import and MCP share the same explicit status envelope and operation
+      // receipts. A legacy completion flag never invents a lifecycle.
+      const imported = await create("lifecycle-import");
+      const data = {
+        sourceSessionId: imported.id,
+        sourceWorkoutKey: "lifecycle-import",
+        ...completion,
+        components: [
+          { key: "first-round", plannedPosition: 1, name: "Pull up", completed: true, rpe: 7 },
+        ],
+        componentExecutions: outcomes,
+      };
+      const invalid = await call(writer, "record_workout", {
+        data: {
+          ...data,
+          componentExecutions: [{ ...outcomes[0], componentKey: "unknown" }, ...outcomes.slice(1)],
+        },
+      });
+      assert.equal(invalid.structuredContent.status, 409);
+      const importedResult = await call(writer, "record_workout", {
+        data,
+        operationId: "lifecycle-import-once",
+      });
+      assert.equal(importedResult.isError, false, JSON.stringify(importedResult));
+      assert.deepEqual(
+        (await call(writer, "record_workout", { data, operationId: "lifecycle-import-once" }))
+          .structuredContent,
+        importedResult.structuredContent,
+      );
+      const conflicting = await call(writer, "record_workout", {
+        data: { ...data, componentExecutions: corrected },
+        operationId: "lifecycle-import-once",
+      });
+      assert.equal(conflicting.structuredContent.status, 409);
+      assert.deepEqual((await read(imported.id)).componentExecutions, outcomes);
+      const noChange = await call(noHistory, "record_workout", {
+        data,
+        operationId: "lifecycle-same-new-operation",
+      });
+      assert.equal(noChange.isError, false, JSON.stringify(noChange));
+      assert.equal(noChange.structuredContent.skipped, 1);
+
+      const { componentExecutions: _omitted, ...oldData } = data;
+      const legacyEdit = await call(writer, "record_workout", {
+        data: { ...oldData, notes: "Older importer" },
+        replaceExistingCompletion: true,
+        operationId: "lifecycle-legacy-edit",
+      });
+      assert.equal(legacyEdit.isError, false, JSON.stringify(legacyEdit));
+      assert.deepEqual((await read(imported.id)).componentExecutions, outcomes);
+      assert.deepEqual(
+        (await call(writer, "get_workout", { id: imported.id })).structuredContent
+          .componentExecutions,
+        outcomes,
+      );
+
+      const previewed = await create("lifecycle-preview-import");
+      const document = {
+        schema: "paideuo",
+        version: 1,
+        kind: "workout-component-results",
+        data: {
+          ...data,
+          sourceSessionId: previewed.id,
+          sourceWorkoutKey: "lifecycle-preview-import",
+        },
+      };
+      const preview = await previewImport(owner.client, document);
+      assert.equal(preview.items[0].status, "create");
+      await commitImport(owner.client, document, preview.previewToken, {
+        operationId: "lifecycle-preview-commit",
+      });
+      assert.deepEqual((await read(previewed.id)).componentExecutions, outcomes);
+      const rest = await read(
+        (await create("lifecycle-rest", { sessionType: "rest", rest: true })).id,
+      );
+      await assert.rejects(() => patch(rest, { componentExecutions: outcomes }), { status: 400 });
+      const skip = await read((await create("lifecycle-skip")).id);
+      const skipped = await patch(skip, { action: "skip" });
+      assert.equal(skipped.componentExecutions, undefined);
+      const futureDate = "2099-01-05";
+      const future = await read((await create("lifecycle-restore", {}, futureDate)).id, futureDate);
+      const futureSkipped = await patch(future, { action: "skip" });
+      const restored = await patch({ ...futureSkipped, id: future.id }, { action: "restore" });
+      assert.equal(restored.status, "planned");
+      assert.equal(restored.componentExecutions, undefined);
+    },
+    { pendingMigration: "1760000220_component_execution_lifecycle.js" },
+  );
+});
+
+test("component lifecycle works on a fresh collections-export installation", async () => {
+  await withPocketBase(
+    async ({ admin, baseUrl }) => {
+      const { client, userId } = await createAuthedUser(admin, baseUrl, "lifecycle-export");
+      const date = "2026-01-05";
+      const row = await admin.collection("paideuo_scheduled_sessions").create({
+        owner: userId,
+        timezone: "UTC",
+        scheduled_date: date,
+        original_date: date,
+        slot_position: 1,
+        prescription_snapshot: {
+          title: "Export lifecycle",
+          sessionType: "strength",
+          components: [{ key: "lift", name: "Lift", instructions: "", durationMin: null }],
+        },
+        status: "planned",
+        operation_id: "lifecycle-export",
+      });
+      const calendar = `/api/paideuo/calendar?start=${date}&end=${date}`;
+      const [planned] = await client.send(calendar);
+      const componentExecutions = [
+        {
+          componentKey: "lift",
+          status: "completed_as_prescribed",
+          resolvedAt: Date.parse(date + "T12:00:00Z"),
+        },
+      ];
+      const saved = await client.send(`/api/paideuo/calendar/sessions/${row.id}/execution`, {
+        method: "PATCH",
+        body: {
+          action: "complete",
+          revision: planned.revision,
+          completion: { completedDate: date, actualDurationMin: 15, sessionRpe: null, notes: "" },
+          componentExecutions,
+        },
+      });
+      assert.deepEqual(saved.componentExecutions, componentExecutions);
+      const [recorded] = await client.send(calendar);
+      assert.deepEqual(recorded.componentExecutions, componentExecutions);
+      assert.equal(recorded.revision, saved.revision);
+      assert.deepEqual(recorded.componentResults, []);
+    },
+    { useCollectionsExport: true },
+  );
+});
