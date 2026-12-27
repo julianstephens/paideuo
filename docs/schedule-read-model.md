@@ -93,3 +93,36 @@ native workout still acquires the full day and runtime/publication authority;
 this intentional offline preparation is separate from list presentation.
 No new server endpoints or MCP tools are required. Counts refer to scheduling
 reads, not authentication, health, nutrition, or device receipt operations.
+
+### Published recovery read contract (131B)
+
+A native or migrated V2 rest/mixed cycle day may include a `recovery` assignment in
+the compact schedule (also on an unambiguous native rest card and the legacy
+V2 training-context rest read). `state: "unassigned"` means the selected
+published graph has no protocol for that day. An omitted field (legacy
+server/non-rest day) or failed schedule read is **not** evidence of unassignment.
+Assigned summaries have `occurrenceKey`, `snapshotHash` and `title`. They
+do not include activities, completion data or execution authority.
+
+GET `/api/paideuo/calendar/recovery/{occurrenceKey}?date=YYYY-MM-DD&snapshotHash=...`
+(or MCP `get_schedule_recovery` with the same three fields and
+`workouts:read`) returns the exact version-1 recovery snapshot. The selected
+publication, owner, cycle instance and relative day are verified in one
+transaction. Activity keys derive from the exact protocol reference and ordered
+activity index. Occurrence keys derive from program, cycle instance and relative
+day; a date/prescription change changes the snapshot hash. A known occurrence
+with a different hash returns 409; absent/foreign/wrong-date occurrences return
+404. Invalid or missing pinned content is reconciliation failure, not empty rest.
+Older active versions remain available after a newer library head is archived.
+No draft or latest-library-head lookup substitutes for the published pin.
+
+The web day context (including mixed days) and Android native rest screen display
+the assigned activities and assessment prompts independently of workouts. A real
+unassigned native rest day retains the prior fallback. Failed/unsupported
+snapshot reads show unavailable, rather than advice for unstructured rest.
+Existing workout reads, compliance denominators and daily check-ins are unchanged.
+
+This is a read-only consumer increment of #131/#136. It does not introduce recovery
+execution, durable offline snapshot/log persistence, completion receipts,
+typed activity editing, recovery constraints or recovery adherence calculations.
+Those need independent authority and evidence contracts before enablement.

@@ -97,6 +97,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/calendar/recovery/{occurrenceKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an exact published recovery occurrence snapshot
+         * @description Use the assigned recovery reference from the selected schedule. Missing or changed content is not unassigned. Never grants workout or recovery execution authority.
+         */
+        get: operations["getScheduleRecovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/calendar/attention": {
         parameters: {
             query?: never;
@@ -3359,6 +3379,49 @@ export interface components {
             cycleKey: string | null;
             tracks: components["schemas"]["ScheduleTrack"][];
         };
+        ScheduleRecoveryAssignment: {
+            /** @enum {string} */
+            state: "unassigned";
+        } | {
+            /** @enum {string} */
+            state: "assigned";
+            occurrenceKey: string;
+            snapshotHash: string;
+            title: string;
+        };
+        ScheduleRecoveryActivity: {
+            componentKey: string;
+            title: string;
+            /** Format: int64 */
+            durationMinutes?: number;
+            instructions?: string;
+        };
+        ScheduleRecoverySnapshot: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            occurrenceKey: string;
+            snapshotHash: string;
+            programId: string;
+            cycleKey: string;
+            /** Format: int64 */
+            day: number;
+            /** Format: date */
+            date: string;
+            timezone: string;
+            /** @enum {string} */
+            kind: "rest" | "mixed";
+            protectedRest: boolean;
+            protocol: {
+                key: string;
+                /** Format: int64 */
+                version: number;
+                contentHash: string;
+            };
+            title: string;
+            purpose: string;
+            activities: components["schemas"]["ScheduleRecoveryActivity"][];
+            assessments: string[];
+        };
         ScheduleCycleDay: {
             /** Format: date */
             date: string;
@@ -3367,6 +3430,7 @@ export interface components {
             /** @enum {string} */
             kind: "training" | "rest" | "mixed" | "unspecified";
             protectedRest: boolean;
+            recovery?: components["schemas"]["ScheduleRecoveryAssignment"];
         };
         ScheduleCycleContext: {
             programId: string;
@@ -3401,6 +3465,7 @@ export interface components {
             /** Format: int64 */
             dayCount: number;
             protectedRest: boolean;
+            recovery?: components["schemas"]["ScheduleRecoveryAssignment"];
         };
         ScheduleOverview: {
             /** Format: date */
@@ -7265,6 +7330,37 @@ export interface operations {
             };
             400: components["responses"]["400"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    getScheduleRecovery: {
+        parameters: {
+            query: {
+                date: string;
+                snapshotHash: string;
+            };
+            header?: never;
+            path: {
+                occurrenceKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRecoverySnapshot"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
             409: components["responses"]["409"];
         };
     };

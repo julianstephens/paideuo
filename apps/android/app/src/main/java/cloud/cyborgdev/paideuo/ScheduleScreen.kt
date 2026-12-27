@@ -512,6 +512,8 @@ internal fun RestDayScreen(
     next: ScheduleEntry?,
     nativeRest: V2RestDay? = null,
     protectedRest: Boolean = true,
+    recoverySnapshot: RecoverySnapshot? = null,
+    recoveryLoading: Boolean = false,
     onTab: (TrainTab) -> Unit,
 ) {
     PaideuoScreen(header = header, contentSpacing = 12.dp, footerDivider = false,
@@ -529,14 +531,33 @@ internal fun RestDayScreen(
         restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }.filter { it.isNotEmpty() }.distinct().forEach {
             PaideuoPanel { Text(it) }
         }
-        DayMenuPanel(padding = 10, spacing = 4) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WorkoutTile("mobility")
-                Column(Modifier.weight(1f)) {
-                    Text("Gentle activity", style = MaterialTheme.typography.titleMedium)
-                    Text("An easy walk or relaxed mobility", style = MaterialTheme.typography.bodySmall)
+        val assignment = nativeRest?.recovery
+        if (nativeRest != null && assignment?.state != "unassigned") {
+            val snapshot = recoverySnapshot?.takeIf { assignment != null && it.matches(assignment, date.toString()) }
+            DayMenuPanel(padding = 12, spacing = 6) {
+                Text(assignment?.title ?: "Recovery prescription", style = MaterialTheme.typography.titleMedium)
+                if (snapshot != null) {
+                    Text(snapshot.purpose, style = MaterialTheme.typography.bodySmall)
+                    snapshot.activities.forEach { activity ->
+                        Text(listOfNotNull(activity.title, activity.durationMinutes?.let { "$it min" }).joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall)
+                        activity.instructions?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    if (snapshot.assessments.isNotEmpty())
+                        Text("Assess: " + snapshot.assessments.joinToString("; "), style = MaterialTheme.typography.bodySmall)
+                } else Text(if (recoveryLoading) "Loading recovery prescription…" else "Recovery prescription unavailable. Refresh the schedule.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            DayMenuPanel(padding = 10, spacing = 4) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WorkoutTile("mobility")
+                    Column(Modifier.weight(1f)) {
+                        Text("Gentle activity", style = MaterialTheme.typography.titleMedium)
+                        Text("An easy walk or relaxed mobility", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Optional", color = Color(0xFFC7B8FF), style = MaterialTheme.typography.labelSmall)
                 }
-                Text("Optional", color = Color(0xFFC7B8FF), style = MaterialTheme.typography.labelSmall)
             }
         }
         next?.let {

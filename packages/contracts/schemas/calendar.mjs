@@ -477,12 +477,57 @@ export const schemas = {
     cycleKey: nullable(text),
     tracks: array(ref("ScheduleTrack")),
   }),
-  ScheduleCycleDay: object({
-    date,
+  ScheduleRecoveryAssignment: {
+    oneOf: [
+      object({ state: choice("unassigned") }),
+      object({
+        state: choice("assigned"),
+        occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+        snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+        title: text,
+      }),
+    ],
+  },
+  ScheduleRecoveryActivity: object(
+    {
+      componentKey: text,
+      title: text,
+      durationMinutes: { ...integer, minimum: 1, maximum: 1440 },
+      instructions: text,
+    },
+    ["componentKey", "title"],
+  ),
+  ScheduleRecoverySnapshot: object({
+    schemaVersion: choice(1),
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    programId: text,
+    cycleKey: text,
     day: integer,
-    kind: choice("training", "rest", "mixed", "unspecified"),
+    date,
+    timezone: text,
+    kind: choice("rest", "mixed"),
     protectedRest: boolean,
+    protocol: object({
+      key: text,
+      version: integer,
+      contentHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    }),
+    title: text,
+    purpose: text,
+    activities: array(ref("ScheduleRecoveryActivity")),
+    assessments: array(text),
   }),
+  ScheduleCycleDay: object(
+    {
+      date,
+      day: integer,
+      kind: choice("training", "rest", "mixed", "unspecified"),
+      protectedRest: boolean,
+      recovery: ref("ScheduleRecoveryAssignment"),
+    },
+    ["date", "day", "kind", "protectedRest"],
+  ),
   ScheduleCycleContext: object({
     programId: text,
     programName: text,
@@ -499,15 +544,19 @@ export const schemas = {
     endDate: date,
     days: array(ref("ScheduleCycleDay")),
   }),
-  ScheduleRestDay: object({
-    programId: text,
-    cycleKey: text,
-    cycleName: text,
-    date,
-    day: integer,
-    dayCount: integer,
-    protectedRest: boolean,
-  }),
+  ScheduleRestDay: object(
+    {
+      programId: text,
+      cycleKey: text,
+      cycleName: text,
+      date,
+      day: integer,
+      dayCount: integer,
+      protectedRest: boolean,
+      recovery: ref("ScheduleRecoveryAssignment"),
+    },
+    ["programId", "cycleKey", "cycleName", "date", "day", "dayCount", "protectedRest"],
+  ),
   ScheduleOverview: object({
     start: date,
     end: date,
@@ -555,6 +604,25 @@ export const paths = {
         headers: noStore,
         description:
           "A display-only snapshot: scheduled cards, date-clipped cycle context, unambiguous rest days and compliance totals from one verified transaction. No component prescriptions, result evidence or execution authority. Use the session detail endpoint with id and scheduledDate when a full prescription or completion is needed.",
+      },
+    ),
+  },
+  [calendar + "/recovery/{occurrenceKey}"]: {
+    get: operation(
+      "getScheduleRecovery",
+      tag,
+      "Read an exact published recovery occurrence snapshot",
+      ref("ScheduleRecoverySnapshot"),
+      {
+        parameters: [
+          parameter("occurrenceKey", { ...text, pattern: "^[a-f0-9]{64}$" }),
+          parameter("date", date, "query"),
+          parameter("snapshotHash", { ...text, pattern: "^[a-f0-9]{64}$" }, "query"),
+        ],
+        errors: [400, 404, 409],
+        headers: noStore,
+        description:
+          "Use the assigned recovery reference from the selected schedule. Missing or changed content is not unassigned. Never grants workout or recovery execution authority.",
       },
     ),
   },

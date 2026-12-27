@@ -4416,7 +4416,10 @@ test(
         const overviewUrl = "/api/paideuo/calendar/overview?" + new URLSearchParams(overviewArgs);
         const overview = await http("GET", overviewUrl, undefined, ownerToken);
         assert.equal(overview.status, 200, JSON.stringify(overview.data));
-        assert.deepEqual(await author("get_schedule_overview", overviewArgs, executor), overview.data);
+        assert.deepEqual(
+          await author("get_schedule_overview", overviewArgs, executor),
+          overview.data,
+        );
         const compact = overview.data.sessions.find((s) => s.id === reviewed.id);
         assert.equal(compact.status, "completed");
         assert.equal(compact.revision, webReview.data.find((s) => s.id === reviewed.id).revision);
@@ -4426,17 +4429,25 @@ test(
         assert.equal(compact.prescription, undefined);
         assert.equal(compact.componentResults, undefined);
         assert.equal(compact.completion, undefined);
-        const cycle = overview.data.cycles.find((c) =>
-          c.programId === phasedId && c.days.some((day) => day.date === reviewDate));
+        const cycle = overview.data.cycles.find(
+          (c) => c.programId === phasedId && c.days.some((day) => day.date === reviewDate),
+        );
         assert.equal(cycle.dayCount, dayContext.dayCount);
         assert.equal(cycle.days.find((d) => d.date === reviewDate).day, dayContext.day);
         assert.ok(cycle.days.every((d) => d.date >= reviewDate && d.date <= restDay.date));
         assert.ok(overview.data.restDays.some((d) => d.date === restDay.date && d.protectedRest));
         const detailArgs = { id: reviewed.id, date: reviewDate };
-        const detailUrl = "/api/paideuo/calendar/sessions/" + encodeURIComponent(reviewed.id) + "?date=" + reviewDate;
+        const detailUrl =
+          "/api/paideuo/calendar/sessions/" +
+          encodeURIComponent(reviewed.id) +
+          "?date=" +
+          reviewDate;
         const detail = await http("GET", detailUrl, undefined, ownerToken);
         assert.equal(detail.status, 200, JSON.stringify(detail.data));
-        assert.deepEqual(detail.data, webReview.data.find((s) => s.id === reviewed.id));
+        assert.deepEqual(
+          detail.data,
+          webReview.data.find((s) => s.id === reviewed.id),
+        );
         assert.deepEqual(await author("get_schedule_session", detailArgs, executor), detail.data);
         assert.equal((await http("GET", detailUrl, undefined, otherToken)).status, 404);
         const foreignOverview = await http("GET", overviewUrl, undefined, otherToken);
@@ -4709,6 +4720,22 @@ test(
           ],
         },
       ];
+      structuralNativeModel.relativeDays.push(
+        {
+          cycleKey: structuralCycle,
+          dayIndex: 2,
+          kind: "rest",
+          protectedRest: true,
+          prescriptions: [],
+        },
+        {
+          cycleKey: structuralCycle,
+          dayIndex: 3,
+          kind: "rest",
+          protectedRest: false,
+          prescriptions: [],
+        },
+      );
       structuralNativeModel.tracks = [
         {
           key: "canonical-track",
@@ -4785,6 +4812,28 @@ test(
         version: reused.version,
         contentHash: reused.contentHash,
       };
+      const recoveryInput = {
+        kind: "recoveryProtocol",
+        key: "mobility-recovery",
+        expectedVersion: 0,
+        operationId: "create-mobility-recovery",
+        payload: {
+          title: "Mobility",
+          purpose: "Gentle movement",
+          status: "active",
+          activities: [
+            { title: "Easy mobility", durationMinutes: 10 },
+            { title: "Breathing", instructions: "Quietly" },
+          ],
+          assessments: ["Soreness"],
+        },
+      };
+      const recoveryVersion = await author("save_athlete_planning_entity", recoveryInput);
+      const recoveryRef = {
+        key: recoveryVersion.key,
+        version: recoveryVersion.version,
+        contentHash: recoveryVersion.contentHash,
+      };
       structuralNativeModel.planning = {
         prescriptionLinks: [
           { trackKey: "canonical-track", ruleKey: "canonical-workout", prescription: reference },
@@ -4797,6 +4846,13 @@ test(
             windows: [
               { key: "am", startLocalTime: "07:00", endLocalTime: "08:00", equipment: ["board"] },
             ],
+          },
+          {
+            cycleKey: structuralCycle,
+            dayIndex: 2,
+            flexibility: "fixed",
+            windows: [],
+            recoveryProtocol: recoveryRef,
           },
         ],
         placements: [
@@ -4849,6 +4905,7 @@ test(
       assert.equal(canonicalDocument.anchor.startLocalDate, "2027-07-02");
       assert.equal(canonicalDocument.model.cycles[0].durationDays, 4);
       assert.deepEqual(canonicalDocument.references.sessionPrescriptions, [reference]);
+      assert.deepEqual(canonicalDocument.references.recoveryProtocols, [recoveryRef]);
       assert.equal((await http("GET", canonicalExportPath, undefined, otherToken)).status, 404);
       const canonicalImportInput = {
         name: "Canonical portable copy",
@@ -4951,6 +5008,110 @@ test(
       assert.equal(
         (await http("GET", structuralNativeRoot + "/runtime", undefined, ownerToken)).data.enabled,
         false,
+      );
+
+      // A selected rest-day snapshot uses the exact pinned library version,
+      // even after that protocol's head is archived. Not a scheduled workout.
+      const recoveryActivation = await http(
+        "GET",
+        structuralNativeRoot + "/runtime-activation/preview",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(recoveryActivation.status, 200, JSON.stringify(recoveryActivation.data));
+      assert.equal(
+        recoveryActivation.data.status,
+        "ready",
+        JSON.stringify(recoveryActivation.data),
+      );
+      const recoveryActivated = await http(
+        "POST",
+        structuralNativeRoot + "/runtime-activation/confirm",
+        {
+          operationId: "activate-recovery-fixture",
+          expectedBasisHash: recoveryActivation.data.basisHash,
+          expectedAuthorityVersion: 0,
+        },
+        ownerToken,
+      );
+      assert.equal(recoveryActivated.status, 201, JSON.stringify(recoveryActivated.data));
+      const recoveryOverview = async (token = ownerToken) =>
+        http(
+          "GET",
+          "/api/paideuo/calendar/overview?start=2027-07-03&end=2027-07-04",
+          undefined,
+          token,
+        );
+      const beforeRecovery = await recoveryOverview();
+      assert.equal(beforeRecovery.status, 200, JSON.stringify(beforeRecovery.data));
+      const recoveryCycle = beforeRecovery.data.cycles.find(
+        (c) => c.programId === structuralNativeId,
+      );
+      const assigned = recoveryCycle.days.find((day) => day.date === "2027-07-03").recovery;
+      assert.equal(assigned.state, "assigned");
+      assert.deepEqual(recoveryCycle.days.find((day) => day.date === "2027-07-04").recovery, {
+        state: "unassigned",
+      });
+      assert.ok(
+        !beforeRecovery.data.sessions.some((session) => session.programId === structuralNativeId),
+      );
+      const recoveryArgs = {
+        occurrenceKey: assigned.occurrenceKey,
+        snapshotHash: assigned.snapshotHash,
+        date: "2027-07-03",
+      };
+      const recoveryUrl = (args) =>
+        "/api/paideuo/calendar/recovery/" +
+        args.occurrenceKey +
+        "?" +
+        new URLSearchParams({ date: args.date, snapshotHash: args.snapshotHash });
+      const snapshot = await http("GET", recoveryUrl(recoveryArgs), undefined, ownerToken);
+      assert.equal(snapshot.status, 200, JSON.stringify(snapshot.data));
+      assert.equal(snapshot.data.schemaVersion, 1);
+      assert.deepEqual(snapshot.data.protocol, recoveryRef);
+      assert.equal(snapshot.data.protectedRest, true);
+      assert.equal(snapshot.data.activities.length, 2);
+      assert.equal(new Set(snapshot.data.activities.map((a) => a.componentKey)).size, 2);
+      const recoveryReader = await issueAuthoring(ownerToken, ["workouts:read"]);
+      assert.deepEqual(
+        await author("get_schedule_recovery", recoveryArgs, recoveryReader),
+        snapshot.data,
+      );
+      assert.equal(
+        (await http("GET", recoveryUrl(recoveryArgs), undefined, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "GET",
+            recoveryUrl({ ...recoveryArgs, date: "2027-07-04" }),
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "GET",
+            recoveryUrl({ ...recoveryArgs, snapshotHash: "0".repeat(64) }),
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      await author("save_athlete_planning_entity", {
+        ...recoveryInput,
+        expectedVersion: 1,
+        operationId: "archive-mobility-recovery",
+        payload: { ...recoveryInput.payload, title: "Archived mobility", status: "archived" },
+      });
+      assert.deepEqual(
+        (await http("GET", recoveryUrl(recoveryArgs), undefined, ownerToken)).data,
+        snapshot.data,
       );
 
       // Roll back through the first V2 migration on this disposable DB, including
@@ -6239,22 +6400,29 @@ for (const restored of [false, true])
             const compactDay = await http(
               "GET",
               "/api/paideuo/calendar/overview?start=2026-12-01&end=2026-12-01",
-              undefined, token,
+              undefined,
+              token,
             );
             assert.equal(compactDay.status, 200, JSON.stringify(compactDay.data));
             assert.deepEqual(
               new Set(compactDay.data.sessions.map((s) => s.id)),
               new Set(beforeSessions.map((s) => s.id)),
             );
-            assert.equal(compactDay.data.sessions.find((s) => s.id === history.id).actualDurationMin, 55);
+            assert.equal(
+              compactDay.data.sessions.find((s) => s.id === history.id).actualDurationMin,
+              55,
+            );
             const migratedCycle = compactDay.data.cycles.find((c) => c.programId === id(2));
             assert.equal(migratedCycle.source, "migrated");
             assert.equal(migratedCycle.programName, "Renamed migrated program");
             assert.equal(migratedCycle.days.length, 1);
             const legacyDetail = await http(
               "GET",
-              "/api/paideuo/calendar/sessions/" + encodeURIComponent(history.id) + "?date=2026-12-01",
-              undefined, token,
+              "/api/paideuo/calendar/sessions/" +
+                encodeURIComponent(history.id) +
+                "?date=2026-12-01",
+              undefined,
+              token,
             );
             assert.equal(legacyDetail.status, 200);
             assert.deepEqual(legacyDetail.data, history);

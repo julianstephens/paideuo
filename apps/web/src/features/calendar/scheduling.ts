@@ -42,6 +42,8 @@ export type CalendarReport = components["schemas"]["CalendarReport"];
 export type ScheduleCard = components["schemas"]["ScheduleCard"];
 export type ScheduleOverview = components["schemas"]["ScheduleOverview"];
 export type ScheduleCycleContext = components["schemas"]["ScheduleCycleContext"];
+export type ScheduleRecoveryAssignment = components["schemas"]["ScheduleRecoveryAssignment"];
+export type ScheduleRecoverySnapshot = components["schemas"]["ScheduleRecoverySnapshot"];
 
 const schedulePath = (programId: string) =>
   `/api/paideuo/programs/${encodeURIComponent(programId)}/schedule`;
@@ -97,6 +99,16 @@ export const schedulingApi = {
   overview: (start: string, end: string, signal?: AbortSignal) =>
     apiRequest<ScheduleOverview>(
       "/api/paideuo/calendar/overview?" + new URLSearchParams({ start, end }),
+      "GET",
+      undefined,
+      signal,
+    ),
+  recovery: (occurrenceKey: string, date: string, snapshotHash: string, signal?: AbortSignal) =>
+    apiRequest<ScheduleRecoverySnapshot>(
+      "/api/paideuo/calendar/recovery/" +
+        encodeURIComponent(occurrenceKey) +
+        "?" +
+        new URLSearchParams({ date, snapshotHash }),
       "GET",
       undefined,
       signal,

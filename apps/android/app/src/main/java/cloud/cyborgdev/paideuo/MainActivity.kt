@@ -496,6 +496,8 @@ private fun Train(
                             next = schedule.upcoming.firstOrNull { it.status == "Planned" },
                             nativeRest = schedule.nativeRest.takeIf { schedule.date.toString() == date },
                             protectedRest = schedule.date.toString() == date && schedule.isPrescribedRestDay,
+                            recoverySnapshot = schedule.recoverySnapshot.takeIf { schedule.date.toString() == date },
+                            recoveryLoading = schedule.date.toString() == date && (schedule.loading || schedule.recoveryLoading),
                             onTab = nav::selectTrainTab,
                         )
                     } else {

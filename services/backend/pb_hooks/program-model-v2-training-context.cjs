@@ -56,6 +56,7 @@ const read = (event) => {
     );
     const workouts = [];
     const restDays = [];
+    const resolveRecovery = require("./program-model-v2-recovery-snapshot.cjs").resolver(db, owner);
     // Closed native plans are historical context, not active schedule authority.
     for (const id of new Set([...nativeIds, ...activeIds])) {
       const entry = migrated.find((item) => item.programId === id);
@@ -87,6 +88,13 @@ const read = (event) => {
               dayCount: c.days.length,
               cycleName: c.cycleName,
               protectedRest: day.protectedRest,
+              recovery: resolveRecovery({
+                ...day,
+                programId: id,
+                cycleKey: c.key,
+                day: index + 1,
+                timezone: ws.anchor.timezone,
+              }).summary,
             });
           }
         });

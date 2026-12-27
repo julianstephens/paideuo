@@ -296,6 +296,24 @@ routerAdd(
 
 routerAdd(
   "GET",
+  "/api/paideuo/calendar/recovery/{occurrenceKey}",
+  (event) => {
+    event.response.header().set("Cache-Control", "no-store");
+    const query = event.request.url.query();
+    return event.json(
+      200,
+      require(__hooks + "/schedule-overview.cjs").recoveryDetail(event.app, event.auth.id, {
+        occurrenceKey: event.request.pathValue("occurrenceKey"),
+        date: query.get("date"),
+        snapshotHash: query.get("snapshotHash"),
+      }),
+    );
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
   "/api/paideuo/calendar/sessions/{id}",
   (event) => {
     event.response.header().set("Cache-Control", "no-store");
