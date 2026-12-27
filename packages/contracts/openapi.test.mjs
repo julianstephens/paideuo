@@ -188,3 +188,26 @@ test("recovery log contracts pin versioned evidence and expose separate history 
     "skipped",
   ]);
 });
+
+test("training metrics publish the same component evidence schema as MCP", () => {
+  assert.deepEqual(openapi.components.schemas.ComponentAdherence, catalog.componentAdherence);
+  for (const path of [
+    "/api/paideuo/metrics",
+    "/api/paideuo/v1/metrics",
+    "/api/paideuo/v1/service/metrics",
+  ]) {
+    assert.equal(
+      openapi.paths[path].get.responses[200].content["application/json"].schema.$ref,
+      "#/components/schemas/TrainingMetricsReport",
+    );
+  }
+  const report = openapi.components.schemas.TrainingMetricsReport;
+  assert.equal(
+    report.properties.total.properties.componentAdherence.$ref,
+    "#/components/schemas/ComponentAdherence",
+  );
+  assert.equal(
+    report.properties.periods.items.properties.componentAdherence.$ref,
+    "#/components/schemas/ComponentAdherence",
+  );
+});

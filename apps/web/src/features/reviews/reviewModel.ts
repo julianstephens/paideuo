@@ -1,5 +1,6 @@
 import type { PlanningVersionRef } from "../programs/structuralWorkspaceModel";
 import type { V2RevisionCommand } from "../programs/v2RevisionApi";
+import type { ComponentAdherence } from "../compliance/metrics";
 import type { Goal } from "../annual-plan/seasonModel";
 
 export type Ref = PlanningVersionRef;
@@ -115,6 +116,7 @@ export type TrackEvidence = {
 export type ReviewPreview = Omit<Review, "notes" | "programId"> & {
   version: number;
   total: {
+    componentAdherence?: ComponentAdherence;
     compliance: {
       completed: number;
       scheduled: number;

@@ -79,7 +79,9 @@ export type TrackEvidence = {
   attributedActiveMs: number | null;
   unattributedActiveMs: number | null;
 };
+export type ComponentAdherence = components["schemas"]["ComponentAdherence"];
 export type MetricsTotal = {
+  componentAdherence?: ComponentAdherence;
   normalization?: PeriodNormalization;
   foodNutrition?: FoodNutrition | null;
   compliance: ComplianceTotals;

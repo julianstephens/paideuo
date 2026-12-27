@@ -2,6 +2,7 @@ import * as media from "./schemas/library-media.mjs";
 import * as calendar from "./schemas/calendar.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
+import * as metrics from "./schemas/metrics.mjs";
 import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
 import * as programInterchange from "./schemas/program-interchange.mjs";
 import * as programRevisions from "./schemas/program-revisions.mjs";
@@ -26,6 +27,10 @@ export const openapi = {
       name: "Calendar and execution",
       description: "Dated sessions, prescriptions and logged workouts.",
     },
+    {
+      name: "Metrics",
+      description: "Owned training-period metrics and component execution evidence.",
+    },
     { name: "Nutrition", description: "Food bank, recipes, planning, targets and consumption." },
     { name: "Recovery", description: "Daily check-ins and display preferences." },
     {
@@ -46,6 +51,7 @@ export const openapi = {
     ...media.paths,
     ...calendar.paths,
     ...nutrition.paths,
+    ...metrics.paths,
     ...recovery.paths,
     ...measurementsV1.paths,
     ...healthRecording.paths,
@@ -85,6 +91,7 @@ export const openapi = {
       ...media.schemas,
       ...calendar.schemas,
       ...nutrition.schemas,
+      ...metrics.schemas,
       ...recovery.schemas,
       ...measurementsV1.schemas,
       ...healthRecording.schemas,

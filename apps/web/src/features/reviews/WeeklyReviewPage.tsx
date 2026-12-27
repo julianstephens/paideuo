@@ -1,3 +1,4 @@
+import { ComponentAdherence } from "../analysis/ComponentAdherence";
 import {
   MeasurementEvidence,
   PeriodComparison,
@@ -198,6 +199,9 @@ const Review = ({
           )}
           {data.trackEvidence && preferences.data && (
             <TrackBreakdown evidence={data.trackEvidence} unit={preferences.data.durationUnit} />
+          )}
+          {data.trainingAvailable && (
+            <ComponentAdherence evidence={data.total.componentAdherence} />
           )}
           {data.trainingAvailable && <MeasurementEvidence evidence={data.analysis} />}
           <GppProgression review={data} unit={preferences.data?.durationUnit ?? "hours"} />

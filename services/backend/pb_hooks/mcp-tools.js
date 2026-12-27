@@ -241,7 +241,7 @@ const tools = [
     outputSchema: metricsOutput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
-      "Fetch metrics for an owned program or custom date window. Nutrition totals require nutrition:read for service credentials and OAuth grants.",
+      "Fetch metrics for an owned program or custom date window. Component adherence and participation use only explicitly resolved required components; status coverage includes explicit unresolved results, and unknowns are separate. Nutrition totals require nutrition:read for service credentials and OAuth grants.",
     inputSchema: {
       type: "object",
       properties: {
