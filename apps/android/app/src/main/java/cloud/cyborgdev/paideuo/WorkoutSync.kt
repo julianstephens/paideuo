@@ -64,9 +64,13 @@ internal class WorkoutSync(private val api: PaideuoApi, private val executions: 
         }
     }
 
-    private suspend fun remoteSession(execution: WorkoutExecution, token: String) =
-        api.schedule(token, execution.scheduledDate, execution.scheduledDate)
-            .firstOrNull { it.string("id") == execution.sessionId }
+    private suspend fun remoteSession(execution: WorkoutExecution, token: String): JsonObject? =
+        try {
+            api.scheduleSession(token, execution.sessionId, execution.scheduledDate)
+                .takeIf { it.string("id") == execution.sessionId && it.string("scheduledDate") == execution.scheduledDate }
+        } catch (failure: HttpException) {
+            if (failure.code() == 404) null else throw failure
+        }
 
     private suspend fun send(
         account: ExecutionAccount, execution: WorkoutExecution, token: String, payload: JsonObject,

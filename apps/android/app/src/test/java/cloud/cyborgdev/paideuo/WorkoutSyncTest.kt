@@ -113,13 +113,15 @@ class WorkoutSyncTest {
                 server.start()
                 val sync = WorkoutSync(createPaideuoApi(server.url("/").toString()), repo)
                 server.enqueue(MockResponse().setResponseCode(409))
-                server.enqueue(MockResponse().setBody("""[
-                    {"id":"session","status":"completed","revision":"web",
+                server.enqueue(MockResponse().setBody("""
+                    {"id":"session","scheduledDate":"$date","status":"completed","revision":"web",
                     "timezone":"UTC","prescription":$snapshot}
-                ]"""))
+                """))
                 assertTrue(runCatching { sync.submit(account, id, "old") }.isFailure)
                 assertEquals("PATCH", server.request().method)
-                assertEquals("GET", server.request().method)
+                val detail = server.request()
+                assertEquals("GET", detail.method)
+                assertEquals("/api/paideuo/calendar/sessions/session?date=$date", detail.path)
                 assertEquals("web", repo.read(account, id)?.progress?.conflictRevision)
                 assertNull(sync.submit(account, id, "old"))
                 assertEquals(2, server.requestCount)

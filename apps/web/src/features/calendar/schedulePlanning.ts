@@ -1,4 +1,4 @@
-import type { CalendarSession } from "./scheduling";
+import type { CalendarSession, ScheduleCard } from "./scheduling";
 import type { PublishedWorkspace } from "../programs/PublishedProgramMatrix";
 import {
   canAdjustPublishedOccurrence,
@@ -11,20 +11,23 @@ export type ScheduleView = "week" | "month" | "agenda";
 export const scheduleView = (value: string | null): ScheduleView =>
   value === "month" || value === "agenda" ? value : "week";
 
-export const isRestSession = (session: CalendarSession) =>
-  session.status === "rest" || session.prescription.sessionType === "rest";
+type SessionDisplay = CalendarSession | ScheduleCard;
+const displayPrescription = (session: SessionDisplay) =>
+  "prescription" in session ? session.prescription : session;
+export const isRestSession = (session: SessionDisplay) =>
+  session.status === "rest" || displayPrescription(session).sessionType === "rest";
 
 const schedulePeriods = ["am", "pm", "flexible"] as const;
 export type SchedulePeriod = (typeof schedulePeriods)[number];
-export const schedulePeriod = (session: CalendarSession): SchedulePeriod =>
-  session.prescription.trainingPeriod === "am" || session.prescription.trainingPeriod === "pm"
-    ? session.prescription.trainingPeriod
-    : "flexible";
+export const schedulePeriod = (session: SessionDisplay): SchedulePeriod => {
+  const period = displayPrescription(session).trainingPeriod;
+  return period === "am" || period === "pm" ? period : "flexible";
+};
 
 // Keep the source order within each period and put untimed training and rest
 // after explicit AM/PM training. Only the display order changes.
-export const orderDaySessions = (sessions: CalendarSession[]) => {
-  const rank = (session: CalendarSession) =>
+export const orderDaySessions = <T extends SessionDisplay>(sessions: T[]) => {
+  const rank = (session: SessionDisplay) =>
     isRestSession(session)
       ? schedulePeriods.length
       : schedulePeriods.indexOf(schedulePeriod(session));
@@ -33,7 +36,7 @@ export const orderDaySessions = (sessions: CalendarSession[]) => {
 
 // The calendar projection already suppresses a composed workout's period
 // when its sealed members disagree. Do not invent AM/PM from time or ordering.
-export const daySessionGroups = (sessions: CalendarSession[]) => {
+export const daySessionGroups = <T extends SessionDisplay>(sessions: T[]) => {
   const rest = sessions.filter(isRestSession);
   const training = sessions.filter((s) => !isRestSession(s));
   return {
@@ -88,7 +91,7 @@ export const protectedRestDates = (contexts: ScheduleProgramContext[]) =>
 // Calendar status, exact sealed identity and matching date/timezone must all
 // agree with the verified publication and enabled runtime before authoring.
 export const scheduleAdjustment = (
-  session: CalendarSession,
+  session: SessionDisplay,
   contexts: ScheduleProgramContext[],
   instant = new Date(),
 ) => {

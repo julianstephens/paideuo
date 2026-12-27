@@ -1,8 +1,12 @@
-import type { CalendarSession } from "./scheduling";
+import type { CalendarSession, ScheduleCard } from "./scheduling";
+import { isRestSession } from "./schedulePlanning.ts";
 
-export const scheduleSummary = (sessions: CalendarSession[], month?: string) => {
+export const scheduleSummary = <T extends CalendarSession | ScheduleCard>(
+  sessions: T[],
+  month?: string,
+) => {
   const visible = sessions.filter((s) => !month || s.scheduledDate.slice(0, 7) === month);
-  const rest = (s: CalendarSession) => s.status === "rest" || s.prescription.sessionType === "rest";
+  const rest = isRestSession;
   return {
     sessions: visible,
     plannedCount: visible.filter((s) => s.status === "planned" && !rest(s)).length,

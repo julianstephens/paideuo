@@ -1,12 +1,12 @@
 import { Flex, Text } from "@chakra-ui/react";
 import { formatPlannedDuration } from "../prescriptions/format";
-import type { CalendarSession } from "./scheduling";
+import type { ScheduleCard } from "./scheduling";
 
 export const CalendarDayTotals = ({
   sessions,
   compact = false,
 }: {
-  sessions: CalendarSession[];
+  sessions: ScheduleCard[];
   compact?: boolean;
 }) => {
   const workouts = sessions.filter(({ status }) => status !== "rest");
@@ -20,8 +20,12 @@ export const CalendarDayTotals = ({
   let measuredCount = 0;
   let completedMinutes = 0;
 
-  for (const { status, prescription, completion } of workouts) {
-    const { plannedDurationMin: min, plannedDurationMax: max } = prescription;
+  for (const {
+    status,
+    plannedDurationMin: min,
+    plannedDurationMax: max,
+    actualDurationMin,
+  } of workouts) {
     if (min != null || max != null) {
       prescribedCount++;
       if (min != null) minimum = (minimum ?? 0) + min;
@@ -30,9 +34,9 @@ export const CalendarDayTotals = ({
     }
     if (status === "completed") {
       completedCount++;
-      if (completion?.actualDurationMin != null) {
+      if (actualDurationMin != null) {
         measuredCount++;
-        completedMinutes += completion.actualDurationMin;
+        completedMinutes += actualDurationMin;
       }
     }
   }

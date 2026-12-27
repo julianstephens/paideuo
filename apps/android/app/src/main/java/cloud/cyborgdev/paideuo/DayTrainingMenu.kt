@@ -41,11 +41,12 @@ internal data class DayTrainingSession(
     val execution: WorkoutExecution?,
 ) {
     val prescription: PrescriptionSnapshot? get() = execution?.prescription ?: workout?.prescriptionOrNull()
-    val period get() = TrainingPeriod.from(prescription?.trainingPeriod?.value)
-    val optional get() = prescription?.let { it.optional == true }
+    val period get() = TrainingPeriod.from(prescription?.trainingPeriod?.value ?: entry.trainingPeriod)
+    val optional get() = prescription?.let { it.optional == true } ?: entry.optional
     val running get() = execution?.state in listOf(ExecutionState.active, ExecutionState.paused)
     val pending get() = execution?.state == ExecutionState.finished
-    val done get() = pending || execution?.state == ExecutionState.synced || workout?.status == "completed"
+    val done get() = pending || execution?.state == ExecutionState.synced || workout?.status == "completed" ||
+        (workout == null && entry.status == "Completed")
     val planned get() = !done && !running && workout?.status == "planned"
     val canStart get() = planned && workout?.canStartFromCache() == true
     fun canStart(offline: Boolean) = canStart || (planned && !offline && workout?.canStartOnline() == true)

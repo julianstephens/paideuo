@@ -49,16 +49,29 @@ class V2RuntimeTest {
             val day = ScheduleDay(account.origin, account.ownerId, "2027-01-05")
             MockWebServer().use { server ->
                 val api = createPaideuoApi(server.url("/").toString())
-                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
-                    """[{"id":"v2-runtime:execution","scheduledDate":"${published.plannedLocalDate}","originalDate":"${published.plannedLocalDate}",
-                    "timezone":"UTC","manuallyMoved":false,"programId":"program","programName":"Native",
-                    "status":"planned","revision":"v2-runtime:program:${binding.seal.snapshotHash}",
-                    "completion":null,"componentResults":[],"sessionLoad":null,"prescription":${binding.prescriptionJson()}}]"""))
+                val overview = ScheduleOverviewResponse(
+                    day.date, "2027-01-11",
+                    listOf(ScheduleOverviewCard("v2-runtime:execution", "v2-runtime:program:${binding.seal.snapshotHash}",
+                        published.plannedLocalDate, "program", "planned", "Strength", "strength", 20, 20,
+                        "cycle", listOf(ScheduleOverviewTrack("Strength")))),
+                    listOf(ScheduleOverviewCycle("program", "cycle", "Capacity", 9,
+                        listOf(ScheduleOverviewCycleDay(published.plannedLocalDate, 6)))),
+                    listOf(V2RestDay(day.date, 5, 9, "Capacity", true)), false,
+                )
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(apiJson.encodeToString(overview)))
                 val repository = ScheduleRepository(api, db.workouts())
-                val upcoming = repository.upcoming(day, "token")
+                val read = repository.overview(day, "token")
+                val upcoming = read.upcoming(day.date)
                 assertEquals(listOf("v2-runtime:execution"), upcoming.map { it.id })
+                assertEquals(6, read.context(published.plannedLocalDate).workouts.single().day)
+                assertEquals(9, read.context(published.plannedLocalDate).workouts.single().dayCount)
+                assertTrue(read.context(day.date).restDays.single().protectedRest)
                 assertEquals(1, server.requestCount)
+                assertEquals("/api/paideuo/calendar/overview?start=2027-01-05&end=2027-01-11", checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path)
                 assertTrue(repository.cached(day.copy(date = published.plannedLocalDate)).isEmpty())
+                // Rest-only date: no second detailed read and no fabricated binding.
+                assertTrue(repository.refresh(day, "token", read).isEmpty())
+                assertEquals(1, server.requestCount)
             }
             val prescription = apiJson.decodeFromString<cloud.cyborgdev.paideuo.contracts.models.PrescriptionSnapshot>(binding.prescriptionJson())
             assertTrue(prescription.trainingMenuCopy().contains("Pull up"))
@@ -80,6 +93,11 @@ class V2RuntimeTest {
             MockWebServer().use { server ->
                 val api = createPaideuoApi(server.url("/").toString())
                 fun respond(json: String) = server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(json))
+                val overview = ScheduleOverviewResponse(day.date, "2027-01-12",
+                    listOf(ScheduleOverviewCard("v2-runtime:execution", "v2-runtime:program:${binding.seal.snapshotHash}",
+                        day.date, "program", "planned", "Strength", "strength", 20, 20, null, emptyList())),
+                    emptyList(), emptyList(), false)
+                respond(apiJson.encodeToString(overview))
                 respond("""[{"id":"v2-runtime:execution","scheduledDate":"${day.date}","originalDate":"${day.date}",
                     "timezone":"UTC","manuallyMoved":false,"programId":"program","programName":"Native",
                     "status":"planned","revision":"v2-runtime:program:${binding.seal.snapshotHash}",
@@ -87,8 +105,15 @@ class V2RuntimeTest {
                 respond(apiJson.encodeToString(V2RuntimeAccess("program", true, emptyList())))
                 respond(apiJson.encodeToString(V2PublishedExecutionEnvelope(2, "v2_published_execution_collection",
                     "program", false, false, "unverified", listOf(published), listOf(binding.seal))))
-                ScheduleRepository(api, db.workouts()).refresh(day, "token")
-                assertEquals(3, server.requestCount)
+                val repository = ScheduleRepository(api, db.workouts())
+                val read = repository.overview(day, "token")
+                assertTrue(repository.cached(day).isEmpty())
+                val downloaded = repository.refresh(day, "token", read)
+                assertTrue(read.matchesDay(day.date, downloaded))
+                assertFalse(read.matchesDay(day.date, downloaded.map { it.copy(revision = "moved") }))
+                assertEquals(4, server.requestCount)
+                assertEquals("/api/paideuo/calendar/overview?start=${day.date}&end=2027-01-12", checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path)
+                assertEquals("/api/paideuo/calendar?start=${day.date}&end=${day.date}", checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path)
             }
             db.close()
             db = open()

@@ -39,6 +39,9 @@ export type SessionExecution =
 export type SessionExecutionState = components["schemas"]["SessionExecutionState"];
 export type CalendarSession = components["schemas"]["CalendarSession"];
 export type CalendarReport = components["schemas"]["CalendarReport"];
+export type ScheduleCard = components["schemas"]["ScheduleCard"];
+export type ScheduleOverview = components["schemas"]["ScheduleOverview"];
+export type ScheduleCycleContext = components["schemas"]["ScheduleCycleContext"];
 
 const schedulePath = (programId: string) =>
   `/api/paideuo/programs/${encodeURIComponent(programId)}/schedule`;
@@ -91,6 +94,20 @@ export const schedulingApi = {
       undefined,
       signal,
     ),
+  overview: (start: string, end: string, signal?: AbortSignal) =>
+    apiRequest<ScheduleOverview>(
+      "/api/paideuo/calendar/overview?" + new URLSearchParams({ start, end }),
+      "GET",
+      undefined,
+      signal,
+    ),
+  session: (id: string, date: string, signal?: AbortSignal) =>
+    apiRequest<CalendarSession>(
+      sessionPath(id) + "?" + new URLSearchParams({ date }),
+      "GET",
+      undefined,
+      signal,
+    ),
   calendar: (start: string, end: string, signal: AbortSignal) =>
     apiRequest<CalendarReport>(
       "/api/paideuo/calendar?" + new URLSearchParams({ start, end, summary: "true" }),
@@ -101,3 +118,10 @@ export const schedulingApi = {
 };
 
 export const calendarKey = (ownerId: string) => ["calendar", ownerId] as const;
+
+export const scheduleOverviewKey = (ownerId: string, start: string, end: string) =>
+  [...calendarKey(ownerId), "overview", start, end] as const;
+export const scheduleSessionKey = (
+  ownerId: string,
+  card: Pick<ScheduleCard, "id" | "scheduledDate" | "revision">,
+) => [...calendarKey(ownerId), "session", card.id, card.scheduledDate, card.revision] as const;

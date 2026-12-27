@@ -60,3 +60,36 @@ calendar report (75.4% smaller). The budget test enforces a maximum of 40% of th
 detailed response size and checks exact card/detail/summary and MCP parity.
 These are fixture sizes, not measured production latency or compressed transfer
 sizes. Client adoption and request fan-out changes are separate work.
+
+## Client adoption
+
+The web schedule uses one owner/date-range overview for its week, month, agenda
+and focused-day presentation. Opening a workout reads its canonical detail
+with its ID and civil date. Detail cache keys include the owner, date, ID and
+revision; mutation invalidation retains the existing calendar key prefix.
+The focused day no longer embeds component prescriptions before a workout
+is opened. Only explicit schedule adjustment, insertion or draft browsing
+starts the publication/runtime/workspace queries. Legacy weekly schedule
+revision alerts still use program details; nutrition and check-in requests
+are separate from the training read model.
+
+Android reads the selected date through the following six days in one
+overview and exposes those cards immediately, without writing them to Room.
+Only the selected date with sessions triggers the existing bounded detailed
+calendar batch and verified runtime/publication/download acquisition, so
+offline start, completion and local evidence retain their previous authority
+and cache behavior. Rest-only dates with no explicit session rows reconcile
+the empty day directly; no detailed future calendar or separate training
+context request is necessary. Upcoming cards are never promoted to cached
+workouts. A legacy sync conflict retrieves just its exact canonical session.
+If the selected day's downloaded IDs, revisions or statuses differ from the
+overview, the cycle context is not applied to the new day.
+
+Request-count regressions exercise a cold native web week (one overview,
+zero full calendar, session detail and publication requests), opening a
+workout (one exact detail request), and Android rest-only refresh (one
+overview, zero detailed calendar requests). A selected Android day with a
+native workout still acquires the full day and runtime/publication authority;
+this intentional offline preparation is separate from list presentation.
+No new server endpoints or MCP tools are required. Counts refer to scheduling
+reads, not authentication, health, nutrition, or device receipt operations.

@@ -303,6 +303,20 @@ interface PaideuoApi {
         @Body payload: JsonObject,
     ): JsonObject
 
+    @GET("api/paideuo/calendar/overview")
+    suspend fun scheduleOverview(
+        @Header("Authorization") token: String,
+        @Query("start") start: String,
+        @Query("end") end: String,
+    ): ScheduleOverviewResponse
+
+    @GET("api/paideuo/calendar/sessions/{id}")
+    suspend fun scheduleSession(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+        @Query("date") date: String,
+    ): JsonObject
+
     @GET("api/paideuo/calendar")
     suspend fun schedule(
         @Header("Authorization") token: String,
