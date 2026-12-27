@@ -137,7 +137,7 @@ export const checkInApi = {
   save: (date: string, fields: components["schemas"]["CheckInWrite"]) =>
     apiRequest<CheckInEntry>(entryPath(date), "PUT", fields),
   remove: (date: string) => apiRequest<void>(entryPath(date), "DELETE"),
-  preferences: (signal: AbortSignal) =>
+  preferences: (signal?: AbortSignal) =>
     apiRequest<Preferences>(preferencesPath, "GET", undefined, signal),
   updatePreferences: (change: PreferenceUpdate) =>
     apiRequest<Preferences>(preferencesPath, "PUT", change),

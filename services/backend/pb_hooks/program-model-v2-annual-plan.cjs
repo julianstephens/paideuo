@@ -29,34 +29,36 @@ const project = (workspace, name, start, end) => {
     .filter((cycle) => intersects(cycle, start, end));
   return { id: workspace.programId, name, ...span, cycles };
 };
-const read = (db, owner, start, end, migrated = []) => {
-  const sessions = require("./program-model-v2-native-calendar.cjs").read(db, { owner });
-  const grouped = new Map();
-  for (const session of sessions) {
-    if (!grouped.has(session.programId)) grouped.set(session.programId, []);
-    grouped.get(session.programId).push(session);
-  }
+const read = (db, owner, start, end, migrated = [], { includeSessions = true } = {}) => {
+  // Retain the authoritative selections in the same transaction. Inspect
+  // still audits every native execution and recorded observation, including
+  // those outside the visible year. Never re-read or cache authority.
+  const native = require("./program-model-v2-native-calendar.cjs").inspect(db, {
+    owner,
+    start,
+    end,
+    includeSessions,
+  });
   const programs = [];
-  for (const [programId, entries] of grouped) {
-    const selected = require("./program-model-v2-native-read.cjs").read(db, programId, owner);
-    const workspace = require("./program-model-v2-published-workspace.cjs").workspace(
+  for (const [programId, selection] of native.represented) {
+    const workspace = require("./program-model-v2-published-workspace.cjs").fromVerifiedSelection(
       db,
       programId,
       owner,
-      selected.plan,
+      selection,
     );
-    const program = project(workspace, entries[0].programName, start, end);
+    const program = project(workspace, native.programNames.get(programId), start, end);
     if (program) programs.push(program);
   }
   for (const entry of migrated) {
-    if (grouped.has(entry.programId))
+    if (native.represented.has(entry.programId))
       throw new ApiError(409, "Planning authorities require reconciliation.");
     const program = project(entry.workspace, entry.name, start, end);
     if (program) programs.push(program);
   }
   return {
     programs: programs.sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id)),
-    sessions: sessions.filter((s) => s.scheduledDate >= start && s.scheduledDate <= end),
+    sessions: native.sessions,
   };
 };
 module.exports = { project, read };

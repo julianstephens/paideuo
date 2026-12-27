@@ -37,7 +37,7 @@ const templatePath = (id: string) => `${endpoint}/${encodeURIComponent(id)}`;
 export const templateKey = (ownerId: string) => ["templates", ownerId] as const;
 
 export const templatesApi = {
-  list: (signal: AbortSignal) => apiRequest<SessionTemplate[]>(endpoint, "GET", undefined, signal),
+  list: (signal?: AbortSignal) => apiRequest<SessionTemplate[]>(endpoint, "GET", undefined, signal),
   create: (fields: TemplateFields) => apiRequest(endpoint, "POST", fields),
   update: (template: SessionTemplate, fields: TemplateFields) =>
     apiRequest(templatePath(template.id), "PATCH", { ...fields, updated: template.updated }),

@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import { Button, Flex, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { metricsKey } from "../compliance/metrics";
@@ -61,11 +62,11 @@ const Planner = ({ ownerId }: { ownerId: string }) => {
   const previewPanel = useRef<HTMLDivElement>(null);
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
+    ...routeRead(() => programsApi.list()),
   });
   const week = useQuery({
     queryKey: [...key, startDate, programId],
-    queryFn: ({ signal }) => plannedApi.week(startDate, programId, signal),
+    ...routeRead(() => plannedApi.week(startDate, programId)),
   });
   const preview = useMutation({
     mutationFn: plannedApi.preview,

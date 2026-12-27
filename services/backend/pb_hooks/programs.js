@@ -1457,7 +1457,9 @@ const handlePrograms = (event) => {
       let nativeIds;
       app.runInTransaction((tx) => {
         const native = require(__hooks + "/program-model-v2-native-calendar.cjs");
-        nativeIds = new Set(native.read(tx, { owner }).map((session) => session.programId));
+        nativeIds = new Set(
+          native.inspect(tx, { owner, includeSessions: false }).represented.keys(),
+        );
       });
       return event.json(
         200,

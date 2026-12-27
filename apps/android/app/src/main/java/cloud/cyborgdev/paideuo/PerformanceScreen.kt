@@ -109,7 +109,7 @@ private fun PerformanceScreenContent(log: TrainingLog, ownerId: String, date: Lo
                     .getOrDefault(false)
             }
             pendingRecord = saved
-            val definitions = log.definitions(ownerId)
+            val definitions = log.definitions(ownerId, force = retryCatalog > 0)
             catalog = definitions
             if (saved != null) {
                 val archived = apiJson.decodeFromString<PendingPerformance>(saved.payload)

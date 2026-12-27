@@ -155,6 +155,11 @@ const open = async (t, route, width = 1440) => {
     auth,
   );
   const requests = [];
+  const modules = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.origin === origin && url.pathname.startsWith("/src/")) modules.push(url.pathname);
+  });
   // Only intercept API endpoints. A broad **/api/** glob also matches
   // Vite source module requests such as /src/lib/api/request.ts.
   await page.route(
@@ -171,6 +176,67 @@ const open = async (t, route, width = 1440) => {
       if (url.pathname === "/api/paideuo/exercises") return intercept.fulfill({ json: exercises });
       if (url.pathname === "/api/paideuo/programs") return intercept.fulfill({ json: programs });
       if (url.pathname === "/api/paideuo/v1/metrics") return intercept.fulfill({ json: report });
+      if (url.pathname === "/api/paideuo/annual-plan")
+        return intercept.fulfill({
+          json: {
+            programs: [],
+            workload: [],
+            v2Programs: [
+              {
+                id: "active-program",
+                name: "Current training",
+                start: "2026-12-14",
+                end: "2026-12-22",
+                cycles: [
+                  {
+                    id: "cycle-1",
+                    phaseId: "phase",
+                    phaseName: "Build",
+                    start: "2026-12-14",
+                    end: "2026-12-22",
+                    ordinal: 1,
+                    dayCount: 9,
+                    protectedRestDays: 1,
+                    trackNames: ["Strength"],
+                    executionCount: 1,
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      if (url.pathname === "/api/paideuo/calendar/overview")
+        return intercept.fulfill({
+          json: {
+            start: url.searchParams.get("start"),
+            end: url.searchParams.get("end"),
+            cycles: [],
+            restDays: [{ programId: "active-program", date: "2026-12-16" }],
+            sessions: [
+              {
+                id: "v2-runtime:morning",
+                revision: "test-revision",
+                programId: "active-program",
+                programName: "Current training",
+                scheduledDate: "2026-12-14",
+                originalDate: "2026-12-14",
+                timezone: "UTC",
+                status: "planned",
+                title: "Morning strength",
+                sessionType: "strength",
+                optional: false,
+                trainingPeriod: "am",
+                plannedDurationMin: 55,
+                plannedDurationMax: 65,
+                cycleKey: "cycle-1",
+                tracks: [],
+              },
+            ],
+            trainingWeeks: [],
+            unactivated: false,
+            summary: { scheduled: 1, completed: 0, required: { scheduled: 1, completed: 0 } },
+          },
+        });
       if (url.pathname === "/api/paideuo/check-in-preferences")
         return intercept.fulfill({
           json: {
@@ -184,7 +250,7 @@ const open = async (t, route, width = 1440) => {
     },
   );
   await page.goto(origin + route);
-  return { page, requests };
+  return { page, requests, modules };
 };
 
 for (const width of [1440, 390]) {
@@ -225,8 +291,12 @@ for (const width of [1440, 390]) {
 }
 
 test("analysis prioritizes an active native program and retains secondary views", async (t) => {
-  const { page } = await open(t, "/analysis");
+  const { page, requests } = await open(t, "/analysis");
   await page.getByRole("heading", { name: "Insights for next cycle" }).waitFor();
+  const initialReports = requests.filter((req) => req.path === "/api/paideuo/v1/metrics");
+  assert.equal(initialReports.length, 1);
+  assert.equal(new URLSearchParams(initialReports[0].query).get("view"), "block");
+  assert.equal(new URLSearchParams(initialReports[0].query).get("program"), "active-program");
   const current = page.getByRole("button", { name: "Current cycle" });
   await current.waitFor();
   await page.getByRole("button", { name: "Last 6 weeks" }).click();
@@ -266,4 +336,61 @@ test("analysis prioritizes an active native program and retains secondary views"
   await overview.press("Enter");
   await page.waitForURL(isCurrentReport);
   await page.getByRole("button", { name: "Current cycle", pressed: true }).waitFor();
+});
+
+test("cold overview only loads its route and shares bounded program reads across navigation", async (t) => {
+  const { page, requests, modules } = await open(t, "/");
+  await page.getByRole("heading", { name: "Planning overview" }).waitFor();
+  await page
+    .getByText(/Morning strength/)
+    .first()
+    .waitFor();
+  await page.getByText(/Sessions completed · Cycle 1 of 1/).waitFor();
+  const count = (path) => requests.filter((request) => request.path === path).length;
+  assert.equal(count("/api/paideuo/calendar/overview"), 1); // current cycle fits the initial two weeks
+  assert.equal(count("/api/paideuo/calendar"), 0);
+  assert.equal(count("/api/paideuo/programs/active-program"), 0); // no legacy revision computation
+  assert.equal(count("/api/paideuo/programs"), 1);
+  assert.equal(count("/api/paideuo/annual-plan"), 1);
+  for (const route of [
+    "MetricsPage.tsx",
+    "LibraryPage.tsx",
+    "CalendarPage.tsx",
+    "AnnualPlanPage.tsx",
+    "ProgramsPage.tsx",
+    "NutritionDashboardPage.tsx",
+    "ImportsPage.tsx",
+    "SettingsPage.tsx",
+  ]) {
+    assert.equal(
+      modules.some((path) => path.endsWith("/" + route)),
+      false,
+      route,
+    );
+  }
+
+  await page.getByRole("link", { name: "Programs", exact: true }).click();
+  await page.getByRole("heading", { name: "Programs", exact: true }).waitFor();
+  await page.getByRole("link", { name: "Current training", exact: true }).waitFor();
+  assert.equal(
+    modules.some((path) => path.endsWith("/ProgramPage.tsx")),
+    false,
+  );
+  assert.equal(
+    modules.some((path) => path.endsWith("/NativeProgramForm.tsx")),
+    false,
+  );
+  assert.equal(count("/api/paideuo/programs"), 1);
+  await page.getByRole("link", { name: "Analysis", exact: true }).click();
+  await page.getByRole("heading", { name: "Insights for next cycle" }).waitFor();
+  assert.equal(count("/api/paideuo/programs"), 1);
+  assert.equal(count("/api/paideuo/v1/metrics"), 1);
+  assert.ok(modules.some((path) => path.endsWith("/MetricsPage.tsx")));
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page
+    .getByText(/Morning strength/)
+    .first()
+    .waitFor();
+  assert.equal(count("/api/paideuo/calendar/overview"), 1);
+  assert.equal(count("/api/paideuo/annual-plan"), 1);
 });

@@ -1,17 +1,18 @@
+import { routeRead } from "../../lib/api/routeRead";
 import { useEffect, useState } from "react";
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router";
 import { Notice, Panel } from "../../components/ui";
 import { errorMessage } from "../../lib/api/request";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { useSession } from "../auth/session";
 import { addDays, dateKey, formatDate, localToday, monday } from "../calendar/dates";
-import { calendarKey, schedulingApi } from "../calendar/scheduling";
-import type { CalendarSession } from "../calendar/scheduling";
+import { calendarKey, schedulingApi, scheduleOverviewKey } from "../calendar/scheduling";
+import type { ScheduleCard } from "../calendar/scheduling";
 import { blockEditorPath, programKeys, programsApi } from "../programs/programs";
 import {
-  cycleCalendarRanges,
+  uncoveredCycleRanges,
   nextRestDay,
   selectCurrentBlock,
   selectCurrentNativeCycle,
@@ -113,8 +114,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
-    retry: false,
+    ...routeRead(() => programsApi.list()),
   });
   const preferred =
     programs.data?.find((p) => displayProgramStatus(p) === "active" && p.nativeRuntime) ??
@@ -123,9 +123,8 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 
   const annual = useQuery({
     queryKey: [...programKeys.owner(ownerId), "annual-plan", year],
-    queryFn: ({ signal }) => getAnnualPlan(year, false, signal),
+    ...routeRead(() => getAnnualPlan(year, false)),
     enabled: !!preferred,
-    retry: false,
   });
   const native = selectCurrentNativeCycle(
     programs.data ?? [],
@@ -134,41 +133,43 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   );
   const active = native ? programs.data?.find((p) => p.id === native.program.id) : preferred;
   const activeId = active?.id ?? "";
+  const scopeReady = programs.isSuccess && (!preferred || annual.isSuccess || annual.isError);
   const nativeProgram = active?.nativeRuntime === true;
-  const cycleCalendar = useQuery({
-    queryKey: [
-      ...calendarKey(ownerId),
-      "overview-cycle",
-      activeId,
-      native?.cycle.start,
-      native?.cycle.end,
-    ],
-    queryFn: async ({ signal }) => {
-      const reports = await Promise.all(
-        cycleCalendarRanges(native!.cycle.start, native!.cycle.end).map((range) =>
-          schedulingApi.calendar(range.start, range.end, signal),
-        ),
-      );
-      return reports.flatMap((report) => report.sessions);
-    },
-    enabled: !!native,
-    retry: false,
-  });
+  const needsLegacyRevision = !!activeId && (!nativeProgram || active?.scheduled === true);
   const calendar = useQuery({
-    queryKey: [...calendarKey(ownerId), "overview", historyStart, through],
-    queryFn: ({ signal }) => schedulingApi.calendar(historyStart, through, signal),
-    retry: false,
+    queryKey: scheduleOverviewKey(ownerId, historyStart, through),
+    ...routeRead(() => schedulingApi.overview(historyStart, through)),
   });
+  const cycleRanges = native
+    ? uncoveredCycleRanges(native.cycle.start, native.cycle.end, historyStart, through)
+    : [];
+  const cycleGaps = useQueries({
+    queries: cycleRanges.map(({ start, end }) => ({
+      queryKey: scheduleOverviewKey(ownerId, start, end),
+      ...routeRead(() => schedulingApi.overview(start, end)),
+    })),
+  });
+  const cycleReports = [calendar.data, ...cycleGaps.map((gap) => gap.data)];
+  const cycleCalendar = {
+    isSuccess: calendar.isSuccess && cycleGaps.every((gap) => gap.isSuccess),
+    isError: calendar.isError || cycleGaps.some((gap) => gap.isError),
+    refetch: () =>
+      Promise.all(
+        [calendar, ...cycleGaps].filter((query) => query.isError).map((query) => query.refetch()),
+      ),
+    sessions: cycleReports.flatMap((report) => report?.sessions ?? []),
+    rest: cycleReports.flatMap((report) => report?.restDays ?? []),
+  };
   const attentionCalendar = useQuery({
     queryKey: [...calendarKey(ownerId), "planning-attention", activeId, today],
     queryFn: ({ signal }) => schedulingApi.attentionCandidates(activeId || null, signal),
-    enabled: programs.isSuccess,
+    enabled: scopeReady,
     retry: false,
   });
   const program = useQuery({
     queryKey: programKeys.detail(ownerId, activeId),
     queryFn: ({ signal }) => programsApi.get(activeId, signal),
-    enabled: !!activeId,
+    enabled: scopeReady && needsLegacyRevision,
     retry: false,
   });
 
@@ -181,12 +182,19 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   const nextSessions = upcomingSessions(calendar.data?.sessions ?? [], today);
   const stats = native
     ? summarizeWeek(
-        (cycleCalendar.data ?? []).filter((session) => session.programId === activeId),
+        cycleCalendar.sessions.filter((session) => session.programId === activeId),
         native.cycle.start,
         native.cycle.end,
         today,
+        cycleCalendar.rest.filter((day) => day.programId === activeId).map((day) => day.date),
       )
-    : summarizeWeek(weeklySessions, start, end, today);
+    : summarizeWeek(
+        weeklySessions,
+        start,
+        end,
+        today,
+        calendar.data?.restDays.map((day) => day.date),
+      );
   const cycleLabel = native
     ? native.completeHorizon
       ? `Cycle ${native.position} of ${native.total}`
@@ -194,15 +202,19 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
     : "";
   const cycleStatsReady = !nativeProgram || (!!native && cycleCalendar.isSuccess);
   const periodLabel = nativeProgram ? "this microcycle" : "this week";
-  const nextRest = nextRestDay(calendar.data?.sessions ?? [], today);
+  const nextRest = nextRestDay(
+    calendar.data?.sessions ?? [],
+    today,
+    calendar.data?.restDays.map((day) => day.date),
+  );
   const feed = attentionFeed({
-    scope: programs.isSuccess
+    scope: scopeReady
       ? { status: "ready", programId: activeId || null }
       : { status: programs.isError ? "error" : "loading" },
     calendar: attentionCalendar.isSuccess
       ? { status: "ready", sessions: attentionCalendar.data }
       : { status: attentionCalendar.isError ? "error" : "loading" },
-    revisions: !activeId
+    revisions: !needsLegacyRevision
       ? { status: "ready", pending: false }
       : program.isSuccess
         ? { status: "ready", pending: program.data.pendingScheduleChanges }
@@ -493,7 +505,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
             retry={() => {
               if (programs.isError) void programs.refetch();
               if (attentionCalendar.isError) void attentionCalendar.refetch();
-              if (program.isError && activeId) void program.refetch();
+              if (program.isError && needsLegacyRevision) void program.refetch();
             }}
           />
           <Panel as="section" p="3" gap="2" borderRadius="lg">
@@ -513,13 +525,10 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
   );
 };
 
-const SessionRow = ({ session }: { session: CalendarSession }) => {
-  const rest = session.status === "rest" || session.prescription.sessionType === "rest";
+const SessionRow = ({ session }: { session: ScheduleCard }) => {
+  const rest = session.status === "rest" || session.sessionType === "rest";
   const period = schedulePeriod(session);
-  const planned = formatPlannedDuration(
-    session.prescription.plannedDurationMin,
-    session.prescription.plannedDurationMax,
-  );
+  const planned = formatPlannedDuration(session.plannedDurationMin, session.plannedDurationMax);
   return (
     <Flex
       as="article"
@@ -533,8 +542,7 @@ const SessionRow = ({ session }: { session: CalendarSession }) => {
     >
       <Stack gap="0.5" minW="0" flex="1">
         <Text fontSize="sm" fontWeight="semibold">
-          {dateLabel(session.scheduledDate)} ·{" "}
-          {session.prescription.title || (rest ? "Rest day" : "Workout")}
+          {dateLabel(session.scheduledDate)} · {session.title || (rest ? "Rest day" : "Workout")}
         </Text>
         <Text fontSize="xs" color="fg.muted">
           {rest
@@ -542,7 +550,7 @@ const SessionRow = ({ session }: { session: CalendarSession }) => {
             : [
                 period === "flexible" ? null : period.toUpperCase(),
                 planned ?? "Duration unspecified",
-                session.prescription.optional ? "Optional" : null,
+                session.optional ? "Optional" : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}

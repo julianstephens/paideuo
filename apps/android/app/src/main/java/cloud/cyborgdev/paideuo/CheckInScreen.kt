@@ -196,7 +196,7 @@ private fun CheckInEditor(log: TrainingLog, ownerId: String, date: LocalDate) {
         error = null
         try {
             pending = log.pendingCheckIn(ownerId, date)
-            val loaded = log.checkIn(ownerId, date)
+            val loaded = log.checkIn(ownerId, date, force = retry > 0)
             val queued = log.pendingCheckIn(ownerId, date)
             day = loaded
             pending = queued

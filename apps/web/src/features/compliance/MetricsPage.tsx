@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import {
   Box,
   Flex,
@@ -81,8 +82,7 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
   const [params, setParams] = useSearchParams();
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
-    retry: false,
+    ...routeRead(() => programsApi.list()),
   });
   const preferences = useCheckInPreferences(ownerId);
   const scheduled = programs.data?.filter(({ scheduled }) => scheduled) ?? [];
@@ -182,10 +182,16 @@ const Metrics = ({ ownerId }: { ownerId: string }) => {
       previousQuery.queryKey[3] === filters.get("program")
         ? previous
         : undefined,
-    queryFn: ({ signal }) =>
-      apiRequest<MetricsReport>(`/api/paideuo/v1/metrics?${filters}`, "GET", undefined, signal),
+    ...routeRead(() => apiRequest<MetricsReport>(`/api/paideuo/v1/metrics?${filters}`)),
     enabled:
-      rangeView && (dated || programs.isSuccess) && (!requiresProgram || !!program) && !dateError,
+      rangeView &&
+      // Default period and explicit program selection require the catalog.
+      // Do not start a provisional all-program weekly report, then replace it.
+      (programs.isSuccess ||
+        (!!requested && dated && !requestedProgram) ||
+        (programs.isError && !requestedProgram && dated)) &&
+      (!requiresProgram || !!program) &&
+      !dateError,
     retry: false,
   });
 
@@ -677,7 +683,7 @@ const ExerciseAnalysis = ({ ownerId }: { ownerId: string }) => {
   const [id, setId] = useState("");
   const exercises = useQuery({
     queryKey: exercisesKey(ownerId),
-    queryFn: ({ signal }) => exercisesApi.list(signal),
+    ...routeRead(() => exercisesApi.list()),
   });
   return (
     <Stack gap="3">

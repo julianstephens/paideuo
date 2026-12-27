@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../lib/api/request";
 import { programKeys, programsApi, type ProgramSummary } from "../programs/programs";
@@ -18,7 +19,7 @@ export const useScheduleContexts = (ownerId: string, requestedIds: string[], dis
   const enabled = discover || requestedIds.length > 0;
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
+    ...routeRead(() => programsApi.list()),
     enabled,
     retry: false,
   });

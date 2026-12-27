@@ -1,3 +1,5 @@
+import { lazyWorkspace } from "../../components/LazyWorkspace";
+import { routeRead } from "../../lib/api/routeRead";
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,11 +8,20 @@ import { Notice, PageHeader, ProgramStatusBadge } from "../../components/ui";
 import { getAnnualPlan } from "../annual-plan/annualPlan";
 import { useSession } from "../auth/session";
 import { dateKey, localToday } from "../calendar/dates";
-import { NativeProgramForm } from "./NativeProgramForm";
-import { ProgramDetail } from "./ProgramPage";
 import type { ProgramStatus } from "./programs";
 import { errorMessage, programKeys, programsApi, statuses } from "./programs";
 import { displayProgramStatus, showProgramBrowser } from "./workspace";
+
+const NativeProgramForm = lazyWorkspace<
+  Parameters<typeof import("./NativeProgramForm").NativeProgramForm>[0]
+>(
+  () => import("./NativeProgramForm").then((m) => ({ default: m.NativeProgramForm })),
+  "Loading program creator…",
+);
+const ProgramDetail = lazyWorkspace<Parameters<typeof import("./ProgramPage").ProgramDetail>[0]>(
+  () => import("./ProgramPage").then((m) => ({ default: m.ProgramDetail })),
+  "Loading program…",
+);
 
 export const ProgramsPage = () => {
   const session = useSession();
@@ -30,17 +41,18 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const navigate = useNavigate();
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
-    retry: false,
+    ...routeRead(() => programsApi.list()),
   });
+  const browserVisible = showProgramBrowser(programId, browseOpen, creating);
   const today = localToday();
   const todayKey = dateKey(today);
   const year = today.getUTCFullYear();
   const plan = useQuery({
     queryKey: [...programKeys.owner(ownerId), "annual-plan", year],
-    queryFn: ({ signal }) => getAnnualPlan(year, false, signal),
-    enabled: !!programs.data?.some((p) => p.status === "active" && p.scheduled),
-    retry: false,
+    ...routeRead(() => getAnnualPlan(year, false)),
+    enabled:
+      browserVisible &&
+      !!programs.data?.some((p) => p.status === "active" && p.scheduled && !p.nativeRuntime),
   });
   const visible =
     programs.data?.filter((p) => filter === "all" || displayProgramStatus(p) === filter) ?? [];
@@ -52,7 +64,6 @@ const ProgramList = ({ ownerId }: { ownerId: string }) => {
   const mounted = visited.filter(
     (id) => !programs.isSuccess || programs.data?.some((p) => p.id === id) || id === selectedId,
   );
-  const browserVisible = showProgramBrowser(programId, browseOpen, creating);
   const labels = {
     all: "All programs",
     active: "Active",

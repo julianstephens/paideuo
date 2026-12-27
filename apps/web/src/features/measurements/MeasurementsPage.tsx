@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import {
   Badge,
   Box,
@@ -57,8 +58,7 @@ const Measurements = ({ ownerId }: { ownerId: string }) => {
 
   const defs = useQuery({
     queryKey: [...queryKey, includeArchived],
-    queryFn: ({ signal }) => measurementsApi.listDefinitions(includeArchived, signal),
-    retry: false,
+    ...routeRead(() => measurementsApi.listDefinitions(includeArchived)),
   });
 
   const action = useMutation({

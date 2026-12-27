@@ -1,6 +1,5 @@
-import { McpConsentPage } from "../features/auth/McpConsentPage";
 import { RequireSession, SignInPage } from "../features/auth/AuthRoutes";
-import { BlockPage } from "../features/blocks/BlockPage";
+import { lazy, Suspense } from "react";
 import { Link, Stack } from "@chakra-ui/react";
 import {
   Link as RouterLink,
@@ -11,22 +10,8 @@ import {
   useParams,
 } from "react-router";
 import { RouteErrorBoundary } from "./AppErrorBoundary";
-import { AnnualPlanPage } from "../features/annual-plan/AnnualPlanPage";
-import { CalendarPage } from "../features/calendar/CalendarPage";
-import { AnalysisPage } from "../features/compliance/MetricsPage";
-import { WeeklyReviewPage } from "../features/reviews/WeeklyReviewPage";
-import { ProgramsPage } from "../features/programs/ProgramsPage";
-import { FoodBankPage } from "../features/nutrition/FoodBankPage";
-import { NutritionDashboardPage } from "../features/nutrition/NutritionDashboardPage";
-import { PlannerPage } from "../features/nutrition/PlannerPage";
-import { EntryRecipePage, FoodRecipePage } from "../features/nutrition/RecipePage";
-import { LibraryPage } from "../features/templates/LibraryPage";
 import { PageHeader, Panel } from "../components/ui";
 import { AppLayout } from "./AppLayout";
-import { ImportsPage } from "../features/imports/ImportsPage";
-import { SettingsPage } from "../features/settings/SettingsPage";
-import { MeasurementsPage } from "../features/measurements/MeasurementsPage";
-import { OverviewPage } from "../features/overview/OverviewPage";
 
 const LegacyCalendar = () => {
   const { search, hash } = useLocation();
@@ -50,13 +35,20 @@ const LegacyWeeklyReview = () => {
     />
   );
 };
+const OverviewPage = lazy(() =>
+  import("../features/overview/OverviewPage").then((m) => ({ default: m.OverviewPage })),
+);
+const RouteLoading = () => <p role="status">Loading workspace…</p>;
+
 const Home = () => {
   const { search } = useLocation();
   const params = new URLSearchParams(search);
   return ["date", "view", "session", "log", "program"].some((key) => params.has(key)) ? (
     <LegacyCalendar />
   ) : (
-    <OverviewPage />
+    <Suspense fallback={<RouteLoading />}>
+      <OverviewPage />
+    </Suspense>
   );
 };
 
@@ -64,35 +56,136 @@ export const router = createBrowserRouter([
   {
     Component: Outlet,
     ErrorBoundary: RouteErrorBoundary,
+    HydrateFallback: RouteLoading,
     children: [
       { path: "sign-in", Component: SignInPage },
       {
         Component: RequireSession,
         children: [
-          { path: "mcp/authorize", Component: McpConsentPage },
+          {
+            path: "mcp/authorize",
+            lazy: () =>
+              import("../features/auth/McpConsentPage").then((m) => ({
+                Component: m.McpConsentPage,
+              })),
+          },
           {
             Component: AppLayout,
             children: [
               { index: true, Component: Home },
-              { path: "annual-plan", Component: AnnualPlanPage },
-              { path: "programs/:programId?", Component: ProgramsPage },
+              {
+                path: "annual-plan",
+                lazy: () =>
+                  import("../features/annual-plan/AnnualPlanPage").then((m) => ({
+                    Component: m.AnnualPlanPage,
+                  })),
+              },
+              {
+                path: "programs/:programId?",
+                lazy: () =>
+                  import("../features/programs/ProgramsPage").then((m) => ({
+                    Component: m.ProgramsPage,
+                  })),
+              },
               { path: "programs/:programId/weekly-reviews/:weekId", Component: LegacyWeeklyReview },
-              { path: "programs/:programId/blocks/:blockId", Component: BlockPage },
-              { path: "schedule", Component: CalendarPage },
+              {
+                path: "programs/:programId/blocks/:blockId",
+                lazy: () =>
+                  import("../features/blocks/BlockPage").then((m) => ({ Component: m.BlockPage })),
+              },
+              {
+                path: "schedule",
+                lazy: () =>
+                  import("../features/calendar/CalendarPage").then((m) => ({
+                    Component: m.CalendarPage,
+                  })),
+              },
               { path: "calendar", Component: LegacyCalendar },
-              { path: "library", Component: LibraryPage },
-              { path: "analysis", Component: AnalysisPage },
-              { path: "analysis/weekly-reviews/:programId/:weekId", Component: WeeklyReviewPage },
+              {
+                path: "library",
+                lazy: () =>
+                  import("../features/templates/LibraryPage").then((m) => ({
+                    Component: m.LibraryPage,
+                  })),
+              },
+              {
+                path: "analysis",
+                lazy: () =>
+                  import("../features/compliance/MetricsPage").then((m) => ({
+                    Component: m.AnalysisPage,
+                  })),
+              },
+              {
+                path: "analysis/weekly-reviews/:programId/:weekId",
+                lazy: () =>
+                  import("../features/reviews/WeeklyReviewPage").then((m) => ({
+                    Component: m.WeeklyReviewPage,
+                  })),
+              },
               { path: "metrics", Component: LegacyMetrics },
-              { path: "nutrition", Component: PlannerPage },
-              { path: "nutrition/planner", Component: PlannerPage },
-              { path: "nutrition/dashboard", Component: NutritionDashboardPage },
-              { path: "nutrition/foods", Component: FoodBankPage },
-              { path: "nutrition/foods/:foodId/recipe", Component: FoodRecipePage },
-              { path: "nutrition/recipes/:entryKind/:entryId", Component: EntryRecipePage },
-              { path: "imports", Component: ImportsPage },
-              { path: "settings", Component: SettingsPage },
-              { path: "measurements", Component: MeasurementsPage },
+              {
+                path: "nutrition",
+                lazy: () =>
+                  import("../features/nutrition/PlannerPage").then((m) => ({
+                    Component: m.PlannerPage,
+                  })),
+              },
+              {
+                path: "nutrition/planner",
+                lazy: () =>
+                  import("../features/nutrition/PlannerPage").then((m) => ({
+                    Component: m.PlannerPage,
+                  })),
+              },
+              {
+                path: "nutrition/dashboard",
+                lazy: () =>
+                  import("../features/nutrition/NutritionDashboardPage").then((m) => ({
+                    Component: m.NutritionDashboardPage,
+                  })),
+              },
+              {
+                path: "nutrition/foods",
+                lazy: () =>
+                  import("../features/nutrition/FoodBankPage").then((m) => ({
+                    Component: m.FoodBankPage,
+                  })),
+              },
+              {
+                path: "nutrition/foods/:foodId/recipe",
+                lazy: () =>
+                  import("../features/nutrition/RecipePage").then((m) => ({
+                    Component: m.FoodRecipePage,
+                  })),
+              },
+              {
+                path: "nutrition/recipes/:entryKind/:entryId",
+                lazy: () =>
+                  import("../features/nutrition/RecipePage").then((m) => ({
+                    Component: m.EntryRecipePage,
+                  })),
+              },
+              {
+                path: "imports",
+                lazy: () =>
+                  import("../features/imports/ImportsPage").then((m) => ({
+                    Component: m.ImportsPage,
+                  })),
+              },
+              {
+                path: "settings",
+                lazy: () =>
+                  import("../features/settings/SettingsPage").then((m) => ({
+                    Component: m.SettingsPage,
+                  })),
+              },
+              {
+                path: "measurements",
+                lazy: () =>
+                  import("../features/measurements/MeasurementsPage").then((m) => ({
+                    Component: m.MeasurementsPage,
+                  })),
+              },
               {
                 path: "*",
                 element: (

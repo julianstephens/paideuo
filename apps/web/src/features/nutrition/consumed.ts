@@ -60,7 +60,7 @@ export const consumedApi = {
     startDate: string,
     endDate: string,
     programId: string | undefined,
-    signal: AbortSignal,
+    signal: AbortSignal | undefined,
     autoTargets?: boolean,
     includeMeals?: boolean,
   ) =>

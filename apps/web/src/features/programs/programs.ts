@@ -217,7 +217,7 @@ export const blocksApi = (programId: string, blockId: string) => {
 };
 
 export const programsApi = {
-  list: (signal: AbortSignal) => send<ProgramSummary[]>("", "GET", undefined, signal),
+  list: (signal?: AbortSignal) => send<ProgramSummary[]>("", "GET", undefined, signal),
   get: (id: string, signal: AbortSignal) =>
     send<Program>(programPath(id), "GET", undefined, signal),
   create: (fields: ProgramFields) => send<{ id: string }>("", "POST", fields),

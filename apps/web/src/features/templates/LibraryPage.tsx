@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import { Button, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -40,8 +41,7 @@ const Library = ({ ownerId }: { ownerId: string }) => {
   const queryKey = templateKey(ownerId);
   const templates = useQuery({
     queryKey,
-    queryFn: ({ signal }) => templatesApi.list(signal),
-    retry: false,
+    ...routeRead(() => templatesApi.list()),
   });
   const change = useMutation({
     mutationFn: (command: Command) => {
@@ -318,8 +318,7 @@ const RoutineLibrary = ({
   const queryKey = routineKey(ownerId);
   const routines = useQuery({
     queryKey,
-    queryFn: ({ signal }) => routinesApi.list(signal),
-    retry: false,
+    ...routeRead(() => routinesApi.list()),
   });
   const remove = useMutation({
     mutationFn: routinesApi.remove,

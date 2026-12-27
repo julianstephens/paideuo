@@ -1,3 +1,4 @@
+import { lazyWorkspace } from "../../components/LazyWorkspace";
 import { ProgramWorkspaceSettings } from "./ProgramWorkspaceSettings";
 import { ProgramWorkspaceHeader } from "./ProgramWorkspaceChrome";
 import {
@@ -30,7 +31,6 @@ import {
 import { calendarKey } from "../calendar/scheduling";
 import { metricsKey } from "../compliance/metrics";
 import { useSession } from "../auth/session";
-import { SavedReviews } from "../reviews/SavedReviews";
 import { ProgramScheduling } from "../calendar/ProgramScheduling";
 import { ProgramCompliance } from "../compliance/ComplianceSummary";
 import { ProgramTargets } from "../nutrition/ProgramTargets";
@@ -51,6 +51,13 @@ import {
   programsApi,
 } from "./programs";
 import type { BlockFields, Program, ProgramFields } from "./programs";
+
+const SavedReviews = lazyWorkspace<
+  Parameters<typeof import("../reviews/SavedReviews").SavedReviews>[0]
+>(
+  () => import("../reviews/SavedReviews").then((m) => ({ default: m.SavedReviews })),
+  "Loading reviews…",
+);
 
 export const ProgramPage = () => {
   const session = useSession();

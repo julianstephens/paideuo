@@ -3,6 +3,8 @@ package cloud.cyborgdev.paideuo
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,27 +32,38 @@ internal class MealsController(
     val day = mutableDay.asStateFlow()
     private val mutableSave = MutableStateFlow(MealSaveState())
     val save = mutableSave.asStateFlow()
-    private val cache = linkedMapOf<LocalDate, MealsDay>()
+    private data class DayKey(val account: ExecutionAccount, val date: LocalDate)
+    private val cache = DisplayReadCache<DayKey, MealsDay>(capacity = 8)
+    private var dayRequest: DayKey? = null
     private var dayJob: Job? = null
     private var saveJob: Job? = null
 
     fun pending(ownerId: String) = repository.pending(ExecutionAccount(origin, ownerId))
 
-    fun load(date: LocalDate) {
+    fun load(date: LocalDate, force: Boolean = false) {
         val auth = session() ?: return
+        val key = DayKey(account(auth), date)
+        if (!force && dayRequest == key && dayJob?.isActive == true) return
         dayJob?.cancel()
-        mutableDay.value = MealsState(date, cache[date], loading = true)
+        dayRequest = key
+        if (!force) cache.fresh(key)?.let {
+            mutableDay.value = MealsState(date, it)
+            return
+        }
+        mutableDay.value = MealsState(date, cache.peek(key), loading = true)
         dayJob = scope.launch {
             try {
                 val day = repository.day(auth.token, date)
-                cache[date] = day
-                if (cache.size > 8) cache.remove(cache.keys.first())
+                currentCoroutineContext().ensureActive()
+                if (session() != auth || dayRequest != key) return@launch
+                cache.put(key, day)
                 mutableDay.value = MealsState(date, day)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (session() != auth || dayRequest != key) return@launch
                 if (error.expired(auth)) onExpired()
-                else mutableDay.value = MealsState(date, cache[date], error = "Could not load meals. Try again.")
+                else mutableDay.value = MealsState(date, cache.peek(key), error = "Could not load meals. Try again.")
             }
         }
     }
@@ -111,8 +124,8 @@ internal class MealsController(
                     repository.send(auth.token, write)
                     val draft = apiJson.decodeFromString<MealDraft>(write.draft)
                     val affected = listOfNotNull(draft.date, draft.originalDate).map(LocalDate::parse)
-                    affected.forEach(cache::remove)
-                    if (mutableDay.value.date in affected) load(mutableDay.value.date)
+                    affected.forEach { cache.remove(DayKey(account(auth), it)) }
+                    if (mutableDay.value.date in affected) load(mutableDay.value.date, force = true)
                     if (draft.kind == MealKind.Planned) "Saved to the daily plan." else "Saved to the meal log."
                 } catch (error: CancellationException) {
                     throw error
@@ -147,6 +160,7 @@ internal class MealsController(
     fun reset() {
         dayJob?.cancel()
         saveJob?.cancel()
+        dayRequest = null
         cache.clear()
         mutableDay.value = MealsState()
         mutableSave.value = MealSaveState()

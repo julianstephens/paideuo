@@ -10,6 +10,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.Dispatcher
@@ -125,6 +126,40 @@ class NutritionRepositoryTest {
                 assertEquals(155.0, day.consumedTotals[NutritionMacro.Calories]?.subtotal)
                 assertEquals(1, day.consumedCount)
                 assertTrue(day.targets.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun mealsRouteReusesFreshDayAndExplicitRetryRefetchesAllThreeReads() = runBlocking {
+        Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build().useDatabase { db ->
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        val body = when (request.path?.substringAfter("/nutrition/")) {
+                            "days/summary_range" -> """{"days":[{"date":"$date","target":{"active":false,"activationSource":null,"macros":null},
+                                "planned":{"entryCount":0,"macros":{}},"consumed":{"entryCount":0,"macros":{}},"projected":{"entryCount":0,"macros":{}}}]}"""
+                            "planned/list", "consumed/list" -> """{"items":[],"next":null}"""
+                            else -> error("Unexpected request: ${request.path}")
+                        }
+                        return MockResponse().setBody(body)
+                    }
+                }
+                server.start()
+                val repo = NutritionRepository(createPaideuoApi(server.url("/").toString()), db)
+                val auth = SavedSession("token", "owner")
+                val controller = MealsController(account.origin, repo, this, { auth }) { error("Expired") }
+                controller.load(date)
+                controller.load(date) // same in-flight date; do not restart the three requests
+                withTimeout(10_000) { controller.day.first { it.day != null && !it.loading } }
+                assertEquals(3, server.requestCount)
+                controller.load(date)
+                assertFalse(controller.day.value.loading)
+                assertEquals(3, server.requestCount)
+                controller.load(date, force = true)
+                withTimeout(10_000) { controller.day.first { it.day != null && !it.loading } }
+                assertEquals(6, server.requestCount)
+                controller.reset()
             }
         }
     }

@@ -8,7 +8,11 @@ const fail = () => {
 // All selections belong to this transaction only; never cache across requests.
 const compareSessions = (a, b) =>
   a.scheduledDate.localeCompare(b.scheduledDate) || a.id.localeCompare(b.id);
-const collect = (db, { owner, programId, start, end }, retainSelections) => {
+const collect = (
+  db,
+  { owner, programId, start, end, includeSessions = true },
+  retainSelections,
+) => {
   const tables = [
     "paideuo_v2_native_authority",
     "paideuo_v2_activation_receipts",
@@ -66,7 +70,7 @@ const collect = (db, { owner, programId, start, end }, retainSelections) => {
       if (retainSelections && (!first || compareSessions(session, first) < 0)) first = session;
       if ((start && session.scheduledDate < start) || (end && session.scheduledDate > end))
         continue;
-      sessions.push(session);
+      if (includeSessions) sessions.push(session);
     }
     if (first) represented.set(id, { selection, first, name });
   }

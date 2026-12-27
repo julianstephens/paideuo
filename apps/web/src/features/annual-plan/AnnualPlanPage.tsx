@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import {
   Badge,
   Box,
@@ -93,17 +94,17 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
 
   const plan = useQuery({
     queryKey: [...programKeys.owner(ownerId), "annual-plan", year],
-    queryFn: ({ signal }) => getAnnualPlan(year, false, signal),
+    ...routeRead(() => getAnnualPlan(year, false)),
   });
   // The current block is anchored to today, not the timeline's browsing period.
   const currentYear = today.getUTCFullYear();
   const currentPlan = useQuery({
     queryKey: [...programKeys.owner(ownerId), "annual-plan", currentYear],
-    queryFn: ({ signal }) => getAnnualPlan(currentYear, false, signal),
+    ...routeRead(() => getAnnualPlan(currentYear, false)),
   });
   const hours = useQuery({
     queryKey: [...calendarKey(ownerId), "annual-plan-hours", year],
-    queryFn: ({ signal }) => getAnnualPlan(year, true, signal),
+    ...routeRead(() => getAnnualPlan(year, true)),
     enabled: showHours,
   });
 
@@ -117,7 +118,7 @@ const AnnualPlan = ({ ownerId }: { ownerId: string }) => {
   const zoomed = month > 0 || quarter > 0;
   const programList = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
+    ...routeRead(() => programsApi.list()),
   });
   const activeIds = new Set(
     programList.data?.filter((p) => displayProgramStatus(p) === "active").map((p) => p.id),
