@@ -8162,6 +8162,24 @@ test("component lifecycle migration, REST, import and MCP preserve independent e
       assert.equal((await read(planned.id)).revision, saved.revision);
       assert.deepEqual((await read(planned.id)).componentExecutions, outcomes);
 
+      const metricsUrl = `/api/paideuo/metrics?view=custom&start=${date}&end=${date}&analysis=true`;
+      const initialMetrics = await owner.client.send(metricsUrl);
+      const componentsMetric = initialMetrics.total.componentAdherence;
+      assert.equal(componentsMetric.due, 6);
+      assert.equal(componentsMetric.resolved, 2);
+      assert.equal(componentsMetric.declared, 3);
+      assert.equal(componentsMetric.unknown, 3);
+      assert.equal(componentsMetric.unresolved, 1);
+      assert.equal(componentsMetric.participation, 1);
+      assert.equal(componentsMetric.adherence, 0.5);
+      assert.equal(componentsMetric.statusCoverage, 0.5);
+      assert.equal(
+        componentsMetric.sources
+          .find((s) => s.sessionId === legacy.id)
+          .components.every((c) => c.status === "unknown"),
+        true,
+      );
+      assert.equal((await foreign.client.send(metricsUrl)).total.componentAdherence.due, 0);
       const corrected = [...outcomes];
       corrected[0] = { componentKey: "first-round", status: "unresolved", resolvedAt: null };
       await assert.rejects(
@@ -8195,6 +8213,13 @@ test("component lifecycle migration, REST, import and MCP preserve independent e
       );
       assert.deepEqual(olderClient.componentExecutions, corrected);
 
+      const editedMetrics = await owner.client.send(metricsUrl);
+      assert.equal(editedMetrics.total.componentAdherence.resolved, 1);
+      assert.equal(editedMetrics.total.componentAdherence.adherence, 1);
+      assert.equal(editedMetrics.total.componentAdherence.unresolved, 2);
+      assert.deepEqual(editedMetrics.total.compliance, initialMetrics.total.compliance);
+      assert.deepEqual(editedMetrics.analysis.counts, initialMetrics.analysis.counts);
+
       const issue = async (account, scopes, allowHistoryRewrite = false) =>
         (
           await account.client.send("/api/paideuo/v1/service-credentials/issue", {
@@ -8215,6 +8240,17 @@ test("component lifecycle migration, REST, import and MCP preserve independent e
             params: { name, arguments: args },
           })
         ).result;
+      const metricsReader = await issue(owner, ["metrics:read"]);
+      const mcpReport = await call(metricsReader, "fetch_metrics", {
+        view: "custom",
+        start: date,
+        end: date,
+      });
+      assert.equal(mcpReport.isError, false, JSON.stringify(mcpReport));
+      assert.deepEqual(
+        mcpReport.structuredContent.total.componentAdherence,
+        editedMetrics.total.componentAdherence,
+      );
       const correction = {
         id: planned.id,
         revision: olderClient.revision,
@@ -8252,6 +8288,12 @@ test("component lifecycle migration, REST, import and MCP preserve independent e
       assert.equal(cleared.componentExecutions, undefined);
       assert.deepEqual(cleared.componentResults, saved.componentResults);
       assert.equal((await read(planned.id)).componentExecutions, undefined);
+
+      const clearedMetrics = await owner.client.send(metricsUrl);
+      assert.equal(clearedMetrics.total.componentAdherence.resolved, 0);
+      assert.equal(clearedMetrics.total.componentAdherence.unknown, 6);
+      assert.equal(clearedMetrics.total.componentAdherence.adherence, null);
+      assert.deepEqual(clearedMetrics.total.compliance, initialMetrics.total.compliance);
 
       // Import and MCP share the same explicit status envelope and operation
       // receipts. A legacy completion flag never invents a lifecycle.

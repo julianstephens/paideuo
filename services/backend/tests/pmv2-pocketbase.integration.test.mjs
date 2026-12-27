@@ -2983,6 +2983,14 @@ test(
         mcpDetail.data.result.structuredContent.componentExecutions,
         correctedOutcomes,
       );
+      const metricPath =
+        "/api/paideuo/metrics?view=custom&start=2027-01-06&end=2027-01-06&analysis=true";
+      const correctedMetrics = await http("GET", metricPath, undefined, ownerToken);
+      assert.equal(correctedMetrics.status, 200, JSON.stringify(correctedMetrics.data));
+      const correctedSource = correctedMetrics.data.total.componentAdherence.sources.find(
+        (s) => s.sessionId === nativeSessionId,
+      );
+      assert.equal(correctedSource.components[0].status, "modified");
       const mcpCorrection = await http(
         "POST",
         "/api/paideuo/v1/service/mcp",
@@ -3007,6 +3015,19 @@ test(
       assert.equal(cleared.componentExecutionCorrectionCount, 2);
       assert.deepEqual(cleared.componentExecutions, []);
       assert.deepEqual(cleared.componentResults, reviews[0].componentResults);
+      const clearedMetrics = await http("GET", metricPath, undefined, ownerToken);
+      assert.equal(clearedMetrics.status, 200, JSON.stringify(clearedMetrics.data));
+      assert.equal(
+        clearedMetrics.data.total.componentAdherence.sources.find(
+          (s) => s.sessionId === nativeSessionId,
+        ).components[0].status,
+        "unknown",
+      );
+      assert.deepEqual(
+        clearedMetrics.data.total.compliance,
+        correctedMetrics.data.total.compliance,
+      );
+      assert.deepEqual(clearedMetrics.data.analysis.counts, correctedMetrics.data.analysis.counts);
       assert.equal((await http("PATCH", correctionPath, firstCorrection, ownerToken)).status, 409);
       const replayAfterCorrection = await http("POST", completionUrl, nativeAttempt, ownerToken);
       assert.equal(replayAfterCorrection.status, 200);
@@ -4436,6 +4457,11 @@ test(
           components: member.prescriptionSnapshot.components.map((component) => ({
             componentKey: component.key,
             status: "completed",
+            execution: {
+              status:
+                component.classification === "strength" ? "completed_as_prescribed" : "modified",
+              resolvedAt: stop,
+            },
             ...(component.classification === "strength"
               ? {
                   actual: {
@@ -4644,6 +4670,19 @@ test(
           assert.equal(nativeReport.status, 200, JSON.stringify(nativeReport.data));
           assert.equal(nativeReport.data.total.measuredRpe, 1);
           assert.equal(nativeReport.data.analysis.measuredSets, 1);
+          const source = nativeReport.data.total.componentAdherence.sources.find(
+            (s) => s.sessionId === reviewed.id,
+          );
+          assert.equal(
+            source.components.length,
+            reviewed.prescription.components.filter((c) => !c.optional).length,
+          );
+          assert.equal(
+            new Set(source.components.map((c) => c.componentKey)).size,
+            source.components.length,
+          );
+          assert.ok(source.components.some((c) => c.status === "completed_as_prescribed"));
+          assert.ok(source.components.some((c) => c.status === "modified"));
           assert.ok(nativeReport.data.total.normalization.calendarDays > 0);
           assert.ok(nativeReport.data.trackEvidence.tracks.length > 0);
           assert.ok(nativeReport.data.protectedRestDays > 0);
@@ -4662,6 +4701,12 @@ test(
             assert.deepEqual(cycleReview.data.window, period.window);
             assert.deepEqual(cycleReview.data.total.normalization, period.normalization);
             assert.equal(cycleReview.data.analysis.measuredSets, 1);
+            assert.deepEqual(cycleReview.data.total.componentAdherence, period.componentAdherence);
+            assert.ok(
+              cycleReview.data.total.componentAdherence.sources.some(
+                (s) => s.sessionId === reviewed.id,
+              ),
+            );
             const savedReview = await http(
               "PUT",
               reviewPath,
@@ -4764,6 +4809,11 @@ test(
         const restPreview = await http("POST", periodRoot + "/preview", { period }, ownerToken);
         assert.equal(restPreview.status, 200, JSON.stringify(restPreview.data));
         assert.deepEqual(restPreview.data, preview);
+        assert.ok(
+          preview.total.componentAdherence.sources.some((s) =>
+            s.components.some((c) => c.status === "modified"),
+          ),
+        );
         assert.equal(preview.evidence.progression[0].rule.contentHash, rule.contentHash);
         assert.ok(preview.evidence.sessions.some((session) => session.status === "completed"));
         const body = {

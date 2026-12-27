@@ -8,6 +8,8 @@ const { reachedCueRequirements, actualComponentSeconds } = require(
   typeof __hooks === "undefined" ? "./required-cues.cjs" : __hooks + "/required-cues.cjs",
 );
 
+const { componentCategory } = require("./component-adherence.cjs");
+
 // A workout may contain multiple classifications. Filter whole workouts, not
 // synthetic partial sessions: session RPE, duration and adherence remain intact.
 const categories = (session) => {
@@ -15,16 +17,7 @@ const categories = (session) => {
   if (session.status === "rest" || p.sessionType === "rest" || p.rest || p.kind === "rest")
     return [];
   const values = new Set(
-    (p.components ?? [])
-      .filter((c) => !c.optional && c.classification)
-      .map((c) =>
-        c.classification === "aerobic" &&
-        (["cycling_4x4", "walking_intervals", "run_walk"].includes(c.samplingProtocol?.kind) ||
-          c.targets?.work_seconds != null ||
-          (c.targets?.segments ?? []).some((s) => s.type === "recovery"))
-          ? "aerobic intervals"
-          : c.classification,
-      ),
+    (p.components ?? []).filter((c) => !c.optional && c.classification).map(componentCategory),
   );
   if (!values.size) {
     if (p.sessionType === "strength" || p.sessionType === "mobility") values.add(p.sessionType);

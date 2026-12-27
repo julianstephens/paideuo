@@ -2048,6 +2048,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read training metrics for the selected period
+         * @description Reports session compliance separately from explicit required-component participation, adherence and status coverage. Service credentials require metrics:read; nutrition totals additionally require nutrition:read.
+         */
+        get: operations["trainingMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read training metrics for the selected period
+         * @description Reports session compliance separately from explicit required-component participation, adherence and status coverage. Service credentials require metrics:read; nutrition totals additionally require nutrition:read.
+         */
+        get: operations["trainingMetricsV1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/service/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read training metrics for the selected period
+         * @description Reports session compliance separately from explicit required-component participation, adherence and status coverage. Service credentials require metrics:read; nutrition totals additionally require nutrition:read.
+         */
+        get: operations["serviceTrainingMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/v1/google-health/recovery": {
         parameters: {
             query?: never;
@@ -5814,6 +5874,671 @@ export interface components {
             action: "remove";
             operationId?: string | null;
             name: string;
+        };
+        ComponentAdherence: {
+            scheduled: number;
+            due: number;
+            notDue: number;
+            completedAsPrescribed: number;
+            modified: number;
+            skipped: number;
+            unresolved: number;
+            unknown: number;
+            resolved: number;
+            declared: number;
+            participation: number | null;
+            adherence: number | null;
+            statusCoverage: number | null;
+            groups: {
+                name: string;
+                scheduled: number;
+                due: number;
+                notDue: number;
+                completedAsPrescribed: number;
+                modified: number;
+                skipped: number;
+                unresolved: number;
+                unknown: number;
+                resolved: number;
+                declared: number;
+                participation: number | null;
+                adherence: number | null;
+                statusCoverage: number | null;
+            }[];
+            sources: {
+                sessionId: string;
+                date: string;
+                title: string;
+                components: {
+                    componentKey: string | null;
+                    position: number;
+                    name: string;
+                    category: string;
+                    /** @enum {string} */
+                    status: "completed_as_prescribed" | "modified" | "skipped" | "unresolved" | "unknown";
+                }[];
+            }[];
+        };
+        TrainingMetricsReport: {
+            total: {
+                foodNutrition?: {
+                    days: number;
+                    loggedDays: number;
+                    plannedDays: number;
+                    activePlanDays: number;
+                    macros: {
+                        calories: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        protein: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        carbohydrate: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        fat: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                    };
+                } | null;
+                normalization?: {
+                    calendarDays: number | null;
+                    plannedMinutesPerDay: number | null;
+                    actualMinutesPerDay: number | null;
+                    sessionLoadPerDay: number | null;
+                };
+                componentAdherence?: components["schemas"]["ComponentAdherence"];
+                trackEvidence?: {
+                    tracks: {
+                        trackKey: string;
+                        name: string;
+                        contributions: number;
+                        contributionsInCompletedSessions: number;
+                        recordedComponents: number;
+                        timedActiveMs: number | null;
+                        sources: {
+                            sessionId: string;
+                            date: string;
+                        }[];
+                    }[];
+                    measuredSessions: number;
+                    unknownSessions: number;
+                    sessionActiveMs: number | null;
+                    attributedActiveMs: number | null;
+                    unattributedActiveMs: number | null;
+                };
+                protectedRestDays?: number | null;
+            } & {
+                [key: string]: unknown;
+            };
+            periods: ({
+                foodNutrition?: {
+                    days: number;
+                    loggedDays: number;
+                    plannedDays: number;
+                    activePlanDays: number;
+                    macros: {
+                        calories: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        protein: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        carbohydrate: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        fat: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                    };
+                } | null;
+                normalization?: {
+                    calendarDays: number | null;
+                    plannedMinutesPerDay: number | null;
+                    actualMinutesPerDay: number | null;
+                    sessionLoadPerDay: number | null;
+                };
+                componentAdherence?: components["schemas"]["ComponentAdherence"];
+                trackEvidence?: {
+                    tracks: {
+                        trackKey: string;
+                        name: string;
+                        contributions: number;
+                        contributionsInCompletedSessions: number;
+                        recordedComponents: number;
+                        timedActiveMs: number | null;
+                        sources: {
+                            sessionId: string;
+                            date: string;
+                        }[];
+                    }[];
+                    measuredSessions: number;
+                    unknownSessions: number;
+                    sessionActiveMs: number | null;
+                    attributedActiveMs: number | null;
+                    unattributedActiveMs: number | null;
+                };
+                protectedRestDays?: number | null;
+            } & {
+                [key: string]: unknown;
+            })[];
+            trackEvidence?: {
+                tracks: {
+                    trackKey: string;
+                    name: string;
+                    contributions: number;
+                    contributionsInCompletedSessions: number;
+                    recordedComponents: number;
+                    timedActiveMs: number | null;
+                    sources: {
+                        sessionId: string;
+                        date: string;
+                    }[];
+                }[];
+                measuredSessions: number;
+                unknownSessions: number;
+                sessionActiveMs: number | null;
+                attributedActiveMs: number | null;
+                unattributedActiveMs: number | null;
+            };
+            protectedRestDays?: number | null;
+            nutritionDays?: {
+                date: string;
+                target: {
+                    active: boolean;
+                    activationSource: {
+                        /** @enum {string} */
+                        kind: "program" | "block" | "week" | "weekday" | "date";
+                        id: string;
+                    } | null;
+                    macros: {
+                        calories?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                        protein?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                        carbohydrate?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                        fat?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                    } | null;
+                };
+                planned: {
+                    entryCount: number;
+                    macros: {
+                        calories?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        protein?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        carbohydrate?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        fat?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                    };
+                };
+                consumed: {
+                    entryCount: number;
+                    macros: {
+                        calories?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        protein?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        carbohydrate?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        fat?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                    };
+                };
+                projected: {
+                    entryCount: number;
+                    macros: {
+                        calories?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        protein?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        carbohydrate?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        fat?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                    };
+                };
+                targetProgramId?: string;
+                meals?: {
+                    meal: string | null;
+                    planned: {
+                        entryCount: number;
+                        macros: {
+                            calories?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            protein?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            carbohydrate?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            fat?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                        };
+                    };
+                    consumed: {
+                        entryCount: number;
+                        macros: {
+                            calories?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            protein?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            carbohydrate?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            fat?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                        };
+                    };
+                    projected: {
+                        entryCount: number;
+                        macros: {
+                            calories?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            protein?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            carbohydrate?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            fat?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                        };
+                    };
+                }[];
+                foodNutrition: {
+                    days: number;
+                    loggedDays: number;
+                    plannedDays: number;
+                    activePlanDays: number;
+                    macros: {
+                        calories: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        protein: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        carbohydrate: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        fat: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                    };
+                };
+            }[];
+        } & {
+            [key: string]: unknown;
         };
         RecoveryEntry: {
             /** Format: date */
@@ -10640,6 +11365,104 @@ export interface operations {
             };
             400: components["responses"]["400"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+            429: components["responses"]["429"];
+        };
+    };
+    trainingMetrics: {
+        parameters: {
+            query: {
+                view: "weekly" | "block" | "program" | "custom";
+                program?: string;
+                block?: string;
+                start?: string;
+                end?: string;
+                analysis?: boolean;
+                focus?: "strength" | "aerobic";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingMetricsReport"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            429: components["responses"]["429"];
+        };
+    };
+    trainingMetricsV1: {
+        parameters: {
+            query: {
+                view: "weekly" | "block" | "program" | "custom";
+                program?: string;
+                block?: string;
+                start?: string;
+                end?: string;
+                analysis?: boolean;
+                focus?: "strength" | "aerobic";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingMetricsReport"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            429: components["responses"]["429"];
+        };
+    };
+    serviceTrainingMetrics: {
+        parameters: {
+            query: {
+                view: "weekly" | "block" | "program" | "custom";
+                program?: string;
+                block?: string;
+                start?: string;
+                end?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingMetricsReport"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
             409: components["responses"]["409"];
             429: components["responses"]["429"];
         };

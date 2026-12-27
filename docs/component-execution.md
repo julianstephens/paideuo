@@ -130,7 +130,7 @@ every snapshot component must have a declaration; submitting no declarations
 retains older-client compatibility. For an existing completed workout, missing
 keys may be returned to unknown, and unchanged outcomes are omitted from the
 request. Native completed workout details display the effective outcomes and reasons.
-Component adherence/participation reporting remains separate.
+Component adherence/participation reporting uses the effective outcomes, separately from actual values.
 
 ### Native receipt corrections (120C.2)
 
@@ -156,3 +156,41 @@ Records cannot be updated or deleted. Actual results, timing and
 measurement completeness remain unchanged; period review evidence hashes
 include the correction revision. No prior completion is backfilled or
 reclassified by the migration.
+
+## Component adherence and participation (120D)
+
+Metrics totals and periods, weekly/cycle reviews, and native period review
+previews expose `componentAdherence` from the same selected sessions. MCP
+`fetch_metrics` returns the same data. The existing workout-level compliance,
+load, and measurement completeness remain unchanged. Analysis uses the
+component report rather than the provisional workout-category adherence
+(the older `analysis.adherenceGroups` remains for compatibility).
+
+Each distinct required component occurrence in the session snapshot is
+counted once. Routine rounds retain distinct keys; composed workouts use
+their projected component keys. Keyless historical components count as
+unknown, not as resolved. Components without a classification have an
+unclassified bucket; mixed workouts are not counted once per category.
+Optional workouts and components, rest prescriptions and recovery-only
+assignments are excluded.
+
+A component is due when its parent workout is completed, skipped, or still
+planned on a date strictly earlier than today's civil date in that workout's
+timezone. Planned workouts today or in the future are not due. An unknown
+local date does not imply overdue status. Parent completion or skip never
+infers any component outcome. Restored sessions use their resulting planned
+state; no prior declaration is inferred.
+
+- **Resolved** = as prescribed + modified + explicitly skipped.
+- **Participation** = (as prescribed + modified) / resolved.
+- **Prescription adherence** = as prescribed / resolved.
+- **Status coverage** = (resolved + explicitly unresolved) / due.
+- **Unknown** = due without a declaration (including legacy history).
+- **Not due** = scheduled required components outside the due denominator.
+
+A zero denominator returns null, not zero or 100%. Explicit unresolved is a
+declared status but excluded from the two resolved rates. Corrections and
+clears affect only effective outcomes and coverage. Source links identify
+the exact scheduled civil date, session ID and component key (or position
+for keyless historical components). Review previews are current evidence;
+existing immutable saved review proofs are not retroactively rewritten.
