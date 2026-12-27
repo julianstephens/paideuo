@@ -50,6 +50,39 @@ internal fun PrescriptionComponent.nextSetDraft(result: ComponentProgress, ordin
 @Serializable
 enum class ComponentStatus { Pending, Complete, Skipped }
 
+// Navigation completion is not proof of prescription adherence. A null
+// declaration is historical/unknown; explicit unresolved has a null timestamp.
+@Serializable
+enum class ComponentOutcomeStatus(val wire: String, val label: String) {
+    Unresolved("unresolved", "Unresolved"),
+    Prescribed("completed_as_prescribed", "As prescribed"),
+    Modified("modified", "Modified"),
+    Skipped("skipped", "Skipped");
+
+    val legacyStatus get() = if (this == Prescribed || this == Modified) ComponentStatus.Complete else ComponentStatus.Skipped
+    val allowsReason get() = this == Modified || this == Skipped
+}
+
+@Serializable
+data class ComponentOutcome(val status: ComponentOutcomeStatus, val resolvedAt: Long?, val reason: String? = null) {
+    fun valid() = (if (status == ComponentOutcomeStatus.Unresolved) resolvedAt == null
+        else resolvedAt != null && resolvedAt in 1..8_640_000_000_000_000L) &&
+        (reason == null || status.allowsReason && reason.isNotBlank() && reason.length <= 10_000)
+
+    fun wire() = kotlinx.serialization.json.buildJsonObject {
+        put("status", kotlinx.serialization.json.JsonPrimitive(status.wire))
+        put("resolvedAt", resolvedAt?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+        reason?.let { put("reason", kotlinx.serialization.json.JsonPrimitive(it)) }
+    }
+
+    companion object {
+        fun declare(status: ComponentOutcomeStatus, at: Long, reason: String? = null) = ComponentOutcome(
+            status, at.takeUnless { status == ComponentOutcomeStatus.Unresolved },
+            reason?.trim()?.takeIf { status.allowsReason && it.isNotEmpty() },
+        ).also { require(it.valid()) }
+    }
+}
+
 @Serializable
 data class BenchmarkResult(
     val bike: String,
@@ -81,6 +114,7 @@ data class ComponentProgress(
     val notes: String = "",
     val rpe: Double? = null,
     val benchmark: BenchmarkResult? = null,
+    val outcome: ComponentOutcome? = null,
 ) {
     fun validActuals() = (durationMin == null || durationMin in 0..MAX_WHOLE_ACTUAL) &&
         (rounds == null || rounds in 0..MAX_WHOLE_ACTUAL) && notes.length <= 10_000 &&

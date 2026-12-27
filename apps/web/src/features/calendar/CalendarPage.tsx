@@ -1790,6 +1790,7 @@ const V2SessionDetail = ({
                   completion={session.completion}
                   sessionLoad={session.sessionLoad}
                   componentResults={session.componentResults}
+                  componentExecutions={session.componentExecutions}
                   prescription={session.prescription}
                 />
               )}
@@ -2092,6 +2093,7 @@ const SessionDetail = ({
                           completion={session.completion}
                           sessionLoad={session.sessionLoad}
                           componentResults={session.componentResults}
+                          componentExecutions={session.componentExecutions}
                           prescription={prescription}
                         />
                       </Box>
@@ -2103,7 +2105,7 @@ const SessionDetail = ({
                       legacyTimerKey={session.status === "completed" ? undefined : timerKey}
                       pending={busy}
                       canSave={!executionConflict}
-                      save={({ componentResults, ...completion }) => {
+                      save={({ componentResults, componentExecutions, ...completion }) => {
                         reloadSession.reset();
                         execute.mutate({
                           revision: completionRevision,
@@ -2111,6 +2113,7 @@ const SessionDetail = ({
                             action: session.status === "completed" ? "edit-completion" : "complete",
                             completion,
                             componentResults,
+                            ...(componentExecutions !== undefined ? { componentExecutions } : {}),
                           },
                         });
                       }}
@@ -2139,6 +2142,7 @@ const SessionDetail = ({
                             completion={session.completion}
                             sessionLoad={session.sessionLoad}
                             componentResults={session.componentResults}
+                            componentExecutions={session.componentExecutions}
                             prescription={prescription}
                             showAerobicMeasurements={false}
                           />

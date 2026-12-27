@@ -27,6 +27,7 @@ export type SchedulePreview = {
   sessions: (DatedPrescription & { sourcePrescriptionId: string; slotPosition: number })[];
 };
 export type SessionCompletion = components["schemas"]["SessionCompletion"];
+export type ComponentExecution = components["schemas"]["ComponentExecution"];
 export type ComponentResult = components["schemas"]["ComponentResult"];
 export type ComponentObservation = components["schemas"]["ComponentObservation"];
 export type SessionExecution =
@@ -34,6 +35,7 @@ export type SessionExecution =
       action: "complete" | "edit-completion";
       completion: SessionCompletion;
       componentResults: ComponentResult[];
+      componentExecutions?: ComponentExecution[];
     }
   | { action: "skip" | "restore" };
 export type SessionExecutionState = components["schemas"]["SessionExecutionState"];
