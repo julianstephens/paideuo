@@ -121,3 +121,31 @@ test("V2 revision transfer advertises old envelopes and optional configuration",
   assert.equal(schemas.V2TransferCompositionBinding.properties.mode.enum.includes("attach"), true);
   assert.equal(schemas.V2RevisionTransferImportReceipt.properties.executionEnabled.const, false);
 });
+
+test("canonical draft transfer advertises an independent import and explicit private reference mappings", () => {
+  const exportPath =
+    openapi.paths["/api/paideuo/programs/{programId}/v2/interchange/canonical-draft"];
+  const importPath = openapi.paths["/api/paideuo/v2/programs/import-canonical-draft"];
+  assert.ok(exportPath.get.responses[200]);
+  assert.ok(importPath.post.responses[200]);
+  assert.ok(importPath.post.responses[201]);
+  assert.ok(importPath.post.responses[413]);
+  const schemas = openapi.components.schemas;
+  const doc = schemas.V2CanonicalDraftTransferDocument;
+  assert.equal(doc.additionalProperties, false);
+  assert.deepEqual(doc.properties.schemaVersion.enum, [1]);
+  assert.equal(schemas.V2CanonicalDraftGraph.properties.contributions.maxItems, 0);
+  const request = schemas.V2CanonicalDraftImportRequest;
+  assert.deepEqual(request.required, ["name", "operationId", "document", "mappings"]);
+  assert.deepEqual(request.properties.mappings.required, [
+    "exercises",
+    "sessionPrescriptions",
+    "trainingGoals",
+    "recoveryProtocols",
+  ]);
+  assert.deepEqual(request.properties.mappings.properties.exercises.items.required, [
+    "source",
+    "target",
+  ]);
+  assert.deepEqual(schemas.V2CanonicalDraftImportReceipt.properties.publicationVersion.enum, [0]);
+});

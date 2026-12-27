@@ -803,7 +803,11 @@ const create = (event) => {
     if (prior.length > 1) conflict();
     if (prior.length) {
       id = prior[0].getString("program");
-      if (prior[0].getString("request_hash") !== hash(details)) conflict();
+      if (
+        JSON.parse(prior[0].getString("after_state") || "null")?.canonicalTransferHash ||
+        prior[0].getString("request_hash") !== hash(details)
+      )
+        conflict();
       owned(db, id, owner);
       replayed = true;
       return;

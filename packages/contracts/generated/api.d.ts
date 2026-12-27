@@ -2659,6 +2659,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/programs/{programId}/v2/interchange/canonical-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export a verified unpublished canonical authored plan */
+        get: operations["exportV2CanonicalDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v2/programs/import-canonical-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a canonical authored plan as a new independent draft */
+        post: operations["importV2CanonicalDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer": {
         parameters: {
             query?: never;
@@ -6701,6 +6735,109 @@ export interface components {
             /** Format: int64 */
             sequence: number;
             receiptId: string;
+            replayed: boolean;
+        };
+        V2CanonicalPlanningReference: {
+            key: string;
+            /** Format: int64 */
+            version: number;
+            contentHash: string;
+        };
+        V2CanonicalDraftGraph: {
+            /** @enum {integer} */
+            modelVersion: 2;
+            programKey: string;
+            timezone: string;
+            cycles: {
+                [key: string]: unknown;
+            }[];
+            instances: {
+                [key: string]: unknown;
+            }[];
+            relativeDays: {
+                [key: string]: unknown;
+            }[];
+            tracks: {
+                [key: string]: unknown;
+            }[];
+            contributions: {
+                [key: string]: unknown;
+            }[];
+            planning?: {
+                trainingTracks?: {
+                    [key: string]: unknown;
+                }[];
+                trackPhaseBindings?: {
+                    [key: string]: unknown;
+                }[];
+                goalBindings?: {
+                    [key: string]: unknown;
+                }[];
+                dayPolicies?: {
+                    [key: string]: unknown;
+                }[];
+                placements?: {
+                    [key: string]: unknown;
+                }[];
+                prescriptionLinks?: {
+                    [key: string]: unknown;
+                }[];
+            };
+        };
+        V2CanonicalDraftTransferDocument: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            /** @enum {string} */
+            kind: "v2_canonical_draft_transfer";
+            metadata: {
+                name: string;
+                objective: string;
+                description: string;
+            };
+            anchor: {
+                /** Format: date */
+                startLocalDate: string;
+                /** Format: date */
+                endLocalDate: string | null;
+                timezone: string;
+            };
+            model: components["schemas"]["V2CanonicalDraftGraph"];
+            references: {
+                exercises: string[];
+                sessionPrescriptions: components["schemas"]["V2CanonicalPlanningReference"][];
+                trainingGoals: components["schemas"]["V2CanonicalPlanningReference"][];
+                recoveryProtocols: components["schemas"]["V2CanonicalPlanningReference"][];
+            };
+            transferHash: string;
+        };
+        V2CanonicalDraftImportRequest: {
+            name: string;
+            operationId: string;
+            document: components["schemas"]["V2CanonicalDraftTransferDocument"];
+            mappings: {
+                exercises: {
+                    source: string;
+                    target: string;
+                }[];
+                sessionPrescriptions: {
+                    source: components["schemas"]["V2CanonicalPlanningReference"];
+                    target: components["schemas"]["V2CanonicalPlanningReference"];
+                }[];
+                trainingGoals: {
+                    source: components["schemas"]["V2CanonicalPlanningReference"];
+                    target: components["schemas"]["V2CanonicalPlanningReference"];
+                }[];
+                recoveryProtocols: {
+                    source: components["schemas"]["V2CanonicalPlanningReference"];
+                    target: components["schemas"]["V2CanonicalPlanningReference"];
+                }[];
+            };
+        };
+        V2CanonicalDraftImportReceipt: {
+            programId: string;
+            transferHash: string;
+            /** @enum {integer} */
+            publicationVersion: 0;
             replayed: boolean;
         };
         V2TransferAnchor: {
@@ -11529,6 +11666,75 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["404"];
             409: components["responses"]["409"];
+        };
+    };
+    exportV2CanonicalDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2CanonicalDraftTransferDocument"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    importV2CanonicalDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2CanonicalDraftImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2CanonicalDraftImportReceipt"];
+                };
+            };
+            /** @description Independent canonical draft created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2CanonicalDraftImportReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+            /** @description Transfer document exceeds size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     exportV2RevisionTransfer: {

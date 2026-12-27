@@ -234,6 +234,8 @@ test("MCP advertises ingestion and direct program editing tools", () => {
     "export_v2_program_revision_state",
     "export_v2_program_revision_transfer",
     "import_v2_program_revision_transfer",
+    "export_v2_canonical_draft",
+    "import_v2_canonical_draft",
     "import_v2_program_draft",
     "create_draft",
     "preview_import",
@@ -542,6 +544,8 @@ test("successor revisions use reviewed exact-set contracts and matching scopes",
     ["save_program_structural_draft", "programs:write", false],
     ["preview_program_structural_revision", "programs:read", true],
     ["commit_program_structural_revision", "programs:write", false],
+    ["export_v2_canonical_draft", "programs:read", true],
+    ["import_v2_canonical_draft", "programs:write", false],
   ]) {
     const tool = tools.find((candidate) => candidate.name === name);
     assert.ok(tool);

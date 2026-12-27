@@ -4835,6 +4835,78 @@ test(
         previewId: structuralNativePreview.previewId,
         previewHash: structuralNativePreview.previewHash,
       });
+      // Canonical interchange uses the selected graph, not native genesis.
+      // REST export / MCP import share the owner-bound transactional handlers.
+      const canonicalExportPath = structuralNativeRoot + "/interchange/canonical-draft";
+      const canonicalImportPath = "/api/paideuo/v2/programs/import-canonical-draft";
+      const exportedCanonical = await http("GET", canonicalExportPath, undefined, ownerToken);
+      assert.equal(exportedCanonical.status, 200, JSON.stringify(exportedCanonical.data));
+      const canonicalDocument = exportedCanonical.data;
+      assert.deepEqual(
+        canonicalDocument,
+        await author("export_v2_canonical_draft", { programId: structuralNativeId }, mcpReader),
+      );
+      assert.equal(canonicalDocument.anchor.startLocalDate, "2027-07-02");
+      assert.equal(canonicalDocument.model.cycles[0].durationDays, 4);
+      assert.deepEqual(canonicalDocument.references.sessionPrescriptions, [reference]);
+      assert.equal((await http("GET", canonicalExportPath, undefined, otherToken)).status, 404);
+      const canonicalImportInput = {
+        name: "Canonical portable copy",
+        operationId: "9e455673-1fb0-4bb3-8ab2-d947170feaf0",
+        document: canonicalDocument,
+        mappings: Object.fromEntries(
+          Object.entries(canonicalDocument.references).map(([key, refs]) => [
+            key,
+            refs.map((ref) => ({ source: ref, target: ref })),
+          ]),
+        ),
+      };
+      assert.equal(
+        (await http("POST", canonicalImportPath, canonicalImportInput, otherToken)).status,
+        400,
+      );
+      const importedCanonical = await author("import_v2_canonical_draft", canonicalImportInput);
+      assert.notEqual(importedCanonical.programId, structuralNativeId);
+      assert.equal(importedCanonical.publicationVersion, 0);
+      const canonicalCopyRoot = "/api/paideuo/programs/" + importedCanonical.programId + "/v2";
+      const canonicalCopy = await http(
+        "GET",
+        canonicalCopyRoot + "/structural-revision",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(canonicalCopy.status, 200, JSON.stringify(canonicalCopy.data));
+      assert.equal(canonicalCopy.data.model.cycles[0].durationDays, 4);
+      assert.deepEqual(canonicalCopy.data.model.planning, canonicalDocument.model.planning);
+      assert.deepEqual(canonicalCopy.data.model.tracks, canonicalDocument.model.tracks);
+      const canonicalReplay = await http(
+        "POST",
+        canonicalImportPath,
+        canonicalImportInput,
+        ownerToken,
+      );
+      assert.equal(canonicalReplay.status, 200, JSON.stringify(canonicalReplay.data));
+      assert.equal(canonicalReplay.data.programId, importedCanonical.programId);
+      assert.equal(canonicalReplay.data.replayed, true);
+      const copyReview = await author(
+        "preview_program_phase_schedule",
+        { programId: importedCanonical.programId, cycleIndex: 1 },
+        mcpReader,
+      );
+      assert.equal(copyReview.publicationReady, true, JSON.stringify(copyReview.blockers));
+      assert.equal(
+        (await http("GET", canonicalCopyRoot + "/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.deepEqual(
+        (await http("GET", canonicalCopyRoot + "/published-executions", undefined, ownerToken)).data
+          .items,
+        [],
+      );
+      await author("delete_unpublished_program", {
+        programId: importedCanonical.programId,
+        confirm: true,
+      });
       const structuralNativeReview = await author(
         "preview_program_phase_schedule",
         { programId: structuralNativeId, cycleIndex: 1 },
@@ -4852,6 +4924,7 @@ test(
       });
       assert.equal(structuralNativePublished.publishedCount, 1);
       assert.equal(structuralNativePublished.executionEnabled, false);
+      assert.equal((await http("GET", canonicalExportPath, undefined, ownerToken)).status, 409);
       const structuralNativeWorkspace = await author(
         "get_published_program_workspace",
         { programId: structuralNativeId },
