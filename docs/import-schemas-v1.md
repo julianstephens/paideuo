@@ -465,3 +465,16 @@ the standard PocketBase error response.
   new version. Unknown fields remain invalid so clients discover spelling and version errors.
 - Server implementations may support multiple versions concurrently during migration, but they
   must not silently reinterpret a document as another version.
+
+### Optional component execution lifecycle
+
+Workout-component-results data may include a separate top-level
+`componentExecutions` array with entries containing `componentKey`, `status`,
+`resolvedAt` (Unix milliseconds or null for unresolved), and optional `reason`
+(for modified or skipped only). The four values are
+`completed_as_prescribed`, `modified`, `skipped`, and `unresolved`.
+Keys must match the scheduled snapshot; for a new completion an explicitly
+provided list must cover every snapshot component, including optional work.
+Omitting the field preserves prior lifecycle evidence and does not infer status
+from the legacy `completed` or measurement fields. Existing authorization for
+historical replacements remains unchanged. See [Component execution lifecycle](component-execution.md).

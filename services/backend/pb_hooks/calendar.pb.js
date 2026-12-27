@@ -208,6 +208,7 @@ routerAdd(
               completionData(completions.get(row.id)),
               status,
               results.get(row.id) ?? [],
+              require(__hooks + "/component-execution-store.cjs").read(completions.get(row.id)),
             ),
             prescription,
           }),
@@ -353,8 +354,13 @@ routerAdd(
       const { resultData } = require(__hooks + "/component-results.js");
       const today = calendarTodayIn(sessionSchedule(tx, row).getString("timezone"));
       if (
-        state(row, completionData(completion), statusFor(row, today), resultRecords.map(resultData))
-          .revision !== revision
+        state(
+          row,
+          completionData(completion),
+          statusFor(row, today),
+          resultRecords.map(resultData),
+          require(__hooks + "/component-execution-store.cjs").read(completion),
+        ).revision !== revision
       ) {
         throw new ApiError(409, "This session changed. Review it before deleting.");
       }
@@ -461,7 +467,9 @@ routerAdd(
       statusFor,
       calendarTodayIn,
     } = require(__hooks + "/calendar-sessions.js");
-    const { action, revision, completion, componentResults } = event.requestInfo().body;
+    const { action, revision, completion, componentResults, componentExecutions } =
+      event.requestInfo().body;
+    const lifecycle = require(__hooks + "/component-execution-store.cjs");
     const transitions = {
       complete: ["planned", "completed"],
       "edit-completion": ["completed", "completed"],
@@ -476,6 +484,10 @@ routerAdd(
       throw new BadRequestError("Choose a valid session action.");
     }
     const [from, to] = transitions[action];
+    if (to !== "completed" && componentExecutions !== undefined)
+      throw new BadRequestError(
+        "Component outcomes are only accepted when completing or editing a workout.",
+      );
     let result;
     event.app.runInTransaction((tx) => {
       const id = event.request.pathValue("id");
@@ -500,7 +512,13 @@ routerAdd(
       const currentResults = resultRecords.map(resultData);
       const timezone = sessionSchedule(tx, row).getString("timezone");
       const today = calendarTodayIn(timezone);
-      const current = state(row, completionData(record), statusFor(row, today), currentResults);
+      const current = state(
+        row,
+        completionData(record),
+        statusFor(row, today),
+        currentResults,
+        lifecycle.read(record),
+      );
       if ((action === "complete" || action === "restore") && today === null) {
         throw new ApiError(503, "The workout’s timezone is unavailable on the server.");
       }
@@ -515,6 +533,7 @@ routerAdd(
       };
       let details = null;
       let savedResults = currentResults;
+      let savedExecutions = current.componentExecutions;
       if (to === "completed") {
         const {
           completedDate,
@@ -529,6 +548,13 @@ routerAdd(
           );
         }
         const snapshot = JSON.parse(row.getString("prescription_snapshot"));
+        if (componentExecutions !== undefined) {
+          if (require(__hooks + "/training-prescription.cjs").isRestPrescription(snapshot))
+            throw new BadRequestError("Rest workouts do not have component execution outcomes.");
+          savedExecutions = validateAgainstRevision(() =>
+            lifecycle.parse(componentExecutions, snapshot, action === "complete"),
+          );
+        }
         const { parseTiming, timingData } = require(__hooks + "/workout-timing.cjs");
         const timing =
           completion?.timing === undefined
@@ -647,7 +673,8 @@ routerAdd(
         current.status === to &&
         (current.status === from || current.revision !== revision) &&
         serialize(current.completion) === serialize(details) &&
-        serialize(current.componentResults) === serialize(savedResults)
+        serialize(current.componentResults) === serialize(savedResults) &&
+        lifecycle.same(current.componentExecutions, savedExecutions)
       ) {
         result = current;
         return;
@@ -668,6 +695,7 @@ routerAdd(
         saved.set("timing", details.timing ?? null);
         saved.set("aerobic_measurements", details.aerobicMeasurements ?? null);
         saved.set("unavailable_measurements", details.unavailableMeasurements ?? null);
+        if (componentExecutions !== undefined) saved.set(lifecycle.field, savedExecutions ?? null);
         tx.save(saved);
         if (componentResults !== undefined) {
           const desired = new Map(savedResults.map((result) => [result.componentKey, result]));
@@ -725,7 +753,7 @@ routerAdd(
           details.timing,
         );
       }
-      result = state(row, details, to, savedResults);
+      result = state(row, details, to, savedResults, savedExecutions);
     });
     return event.json(200, result);
   },

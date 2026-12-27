@@ -318,6 +318,7 @@ export const schemas = {
       action: choice("complete", "edit-completion"),
       completion: ref("SessionCompletionInput"),
       componentResults: array(ref("ComponentResultInput")),
+      componentExecutions: { ...array(ref("ComponentExecution")), maxItems: 1000 },
     },
     ["revision", "action", "completion"],
   ),
@@ -648,7 +649,7 @@ export const paths = {
         ...forSession,
         body: ref("ExecutionUpdate"),
         description:
-          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.",
+          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, component executions, timing and aerobic measurements preserve saved data on completion edits. Explicit component executions replace the lifecycle list; new completions must include every snapshot key when supplied. Edits may clear the list or declare unresolved. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.",
       },
     ),
   },

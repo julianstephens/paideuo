@@ -58,52 +58,74 @@ const statusFor = (row) => {
   return row.getString("status");
 };
 
-const state = (row, completion, status = row.getString("status"), componentResults = []) => ({
-  sessionLoad: require(__hooks + "/training-load.js").sessionLoad(
-    completion,
-    JSON.parse(row.getString("prescription_snapshot") || "{}"),
-  ),
-  status,
+const state = (
+  row,
   completion,
-  componentResults,
-  measurementCompleteness: require(__hooks + "/measurement-completeness.cjs").evaluateCompleteness({
-    prescription: JSON.parse(row.getString("prescription_snapshot") || "{}"),
+  status = row.getString("status"),
+  componentResults = [],
+  componentExecutions,
+) => {
+  const prescription = JSON.parse(row.getString("prescription_snapshot") || "{}");
+  if (
+    componentExecutions !== undefined &&
+    (status !== "completed" ||
+      !completion ||
+      !require(__hooks + "/component-execution.cjs").validProjection(
+        componentExecutions,
+        prescription,
+      ))
+  )
+    throw new ApiError(409, "Saved component execution evidence requires reconciliation.");
+  return {
+    sessionLoad: require(__hooks + "/training-load.js").sessionLoad(completion, prescription),
     status,
     completion,
     componentResults,
-  }),
-  revision: $security.sha256(
-    JSON.stringify([
-      row.getString("scheduled_date"),
-      row.getBool("manually_moved"),
-      row.getBool("manually_edited"),
+    ...(componentExecutions?.length ? { componentExecutions } : {}),
+    measurementCompleteness: require(
+      __hooks + "/measurement-completeness.cjs",
+    ).evaluateCompleteness({
+      prescription,
       status,
-      row.getString("prescription_snapshot"),
-      completion?.aerobicMeasurements || completion?.unavailableMeasurements
-        ? {
-            ...completion,
-            ...(completion.aerobicMeasurements
-              ? {
-                  aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
-                    completion.aerobicMeasurements,
-                  ),
-                }
-              : {}),
-            ...(completion.unavailableMeasurements
-              ? {
-                  unavailableMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
-                    completion.unavailableMeasurements,
-                  ),
-                }
-              : {}),
-          }
-        : completion,
-      componentResults.some(({ strengthSets }) => strengthSets?.length)
-        ? require(__hooks + "/schedule-revisions.js").serialize(componentResults)
-        : componentResults,
-    ]),
-  ),
-});
+      completion,
+      componentResults,
+    }),
+    revision: $security.sha256(
+      JSON.stringify([
+        row.getString("scheduled_date"),
+        row.getBool("manually_moved"),
+        row.getBool("manually_edited"),
+        status,
+        row.getString("prescription_snapshot"),
+        completion?.aerobicMeasurements || completion?.unavailableMeasurements
+          ? {
+              ...completion,
+              ...(completion.aerobicMeasurements
+                ? {
+                    aerobicMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
+                      completion.aerobicMeasurements,
+                    ),
+                  }
+                : {}),
+              ...(completion.unavailableMeasurements
+                ? {
+                    unavailableMeasurements: require(__hooks + "/schedule-revisions.js").serialize(
+                      completion.unavailableMeasurements,
+                    ),
+                  }
+                : {}),
+            }
+          : completion,
+        componentResults.some(({ strengthSets }) => strengthSets?.length)
+          ? require(__hooks + "/schedule-revisions.js").serialize(componentResults)
+          : componentResults,
+        ...(componentExecutions?.length
+          ? [require(__hooks + "/schedule-revisions.js").serialize(componentExecutions)]
+          : []),
+      ]),
+    ),
+  };
+};
 
 const weekMs = 7 * 86_400_000;
 

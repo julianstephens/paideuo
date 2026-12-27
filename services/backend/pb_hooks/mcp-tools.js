@@ -167,7 +167,8 @@ const tools = [
   {
     name: "record_workout",
     annotations: { destructiveHint: true, openWorldHint: false },
-    description: "Record workout results through the validated batch ingestion service.",
+    description:
+      "Record workout results through the validated batch ingestion service. Include data.componentExecutions (componentKey, status, resolvedAt, optional reason) to declare lifecycle independently of actuals. Omission preserves prior outcomes. For status-only corrections use correct_workout_component_executions.",
     inputSchema: {
       type: "object",
       properties: {
@@ -176,6 +177,36 @@ const tools = [
         replaceExistingCompletion: { type: "boolean" },
       },
       required: ["data"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "correct_workout_component_executions",
+    annotations: { destructiveHint: true, openWorldHint: false },
+    description:
+      "Replace explicit lifecycle outcomes on an owned completed standalone or legacy-scheduled workout without changing measurements, timing or completion. Use the current revision from get_schedule_session. Provide snapshot component keys; omit a key to clear its historical status, or set unresolved to undo a resolution. An empty list clears all outcomes. Service credentials require history rewrite authorization.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", minLength: 1 },
+        revision: { type: "string", minLength: 1 },
+        componentExecutions: {
+          type: "array",
+          maxItems: 1000,
+          items: {
+            type: "object",
+            properties: {
+              componentKey: { type: "string", minLength: 1 },
+              status: { enum: ["unresolved", "completed_as_prescribed", "modified", "skipped"] },
+              resolvedAt: { type: ["integer", "null"] },
+              reason: { type: "string", minLength: 1, maxLength: 10000 },
+            },
+            required: ["componentKey", "status", "resolvedAt"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["id", "revision", "componentExecutions"],
       additionalProperties: false,
     },
   },
@@ -651,6 +682,19 @@ const getWorkout = (event, principal, args) => {
       session: record.id,
     })[0];
     workout = presentWorkout(record, completionData(completion ?? null));
+    const componentExecutions = require(__hooks + "/component-execution-store.cjs").read(
+      completion,
+      workout.prescription,
+    );
+    if (componentExecutions !== undefined) {
+      if (
+        workout.status !== "completed" ||
+        workout.prescription.rest ||
+        workout.prescription.sessionType === "rest"
+      )
+        throw new ApiError(409, "Saved component execution evidence requires reconciliation.");
+      workout.componentExecutions = componentExecutions;
+    }
   });
   return workout;
 };
@@ -874,6 +918,18 @@ const callTool = (event, principal, name, args = {}) => {
       imports.domainBatch(cloneBodyEvent(event, body), "workout-component-results", principal),
     );
   }
+  if (name === "correct_workout_component_executions") {
+    requireScope(principal, "workouts:write");
+    if (principal.oauthScopes && !principal.oauthScopes.has("workouts:write"))
+      throw rpcError(403, "Missing required scope: workouts:write.");
+    if (principal.type === "service" && !principal.allowHistoryRewrite)
+      throw rpcError(403, "Component outcome correction requires history rewrite authorization.");
+    return require(__hooks + "/component-execution-store.cjs").correct(
+      event.app,
+      principal.ownerId,
+      args,
+    );
+  }
   if (name === "submit_check_ins") {
     requireImportScopes(principal, "daily-check-ins");
     const body = { entries: args.entries };
@@ -940,6 +996,7 @@ const oauthScopesForTool = (oauthScope, name) => {
     (mediaMcp.names.has(name) ? mediaMcp.scope(name) : null) ??
     exerciseScope ??
     (scheduleReadTools.has(name) ? "workouts:read" : null) ??
+    (name === "correct_workout_component_executions" ? "workouts:write" : null) ??
     (v2Mcp.executionOperations.has(name)
       ? v2Mcp.readOnly.has(name)
         ? "workouts:read"
