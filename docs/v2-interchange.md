@@ -232,3 +232,76 @@ upload cannot discard saved samples. Native Google Health cloud sync and
 custom HR component-range editing are not enabled by this import contract.
 Android treats cached completed rows and acknowledged offline attempts as
 protected evidence during successor refresh, including a move or omission.
+
+## Canonical structural draft transfer (version 1)
+
+Use the canonical transfer for current native structural authoring, including
+committed drafts with variable-length microcycles. The older initial-draft and
+revision-transfer envelopes remain unchanged; they do not accept this document.
+
+- REST export: `GET /api/paideuo/programs/{programId}/v2/interchange/canonical-draft`
+- REST import: `POST /api/paideuo/v2/programs/import-canonical-draft`
+- MCP: `export_v2_canonical_draft` (`programs:read`, `programId`) and
+  `import_v2_canonical_draft` (`programs:write`, same input as REST).
+
+The owner-scoped export replays the authoritative unpublished draft, not its
+frozen genesis or saved-but-uncommitted proposals. It returns
+`schemaVersion: 1`, `kind: "v2_canonical_draft_transfer"`, program
+`metadata` (name, objective, description), the civil-day `anchor` (including
+a nullable end date for empty drafts), the complete canonical `model`,
+a deduplicated `references` manifest, and `transferHash` (SHA-256 of the
+canonical JSON for all other document fields). The hash detects changes; it
+is not a signature, ownership proof, or authorization token.
+
+Import creates a **new** native draft with an explicitly selected unique name
+and a stable UUID `operationId`. Supply the exact document and four mapping
+arrays, even when a group is empty:
+
+```json
+{
+  "name": "Imported program",
+  "operationId": "f6cee809-1a50-49f1-9b09-a6dd9f5e7acc",
+  "document": "<complete canonical export object>",
+  "mappings": {
+    "exercises": [],
+    "sessionPrescriptions": [],
+    "trainingGoals": [],
+    "recoveryProtocols": []
+  }
+}
+```
+
+Each mapping entry contains `source` (the exact manifest entry) and
+`target` (the corresponding existing, owned destination reference).
+Exercises use record IDs; each planning reference uses
+`{ "key": "...", "version": 1, "contentHash": "..." }`.
+For same-owner imports, identity mappings are allowed but must be explicit.
+Do not use a library's latest version implicitly. Each source reference must
+be mapped exactly once, with no missing, duplicate, or unused mappings.
+Session snapshots, including all component targets and routine placements,
+must match the destination's pinned prescription after exercise remapping
+(except the assignment-specific AM/PM label). Training goal and recovery
+protocol mappings are explicit destination choices, not a claim of identical
+payloads. The importer never copies goal measurement records, goal assessments,
+library version chains, or protocol execution results; create required owned
+destination entities separately.
+
+Program identity and local draft/definition revision history are regenerated;
+stable cycle, instance, assignment, track, rule, component, and program-track
+keys, rule versions, relative planning metadata, and civil dates/timezone are
+retained. Goal bindings, recovery-protocol references, availability windows,
+session placement, repeated ordinal selections and pinned session links
+remain explicit. The graph is validated, saved, previewed and committed with
+ordinary native structural authoring inside one transaction. Draft-only
+publication blockers may remain; import is not publication. Successful creation
+returns 201 with `programId`, `transferHash`, `publicationVersion: 0`
+and `replayed: false`. An identical retry returns 200 with the same ID;
+changed requests under the same operation ID conflict. No existing program is
+overwritten.
+
+V1 of this envelope rejects non-fixed scheduling, legacy recovery assignment
+snapshots, occurrence-specific changes, unsupported graph fields, staged or
+published programs, and execution or device evidence. The planning-only
+recovery protocol *reference* is supported, but executable recovery semantics,
+mixed recurrence, and cross-device evidence acceptance remain separate work.
+No database migration or new publication path is required.

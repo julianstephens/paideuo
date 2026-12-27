@@ -943,6 +943,70 @@ const reviewRef = {
     contentHash: previewHash,
   },
 };
+const canonicalReferenceGroups = {
+  exercises: id,
+  sessionPrescriptions: reviewRef,
+  trainingGoals: reviewRef,
+  recoveryProtocols: reviewRef,
+};
+const canonicalObject = (properties) => ({
+  type: "object",
+  additionalProperties: false,
+  properties,
+  required: Object.keys(properties),
+});
+const canonicalReferences = (mapping) =>
+  canonicalObject(
+    Object.fromEntries(
+      Object.entries(canonicalReferenceGroups).map(([key, value]) => [
+        key,
+        {
+          type: "array",
+          items: mapping ? canonicalObject({ source: value, target: value }) : value,
+        },
+      ]),
+    ),
+  );
+const canonicalDocument = canonicalObject({
+  schemaVersion: { type: "integer", const: 1 },
+  kind: { type: "string", const: "v2_canonical_draft_transfer" },
+  metadata: canonicalObject({
+    name: { type: "string", maxLength: 200 },
+    objective: { type: "string", maxLength: 10000 },
+    description: { type: "string", maxLength: 10000 },
+  }),
+  anchor: canonicalObject({
+    startLocalDate: { type: "string", format: "date" },
+    endLocalDate: { type: ["string", "null"], format: "date" },
+    timezone: { type: "string" },
+  }),
+  model: structuralGraph,
+  references: canonicalReferences(false),
+  transferHash: previewHash,
+});
+add(
+  "export_v2_canonical_draft",
+  "Export the committed native canonical unpublished plan, including stable programming keys, exact private reference manifest and hash. Saved uncommitted proposals, publication and execution evidence are not included.",
+  { programId: id },
+  ["programId"],
+  true,
+  "program-model-v2-canonical-transfer.cjs",
+  "exportTransfer",
+);
+add(
+  "import_v2_canonical_draft",
+  "Create an independent unpublished native draft from a canonical transfer document. Choose a unique name and stable UUID; explicitly map every listed exercise and exact planning version to an owned destination (identity mappings are permitted). Does not publish or copy evidence.",
+  {
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    operationId: uuidSchema,
+    document: canonicalDocument,
+    mappings: canonicalReferences(true),
+  },
+  ["name", "operationId", "document", "mappings"],
+  false,
+  "program-model-v2-canonical-transfer.cjs",
+  "importTransfer",
+);
 const period = {
   oneOf: [
     {

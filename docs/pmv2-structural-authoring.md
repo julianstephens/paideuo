@@ -123,8 +123,11 @@ committed schedule via the existing calendar review. Save-as-template supports
 canonical microcycle/session identity, using the authority basis as stateHash
 and a rule key when a repeat variant is ambiguous.
 
-Portable import/export of the new canonical draft chain is not implemented;
-the legacy transfer format refuses to export stale genesis. Advanced
+Canonical draft interchange exports the committed graph with a versioned hash
+and explicit owned reference remapping into a new independent draft; see
+[canonical structural draft transfer](v2-interchange.md#canonical-structural-draft-transfer-version-1).
+It does not replay source revision history, and the legacy transfer format still
+refuses to export stale genesis. Advanced
 composition, availability and non-fixed scheduling policies are outside this
 fixed-day scope; they are not silently flattened. No frontend or Android UX
 changes are included. Production parity cannot be inferred from repository
