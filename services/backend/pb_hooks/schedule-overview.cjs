@@ -266,21 +266,25 @@ const detail = (app, owner, { id, date }) => {
 };
 // The overview reference is not authority. Re-read the exact occurrence in
 // one verified transaction, requiring the observed snapshot hash.
-const recoveryDetail = (app, owner, { occurrenceKey, date, snapshotHash }) => {
+const recoverySnapshot = (db, owner, { occurrenceKey, date, snapshotHash }) => {
   const digest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
   if (!digest(occurrenceKey) || !digest(snapshotHash) || !calendar.validRange(date, date))
     throw new BadRequestError("Provide a recovery occurrence, date and snapshot hash.");
+  const params = { owner, start: date, end: date };
+  const range = calendar.read(db, params, true);
+  const snapshots = new Map();
+  context(db, params, range, range.migrated.planning(), snapshots);
+  const snapshot = snapshots.get(occurrenceKey);
+  if (!snapshot) throw new ApiError(404, "Recovery occurrence not found on the requested date.");
+  if (snapshot.snapshotHash !== snapshotHash)
+    throw new ApiError(409, "Recovery prescription changed; refresh the schedule.");
+  return snapshot;
+};
+const recoveryDetail = (app, owner, args) => {
   let snapshot;
   app.runInTransaction((db) => {
-    const params = { owner, start: date, end: date };
-    const range = calendar.read(db, params, true);
-    const snapshots = new Map();
-    context(db, params, range, range.migrated.planning(), snapshots);
-    snapshot = snapshots.get(occurrenceKey);
-    if (!snapshot) throw new ApiError(404, "Recovery occurrence not found on the requested date.");
-    if (snapshot.snapshotHash !== snapshotHash)
-      throw new ApiError(409, "Recovery prescription changed; refresh the schedule.");
+    snapshot = recoverySnapshot(db, owner, args);
   });
   return snapshot;
 };
-module.exports = { overview, detail, recoveryDetail, card, context };
+module.exports = { overview, detail, recoveryDetail, recoverySnapshot, card, context };

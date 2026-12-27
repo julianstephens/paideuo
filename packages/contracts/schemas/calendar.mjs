@@ -518,6 +518,48 @@ export const schemas = {
     activities: array(ref("ScheduleRecoveryActivity")),
     assessments: array(text),
   }),
+  RecoveryActivityLog: object(
+    {
+      componentKey: { ...text, pattern: "^recovery:[a-f0-9]{64}$" },
+      status: choice("unresolved", "completed_as_prescribed", "modified", "skipped"),
+      resolvedAt: nullable(timestamp),
+      reason: { ...text, minLength: 1, maxLength: 10000 },
+      actualDurationSeconds: { ...integer, minimum: 0, maximum: 86400 },
+    },
+    ["componentKey", "status", "resolvedAt"],
+  ),
+  RecoveryLogWrite: object({
+    schemaVersion: choice(1),
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    date,
+    expectedVersion: { ...integer, minimum: 0, maximum: 2147483646 },
+    operationId: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+    activities: { ...array(ref("RecoveryActivityLog")), minItems: 1, maxItems: 100 },
+    notes: { ...text, maxLength: 10000 },
+  }),
+  RecoveryLogReceipt: object({
+    schemaVersion: choice(1),
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    date,
+    version: { ...integer, minimum: 1 },
+    operationId: text,
+    recordedAt: timestamp,
+    snapshot: ref("ScheduleRecoverySnapshot"),
+    activities: array(ref("RecoveryActivityLog")),
+    notes: text,
+    contentHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+  }),
+  RecoveryLogSaveResponse: {
+    allOf: [ref("RecoveryLogReceipt"), object({ replayed: boolean })],
+  },
+  RecoveryLogHistory: object({
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    latest: nullable(ref("RecoveryLogReceipt")),
+    versions: array(ref("RecoveryLogReceipt")),
+  }),
+  RecoveryLogRange: object({ start: date, end: date, logs: array(ref("RecoveryLogReceipt")) }),
   ScheduleCycleDay: object(
     {
       date,
@@ -604,6 +646,41 @@ export const paths = {
         headers: noStore,
         description:
           "A display-only snapshot: scheduled cards, date-clipped cycle context, unambiguous rest days and compliance totals from one verified transaction. No component prescriptions, result evidence or execution authority. Use the session detail endpoint with id and scheduledDate when a full prescription or completion is needed.",
+      },
+    ),
+  },
+  [calendar + "/recovery/logs"]: {
+    get: operation(
+      "listRecoveryLogs",
+      tag,
+      "Read latest recovery activity evidence for up to 42 days",
+      ref("RecoveryLogRange"),
+      { parameters: dateRange, headers: noStore, errors: [400, 409] },
+    ),
+    post: operation(
+      "saveRecoveryLog",
+      tag,
+      "Append a recovery activity log or correction",
+      ref("RecoveryLogSaveResponse"),
+      {
+        body: ref("RecoveryLogWrite"),
+        headers: noStore,
+        errors: [400, 404, 409, 413],
+        description:
+          "First save verifies the selected published occurrence. Corrections retain the original snapshot; operation retries replay exactly. A missing or unresolved outcome does not imply completion. No workout/check-in writes.",
+      },
+    ),
+  },
+  [calendar + "/recovery/{occurrenceKey}/logs"]: {
+    get: operation(
+      "getRecoveryLog",
+      tag,
+      "Read immutable recovery log history for an occurrence",
+      ref("RecoveryLogHistory"),
+      {
+        parameters: [parameter("occurrenceKey", { ...text, pattern: "^[a-f0-9]{64}$" })],
+        headers: noStore,
+        errors: [400, 409],
       },
     ),
   },

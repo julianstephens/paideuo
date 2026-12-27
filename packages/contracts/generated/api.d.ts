@@ -97,6 +97,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/calendar/recovery/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read latest recovery activity evidence for up to 42 days */
+        get: operations["listRecoveryLogs"];
+        put?: never;
+        /**
+         * Append a recovery activity log or correction
+         * @description First save verifies the selected published occurrence. Corrections retain the original snapshot; operation retries replay exactly. A missing or unresolved outcome does not imply completion. No workout/check-in writes.
+         */
+        post: operations["saveRecoveryLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/calendar/recovery/{occurrenceKey}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read immutable recovery log history for an occurrence */
+        get: operations["getRecoveryLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/calendar/recovery/{occurrenceKey}": {
         parameters: {
             query?: never;
@@ -3421,6 +3459,67 @@ export interface components {
             purpose: string;
             activities: components["schemas"]["ScheduleRecoveryActivity"][];
             assessments: string[];
+        };
+        RecoveryActivityLog: {
+            componentKey: string;
+            /** @enum {string} */
+            status: "unresolved" | "completed_as_prescribed" | "modified" | "skipped";
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            resolvedAt: number | null;
+            reason?: string;
+            /** Format: int64 */
+            actualDurationSeconds?: number;
+        };
+        RecoveryLogWrite: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            occurrenceKey: string;
+            snapshotHash: string;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            expectedVersion: number;
+            operationId: string;
+            activities: components["schemas"]["RecoveryActivityLog"][];
+            notes: string;
+        };
+        RecoveryLogReceipt: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            occurrenceKey: string;
+            snapshotHash: string;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            version: number;
+            operationId: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            recordedAt: number;
+            snapshot: components["schemas"]["ScheduleRecoverySnapshot"];
+            activities: components["schemas"]["RecoveryActivityLog"][];
+            notes: string;
+            contentHash: string;
+        };
+        RecoveryLogSaveResponse: components["schemas"]["RecoveryLogReceipt"] & {
+            replayed: boolean;
+        };
+        RecoveryLogHistory: {
+            occurrenceKey: string;
+            latest: components["schemas"]["RecoveryLogReceipt"] | null;
+            versions: components["schemas"]["RecoveryLogReceipt"][];
+        };
+        RecoveryLogRange: {
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+            logs: components["schemas"]["RecoveryLogReceipt"][];
         };
         ScheduleCycleDay: {
             /** Format: date */
@@ -7090,7 +7189,7 @@ export interface components {
                 "application/json": components["schemas"]["PocketBaseError"];
             };
         };
-        /** @description The image upload exceeds the size limit. */
+        /** @description The request or stored evidence exceeds the size limit. */
         413: {
             headers: {
                 [name: string]: unknown;
@@ -7326,6 +7425,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleOverview"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    listRecoveryLogs: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLogRange"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    saveRecoveryLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryLogWrite"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLogSaveResponse"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            413: components["responses"]["413"];
+        };
+    };
+    getRecoveryLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                occurrenceKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLogHistory"];
                 };
             };
             400: components["responses"]["400"];

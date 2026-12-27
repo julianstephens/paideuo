@@ -5119,6 +5119,153 @@ test(
         snapshot.data,
       );
 
+      // Independently log exactly the pinned recovery activities. This must
+      // not mutate training adherence, calendar workouts or daily check-ins.
+      const recoveryLogsPath = "/api/paideuo/calendar/recovery/logs";
+      const recoveryHistoryPath =
+        "/api/paideuo/calendar/recovery/" + recoveryArgs.occurrenceKey + "/logs";
+      const rangeArgs = { start: recoveryArgs.date, end: recoveryArgs.date };
+      const rangeUrl = recoveryLogsPath + "?" + new URLSearchParams(rangeArgs);
+      const checkInUrl = "/api/paideuo/check-ins?" + new URLSearchParams(rangeArgs);
+      const beforeCheckIn = await http("GET", checkInUrl, undefined, ownerToken);
+      assert.equal(beforeCheckIn.status, 200);
+      assert.equal(
+        (await http("GET", recoveryHistoryPath, undefined, ownerToken)).data.latest,
+        null,
+      );
+      const recoveryLog = {
+        ...recoveryArgs,
+        schemaVersion: 1,
+        expectedVersion: 0,
+        operationId: "log-recovery-1",
+        activities: [
+          {
+            componentKey: snapshot.data.activities[0].componentKey,
+            status: "completed_as_prescribed",
+            resolvedAt: Date.now(),
+            actualDurationSeconds: 480,
+          },
+          {
+            componentKey: snapshot.data.activities[1].componentKey,
+            status: "unresolved",
+            resolvedAt: null,
+          },
+        ],
+        notes: "Partial recovery",
+      };
+      assert.equal((await http("POST", recoveryLogsPath, recoveryLog, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            recoveryLogsPath,
+            { ...recoveryLog, snapshotHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            recoveryLogsPath,
+            { ...recoveryLog, activities: recoveryLog.activities.slice(0, 1) },
+            ownerToken,
+          )
+        ).status,
+        400,
+      );
+      assert.equal(
+        (await callAuthoring("save_recovery_log", recoveryLog, recoveryReader)).structuredContent
+          .status,
+        403,
+      );
+      const log1 = await http("POST", recoveryLogsPath, recoveryLog, ownerToken);
+      assert.equal(log1.status, 200, JSON.stringify(log1.data));
+      assert.equal(log1.data.version, 1);
+      assert.equal(log1.data.replayed, false);
+      assert.deepEqual(log1.data.snapshot, snapshot.data);
+      const recoveryWriter = await issueAuthoring(ownerToken, ["workouts:read", "workouts:write"]);
+      assert.deepEqual(await author("save_recovery_log", recoveryLog, recoveryWriter), {
+        ...log1.data,
+        replayed: true,
+      });
+      assert.equal(
+        (await http("POST", recoveryLogsPath, { ...recoveryLog, notes: "Different" }, ownerToken))
+          .status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            recoveryLogsPath,
+            { ...recoveryLog, operationId: "stale-version" },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const corrected = {
+        ...recoveryLog,
+        expectedVersion: 1,
+        operationId: "log-recovery-2",
+        notes: "Breathing skipped",
+        activities: [
+          recoveryLog.activities[0],
+          {
+            componentKey: snapshot.data.activities[1].componentKey,
+            status: "skipped",
+            resolvedAt: Date.now(),
+            reason: "Not available",
+          },
+        ],
+      };
+      const log2 = await author("save_recovery_log", corrected, recoveryWriter);
+      assert.equal(log2.version, 2);
+      const logHistory = await http("GET", recoveryHistoryPath, undefined, ownerToken);
+      assert.equal(logHistory.status, 200, JSON.stringify(logHistory.data));
+      assert.equal(logHistory.data.versions.length, 2);
+      assert.equal(logHistory.data.latest.contentHash, log2.contentHash);
+      assert.equal(logHistory.data.versions[0].contentHash, log1.data.contentHash);
+      assert.deepEqual(
+        await author(
+          "get_recovery_log",
+          { occurrenceKey: recoveryArgs.occurrenceKey },
+          recoveryReader,
+        ),
+        logHistory.data,
+      );
+      const logRange = await http("GET", rangeUrl, undefined, ownerToken);
+      assert.equal(logRange.status, 200, JSON.stringify(logRange.data));
+      assert.deepEqual(logRange.data.logs, [logHistory.data.latest]);
+      assert.deepEqual(
+        await author("list_recovery_logs", rangeArgs, recoveryReader),
+        logRange.data,
+      );
+      assert.deepEqual((await http("GET", rangeUrl, undefined, otherToken)).data.logs, []);
+      assert.equal(
+        (await http("GET", recoveryHistoryPath, undefined, otherToken)).data.latest,
+        null,
+      );
+      assert.notEqual(
+        (
+          await http(
+            "GET",
+            "/api/collections/paideuo_v2_recovery_logs/records",
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        200,
+      );
+      assert.deepEqual((await recoveryOverview()).data, beforeRecovery.data);
+      assert.deepEqual(
+        (await http("GET", checkInUrl, undefined, ownerToken)).data,
+        beforeCheckIn.data,
+      );
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
@@ -5126,6 +5273,23 @@ test(
         server.once("exit", resolveExit);
         server.kill("SIGTERM");
       });
+      const recoveryDb = new DatabaseSync(join(dir, "data.db"));
+      try {
+        assert.equal(
+          recoveryDb.prepare("SELECT count(*) AS n FROM paideuo_v2_recovery_logs").get().n,
+          2,
+        );
+        assert.throws(
+          () => recoveryDb.prepare("UPDATE paideuo_v2_recovery_logs SET version = 9").run(),
+          /Recovery log revision is immutable/,
+        );
+        assert.throws(
+          () => recoveryDb.prepare("DELETE FROM paideuo_v2_recovery_logs").run(),
+          /Recovery log revision is immutable/,
+        );
+      } finally {
+        recoveryDb.close();
+      }
       const inspectHistory = () => {
         const database = new DatabaseSync(join(rollbackDir, "data.db"), { readOnly: true });
         try {
