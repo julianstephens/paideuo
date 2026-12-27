@@ -519,6 +519,29 @@ routerAdd(
 
 routerAdd(
   "PATCH",
+  "/api/paideuo/calendar/sessions/{id}/component-executions",
+  (event) => {
+    const body = event.requestInfo().body;
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).some((key) => !["revision", "componentExecutions"].includes(key))
+    )
+      throw new BadRequestError("Only component outcomes can be corrected here.");
+    return event.json(
+      200,
+      require(__hooks + "/component-execution-store.cjs").correct(event.app, event.auth.id, {
+        ...body,
+        id: event.request.pathValue("id"),
+      }),
+    );
+  },
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "PATCH",
   "/api/paideuo/calendar/sessions/{id}/execution",
   (event) => {
     const { parse } = require(__hooks + "/calendar-dates.js");

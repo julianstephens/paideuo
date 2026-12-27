@@ -245,6 +245,26 @@ export interface paths {
         patch: operations["editSessionPrescription"];
         trace?: never;
     };
+    "/api/paideuo/calendar/sessions/{id}/component-executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct recorded component outcomes
+         * @description Replace explicit outcomes only, including an empty list to clear. Use componentExecutionRevision for verified native receipts and revision for standalone workouts. Native corrections append immutable history; actuals, timing, and publication authority are unchanged. Retained history without a receipt is read only.
+         */
+        patch: operations["correctSessionComponentExecutions"];
+        trace?: never;
+    };
     "/api/paideuo/calendar/sessions/{id}/execution": {
         parameters: {
             query?: never;
@@ -3262,6 +3282,10 @@ export interface components {
             componentResults: components["schemas"]["ComponentResult"][];
             /** @description Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements. */
             componentExecutions?: components["schemas"]["ComponentExecution"][];
+            /** @description Separate verified receipt correction revision; use for native component outcome corrections, not the publication revision. */
+            componentExecutionRevision?: string;
+            /** Format: int64 */
+            componentExecutionCorrectionCount?: number;
             sessionLoad: number | null;
             measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
         };
@@ -3273,6 +3297,10 @@ export interface components {
             componentResults: components["schemas"]["ComponentResult"][];
             /** @description Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements. */
             componentExecutions?: components["schemas"]["ComponentExecution"][];
+            /** @description Separate verified receipt correction revision; use for native component outcome corrections, not the publication revision. */
+            componentExecutionRevision?: string;
+            /** Format: int64 */
+            componentExecutionCorrectionCount?: number;
             sessionLoad: number | null;
             measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
             id: string;
@@ -7755,6 +7783,40 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["404"];
             409: components["responses"]["409"];
+        };
+    };
+    correctSessionComponentExecutions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: string;
+                    componentExecutions: components["schemas"]["ComponentExecution"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionExecutionState"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            413: components["responses"]["413"];
         };
     };
     updateSessionExecution: {

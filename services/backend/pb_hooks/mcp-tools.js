@@ -196,7 +196,7 @@ const tools = [
     name: "correct_workout_component_executions",
     annotations: { destructiveHint: true, openWorldHint: false },
     description:
-      "Replace explicit lifecycle outcomes on an owned completed standalone or legacy-scheduled workout without changing measurements, timing or completion. Use the current revision from get_schedule_session. Provide snapshot component keys; omit a key to clear its historical status, or set unresolved to undo a resolution. An empty list clears all outcomes. Service credentials require history rewrite authorization.",
+      "Replace explicit lifecycle outcomes on an owned completed workout without changing measurements, timing or completion. For a sealed native receipt, use componentExecutionRevision as revision from get_schedule_session (the correction is append-only); for standalone use revision. Retained observations without a correction revision remain read-only. Provide snapshot component keys; omit a key to clear its historical status, or set unresolved to undo a resolution. An empty list clears all outcomes. Service credentials require history rewrite authorization.",
     inputSchema: {
       type: "object",
       properties: {

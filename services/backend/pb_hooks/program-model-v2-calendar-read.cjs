@@ -125,6 +125,7 @@ const reader = (db, owner) => {
       history.set(id, body);
     }
     const completed = new Map();
+    const receipts = new Map();
     for (const r of read(
       db,
       "paideuo_v2_execution_results",
@@ -149,8 +150,15 @@ const reader = (db, owner) => {
         fail();
       }
       completed.set(id, attempt);
+      receipts.set(r.id, { row: r, projection: projectResult(snapshot, attempt) });
     }
-    programs.set(programId, { plan, published, seals, history, completed });
+    const corrections = require("./program-model-v2-component-corrections.cjs").readProgram(
+      db,
+      programId,
+      owner,
+      receipts,
+    );
+    programs.set(programId, { plan, published, seals, history, completed, corrections });
     const ownedSchedules = read(db, "paideuo_program_schedules", "program = {:programId}", {
       programId,
     });
@@ -179,7 +187,7 @@ const reader = (db, owner) => {
   const project = (row, base) => {
     const programId = schedules.get(row.getString("schedule"));
     if (!programId) return base;
-    const { published, seals, history, completed } = programs.get(programId);
+    const { published, seals, history, completed, corrections } = programs.get(programId);
     const p = published.get(row.id),
       h = history.get(row.id);
     if (h) {
@@ -192,7 +200,10 @@ const reader = (db, owner) => {
       return { ...base, id: "v2-history:" + row.id, revision: "v2-history:" + programId };
     }
     if (!p || p.plannedLocalDate !== base.scheduledDate || p.members.length !== 1) fail();
-    const projected = projectResult(p, completed.get(row.id));
+    const projected = require("./program-model-v2-component-corrections.cjs").overlay(
+      projectResult(p, completed.get(row.id)),
+      corrections.get(row.id),
+    );
     const { sessionLoad } = require(__hooks + "/training-load.js");
     const { evaluateCompleteness } = require(__hooks + "/measurement-completeness.cjs");
     return {
@@ -233,7 +244,7 @@ const reader = (db, owner) => {
       };
     });
   const completedSessions = () =>
-    [...programs].flatMap(([programId, { published, completed, seals }]) =>
+    [...programs].flatMap(([programId, { published, completed, seals, corrections }]) =>
       [...completed].map(([id, attempt]) => {
         const item = published.get(id);
         return {
@@ -241,7 +252,10 @@ const reader = (db, owner) => {
           programId,
           scheduledDate: item.plannedLocalDate,
           revision: "v2-runtime:" + programId + ":" + seals.get(id),
-          ...projectResult(item, attempt),
+          ...require("./program-model-v2-component-corrections.cjs").overlay(
+            projectResult(item, attempt),
+            corrections.get(id),
+          ),
         };
       }),
     );

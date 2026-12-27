@@ -36,6 +36,12 @@ const correct = (app, owner, { id, revision, componentExecutions }) => {
     throw new BadRequestError(
       "Provide a workout id, current revision and component execution outcomes.",
     );
+  if (id.startsWith("v2-runtime:"))
+    return require("./program-model-v2-component-corrections.cjs").correct(app, owner, {
+      id,
+      revision,
+      componentExecutions,
+    });
   const {
     ownSession,
     statusFor,
