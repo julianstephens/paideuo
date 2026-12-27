@@ -2866,6 +2866,180 @@ test(
       assert.equal(reviews[0].completion.timing.sections[0].label, "Pull up");
       assert.equal(reviews[0].componentResults[0].componentKey, "v2-component:0");
       assert.equal(reviews[0].componentResults[0].strengthSets[0].reps, "5");
+      const correctionPath =
+        "/api/paideuo/calendar/sessions/" +
+        encodeURIComponent(nativeSessionId) +
+        "/component-executions";
+      const originalOutcomeRevision = reviews[0].componentExecutionRevision;
+      assert.match(originalOutcomeRevision, /^[a-f0-9]{64}$/);
+      assert.equal(reviews[0].componentExecutionCorrectionCount, 0);
+      assert.equal(reviews[0].componentExecutions, undefined);
+      const correctedOutcomes = [
+        {
+          componentKey: "v2-component:0",
+          status: "modified",
+          resolvedAt: nativeStop,
+          reason: "Adjusted load",
+        },
+      ];
+      const firstCorrection = {
+        revision: originalOutcomeRevision,
+        componentExecutions: correctedOutcomes,
+      };
+      assert.equal((await http("PATCH", correctionPath, firstCorrection, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "PATCH",
+            correctionPath,
+            {
+              ...firstCorrection,
+              componentExecutions: [{ ...correctedOutcomes[0], componentKey: "foreign" }],
+            },
+            ownerToken,
+          )
+        ).status,
+        400,
+      );
+      const correction = await http("PATCH", correctionPath, firstCorrection, ownerToken);
+      assert.equal(correction.status, 200, JSON.stringify(correction.data));
+      assert.deepEqual(correction.data.componentExecutions, correctedOutcomes);
+      assert.equal(correction.data.componentExecutionCorrectionCount, 1);
+      assert.notEqual(correction.data.componentExecutionRevision, originalOutcomeRevision);
+      for (const field of [
+        "revision",
+        "completion",
+        "componentResults",
+        "sessionLoad",
+        "measurementCompleteness",
+      ])
+        assert.deepEqual(correction.data[field], reviews[0][field], field);
+      const retryCorrection = await http("PATCH", correctionPath, firstCorrection, ownerToken);
+      assert.equal(retryCorrection.status, 200);
+      assert.deepEqual(retryCorrection.data, correction.data);
+      assert.equal(
+        (
+          await http(
+            "PATCH",
+            correctionPath,
+            { ...firstCorrection, componentExecutions: [] },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const correctedRead = await http("GET", nativeCalendarPath, undefined, ownerToken);
+      assert.equal(correctedRead.status, 200);
+      assert.deepEqual(
+        correctedRead.data.sessions.find((s) => s.id === nativeSessionId).componentExecutions,
+        correctedOutcomes,
+      );
+      const correctedDetail = await http(
+        "GET",
+        correctionPath.replace("/component-executions", "?date=2027-01-06"),
+        undefined,
+        ownerToken,
+      );
+      assert.equal(correctedDetail.status, 200, JSON.stringify(correctedDetail.data));
+      assert.equal(
+        correctedDetail.data.componentExecutionRevision,
+        correction.data.componentExecutionRevision,
+      );
+      assert.deepEqual(correctedDetail.data.componentExecutions, correctedOutcomes);
+      const issueCorrection = await http(
+        "POST",
+        "/api/paideuo/v1/service-credentials/issue",
+        {
+          label: "Native corrections",
+          scopes: ["workouts:read", "workouts:write"],
+          allowHistoryRewrite: true,
+        },
+        ownerToken,
+      );
+      assert.ok(
+        issueCorrection.status === 200 || issueCorrection.status === 201,
+        JSON.stringify(issueCorrection.data),
+      );
+      const mcpDetail = await http(
+        "POST",
+        "/api/paideuo/v1/service/mcp",
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "get_schedule_session",
+            arguments: { id: nativeSessionId, date: "2027-01-06" },
+          },
+        },
+        "Bearer " + issueCorrection.data.plaintextToken,
+      );
+      assert.equal(mcpDetail.status, 200);
+      assert.equal(
+        mcpDetail.data.result.structuredContent.componentExecutionRevision,
+        correction.data.componentExecutionRevision,
+      );
+      assert.deepEqual(
+        mcpDetail.data.result.structuredContent.componentExecutions,
+        correctedOutcomes,
+      );
+      const mcpCorrection = await http(
+        "POST",
+        "/api/paideuo/v1/service/mcp",
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "correct_workout_component_executions",
+            arguments: {
+              id: nativeSessionId,
+              revision: correction.data.componentExecutionRevision,
+              componentExecutions: [],
+            },
+          },
+        },
+        "Bearer " + issueCorrection.data.plaintextToken,
+      );
+      assert.equal(mcpCorrection.status, 200, JSON.stringify(mcpCorrection.data));
+      assert.equal(mcpCorrection.data.result.isError, false, JSON.stringify(mcpCorrection.data));
+      const cleared = mcpCorrection.data.result.structuredContent;
+      assert.equal(cleared.componentExecutionCorrectionCount, 2);
+      assert.deepEqual(cleared.componentExecutions, []);
+      assert.deepEqual(cleared.componentResults, reviews[0].componentResults);
+      assert.equal((await http("PATCH", correctionPath, firstCorrection, ownerToken)).status, 409);
+      const replayAfterCorrection = await http("POST", completionUrl, nativeAttempt, ownerToken);
+      assert.equal(replayAfterCorrection.status, 200);
+      assert.equal(replayAfterCorrection.data.receiptId, nativeAccepted.data.receiptId);
+      assert.ok(
+        [403, 404].includes(
+          (
+            await http(
+              "GET",
+              "/api/collections/paideuo_v2_component_corrections/records",
+              undefined,
+              ownerToken,
+            )
+          ).status,
+        ),
+      );
+      const immutableDb = new DatabaseSync(join(activationDir, "data.db"));
+      try {
+        assert.equal(
+          immutableDb.prepare("SELECT count(*) AS n FROM paideuo_v2_component_corrections").get().n,
+          2,
+        );
+        assert.throws(
+          () => immutableDb.exec("UPDATE paideuo_v2_component_corrections SET version = 9"),
+          /immutable/,
+        );
+        assert.throws(
+          () => immutableDb.exec("DELETE FROM paideuo_v2_component_corrections"),
+          /immutable/,
+        );
+      } finally {
+        immutableDb.close();
+      }
       // The same accepted completion is the sole authority for post-workout
       // HR attachment and performed load history. No V1 shadow session.
       const hrPath = "/api/paideuo/v1/health-connect/workouts/" + nativeSessionId;

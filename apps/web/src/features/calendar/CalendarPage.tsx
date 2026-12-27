@@ -76,6 +76,7 @@ import type {
   CalendarSession,
   SessionExecution,
   SessionExecutionState,
+  ComponentExecution,
 } from "./scheduling";
 import { calendarKey, schedulingApi, scheduleOverviewKey, scheduleSessionKey } from "./scheduling";
 import {
@@ -87,11 +88,13 @@ import {
 import { selectedCalendarSession } from "./session-links";
 import {
   CompletionForm,
+  ComponentOutcomeFields,
   CompletionResults,
   clearCompletionDraft,
   completionDraftKey,
   hasStoredCompletionDraft,
 } from "./SessionCompletion";
+import { outcomeSubmission } from "./componentOutcomes";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
 import { scheduleSummary } from "./scheduleSummary";
 
@@ -1482,7 +1485,24 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
         selected &&
         (selected.id.startsWith("v2-runtime:") || selected.id.startsWith("v2-history:") ? (
           <V2SessionDetail
+            key={selected.id}
             session={selected}
+            reload={async () => {
+              const result = await detail.refetch();
+              if (result.error) throw result.error;
+            }}
+            onCorrected={(state) => {
+              queryClient.setQueryData<CalendarSession>(scheduleSessionKey(ownerId, selectedCard), {
+                ...selected,
+                ...state,
+              });
+              void queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) });
+              void queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) });
+              if (selected.programId)
+                void queryClient.invalidateQueries({
+                  queryKey: reviewKey(ownerId, selected.programId),
+                });
+            }}
             close={() => selectSession(undefined)}
             adjust={
               selected.status === "planned" && canRequestAdjustment(selectedCard)
@@ -1762,64 +1782,178 @@ const V2SessionDetail = ({
   session,
   close,
   adjust,
+  reload,
+  onCorrected,
 }: {
   session: CalendarSession;
   close: () => void;
   adjust?: () => void;
-}) => (
-  <Dialog.Root
-    open
-    onOpenChange={({ open }) => {
-      if (!open) close();
-    }}
-    scrollBehavior="inside"
-  >
-    <Portal>
-      <Dialog.Backdrop />
-      <Dialog.Positioner>
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title>{session.prescription.title}</Dialog.Title>
-          </Dialog.Header>
-          <Dialog.Body>
-            <Stack gap="4">
-              <Text>
-                {fullDate(session.scheduledDate)} · {session.status}
-              </Text>
-              <Notice>
-                {session.id.startsWith("v2-history:")
-                  ? "Retained legacy history (read only)."
-                  : session.status === "completed"
-                    ? "Recorded completion (read only)."
-                    : "Start and record this workout in Android Today."}
-              </Notice>
-              <PrescriptionSnapshot prescription={session.prescription} compact />
-              {session.status === "completed" && (
-                <CompletionResults
-                  completion={session.completion}
-                  sessionLoad={session.sessionLoad}
-                  componentResults={session.componentResults}
-                  componentExecutions={session.componentExecutions}
-                  prescription={session.prescription}
-                />
-              )}
-            </Stack>
-          </Dialog.Body>
-          <Dialog.Footer>
-            <Button variant="outline" onClick={close}>
-              Close
-            </Button>
-            {adjust && (
-              <Button colorPalette="teal" onClick={adjust}>
-                Adjust schedule
+  reload: () => Promise<void>;
+  onCorrected: (state: SessionExecutionState) => void;
+}) => {
+  const [revision, setRevision] = useState<string>();
+  const [draft, setDraft] = useState<ComponentExecution[]>([]);
+  const editable = session.status === "completed" && !!session.componentExecutionRevision;
+  const stale = !!revision && revision !== session.componentExecutionRevision;
+  const outcomes = outcomeSubmission(
+    session.prescription.components.flatMap((c) => (c.key ? [c.key] : [])),
+    draft,
+    session.componentExecutions ?? [],
+    true,
+  );
+  const correction = useMutation({
+    mutationFn: () =>
+      schedulingApi.correctComponentExecutions(
+        session.id,
+        revision!,
+        outcomes.componentExecutions!,
+      ),
+    onSuccess: (state) => {
+      onCorrected(state);
+      setRevision(undefined);
+    },
+  });
+  const refresh = useMutation({
+    mutationFn: reload,
+    onSuccess: () => {
+      correction.reset();
+      setRevision(undefined);
+    },
+  });
+  const pending = correction.isPending || refresh.isPending;
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+      scrollBehavior="inside"
+    >
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>{session.prescription.title}</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <Stack gap="4">
+                <Text>
+                  {fullDate(session.scheduledDate)} · {session.status}
+                </Text>
+                <Notice>
+                  {session.id.startsWith("v2-history:")
+                    ? "Retained legacy history (read only)."
+                    : session.status === "completed"
+                      ? editable
+                        ? "Component outcomes can be corrected. Original receipt and actual results remain unchanged."
+                        : "Recorded completion (read only)."
+                      : "Start and record this workout in Android Today."}
+                </Notice>
+                <PrescriptionSnapshot prescription={session.prescription} compact />
+                {editable && !!session.componentExecutionCorrectionCount && (
+                  <Text fontSize="sm" color="fg.muted">
+                    Outcome corrections: {session.componentExecutionCorrectionCount}
+                  </Text>
+                )}
+                {revision && (
+                  <Stack gap="3">
+                    <ComponentOutcomeFields
+                      prescription={session.prescription}
+                      entries={draft}
+                      setEntries={setDraft}
+                      pending={pending || stale}
+                    />
+                    {stale && (
+                      <Notice role="alert">
+                        Saved outcomes changed. Reload before making another correction.
+                      </Notice>
+                    )}
+                    {correction.error && (
+                      <Notice role="alert">
+                        {errorMessage(correction.error, "Unable to save correction.")}
+                      </Notice>
+                    )}
+                    {refresh.error && (
+                      <Notice role="alert">
+                        {errorMessage(refresh.error, "Unable to reload outcomes.")}
+                      </Notice>
+                    )}
+                    <Flex gap="2" wrap="wrap">
+                      <Button
+                        disabled={
+                          pending ||
+                          stale ||
+                          !outcomes.valid ||
+                          outcomes.componentExecutions === undefined
+                        }
+                        loading={correction.isPending}
+                        onClick={() => correction.mutate()}
+                        colorPalette="teal"
+                      >
+                        Save correction
+                      </Button>
+                      <Button
+                        disabled={pending}
+                        variant="outline"
+                        onClick={() => {
+                          correction.reset();
+                          setRevision(undefined);
+                        }}
+                      >
+                        Cancel edit
+                      </Button>
+                      {(stale || correction.isError) && (
+                        <Button
+                          disabled={pending}
+                          variant="outline"
+                          onClick={() => refresh.mutate()}
+                        >
+                          Reload saved outcomes
+                        </Button>
+                      )}
+                    </Flex>
+                  </Stack>
+                )}
+                {session.status === "completed" && (
+                  <CompletionResults
+                    completion={session.completion}
+                    sessionLoad={session.sessionLoad}
+                    componentResults={session.componentResults}
+                    componentExecutions={session.componentExecutions}
+                    prescription={session.prescription}
+                  />
+                )}
+              </Stack>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Button variant="outline" onClick={close}>
+                Close
               </Button>
-            )}
-          </Dialog.Footer>
-        </Dialog.Content>
-      </Dialog.Positioner>
-    </Portal>
-  </Dialog.Root>
-);
+              {editable && !revision && (
+                <Button
+                  colorPalette="teal"
+                  onClick={() => {
+                    correction.reset();
+                    setDraft(session.componentExecutions ?? []);
+                    setRevision(session.componentExecutionRevision);
+                  }}
+                >
+                  Correct outcomes
+                </Button>
+              )}
+              {adjust && (
+                <Button colorPalette="teal" onClick={adjust}>
+                  Adjust schedule
+                </Button>
+              )}
+            </Dialog.Footer>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  );
+};
 
 const SessionDetail = ({
   session,

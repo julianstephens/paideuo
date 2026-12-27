@@ -106,6 +106,12 @@ const executionFields = {
     description:
       "Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements.",
   },
+  componentExecutionRevision: {
+    ...text,
+    description:
+      "Separate verified receipt correction revision; use for native component outcome corrections, not the publication revision.",
+  },
+  componentExecutionCorrectionCount: { ...integer, minimum: 0 },
   sessionLoad: nullable(number),
   measurementCompleteness: ref("MeasurementCompleteness"),
 };
@@ -370,7 +376,13 @@ export const schemas = {
   SessionExecutionState: object(
     executionFields,
     Object.keys(executionFields).filter(
-      (key) => !["measurementCompleteness", "componentExecutions"].includes(key),
+      (key) =>
+        ![
+          "measurementCompleteness",
+          "componentExecutions",
+          "componentExecutionRevision",
+          "componentExecutionCorrectionCount",
+        ].includes(key),
     ),
   ),
   CalendarSession: object(
@@ -387,7 +399,13 @@ export const schemas = {
     },
     [
       ...Object.keys(executionFields).filter(
-        (key) => !["measurementCompleteness", "componentExecutions"].includes(key),
+        (key) =>
+          ![
+            "measurementCompleteness",
+            "componentExecutions",
+            "componentExecutionRevision",
+            "componentExecutionCorrectionCount",
+          ].includes(key),
       ),
       "id",
       "programId",
@@ -781,6 +799,24 @@ export const paths = {
       {
         ...forSession,
         body: object({ revision: text, prescription: ref("PrescriptionInput") }),
+      },
+    ),
+  },
+  [session + "/component-executions"]: {
+    patch: operation(
+      "correctSessionComponentExecutions",
+      tag,
+      "Correct recorded component outcomes",
+      ref("SessionExecutionState"),
+      {
+        ...forSession,
+        errors: [400, 404, 409, 413],
+        body: object({
+          revision: text,
+          componentExecutions: { ...array(ref("ComponentExecution")), maxItems: 1000 },
+        }),
+        description:
+          "Replace explicit outcomes only, including an empty list to clear. Use componentExecutionRevision for verified native receipts and revision for standalone workouts. Native corrections append immutable history; actuals, timing, and publication authority are unchanged. Retained history without a receipt is read only.",
       },
     ),
   },

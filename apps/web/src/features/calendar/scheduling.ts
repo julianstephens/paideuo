@@ -97,6 +97,15 @@ export const schedulingApi = {
       ...execution,
       revision,
     }),
+  correctComponentExecutions: (
+    id: string,
+    revision: string,
+    componentExecutions: ComponentExecution[],
+  ) =>
+    apiRequest<SessionExecutionState>(sessionPath(id) + "/component-executions", "PATCH", {
+      revision,
+      componentExecutions,
+    }),
   attentionCandidates: (programId: string | null, signal: AbortSignal) =>
     apiRequest<CalendarSession[]>(
       "/api/paideuo/calendar/attention" +

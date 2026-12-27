@@ -100,9 +100,8 @@ scheduled date to retrieve its revision and current outcomes, then
 also require history rewrite authorization. It changes only lifecycle evidence.
 `get_workout` returns declared outcomes when available.
 
-This increment does not add a mutation path for sealed native V2 completion
-receipts. Native post-completion corrections require a separate append-only,
-revision-checked mechanism rather than rewriting the original receipt.
+Standalone corrections do not rewrite sealed native V2 receipts. Native
+corrections use the distinct mechanism described below.
 
 ## Client capture and review (120C)
 
@@ -130,9 +129,30 @@ of the result editors. For a new completion, once any outcome is declared,
 every snapshot component must have a declaration; submitting no declarations
 retains older-client compatibility. For an existing completed workout, missing
 keys may be returned to unknown, and unchanged outcomes are omitted from the
-request. Native completed workout details display the sealed outcomes and
-reasons read-only.
+request. Native completed workout details display the effective outcomes and reasons.
+Component adherence/participation reporting remains separate.
 
-The remaining correction boundary is an append-only native post-completion
-correction mechanism with REST/MCP parity, rather than mutating sealed member
-results. Component adherence/participation reporting remains separate.
+### Native receipt corrections (120C.2)
+
+A verified completed V2 execution exposes a separate
+`componentExecutionRevision` and `componentExecutionCorrectionCount`.
+The initial revision is bound to the sealed execution receipt, and subsequent
+revisions identify immutable, ordered correction records. Publication and
+execution authority are unchanged. Completed observations without a sealed
+receipt stay read-only.
+
+Use `PATCH /api/paideuo/calendar/sessions/{id}/component-executions` or the MCP
+`correct_workout_component_executions` tool with the correction revision and
+the full replacement outcome list. The same endpoint accepts a standalone
+workout's ordinary revision. An omitted key is unknown; an explicit
+`unresolved` remains a declaration. An empty list clears all outcomes.
+A stale different edit conflicts; a retry of the immediately preceding
+identical correction returns its existing head. A current no-op adds no
+record. The web calendar detail offers a narrow outcome editor; Android's
+original completed attempt remains immutable.
+
+The chain is verified at read time against its receipt and snapshot.
+Records cannot be updated or deleted. Actual results, timing and
+measurement completeness remain unchanged; period review evidence hashes
+include the correction revision. No prior completion is backfilled or
+reclassified by the migration.

@@ -21,7 +21,7 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { Disclosure, FormField, Notice } from "../../components/ui";
 import { componentDraft, targetDefinitions } from "../prescriptions/components";
 import { formatPlannedDuration, formatPlannedRpe } from "../prescriptions/format";
@@ -46,6 +46,75 @@ import {
   executionStatusLabels,
   outcomeSubmission,
 } from "./componentOutcomes";
+
+export const ComponentOutcomeFields = ({
+  prescription,
+  entries,
+  setEntries,
+  pending,
+}: {
+  prescription: CalendarSession["prescription"];
+  entries: ComponentExecution[];
+  setEntries: Dispatch<SetStateAction<ComponentExecution[]>>;
+  pending: boolean;
+}) => (
+  <Stack gap="3">
+    <Text fontSize="sm" color="fg.muted">
+      Declare what happened independently of actual results. Not recorded means unknown; unresolved
+      is an explicit declaration.
+    </Text>
+    {prescription.components.map((component) => {
+      const key = component.key;
+      if (!key) return null;
+      const outcome = entries.find((entry) => entry.componentKey === key);
+      const name = component.routine
+        ? `${component.name} · Round ${component.routine.round}`
+        : component.name;
+      return (
+        <Stack key={key} gap="1">
+          <FormField>
+            {name}
+            <NativeSelect.Root size="sm" disabled={pending}>
+              <NativeSelect.Field
+                value={outcome?.status ?? ""}
+                onChange={(event) => {
+                  const status = event.target.value as ComponentExecution["status"] | "";
+                  setEntries((current) => declareOutcome(current, key, status, Date.now(), ""));
+                }}
+              >
+                <option value="">Not recorded</option>
+                {Object.entries(executionStatusLabels).map(([status, label]) => (
+                  <option key={status} value={status}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
+          </FormField>
+          {outcome && acceptsExecutionReason(outcome.status) && (
+            <FormField>
+              Reason (optional)
+              <Input
+                size="sm"
+                defaultValue={outcome.reason ?? ""}
+                key={outcome.status}
+                disabled={pending}
+                maxLength={10000}
+                onChange={(event) => {
+                  const reason = event.target.value;
+                  setEntries((current) =>
+                    declareOutcome(current, key, outcome.status, Date.now(), reason),
+                  );
+                }}
+              />
+            </FormField>
+          )}
+        </Stack>
+      );
+    })}
+  </Stack>
+);
 
 type ComponentResultDraft = {
   componentKey: string;
@@ -566,63 +635,13 @@ export const CompletionForm = ({
           <Disclosure
             label={`Component outcomes (${componentExecutions.length}/${session.prescription.components.length})`}
           >
+            <ComponentOutcomeFields
+              prescription={session.prescription}
+              entries={componentExecutions}
+              setEntries={setComponentExecutions}
+              pending={pending}
+            />
             <Stack gap="3">
-              <Text fontSize="sm" color="fg.muted">
-                Declare what happened independently of actual results. Not recorded means unknown;
-                unresolved is an explicit declaration.
-              </Text>
-              {session.prescription.components.map((component) => {
-                const key = component.key;
-                if (!key) return null;
-                const outcome = componentExecutions.find((entry) => entry.componentKey === key);
-                const name = component.routine
-                  ? `${component.name} · Round ${component.routine.round}`
-                  : component.name;
-                return (
-                  <Stack key={key} gap="1">
-                    <FormField>
-                      {name}
-                      <NativeSelect.Root size="sm" disabled={pending}>
-                        <NativeSelect.Field
-                          value={outcome?.status ?? ""}
-                          onChange={(event) => {
-                            const status = event.target.value as ComponentExecution["status"] | "";
-                            setComponentExecutions((current) =>
-                              declareOutcome(current, key, status, Date.now(), ""),
-                            );
-                          }}
-                        >
-                          <option value="">Not recorded</option>
-                          {Object.entries(executionStatusLabels).map(([status, label]) => (
-                            <option key={status} value={status}>
-                              {label}
-                            </option>
-                          ))}
-                        </NativeSelect.Field>
-                        <NativeSelect.Indicator />
-                      </NativeSelect.Root>
-                    </FormField>
-                    {outcome && acceptsExecutionReason(outcome.status) && (
-                      <FormField>
-                        Reason (optional)
-                        <Input
-                          size="sm"
-                          defaultValue={outcome.reason ?? ""}
-                          key={outcome.status}
-                          disabled={pending}
-                          maxLength={10000}
-                          onChange={(event) => {
-                            const reason = event.target.value;
-                            setComponentExecutions((current) =>
-                              declareOutcome(current, key, outcome.status, Date.now(), reason),
-                            );
-                          }}
-                        />
-                      </FormField>
-                    )}
-                  </Stack>
-                );
-              })}
               {!outcomeWrite.valid && (
                 <Notice role="alert">
                   Declare all component outcomes, or leave all unrecorded for this new completion.
