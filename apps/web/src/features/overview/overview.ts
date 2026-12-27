@@ -1,7 +1,7 @@
 import type { AnnualProgram, AnnualV2Program } from "../annual-plan/annualPlan";
-import type { CalendarSession } from "../calendar/scheduling";
+import type { CalendarSession, ScheduleCard } from "../calendar/scheduling";
 import type { ProgramSummary } from "../programs/programs";
-import { orderDaySessions } from "../calendar/schedulePlanning.ts";
+import { isRestSession, orderDaySessions } from "../calendar/schedulePlanning.ts";
 
 // Publication geometry, rather than the legacy week/block partition, is
 // authoritative for native runtime programs. An explicitly closed program is
@@ -53,6 +53,26 @@ export const cycleCalendarRanges = (start: string, end: string) => {
     });
   return ranges;
 };
+// Reuse the already loaded overview span. Only request missing civil dates;
+// every gap is still bounded by the existing 42-day calendar contract.
+export const uncoveredCycleRanges = (
+  start: string,
+  end: string,
+  coveredStart: string,
+  coveredEnd: string,
+) => {
+  const shift = (date: string, days: number) =>
+    new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+  if (end < coveredStart || start > coveredEnd) return cycleCalendarRanges(start, end);
+  return [
+    ...cycleCalendarRanges(start, shift(coveredStart, -1)),
+    ...cycleCalendarRanges(shift(coveredEnd, 1), end),
+  ];
+};
+type OverviewSession = CalendarSession | ScheduleCard;
+const display = (session: OverviewSession) =>
+  "prescription" in session ? session.prescription : session;
+
 export type CurrentBlock = {
   programId: string;
   programName: string;
@@ -119,19 +139,18 @@ export type WeekStats = {
 };
 
 export const summarizeWeek = (
-  sessions: CalendarSession[],
+  sessions: OverviewSession[],
   start: string,
   end: string,
   today: string,
+  explicitRestDates: string[] = [],
 ): WeekStats => {
   const week = sessions.filter(
     (session) => start <= session.scheduledDate && session.scheduledDate <= end,
   );
-  const rest = week.filter(
-    (session) => session.status === "rest" || session.prescription.sessionType === "rest",
-  );
-  const workouts = week.filter((session) => !rest.includes(session));
-  const required = workouts.filter((session) => !session.prescription.optional);
+  const rest = week.filter(isRestSession);
+  const workouts = week.filter((session) => !isRestSession(session));
+  const required = workouts.filter((session) => !display(session).optional);
   const completed = required.filter((session) => session.status === "completed").length;
   const skipped = required.filter((session) => session.status === "skipped").length;
   const overdue = required.filter(
@@ -141,9 +160,7 @@ export const summarizeWeek = (
     (session) => session.status === "planned" && session.scheduledDate >= today,
   ).length;
   const resolved = completed + skipped + overdue;
-  const withDuration = workouts.filter(
-    (session) => session.prescription.plannedDurationMin != null,
-  );
+  const withDuration = workouts.filter((session) => display(session).plannedDurationMin != null);
   return {
     required: required.length,
     completed,
@@ -151,12 +168,15 @@ export const summarizeWeek = (
     overdue,
     upcoming,
     optionalCompleted: workouts.filter(
-      (session) => !!session.prescription.optional && session.status === "completed",
+      (session) => !!display(session).optional && session.status === "completed",
     ).length,
-    restDays: new Set(rest.map((session) => session.scheduledDate)).size,
+    restDays: new Set([
+      ...rest.map((session) => session.scheduledDate),
+      ...explicitRestDates.filter((date) => date >= start && date <= end),
+    ]).size,
     resolvedAdherence: resolved > 0 ? completed / resolved : null,
     plannedMinutes: withDuration.reduce(
-      (sum, session) => sum + (session.prescription.plannedDurationMin ?? 0),
+      (sum, session) => sum + (display(session).plannedDurationMin ?? 0),
       0,
     ),
     specifiedDurations: withDuration.length,
@@ -165,23 +185,23 @@ export const summarizeWeek = (
 };
 
 /** Return the next explicit recovery date, ignoring past rest days. */
-export const nextRestDay = (sessions: CalendarSession[], today: string): string | null => {
-  return (
-    sessions
-      .filter(
-        (session) =>
-          session.scheduledDate >= today &&
-          (session.status === "rest" || session.prescription.sessionType === "rest"),
-      )
-      .map((session) => session.scheduledDate)
-      .sort()[0] ?? null
-  );
-};
+export const nextRestDay = (
+  sessions: OverviewSession[],
+  today: string,
+  explicitRestDates: string[] = [],
+): string | null =>
+  [...sessions.filter(isRestSession).map((session) => session.scheduledDate), ...explicitRestDates]
+    .filter((date) => date >= today)
+    .sort()[0] ?? null;
 
 // Keep the same explicit AM/PM order as Schedule, independently of API order.
 // A flexible session is not assigned a time based on its title or position.
-export const upcomingSessions = (sessions: CalendarSession[], today: string, limit = 5) => {
-  const days = new Map<string, CalendarSession[]>();
+export const upcomingSessions = <T extends OverviewSession>(
+  sessions: T[],
+  today: string,
+  limit = 5,
+) => {
+  const days = new Map<string, T[]>();
   for (const session of sessions) {
     if (session.scheduledDate < today || !["planned", "rest"].includes(session.status)) continue;
     const day = days.get(session.scheduledDate) ?? [];

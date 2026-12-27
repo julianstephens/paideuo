@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import {
   Box,
   Button,
@@ -160,12 +161,13 @@ const Dashboard = ({ ownerId }: { ownerId: string }) => {
   const includesToday = valid && range.start <= todayKey && todayKey <= range.end;
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
+    ...routeRead(() => programsApi.list()),
   });
   const summaryQuery = (start: string, end: string, enabled: boolean) => ({
     queryKey: [...consumedKey(ownerId), "summary", "dashboard", start, end, program],
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      consumedApi.summaryRange(start, end, program || undefined, signal, !program, true),
+    ...routeRead(() =>
+      consumedApi.summaryRange(start, end, program || undefined, undefined, !program, true),
+    ),
     enabled,
   });
   const history = useQuery(summaryQuery(range.start, range.end, valid));

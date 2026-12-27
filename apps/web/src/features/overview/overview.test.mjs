@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cycleCalendarRanges,
+  uncoveredCycleRanges,
   nextRestDay,
   selectCurrentBlock,
   selectCurrentNativeCycle,
@@ -180,5 +181,42 @@ test("overview upcoming sessions follow civil dates and explicit AM/PM order", (
   assert.deepEqual(
     upcomingSessions(sessions, "2026-12-26", 2).map((s) => s.id),
     ["morning", "evening"],
+  );
+});
+
+test("overview reads only microcycle dates outside the already loaded compact range", () => {
+  assert.deepEqual(
+    uncoveredCycleRanges("2026-12-14", "2026-12-22", "2026-12-14", "2026-12-27"),
+    [],
+  );
+  assert.deepEqual(uncoveredCycleRanges("2026-12-09", "2026-12-30", "2026-12-14", "2026-12-27"), [
+    { start: "2026-12-09", end: "2026-12-13" },
+    { start: "2026-12-28", end: "2026-12-30" },
+  ]);
+  assert.deepEqual(uncoveredCycleRanges("2026-12-01", "2026-12-09", "2026-12-14", "2026-12-27"), [
+    { start: "2026-12-01", end: "2026-12-09" },
+  ]);
+});
+test("compact overview cards retain required adherence and explicit rest without evidence payloads", () => {
+  const full = [
+    workout("done", "2026-12-14", "completed"),
+    workout("optional", "2026-12-14", "completed", { optional: true }),
+    workout("later", "2026-12-15", "planned", { trainingPeriod: "am" }),
+    rest("rest", "2026-12-16"),
+  ];
+  const cards = full.map(({ prescription, ...session }) => ({ ...session, ...prescription }));
+  assert.deepEqual(
+    summarizeWeek(cards, "2026-12-14", "2026-12-16", "2026-12-14"),
+    summarizeWeek(full, "2026-12-14", "2026-12-16", "2026-12-14"),
+  );
+  assert.equal(
+    summarizeWeek(cards.slice(0, 3), "2026-12-14", "2026-12-16", "2026-12-14", ["2026-12-16"])
+      .restDays,
+    1,
+  );
+  assert.equal(nextRestDay(cards.slice(0, 3), "2026-12-14", ["2026-12-16"]), "2026-12-16");
+  assert.deepEqual(
+    upcomingSessions(cards, "2026-12-14").map((card) => card.id),
+    ["later", "rest"],
   );
 });

@@ -19,6 +19,31 @@ class TrainingLogTest {
     private val auth = SavedSession("token", "owner")
 
     @Test
+    fun displayCatalogsReuseRequestsButRetryAndAccountChangeForceNewReads() = runBlocking {
+        MockWebServer().use { server ->
+            var current = auth
+            val log = TrainingLog(createPaideuoApi(server.url("/").toString()), { current }) {}
+            val preferences = """{"disabled":[],"hiddenCharts":[],"hiddenSummary":[],"durationUnit":"hours",
+                "planNutritionView":"dashboard","calendarMacroTolerance":{"withinPercent":7.5,"warningPercent":15}}"""
+            server.enqueue(response(preferences))
+            assertEquals("hours", log.checkInPreferences("owner").durationUnit.value)
+            assertEquals("hours", log.checkInPreferences("owner").durationUnit.value)
+            assertEquals(1, server.requestCount)
+            server.enqueue(response(preferences.replace("hours", "minutes")))
+            assertEquals("minutes", log.checkInPreferences("owner", force = true).durationUnit.value)
+            server.enqueue(response("""{"definitions":[],"schemaVersion":1}"""))
+            assertTrue(log.definitions("owner").isEmpty())
+            assertTrue(log.definitions("owner").isEmpty())
+            assertEquals(3, server.requestCount)
+            log.clearDisplayReads()
+            current = SavedSession("other-token", "other-owner")
+            server.enqueue(response(preferences))
+            assertEquals("hours", log.checkInPreferences("other-owner").durationUnit.value)
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test
     fun checkInPatchHonorsSettingsAndClearsOnlyEditedFields() {
         val preferences = apiJson.decodeFromString<CheckInPreferences>(
             """{"disabled":["hunger"],"hiddenCharts":[],"hiddenSummary":[],"durationUnit":"minutes",

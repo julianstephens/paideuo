@@ -12,7 +12,7 @@ export const createRoutineKey = ["routines", "create"] as const;
 export const routineKey = (ownerId: string) => ["routines", ownerId] as const;
 
 export const routinesApi = {
-  list: (signal: AbortSignal) => apiRequest<Routine[]>(endpoint, "GET", undefined, signal),
+  list: (signal?: AbortSignal) => apiRequest<Routine[]>(endpoint, "GET", undefined, signal),
   create: (name: string, components: PrescriptionComponent[]) =>
     apiRequest<Routine>(endpoint, "POST", { name, components }),
   update: (id: string, name: string, components: PrescriptionComponent[]) =>

@@ -562,6 +562,7 @@ internal class PlannerViewModel(
         val ownerId = active?.ownerId ?: return
         active = null
         meals.reset()
+        trainingLog.clearDisplayReads()
         trainState.clear()
         onWorkoutAccountChanged(null)
         mutableSession.value = SessionState.Checking

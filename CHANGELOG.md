@@ -1,3 +1,7 @@
+## v2.0.7
+
+- Optimize reads across web and android
+
 ## v2.0.6
 
 - Fix schedule page performance bug

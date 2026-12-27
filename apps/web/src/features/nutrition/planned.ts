@@ -73,7 +73,7 @@ export const plannedApi = {
     } while (after);
     return entries.sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0));
   },
-  week: (startDate: string, programId: string | undefined, signal: AbortSignal) =>
+  week: (startDate: string, programId: string | undefined, signal?: AbortSignal) =>
     send<{ days: PlannedDay[] }>("week", { startDate, programId }, signal),
   preview: (batch: PlannedBatch) => send<Preview>("preview", batch),
   mutate: ({ change, operationId }: { change: Change; operationId: string }) => {

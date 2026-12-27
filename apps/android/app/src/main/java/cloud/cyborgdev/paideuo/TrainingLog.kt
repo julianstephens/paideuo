@@ -3,6 +3,8 @@ package cloud.cyborgdev.paideuo
 import cloud.cyborgdev.paideuo.contracts.models.CheckInPreferences
 import cloud.cyborgdev.paideuo.contracts.models.GoogleHealthRecoveryDay
 import java.time.LocalDate
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -24,16 +26,44 @@ internal class TrainingLog(
     private val journal: LogWriteJournal? = null,
     private val onExpired: () -> Unit,
 ) {
-    suspend fun checkIn(ownerId: String, date: LocalDate): CheckInDay = authorized(ownerId) { token ->
+    private val preferencesCache = DisplayReadCache<SavedSession, CheckInPreferences>(capacity = 1)
+    private val catalogCache = DisplayReadCache<SavedSession, List<PerformanceDefinition>>(capacity = 1)
+    private val preferencesLock = Mutex()
+    private val catalogLock = Mutex()
+
+    fun clearDisplayReads() {
+        preferencesCache.clear()
+        catalogCache.clear()
+    }
+
+    private suspend fun <T : Any> displayRead(
+        ownerId: String,
+        force: Boolean,
+        cache: DisplayReadCache<SavedSession, T>,
+        mutex: Mutex,
+        read: suspend (String) -> T,
+    ): T = authorized(ownerId) { token ->
+        val auth = SavedSession(token, ownerId)
+        mutex.withLock {
+            check(session() == auth)
+            if (!force) cache.fresh(auth)?.let { return@withLock it }
+            val result = read(token)
+            check(session() == auth)
+            cache.put(auth, result)
+            result
+        }
+    }
+
+    suspend fun checkIn(ownerId: String, date: LocalDate, force: Boolean = false): CheckInDay = authorized(ownerId) { token ->
         coroutineScope {
             val entries = async { api.checkIns(token, date.toString(), date.toString()) }
-            val preferences = async { api.checkInPreferences(token) }
+            val preferences = async { checkInPreferences(ownerId, force) }
             CheckInDay(entries.await().singleOrNull(), preferences.await())
         }
     }
 
-    suspend fun checkInPreferences(ownerId: String) =
-        authorized(ownerId, api::checkInPreferences)
+    suspend fun checkInPreferences(ownerId: String, force: Boolean = false) =
+        displayRead(ownerId, force, preferencesCache, preferencesLock, api::checkInPreferences)
 
     suspend fun checkInGoogleHealth(ownerId: String, date: LocalDate) = authorized(ownerId) { token ->
         val civilDate = date.toString()
@@ -67,8 +97,9 @@ internal class TrainingLog(
         }
     }
 
-    suspend fun definitions(ownerId: String): List<PerformanceDefinition> =
-        authorized(ownerId) { api.performanceDefinitions(it) }.let { response ->
+    suspend fun definitions(ownerId: String, force: Boolean = false): List<PerformanceDefinition> =
+        displayRead(ownerId, force, catalogCache, catalogLock) { token ->
+            val response = api.performanceDefinitions(token)
             require(response.schemaVersion == 1) { "Unsupported measurement schema version." }
             response.definitions.filter { it.status == "published" }
                 .groupBy { it.source to it.slug }

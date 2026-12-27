@@ -105,15 +105,17 @@ routerAdd(
         }
       }
 
+      const includeHours = query.get("hours") === "true";
       const native = require(__hooks + "/program-model-v2-annual-plan.cjs").read(
         tx,
         owner,
         start,
         end,
         migrated.planning(),
+        { includeSessions: includeHours },
       );
       v2Programs = native.programs;
-      if (query.get("hours") !== "true") return;
+      if (!includeHours) return;
       const addWorkload = (scheduledDate, plannedDurationMin) => {
         const date = dates.parse(scheduledDate);
         const monday = date.getTime() - ((date.getUTCDay() + 6) % 7) * day;

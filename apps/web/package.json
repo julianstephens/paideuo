@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "pnpm run typecheck && vite build"
+    "build": "pnpm run typecheck && vite build --manifest && node scripts/verify-route-bundles.mjs"
   },
   "dependencies": {
     "@chakra-ui/charts": "^3.38.0",

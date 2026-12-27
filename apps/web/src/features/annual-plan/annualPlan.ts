@@ -35,7 +35,7 @@ type AnnualPlan = {
   workload: { start: string; minutes: number; missing: number }[];
 };
 
-export const getAnnualPlan = (year: number, hours: boolean, signal: AbortSignal) =>
+export const getAnnualPlan = (year: number, hours: boolean, signal?: AbortSignal) =>
   apiRequest<AnnualPlan>(
     "/api/paideuo/annual-plan?" +
       new URLSearchParams({ year: yearKey(year), hours: String(hours) }),

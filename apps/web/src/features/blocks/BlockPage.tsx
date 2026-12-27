@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import { StructuralImpact } from "./StructuralImpact";
 import {
   Button,
@@ -326,8 +327,7 @@ const DuplicateForm = ({ api, sync, close, ownerId }: FormProps & { ownerId: str
   const navigate = useNavigate();
   const programs = useQuery({
     queryKey: programKeys.list(ownerId),
-    queryFn: ({ signal }) => programsApi.list(signal),
-    retry: false,
+    ...routeRead(() => programsApi.list()),
   });
   const destinations = programs.data?.filter(({ status }) => isProgramEditable(status));
   const duplicate = useMutation({

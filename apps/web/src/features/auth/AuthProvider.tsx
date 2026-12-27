@@ -58,9 +58,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
           ? authStore.record
           : null;
       if (previousOwner !== record?.id) {
-        queryClient.removeQueries({ queryKey: ["programs"] });
-        queryClient.removeQueries({ queryKey: ["templates"] });
-        queryClient.removeQueries({ queryKey: ["library-images"] });
+        queryClient.removeQueries();
         previousOwner = record?.id;
       }
       if (!initialized) return;

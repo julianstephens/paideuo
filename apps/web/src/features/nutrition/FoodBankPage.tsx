@@ -51,6 +51,7 @@ const FoodBank = ({ ownerId }: { ownerId: string }) => {
   const foods = useQuery({
     queryKey: [...queryKey, filters, after],
     queryFn: ({ signal }) => foodsApi.list(filters, after, signal),
+    staleTime: 30_000,
   });
   const mutation = useMutation({
     mutationFn: foodsApi.mutate,

@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import {
   Button,
   Flex,
@@ -38,7 +39,7 @@ export const ExerciseLibrary = ({
 }) => {
   const client = useQueryClient();
   const key = exercisesKey(ownerId);
-  const exercises = useQuery({ queryKey: key, queryFn: ({ signal }) => exercisesApi.list(signal) });
+  const exercises = useQuery({ queryKey: key, ...routeRead(() => exercisesApi.list()) });
   const [editing, setEditing] = useState<Exercise | null>(null);
   const [fields, setFields] = useState<ExerciseFields | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);

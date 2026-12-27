@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { checkInApi, checkInPreferencesKey } from "./recovery";
 import type { PreferenceUpdate } from "./recovery";
@@ -5,8 +6,7 @@ import type { PreferenceUpdate } from "./recovery";
 export const useCheckInPreferences = (ownerId: string) =>
   useQuery({
     queryKey: checkInPreferencesKey(ownerId),
-    queryFn: ({ signal }) => checkInApi.preferences(signal),
-    retry: false,
+    ...routeRead(() => checkInApi.preferences()),
     enabled: !!ownerId,
   });
 

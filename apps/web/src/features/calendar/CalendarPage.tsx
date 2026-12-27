@@ -1,3 +1,4 @@
+import { lazyWorkspace } from "../../components/LazyWorkspace";
 import {
   Badge,
   Box,
@@ -89,11 +90,25 @@ import {
   completionDraftKey,
   hasStoredCompletionDraft,
 } from "./SessionCompletion";
-import { HeartRateCheck } from "./HeartRateCheck";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
-import { WorkoutDialog } from "./WorkoutDialog";
 import { scheduleSummary } from "./scheduleSummary";
-import { ScheduleRevisionReview } from "./ScheduleRevisionReview";
+
+const HeartRateCheck = lazyWorkspace<
+  Parameters<typeof import("./HeartRateCheck").HeartRateCheck>[0]
+>(
+  () => import("./HeartRateCheck").then((m) => ({ default: m.HeartRateCheck })),
+  "Loading heart rate…",
+);
+const WorkoutDialog = lazyWorkspace<Parameters<typeof import("./WorkoutDialog").WorkoutDialog>[0]>(
+  () => import("./WorkoutDialog").then((m) => ({ default: m.WorkoutDialog })),
+  "Loading workout editor…",
+);
+const ScheduleRevisionReview = lazyWorkspace<
+  Parameters<typeof import("./ScheduleRevisionReview").ScheduleRevisionReview>[0]
+>(
+  () => import("./ScheduleRevisionReview").then((m) => ({ default: m.ScheduleRevisionReview })),
+  "Loading schedule revisions…",
+);
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dayOptions = { month: "short", day: "numeric" } as const;

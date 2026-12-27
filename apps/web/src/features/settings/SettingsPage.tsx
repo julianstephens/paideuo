@@ -1,3 +1,4 @@
+import { routeRead } from "../../lib/api/routeRead";
 import {
   Badge,
   Box,
@@ -57,8 +58,7 @@ const AccountSettings = ({ ownerId }: { ownerId: string }) => {
 
   const list = useQuery({
     queryKey: ["service-credentials", ownerId],
-    queryFn: ({ signal }) => serviceCredentialsApi.list(signal),
-    retry: false,
+    ...routeRead(() => serviceCredentialsApi.list()),
   });
   const credentials = list.data?.credentials ?? [];
   const availableScopes = list.data?.availableScopes ?? defaultServiceScopes;

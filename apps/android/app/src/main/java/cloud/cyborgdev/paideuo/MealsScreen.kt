@@ -53,11 +53,8 @@ internal fun MealsScreen(
     val pending by remember(ownerId, controller) { controller.pending(ownerId) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
-    LaunchedEffect(date) {
-        val current = controller.day.value
-        if (current.date != date || (current.day == null && !current.loading && current.error == null)) {
-            controller.load(date)
-        }
+    LaunchedEffect(controller, ownerId, date) {
+        controller.load(date)
     }
     val data = state.day?.takeIf { it.date == date }
     val logged = data?.logged.orEmpty()
@@ -104,7 +101,7 @@ internal fun MealsScreen(
                 item {
                     PaideuoPanel {
                         Text(checkNotNull(state.error), color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { controller.load(date) }) { Text("Retry") }
+                        TextButton(onClick = { controller.load(date, force = true) }) { Text("Retry") }
                     }
                 }
             }
