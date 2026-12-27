@@ -201,8 +201,18 @@ const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
   let model = hydrateV2Graph(source, programId);
   let structural;
   if (revisionPublication.hasSelection(event.app, programId)) {
-    const selected = require("./program-model-v2-native-read.cjs").read(event.app, programId, owner);
-    if (selected) structural = require("./program-model-v2-selected-publication.cjs").selectedStructure(event.app, programId, owner, selected.selectionId);
+    const selected = require("./program-model-v2-native-read.cjs").read(
+      event.app,
+      programId,
+      owner,
+    );
+    if (selected)
+      structural = require("./program-model-v2-selected-publication.cjs").selectedStructure(
+        event.app,
+        programId,
+        owner,
+        selected.selectionId,
+      );
   }
   if (structural) {
     model = structural.model;
@@ -249,7 +259,10 @@ const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
   const publication = revisionPublication.inspect(event.app, programId, owner);
   const baseEvidence = evidenceFor(event.app, source, programId, owner);
   if (structural) {
-    baseEvidence.evidence = plan.prescriptionContributions.map((c) => ({ identity: c.identity, state: "unverified" }));
+    baseEvidence.evidence = plan.prescriptionContributions.map((c) => ({
+      identity: c.identity,
+      state: "unverified",
+    }));
     baseEvidence.versionRows.push(["structural_graph", $security.sha256(serialize(structural))]);
   }
   let historical,
@@ -265,9 +278,7 @@ const assessRevision = (event, todayOverride, selectedSuccessor = false) => {
     historical = effective.historical;
   } else historical = revisionPublication.apply(baseEvidence, publication);
   const today =
-    todayOverride ?? require(__hooks + "/calendar-sessions.js").calendarTodayIn(anchor.timezone);
-  if (!today || !/\d{4}-\d{2}-\d{2}/.test(today))
-    throw new ApiError(409, "Schedule timezone cannot be verified.");
+    todayOverride ?? require("./program-model-v2-schedule-clock.cjs").todayFor(anchor.timezone);
   const protectedDates = protectedDatesFor(model, anchor);
   const currentRevision = $security.sha256(
     serialize({
@@ -365,4 +376,3 @@ const readOnlyPreview = (event, todayOverride) => {
   return event.json(200, result);
 };
 module.exports = { readOnlyPreview, assessRevision, evidenceFor, protectedDatesFor };
-

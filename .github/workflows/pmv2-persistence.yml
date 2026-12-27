@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - ".github/workflows/pmv2-persistence.yml"
+      - ".github/workflows/release.yml"
+      - "scripts/verify-pocketbase-timezone-health*.mjs"
+      - "services/backend/pb_hooks/mcp-tools.js"
+      - "services/backend/pb_hooks/mcp.test.cjs"
       - "services/backend/pb_hooks/program-model-v2*"
       - "scripts/pmv2-*.mjs"
       - "services/backend/pb_migrations/**"
@@ -34,8 +38,12 @@ jobs:
           unzip -j "$RUNNER_TEMP/pocketbase.zip" pocketbase -d "$pocketbase_dir"
           echo "$pocketbase_dir" >> "$GITHUB_PATH"
       - name: V2 unit and mock API tests
-        run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs services/backend/pb_hooks/pocketbase-native-deployment.test.cjs
+        run: node --test services/backend/pb_hooks/program-model-v2*.test.cjs services/backend/pb_hooks/pocketbase-native-deployment.test.cjs services/backend/pb_hooks/mcp.test.cjs scripts/verify-pocketbase-timezone-health.test.mjs
       - name: Candidate diagnostics and evidence tests
         run: node --test scripts/pmv2-evidence-parity.test.mjs scripts/pmv2-production-cutover.test.mjs
       - name: Real PocketBase V2 persistence and migration rollback
         run: node --test services/backend/tests/pmv2-pocketbase.integration.test.mjs services/backend/tests/pmv2-release-conversion.integration.test.mjs
+      - name: Verify real PocketBase timezone runtime without and with tzdata
+        env:
+          PMV2_TIMEZONE_ISOLATION: chroot
+        run: node --test services/backend/tests/pmv2-timezone.integration.test.mjs

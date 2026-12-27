@@ -138,6 +138,11 @@ test(
         await sleep(150);
       }
       assert.ok(ready, "PocketBase did not start or migrations failed:\n" + serverOutput);
+      const timezoneHealth = await fetch(base + "/api/paideuo/health/timezones");
+      assert.equal(timezoneHealth.status, 200);
+      assert.equal(timezoneHealth.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await timezoneHealth.json(), { timezoneReady: true });
+
       const http = async (method, path, body, token) => {
         const response = await fetch(base + path, {
           method,
@@ -4416,7 +4421,10 @@ test(
         const overviewUrl = "/api/paideuo/calendar/overview?" + new URLSearchParams(overviewArgs);
         const overview = await http("GET", overviewUrl, undefined, ownerToken);
         assert.equal(overview.status, 200, JSON.stringify(overview.data));
-        assert.deepEqual(await author("get_schedule_overview", overviewArgs, executor), overview.data);
+        assert.deepEqual(
+          await author("get_schedule_overview", overviewArgs, executor),
+          overview.data,
+        );
         const compact = overview.data.sessions.find((s) => s.id === reviewed.id);
         assert.equal(compact.status, "completed");
         assert.equal(compact.revision, webReview.data.find((s) => s.id === reviewed.id).revision);
@@ -4426,17 +4434,25 @@ test(
         assert.equal(compact.prescription, undefined);
         assert.equal(compact.componentResults, undefined);
         assert.equal(compact.completion, undefined);
-        const cycle = overview.data.cycles.find((c) =>
-          c.programId === phasedId && c.days.some((day) => day.date === reviewDate));
+        const cycle = overview.data.cycles.find(
+          (c) => c.programId === phasedId && c.days.some((day) => day.date === reviewDate),
+        );
         assert.equal(cycle.dayCount, dayContext.dayCount);
         assert.equal(cycle.days.find((d) => d.date === reviewDate).day, dayContext.day);
         assert.ok(cycle.days.every((d) => d.date >= reviewDate && d.date <= restDay.date));
         assert.ok(overview.data.restDays.some((d) => d.date === restDay.date && d.protectedRest));
         const detailArgs = { id: reviewed.id, date: reviewDate };
-        const detailUrl = "/api/paideuo/calendar/sessions/" + encodeURIComponent(reviewed.id) + "?date=" + reviewDate;
+        const detailUrl =
+          "/api/paideuo/calendar/sessions/" +
+          encodeURIComponent(reviewed.id) +
+          "?date=" +
+          reviewDate;
         const detail = await http("GET", detailUrl, undefined, ownerToken);
         assert.equal(detail.status, 200, JSON.stringify(detail.data));
-        assert.deepEqual(detail.data, webReview.data.find((s) => s.id === reviewed.id));
+        assert.deepEqual(
+          detail.data,
+          webReview.data.find((s) => s.id === reviewed.id),
+        );
         assert.deepEqual(await author("get_schedule_session", detailArgs, executor), detail.data);
         assert.equal((await http("GET", detailUrl, undefined, otherToken)).status, 404);
         const foreignOverview = await http("GET", overviewUrl, undefined, otherToken);
@@ -6239,22 +6255,29 @@ for (const restored of [false, true])
             const compactDay = await http(
               "GET",
               "/api/paideuo/calendar/overview?start=2026-12-01&end=2026-12-01",
-              undefined, token,
+              undefined,
+              token,
             );
             assert.equal(compactDay.status, 200, JSON.stringify(compactDay.data));
             assert.deepEqual(
               new Set(compactDay.data.sessions.map((s) => s.id)),
               new Set(beforeSessions.map((s) => s.id)),
             );
-            assert.equal(compactDay.data.sessions.find((s) => s.id === history.id).actualDurationMin, 55);
+            assert.equal(
+              compactDay.data.sessions.find((s) => s.id === history.id).actualDurationMin,
+              55,
+            );
             const migratedCycle = compactDay.data.cycles.find((c) => c.programId === id(2));
             assert.equal(migratedCycle.source, "migrated");
             assert.equal(migratedCycle.programName, "Renamed migrated program");
             assert.equal(migratedCycle.days.length, 1);
             const legacyDetail = await http(
               "GET",
-              "/api/paideuo/calendar/sessions/" + encodeURIComponent(history.id) + "?date=2026-12-01",
-              undefined, token,
+              "/api/paideuo/calendar/sessions/" +
+                encodeURIComponent(history.id) +
+                "?date=2026-12-01",
+              undefined,
+              token,
             );
             assert.equal(legacyDetail.status, 200);
             assert.deepEqual(legacyDetail.data, history);
