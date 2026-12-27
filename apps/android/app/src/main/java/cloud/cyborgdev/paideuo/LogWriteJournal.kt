@@ -51,6 +51,9 @@ internal interface LogWriteDao {
     @Query("SELECT * FROM PendingLogWrite WHERE origin = :origin AND ownerId = :owner AND kind = :kind AND key = :key")
     suspend fun read(origin: String, owner: String, kind: String, key: String): PendingLogWrite?
 
+    @Query("SELECT * FROM PendingLogWrite WHERE origin = :origin AND ownerId = :owner AND kind = :kind ORDER BY createdAtMs")
+    suspend fun records(origin: String, owner: String, kind: String): List<PendingLogWrite>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(write: PendingLogWrite)
 

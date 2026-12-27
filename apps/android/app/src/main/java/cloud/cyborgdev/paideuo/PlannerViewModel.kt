@@ -34,8 +34,8 @@ data class ScheduleState(
     // Transient, account/date-scoped display only, never inserted into the
     // execution cache. Cleared after the selected day's verified download.
     val preview: ScheduleDayPreview? = null,
-    val recoverySnapshot: RecoverySnapshot? = null,
     val recoveryLoading: Boolean = false,
+    val recoveryDay: RecoveryDayState = RecoveryDayState(),
 ) {
     internal val unavailable: Boolean get() = error || offline
     internal val notice: String? get() = when {
@@ -46,7 +46,8 @@ data class ScheduleState(
         else -> null
     }
     internal val nativeRest: V2RestDay?
-        get() = nativeContext?.takeIf { it.date == date.toString() }?.restDays?.singleOrNull { it.date == date.toString() }
+        get() = if (nativeContext != null) nativeContext.takeIf { it.date == date.toString() }?.restDays?.singleOrNull { it.date == date.toString() }
+            else recoveryDay.rest?.takeIf { it.date == date.toString() }
     internal val isPrescribedRestDay: Boolean
         get() = preview?.cards?.let { (it.isNotEmpty() || nativeRest != null) && it.all { card -> card.status == "rest" } }
             ?: ((workouts.isNotEmpty() || nativeRest != null) && workouts.all { it.status == "rest" })
@@ -93,6 +94,78 @@ internal class PlannerViewModel(
     private val pendingDrafts = linkedMapOf<DraftKey, StrengthSetDraft>()
     private var authJob: Job? = null
     private var scheduleJob: Job? = null
+    private var recoveryJob: Job? = null
+    private val recoveryRepository = publishedDatabase?.let { RecoveryRepository(it, api) }
+    private val mutableRecoveryAction = MutableStateFlow(ExecutionActionState())
+    val recoveryAction = mutableRecoveryAction.asStateFlow()
+
+    internal fun recoveryNow() = executions.now()
+
+    private suspend fun readRecovery(day: ScheduleDay): RecoveryDayState = try {
+        recoveryRepository?.day(day) ?: RecoveryDayState()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        RecoveryDayState()
+    }
+
+    private suspend fun showRecovery(auth: SavedSession) {
+        val date = mutableSchedule.value.date
+        val cached = readRecovery(ScheduleDay(origin, checkNotNull(auth.ownerId), date.toString()))
+        if (active == auth && mutableSchedule.value.date == date)
+            mutableSchedule.value = mutableSchedule.value.copy(recoveryDay = cached)
+    }
+
+    private fun recoveryAction(key: String, run: suspend (RecoveryRepository, ExecutionAccount, SavedSession) -> Unit) {
+        val auth = active ?: return
+        val repo = recoveryRepository ?: return
+        if (recoveryJob?.isActive == true) return
+        mutableRecoveryAction.value = ExecutionActionState(key, busy = true)
+        recoveryJob = viewModelScope.launch {
+            try {
+                run(repo, ExecutionAccount(origin, checkNotNull(auth.ownerId)), auth)
+                if (active == auth) mutableRecoveryAction.value = ExecutionActionState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (active == auth) {
+                    if (failure is HttpException && failure.isExpiredSession()) {
+                        endSession("Your session expired. Saved recovery evidence is kept on this device.")
+                    } else mutableRecoveryAction.value = ExecutionActionState(key,
+                        error = "Could not complete the recovery action. Review the saved state and retry.")
+                }
+            } finally {
+                if (active == auth) showRecovery(auth)
+            }
+        }
+    }
+
+    internal fun editRecovery(key: String, change: (RecoveryDraft) -> RecoveryDraft) =
+        recoveryAction(key) { repo, account, _ -> repo.edit(account, key, change) }
+
+    internal fun saveRecovery(key: String) = recoveryAction(key) { repo, account, auth ->
+        repo.stage(account, key)
+        if (!isOffline()) repo.retry(account, auth.token, key)
+    }
+
+    internal fun discardRecovery(key: String) = recoveryAction(key) { repo, account, _ ->
+        repo.discard(account, key)
+    }
+
+    private fun retryPendingRecovery() {
+        if (isOffline()) return
+        recoveryAction("pending-recovery") { repo, account, auth ->
+            for (key in repo.pending(account)) {
+                if (active != auth || isOffline()) break
+                try {
+                    repo.retry(account, auth.token, key)
+                } catch (failure: HttpException) {
+                    if (failure.code() !in listOf(400, 404, 409, 413, 422)) throw failure
+                    // Rejected entries remain visible for explicit reconciliation.
+                }
+            }
+        }
+    }
 
     init {
         restore()
@@ -163,6 +236,7 @@ internal class PlannerViewModel(
         if (active == saved) {
             mutableSession.value = SessionState.SignedIn(account.ownerId, train.navigationId)
             retryPendingV2()
+            retryPendingRecovery()
         }
     }
 
@@ -416,6 +490,7 @@ internal class PlannerViewModel(
         if (active == null) return
         if (mutableSchedule.value.offline != isOffline()) load()
         retryPendingV2()
+        retryPendingRecovery()
     }
 
     private suspend fun syncSavedWorkout(account: ExecutionAccount, id: String) {
@@ -507,8 +582,9 @@ internal class PlannerViewModel(
                 if (isOffline()) {
                     val cached = repository.cached(day)
                     val upcoming = repository.upcoming(day, null)
+                    val recovery = readRecovery(day)
                     if (active == auth && mutableSchedule.value.date == date)
-                        mutableSchedule.value = ScheduleState(date, cached, offline = true, upcoming = upcoming)
+                        mutableSchedule.value = ScheduleState(date, cached, offline = true, upcoming = upcoming, recoveryDay = recovery)
                 } else {
                     val overview = repository.overview(day, auth.token)
                     if (active != auth || mutableSchedule.value.date != date) return@launch
@@ -523,26 +599,25 @@ internal class PlannerViewModel(
                     // If a revision landed between the compact read and the full
                     // download, don't associate stale cycle context with it.
                     val context = overview.context(day.date).takeIf { overview.matchesDay(day.date, workouts) }
-                    val assignment = context?.restDays?.singleOrNull { it.date == day.date }?.recovery
-                        ?.takeIf { it.state == "assigned" && it.valid() }
+                    val rest = context?.restDays?.singleOrNull { it.date == day.date }
                     mutableSchedule.value = ScheduleState(
                         date, workouts, nativeContext = context,
                         upcoming = overview.upcoming(day.date), revisionConflicts = repository.revisionConflicts(),
-                        recoveryLoading = assignment != null,
+                        recoveryLoading = true,
                     )
-                    if (assignment != null) {
-                        val snapshot = try {
-                            api.scheduleRecovery(auth.token, checkNotNull(assignment.occurrenceKey),
-                                day.date, checkNotNull(assignment.snapshotHash))
-                                .takeIf { it.matches(assignment, day.date) }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null // Preserve the known assignment; never replace it with unstructured rest.
-                        }
-                        if (active == auth && mutableSchedule.value.date == date)
-                            mutableSchedule.value = mutableSchedule.value.copy(recoverySnapshot = snapshot, recoveryLoading = false)
+                    try {
+                        recoveryRepository?.refresh(day, auth.token, rest,
+                            if (context != null) overview.recoveryAssignments(day.date) else emptyList())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (failure is HttpException && failure.isExpiredSession()) throw failure
+                        // Known assignments remain visible even if the evidence endpoint fails.
                     }
+                    val recovery = readRecovery(day)
+                    if (active == auth && mutableSchedule.value.date == date)
+                        mutableSchedule.value = mutableSchedule.value.copy(recoveryDay = recovery, recoveryLoading = false)
+
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -567,8 +642,9 @@ internal class PlannerViewModel(
                     } catch (_: Exception) {
                         emptyList()
                     }
+                    val recovery = readRecovery(day)
                     if (active == auth && mutableSchedule.value.date == date)
-                        mutableSchedule.value = ScheduleState(date, cached, error = !offline, offline = offline, upcoming = upcoming)
+                        mutableSchedule.value = ScheduleState(date, cached, error = !offline, offline = offline, upcoming = upcoming, recoveryDay = recovery)
                 }
             }
         }
@@ -588,11 +664,14 @@ internal class PlannerViewModel(
         val previous = scheduleJob
         val execution = executionJob
         val drafts = draftJob
+        val recovery = recoveryJob
+        mutableRecoveryAction.value = ExecutionActionState()
         mutableExecutionAction.value = ExecutionActionState()
         authJob = viewModelScope.launch {
             previous?.cancelAndJoin()
             execution?.cancelAndJoin()
             drafts?.cancelAndJoin()
+            recovery?.cancelAndJoin()
             pendingDrafts.clear()
             mutableExecutionAction.value = ExecutionActionState()
             tokens.clear()
