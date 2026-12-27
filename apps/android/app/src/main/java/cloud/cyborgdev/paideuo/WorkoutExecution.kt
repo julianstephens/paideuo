@@ -719,14 +719,19 @@ class ExecutionRepository(private val database: ScheduleDatabase, private val cl
             for ((position, result) in edits.components) {
                 val original = progress.component(position)
                 val expected = if (original.status == ComponentStatus.Pending) ComponentStatus.Skipped else original.status
-                check(result.status == expected) {
-                    "Mark unfinished components as skipped before saving."
+                val outcome = result.outcome
+                check(if (outcome == null) result.status == expected
+                    else outcome.valid() && result.status == outcome.status.legacyStatus) {
+                    "Review the declared component outcome before saving."
                 }
                 check(result.sets.all(StrengthSet::isValid) && result.validActuals())
                 check(if (result.setRecords.isEmpty() && result.sets.isNotEmpty()) {
                     result.sets.size == original.sets.size
                 } else result.records.all { it in original.records } && result.records.size == result.sets.size)
             }
+            val declared = edits.components.values.count { it.outcome != null }
+            check(declared == 0 || progress.remoteCompleted || execution.state == ExecutionState.synced ||
+                declared == positions.count()) { "Declare every component outcome before completing a workout." }
             for ((eventId, payload) in edits.measurements) {
                 val event = checkNotNull(dao.measurement(id, eventId))
                 check(event.type == "aerobic_sample")

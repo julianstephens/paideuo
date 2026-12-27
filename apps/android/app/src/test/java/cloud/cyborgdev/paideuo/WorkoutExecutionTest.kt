@@ -338,6 +338,7 @@ class WorkoutExecutionTest {
                     "timezone":"UTC","manuallyMoved":false,"programId":null,"programName":null,
                     "status":"completed","revision":"rev-2","completion":null,"sessionLoad":null,
                     "prescription":${snapshot("Original")},
+                    "componentExecutions":[{"componentKey":"warmup","status":"modified","resolvedAt":1700000000000,"reason":"Changed pace"}],
                     "componentResults":[{"componentKey":"warmup","load":null,"sets":1,"reps":null,
                     "rpe":null,"durationMin":null,"rounds":null,"runningMin":null,"walkingMin":null,
                     "continuousBoutMin":null,"aerobicModality":null,"notes":"","observation":null,
@@ -348,6 +349,7 @@ class WorkoutExecutionTest {
                 schedule.refresh(day, "token")
                 val cached = schedule.cached(day).single()
                 val result = checkNotNull(cached.recordedStrengthProgress(execution.prescription.components)).component(0)
+                assertEquals(ComponentOutcome(ComponentOutcomeStatus.Modified, 1700000000000, "Changed pace"), result.outcome)
                 assertEquals(listOf(2, 3), result.records.map { it.ordinal })
                 assertEquals(listOf(StrengthSet(65.0, "kg", "4", 8.0), StrengthSet(null, null, "6", null)), result.sets)
             }

@@ -139,7 +139,12 @@ class V2RuntimeTest {
             now += 1000
             repository.beginReview(account, draft.id)
             val reviewing = checkNotNull(repository.read(account, draft.id))
-            repository.saveV2Review(account, draft.id, WorkoutReviewEdits(reviewing.progress.components,
+            val declared = reviewing.progress.components.mapValues { (position, result) ->
+                val outcome = if (position == 0) ComponentOutcome.declare(ComponentOutcomeStatus.Modified, now, "Changed load")
+                    else ComponentOutcome.declare(ComponentOutcomeStatus.Skipped, now, "Stopped early")
+                result.copy(status = outcome.status.legacyStatus, outcome = outcome)
+            }
+            repository.saveV2Review(account, draft.id, WorkoutReviewEdits(declared,
                 "Recorded two real sets", emptyMap(), sessionRpe = 8.0))
             val staged = db.v2Offline().attempts(account.origin, account.ownerId, published.programId).single()
             val attempt = apiJson.decodeFromString<V2CompletionAttempt>(staged.payloadJson)
@@ -153,6 +158,8 @@ class V2RuntimeTest {
                 val member = checkNotNull(evidence.result)
                 val component = (member["components"] as JsonArray).single() as JsonObject
                 assertEquals("shared", component.string("componentKey"))
+                assertEquals(if (i == 0) "completed" else "skipped", component.string("status"))
+                assertEquals(declared[i]?.outcome?.wire(), component["execution"])
                 val actual = component["actual"] as JsonObject
                 val set = (actual["strengthSets"] as JsonArray).single() as JsonObject
                 assertEquals(if (i == 0) "5" else "4", set.string("reps"))

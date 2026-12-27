@@ -14,6 +14,11 @@ import cloud.cyborgdev.paideuo.contracts.models.CalendarSession
 import cloud.cyborgdev.paideuo.contracts.models.ComponentResult
 import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 
@@ -114,12 +119,27 @@ val SCHEDULE_MIGRATION_5_6 = object : Migration(5, 6) {
 
 internal fun CachedWorkout.recordedStrengthProgress(components: List<PrescriptionComponent>): WorkoutProgress? {
     val payload = componentResultsJson ?: return null
-    val results = runCatching { apiJson.decodeFromString<List<ComponentResult>>(payload) }.getOrNull()
-        ?.associateBy(ComponentResult::componentKey) ?: return null
+    // Old cache entries were a bare results array. The versioned shape carries
+    // explicit outcomes with the actuals without a database schema change.
+    val parsed = runCatching { apiJson.parseToJsonElement(payload) }.getOrNull() ?: return null
+    val resultsJson = if (parsed is JsonObject) parsed["componentResults"] else parsed
+    val results = (resultsJson as? JsonArray)?.let {
+        runCatching { apiJson.decodeFromJsonElement<List<ComponentResult>>(it) }.getOrNull()
+    }.orEmpty().associateBy(ComponentResult::componentKey)
+    val outcomes = ((parsed as? JsonObject)?.get("componentExecutions") as? JsonArray).orEmpty()
+        .mapNotNull { raw ->
+            val entry = raw as? JsonObject ?: return@mapNotNull null
+            val key = entry.string("componentKey") ?: return@mapNotNull null
+            val status = ComponentOutcomeStatus.entries.find { it.wire == entry.string("status") } ?: return@mapNotNull null
+            val outcome = ComponentOutcome(status, (entry["resolvedAt"] as? JsonPrimitive)?.longOrNull, entry.string("reason"))
+            outcome.takeIf { it.valid() }?.let { key to it }
+        }.toMap()
     val progress = components.mapIndexedNotNull { index, component ->
         val sets = results[component.key]?.strengthSets.orEmpty()
-        if (sets.isEmpty()) return@mapIndexedNotNull null
-        index to ComponentProgress(status = ComponentStatus.Complete).withSets(sets.map { set ->
+        val outcome = outcomes[component.key]
+        if (sets.isEmpty() && outcome == null) return@mapIndexedNotNull null
+        index to ComponentProgress(status = outcome?.status?.legacyStatus ?: ComponentStatus.Complete,
+            outcome = outcome).withSets(sets.map { set ->
             SetRecord((set.setNumber - 1).toInt(), "remote:${set.setNumber}", set.recordedAt) to
                 StrengthSet(set.load?.value, set.load?.unit, set.reps, set.rpe, set.notes.orEmpty())
         })
@@ -204,7 +224,12 @@ internal class ScheduleRepository(
                     session.status.value, prescription.plannedDurationMin, prescription.plannedDurationMax,
                     prescription.description, prescription.notes,
                     payload.getValue("prescription").toString(), session.revision, session.timezone,
-                    payload["componentResults"]?.toString()?.takeIf {
+                    if ((payload["componentExecutions"] as? JsonArray)?.isNotEmpty() == true) {
+                        buildJsonObject {
+                            payload["componentResults"]?.let { put("componentResults", it) }
+                            put("componentExecutions", payload.getValue("componentExecutions"))
+                        }.toString()
+                    } else payload["componentResults"]?.toString()?.takeIf {
                         session.componentResults.any { result -> !result.strengthSets.isNullOrEmpty() }
                     },
                     cachedBinding?.let { apiJson.encodeToString(it) },

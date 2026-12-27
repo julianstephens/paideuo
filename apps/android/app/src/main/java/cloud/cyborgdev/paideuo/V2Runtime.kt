@@ -183,6 +183,8 @@ internal fun buildV2RuntimeAttempt(execution: WorkoutExecution, data: WorkoutRev
         execution.prescriptionJson == binding.prescriptionJson(aggregateOptional = false))
     val items = binding.components()
     val payload = execution.completionPayload(data)
+    val declared = (payload["componentExecutions"] as? JsonArray).orEmpty()
+    require(declared.isEmpty() || declared.size == items.size)
     val actuals = (payload["componentResults"] as JsonArray).map { it as JsonObject }
     val completion = payload["completion"] as JsonObject
     val logs = (completion["aerobicMeasurements"] as JsonArray).map { it as JsonObject }
@@ -228,7 +230,9 @@ internal fun buildV2RuntimeAttempt(execution: WorkoutExecution, data: WorkoutRev
                 require(progress.status != ComponentStatus.Pending)
                 buildJsonObject {
                     put("componentKey", item.sourceKey)
-                    put("status", if (progress.status == ComponentStatus.Complete) "completed" else "skipped")
+                    val status = progress.outcome?.status?.legacyStatus ?: progress.status
+                    put("status", if (status == ComponentStatus.Complete) "completed" else "skipped")
+                    progress.outcome?.let { put("execution", it.wire()) }
                     actuals.singleOrNull { it.string("componentKey") == item.localKey }?.let {
                         put("actual", it.remapKey(item.sourceKey))
                     }

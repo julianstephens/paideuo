@@ -215,6 +215,7 @@ internal fun WorkoutOverview(
                     showClassification = !exercises,
                     onOpen = onSelect?.let { { it(index) } },
                     navigationEnabled = actionEnabled,
+                    completedWorkout = status.equals("completed", ignoreCase = true) || execution?.state in listOf(ExecutionState.finished, ExecutionState.synced),
                 )
             }
         }
@@ -272,12 +273,13 @@ private fun OverviewComponent(
     showClassification: Boolean,
     onOpen: (() -> Unit)?,
     navigationEnabled: Boolean,
+    completedWorkout: Boolean,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggle = { expanded = !expanded }
     val target = component.setTarget.takeIf { component.isStrength }
     val count = result.sets.size
-    val state = componentOverviewState(result, target, timedWork, current)
+    val state = result.outcome?.status?.label ?: if (completedWorkout) "Outcome not recorded" else componentOverviewState(result, target, timedWork, current)
     val summary = component.summary(compact = true)
     val detailLabel = if (expanded) "Hide details" else "Show details"
     Surface(
@@ -306,6 +308,7 @@ private fun OverviewComponent(
                     Text(component.name, style = MaterialTheme.typography.titleMedium)
                     Text(state, style = MaterialTheme.typography.bodySmall,
                         color = if (current) PaideuoMint else MaterialTheme.colorScheme.onSurfaceVariant)
+                    result.outcome?.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
                     if (result.sets.isNotEmpty() && component.isStrength) {
                         val loads = distinctRecordedLoads(result.sets)

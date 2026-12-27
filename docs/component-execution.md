@@ -103,3 +103,36 @@ also require history rewrite authorization. It changes only lifecycle evidence.
 This increment does not add a mutation path for sealed native V2 completion
 receipts. Native post-completion corrections require a separate append-only,
 revision-checked mechanism rather than rewriting the original receipt.
+
+## Client capture and review (120C)
+
+Android separates the athlete's declaration from navigation progress and
+recorded actuals. Completion review asks for one explicit outcome per
+component of a new workout, including optional components and separate routine
+rounds. A declaration may be unresolved; an unrecorded historical outcome is
+not inferred from sets, timer sections, or prior navigation status. The
+optional reason is available for modified/skipped outcomes.
+
+Declarations and their resolution times are stored in the existing local
+workout-progress JSON. Standalone completion retries retain the staged request
+and require the server to echo its outcomes before acknowledging the upload.
+Native execution partitions the declaration into the exact sealed member and
+source-component key and includes it in the immutable member result digest and
+offline attempt. Editing a native attempt after staging remains prohibited.
+
+Android schedule readback stores both explicit outcomes and recorded sets in
+the disposable schedule cache (old bare-array cache entries remain readable).
+A server-completed workout distinguishes unrecorded status from an explicit
+unresolved declaration.
+
+Web completion forms can declare or correct standalone outcomes independent
+of the result editors. For a new completion, once any outcome is declared,
+every snapshot component must have a declaration; submitting no declarations
+retains older-client compatibility. For an existing completed workout, missing
+keys may be returned to unknown, and unchanged outcomes are omitted from the
+request. Native completed workout details display the sealed outcomes and
+reasons read-only.
+
+The remaining correction boundary is an append-only native post-completion
+correction mechanism with REST/MCP parity, rather than mutating sealed member
+results. Component adherence/participation reporting remains separate.
