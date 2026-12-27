@@ -33,6 +33,44 @@ PocketBase executable and user. No new deployment secrets are required.
   starts the existing container.
 - Web deployment and APK publication continue to depend on the backend job.
 
+## PocketBase timezone readiness
+
+Native publication previews and commits must resolve the stored IANA timezone
+to a verified local civil date. A recognized timezone name can be saved in a
+draft even if PocketBase cannot load the corresponding runtime data. Without
+tzdata, PocketBase may silently substitute UTC. Publication and review
+operations deliberately fail closed with HTTP 503 in that case.
+
+Every release verifies the running PocketBase process using
+`GET /api/paideuo/health/timezones` after hooks are deployed and the container
+is running. It checks named-zone conversions on both sides of a DST boundary
+and in a second region. The endpoint returns only `{"timezoneReady":true}`
+(HTTP 200) or `{"timezoneReady":false}` (HTTP 503); it does not access program
+data. This is a representative readiness check, not a guarantee that every
+individual zone file is installed. Per-program timezone checks remain in
+place. The release uses the existing `PB_SCHEMA_URL` and optional Cloudflare
+Access credentials; no additional secrets are needed.
+
+If this check fails because timezone data is missing, install the full
+IANA tzdata package in your PocketBase image, or mount the Linux host's
+installed timezone database read-only. For Docker Compose, retain **all**
+existing mounts and add:
+
+```yaml
+services:
+  pocketbase:
+    volumes:
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
+```
+
+Ensure the host has full tzdata installed, recreate the PocketBase container
+with its persistent `/app/pb_data` and hooks configuration unchanged, then rerun
+the release/check. A temporary package install inside a running container may
+be lost on recreation. Do not switch a program to UTC or bypass date checks.
+No database migration or draft rewrite is required. Retry with a fresh
+publication preview; if its effective date has passed, save a new draft at a
+valid future microcycle boundary.
+
 ## Future schema changes
 
 Add a new uniquely named forward migration to `services/backend/pb_migrations`

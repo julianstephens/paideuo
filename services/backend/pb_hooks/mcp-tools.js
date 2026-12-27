@@ -1083,11 +1083,16 @@ const jsonRpc = (event, principal, request, { oauthScope }) => {
       const status = error.status ?? (error.name === "ImportValidationError" ? 400 : 500);
       const mediaFailure = status >= 500 && mediaMcp.names.has(params.name);
       const mediaError = mediaFailure ? mediaMcp.publicErrorMessage(error) : null;
+      const timezoneError =
+        status === 503 && v2Mcp.names.has(params.name)
+          ? require(__hooks + "/program-model-v2-schedule-clock.cjs").publicErrorMessage(error)
+          : null;
       return toolResult(
         {
           status,
-          message: status < 500 ? error.message : (mediaError ?? "The operation failed."),
-          ...(!mediaFailure && error.details ? { details: error.details } : {}),
+          message:
+            status < 500 ? error.message : (mediaError ?? timezoneError ?? "The operation failed."),
+          ...(!mediaFailure && !timezoneError && error.details ? { details: error.details } : {}),
         },
         true,
       );

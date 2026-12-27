@@ -138,6 +138,11 @@ test(
         await sleep(150);
       }
       assert.ok(ready, "PocketBase did not start or migrations failed:\n" + serverOutput);
+      const timezoneHealth = await fetch(base + "/api/paideuo/health/timezones");
+      assert.equal(timezoneHealth.status, 200);
+      assert.equal(timezoneHealth.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await timezoneHealth.json(), { timezoneReady: true });
+
       const http = async (method, path, body, token) => {
         const response = await fetch(base + path, {
           method,

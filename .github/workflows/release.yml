@@ -344,6 +344,15 @@ jobs:
             "$PB_DEPLOY_USER@$PB_DEPLOY_HOST" "docker restart '$PB_CONTAINER_NAME'"
           echo "PocketBase container restarted to register current hook routes"
 
+      # /api/health alone will succeed even when PocketBase silently falls
+      # back to UTC. Check the running hook runtime after every release path.
+      - name: Verify PocketBase timezone readiness
+        env:
+          PB_SCHEMA_URL: ${{ vars.PB_SCHEMA_URL || 'https://pocketbase.cyborgdev.cloud' }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: node scripts/verify-pocketbase-timezone-health.mjs
+
       - name: Cleanup SSH key
         if: always()
         run: |

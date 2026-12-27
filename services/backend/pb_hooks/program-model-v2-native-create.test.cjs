@@ -2300,9 +2300,36 @@ test("structural draft versions cycle boundaries, commits through native authori
   // The MCP registry delegates to precisely the same read/write service.
   const calendarPath = require.resolve("./calendar-sessions.js"),
     originalCalendar = require.cache[calendarPath];
-  require.cache[calendarPath] = { exports: { calendarTodayIn: () => "2027-01-05" } };
+  require.cache[calendarPath] = { exports: { calendarTodayIn: () => null } };
   let committed;
   try {
+    // A valid saved draft must survive missing runtime tzdata. Neither preview
+    // nor commit can use UTC to bypass the reviewed future boundary.
+    const authorityTables = [
+      "paideuo_v2_structural_revision_drafts",
+      "paideuo_v2_publication_selections",
+      "paideuo_v2_published_executions",
+      "paideuo_v2_revisions",
+    ];
+    const stored = () => authorityTables.map((name) => f.table(name).map((r) => r.values));
+    const savedWhileUnavailable = structural.save(
+      hierarchyEvent(f, id, { ...body, operationId: "save-structure-without-tzdata" }),
+    ).data;
+    assert.equal(savedWhileUnavailable.replayed, false);
+    assert.notEqual(savedWhileUnavailable.draftId, saved.draftId);
+    const beforeUnavailable = structuredClone(stored());
+    assert.equal(structural.save(hierarchyEvent(f, id, body)).data.replayed, true);
+    for (const [name, args] of [
+      ["preview_program_structural_revision", { programId: id, draftId: saved.draftId }],
+      ["commit_program_structural_revision", { programId: id, ...confirm }],
+    ]) {
+      assert.throws(() => mcp.run({ app: f.app }, principal, name, args), {
+        status: 503,
+        message: /timezone is unavailable on the server/,
+      });
+    }
+    assert.deepEqual(stored(), beforeUnavailable);
+    require.cache[calendarPath] = { exports: { calendarTodayIn: () => "2027-01-05" } };
     const mcpPreview = mcp.run({ app: f.app }, principal, "preview_program_structural_revision", {
       programId: id,
       draftId: saved.draftId,
