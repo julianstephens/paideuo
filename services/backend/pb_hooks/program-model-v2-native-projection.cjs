@@ -7,6 +7,7 @@ const {
 } = require("./program-model-v2-published-execution-contract.cjs");
 const { parseTiming } = require("./workout-timing.cjs");
 const { validateRuntimeEvidence } = require("./program-model-v2-runtime.cjs");
+const { hasActual, projectedExecution } = require("./component-execution.cjs");
 const types = new Set(["climbing", "strength", "conditioning", "mobility", "other"]);
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const key = (x) => typeof x === "string" && !!x.trim();
@@ -144,14 +145,18 @@ const project = (published, attempt) => {
   if (!validateRuntimeEvidence(attempt, published)) fail();
   const byMember = new Map(attempt.componentResults.map((c) => [c.componentKey, c.result]));
   const componentResults = [],
+    componentExecutions = [],
     aerobicMeasurements = [],
     unavailableMeasurements = [],
     sections = [];
   for (const member of members) {
     const result = byMember.get(member.componentKey),
       keys = keysByMember.get(member.componentKey);
-    for (const c of result.components)
-      if (c.status === "completed" && c.actual) componentResults.push(actual(c.actual, keys));
+    for (const c of result.components) {
+      if (hasActual(c)) componentResults.push(actual(c.actual, keys));
+      const execution = projectedExecution(c, keys.get(c.componentKey));
+      if (execution) componentExecutions.push(execution);
+    }
     for (const log of result.completion.aerobicMeasurements)
       aerobicMeasurements.push(remap(log, keys));
     for (const item of result.completion.unavailableMeasurements ?? []) {
@@ -190,6 +195,7 @@ const project = (published, attempt) => {
     prescription,
     status: "completed",
     componentResults,
+    ...(componentExecutions.length ? { componentExecutions } : {}),
     completion: {
       ...shared,
       actualDurationMin: Math.round(shared.timing.activeDurationMs / 60000),

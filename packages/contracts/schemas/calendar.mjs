@@ -101,6 +101,11 @@ const executionFields = {
   status: choice("planned", "completed", "skipped", "rest"),
   completion: nullable(ref("SessionCompletion")),
   componentResults: array(ref("ComponentResult")),
+  componentExecutions: {
+    ...array(ref("ComponentExecution")),
+    description:
+      "Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements.",
+  },
   sessionLoad: nullable(number),
   measurementCompleteness: ref("MeasurementCompleteness"),
 };
@@ -247,6 +252,15 @@ export const schemas = {
     Object.keys(resultFields).filter((key) => key !== "strengthSets"),
   ),
   ComponentResultLoad: load,
+  ComponentExecution: object(
+    {
+      componentKey: text,
+      status: choice("unresolved", "completed_as_prescribed", "modified", "skipped"),
+      resolvedAt: nullable(timestamp),
+      reason: { ...text, minLength: 1, maxLength: 10000 },
+    },
+    ["componentKey", "status", "resolvedAt"],
+  ),
   StrengthSetLoad: object({
     value: { ...number, minimum: 0 },
     unit: { ...text, minLength: 1, maxLength: 32 },
@@ -354,7 +368,9 @@ export const schemas = {
   }),
   SessionExecutionState: object(
     executionFields,
-    Object.keys(executionFields).filter((key) => key !== "measurementCompleteness"),
+    Object.keys(executionFields).filter(
+      (key) => !["measurementCompleteness", "componentExecutions"].includes(key),
+    ),
   ),
   CalendarSession: object(
     {
@@ -369,7 +385,9 @@ export const schemas = {
       prescription: ref("PrescriptionSnapshot"),
     },
     [
-      ...Object.keys(executionFields).filter((key) => key !== "measurementCompleteness"),
+      ...Object.keys(executionFields).filter(
+        (key) => !["measurementCompleteness", "componentExecutions"].includes(key),
+      ),
       "id",
       "programId",
       "programName",
