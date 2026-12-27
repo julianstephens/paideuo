@@ -43,7 +43,11 @@ data class ScheduleOverviewCycle(
 )
 
 @Serializable
-data class ScheduleOverviewCycleDay(val date: String, val day: Int)
+data class ScheduleOverviewCycleDay(
+    val date: String,
+    val day: Int,
+    val recovery: RecoveryAssignment? = null,
+)
 
 @Serializable
 data class ScheduleOverviewResponse(
@@ -59,8 +63,17 @@ data class ScheduleOverviewResponse(
         require(sessions.all { it.scheduledDate in start..end && it.status in setOf("planned", "completed", "skipped", "rest") })
         require(sessions.map { it.id }.distinct().size == sessions.size)
         require(restDays.all { it.recovery?.valid() != false })
+        require(cycles.all { cycle -> cycle.days.all { it.recovery?.valid() != false } })
         require(restDays.all { it.date in start..end } && restDays.map { it.date }.distinct().size == restDays.size)
         return this
+    }
+
+    internal fun recoveryAssignments(date: String): List<RecoveryAssignment> {
+        val assignments = (cycles.flatMap { it.days }.filter { it.date == date }.mapNotNull { it.recovery } +
+            restDays.filter { it.date == date }.mapNotNull { it.recovery })
+            .filter { it.state == "assigned" }.distinct()
+        require(assignments.map { it.occurrenceKey }.distinct().size == assignments.size)
+        return assignments
     }
 
     internal fun day(date: String) = sessions.filter { it.scheduledDate == date }

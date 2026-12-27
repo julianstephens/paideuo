@@ -157,6 +157,7 @@ internal fun DayTrainingMenuScreen(
     onReviewDay: () -> Unit,
     onRefresh: () -> Unit,
     activeElapsedMs: Long?,
+    onRecovery: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(horizontal = 20.dp)) {
         PaideuoScreen(header = { PaideuoHeader() }, contentSpacing = 8.dp, footerDivider = false, footer = {
@@ -168,6 +169,7 @@ internal fun DayTrainingMenuScreen(
                 Text(if (offline) "No saved workouts for this date." else "No workouts scheduled.")
                 WorkoutSecondaryButton("Refresh schedule", !offline, onClick = onRefresh)
             }
+            if (onRecovery != null) WorkoutSecondaryButton("Review recovery", onClick = onRecovery)
             if (plan.sessions.isNotEmpty()) {
                 DaySummaryCard(plan)
                 if (offline) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
