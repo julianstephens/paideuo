@@ -58,6 +58,7 @@ data class ScheduleOverviewResponse(
         require(start == startDate && end == endDate)
         require(sessions.all { it.scheduledDate in start..end && it.status in setOf("planned", "completed", "skipped", "rest") })
         require(sessions.map { it.id }.distinct().size == sessions.size)
+        require(restDays.all { it.recovery?.valid() != false })
         require(restDays.all { it.date in start..end } && restDays.map { it.date }.distinct().size == restDays.size)
         return this
     }

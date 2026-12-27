@@ -10,7 +10,11 @@ const { metricsOutput, publishedToolScopes } = require(__hooks + "/nutrition-con
 
 const heartRateTool = "get_workout_heart_rate_recording";
 const heartRateScope = "heart-rate:read";
-const scheduleReadTools = new Set(["get_schedule_overview", "get_schedule_session"]);
+const scheduleReadTools = new Set([
+  "get_schedule_overview",
+  "get_schedule_session",
+  "get_schedule_recovery",
+]);
 
 const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
@@ -239,6 +243,22 @@ const tools = [
         date: { type: "string", format: "date" },
       },
       required: ["id", "date"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_schedule_recovery",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Read an exact published recovery protocol snapshot using its occurrenceKey, date and snapshotHash from get_schedule_overview. Not a workout or execution authorization.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        occurrenceKey: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        date: { type: "string", format: "date" },
+        snapshotHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+      },
+      required: ["occurrenceKey", "date", "snapshotHash"],
       additionalProperties: false,
     },
   },
@@ -911,9 +931,11 @@ const callTool = (event, principal, name, args = {}) => {
   if (scheduleReadTools.has(name)) {
     requireScope(principal, "workouts:read");
     const schedule = require(__hooks + "/schedule-overview.cjs");
-    return name === "get_schedule_overview"
-      ? schedule.overview(event.app, principal.ownerId, args)
-      : schedule.detail(event.app, principal.ownerId, args);
+    if (name === "get_schedule_overview")
+      return schedule.overview(event.app, principal.ownerId, args);
+    if (name === "get_schedule_recovery")
+      return schedule.recoveryDetail(event.app, principal.ownerId, args);
+    return schedule.detail(event.app, principal.ownerId, args);
   }
   if (name === "list_workouts") return listWorkouts(event, principal, args);
   if (name === "get_workout") return getWorkout(event, principal, args);

@@ -71,6 +71,7 @@ import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
 import type {
   ScheduleCard,
   ScheduleOverview,
+  ScheduleRecoveryAssignment,
   CalendarSession,
   SessionExecution,
   SessionExecutionState,
@@ -741,6 +742,13 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     Day {day.day} of {cycle.dayCount} ·{" "}
                     {day.protectedRest ? "Protected rest" : day.kind}
                   </Text>
+                  {day.recovery?.state === "assigned" && (
+                    <RecoveryPrescription
+                      recovery={day.recovery}
+                      date={day.date}
+                      ownerId={ownerId}
+                    />
+                  )}
                   {nextRest && (
                     <Text fontSize="sm">
                       Next protected rest in view · {fullDate(nextRest.date)}
@@ -1537,6 +1545,73 @@ const calendarTrackColor = (session: ScheduleCard) => {
   return colorById(colors[session.sessionType]) ?? unassignedColor;
 };
 
+const RecoveryPrescription = ({
+  recovery,
+  date,
+  ownerId,
+}: {
+  recovery: Extract<ScheduleRecoveryAssignment, { state: "assigned" }>;
+  date: string;
+  ownerId: string;
+}) => {
+  const detail = useQuery({
+    queryKey: [
+      ...calendarKey(ownerId),
+      "recovery",
+      date,
+      recovery.occurrenceKey,
+      recovery.snapshotHash,
+    ],
+    queryFn: ({ signal }) =>
+      schedulingApi.recovery(recovery.occurrenceKey, date, recovery.snapshotHash, signal),
+    retry: false,
+  });
+  const value = detail.data;
+  return (
+    <Stack gap="1" pt="1">
+      <Text fontSize="sm" fontWeight="semibold">
+        {recovery.title}
+      </Text>
+      {detail.isPending ? (
+        <Text fontSize="xs" color="fg.muted">
+          Loading recovery prescription…
+        </Text>
+      ) : detail.isError ||
+        !value ||
+        value.schemaVersion !== 1 ||
+        value.occurrenceKey !== recovery.occurrenceKey ||
+        value.snapshotHash !== recovery.snapshotHash ||
+        value.date !== date ? (
+        <Notice>Recovery prescription unavailable. Refresh the schedule.</Notice>
+      ) : (
+        <>
+          <Text fontSize="xs" color="fg.muted">
+            {value.purpose}
+          </Text>
+          {value.activities.map((activity) => (
+            <Box key={activity.componentKey}>
+              <Text fontSize="sm">
+                {activity.title}
+                {activity.durationMinutes ? " · " + activity.durationMinutes + " min" : ""}
+              </Text>
+              {activity.instructions && (
+                <Text fontSize="xs" color="fg.muted">
+                  {activity.instructions}
+                </Text>
+              )}
+            </Box>
+          ))}
+          {value.assessments.length > 0 && (
+            <Text fontSize="xs" color="fg.muted">
+              Assess: {value.assessments.join("; ")}
+            </Text>
+          )}
+        </>
+      )}
+    </Stack>
+  );
+};
+
 const ProtectedRestCards = ({ date, overview }: { date: string; overview?: ScheduleOverview }) => (
   <>
     {(overview?.restDays ?? [])
@@ -1557,6 +1632,7 @@ const ProtectedRestCards = ({ date, overview }: { date: string; overview?: Sched
           <Text fontSize="sm" fontWeight="semibold">
             {day.protectedRest ? "Protected rest" : "Planned rest"}
           </Text>
+          {day.recovery?.state === "assigned" && <Text fontSize="xs">{day.recovery.title}</Text>}
           <Text fontSize="xs" color="fg.muted">
             {
               overview?.cycles.find(

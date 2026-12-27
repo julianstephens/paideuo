@@ -310,6 +310,14 @@ interface PaideuoApi {
         @Query("end") end: String,
     ): ScheduleOverviewResponse
 
+    @GET("api/paideuo/calendar/recovery/{occurrenceKey}")
+    suspend fun scheduleRecovery(
+        @Header("Authorization") token: String,
+        @Path("occurrenceKey") occurrenceKey: String,
+        @Query("date") date: String,
+        @Query("snapshotHash") snapshotHash: String,
+    ): RecoverySnapshot
+
     @GET("api/paideuo/calendar/sessions/{id}")
     suspend fun scheduleSession(
         @Header("Authorization") token: String,

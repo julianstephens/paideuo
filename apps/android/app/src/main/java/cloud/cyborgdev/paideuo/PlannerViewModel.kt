@@ -34,6 +34,8 @@ data class ScheduleState(
     // Transient, account/date-scoped display only, never inserted into the
     // execution cache. Cleared after the selected day's verified download.
     val preview: ScheduleDayPreview? = null,
+    val recoverySnapshot: RecoverySnapshot? = null,
+    val recoveryLoading: Boolean = false,
 ) {
     internal val unavailable: Boolean get() = error || offline
     internal val notice: String? get() = when {
@@ -521,10 +523,26 @@ internal class PlannerViewModel(
                     // If a revision landed between the compact read and the full
                     // download, don't associate stale cycle context with it.
                     val context = overview.context(day.date).takeIf { overview.matchesDay(day.date, workouts) }
+                    val assignment = context?.restDays?.singleOrNull { it.date == day.date }?.recovery
+                        ?.takeIf { it.state == "assigned" && it.valid() }
                     mutableSchedule.value = ScheduleState(
                         date, workouts, nativeContext = context,
                         upcoming = overview.upcoming(day.date), revisionConflicts = repository.revisionConflicts(),
+                        recoveryLoading = assignment != null,
                     )
+                    if (assignment != null) {
+                        val snapshot = try {
+                            api.scheduleRecovery(auth.token, checkNotNull(assignment.occurrenceKey),
+                                day.date, checkNotNull(assignment.snapshotHash))
+                                .takeIf { it.matches(assignment, day.date) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null // Preserve the known assignment; never replace it with unstructured rest.
+                        }
+                        if (active == auth && mutableSchedule.value.date == date)
+                            mutableSchedule.value = mutableSchedule.value.copy(recoverySnapshot = snapshot, recoveryLoading = false)
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error

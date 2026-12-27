@@ -1,6 +1,7 @@
 package cloud.cyborgdev.paideuo
 
 import java.time.LocalDate
+import kotlinx.serialization.decodeFromString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +14,28 @@ class ScheduleStateTest {
         sessionId = "rest", position = 0, title = "Recovery", status = "rest",
         durationMin = null, durationMax = null, description = "", notes = "",
     )
+
+    @Test
+    fun recoveryAssignmentDistinguishesUnknownEmptyAndExactSnapshot() {
+        val key = "a".repeat(64)
+        val hash = "b".repeat(64)
+        val assigned = RecoveryAssignment("assigned", key, hash, "Mobility")
+        val unassigned = RecoveryAssignment("unassigned")
+        assertTrue(assigned.valid())
+        assertTrue(unassigned.valid())
+        assertFalse(assigned.copy(snapshotHash = null).valid())
+        assertFalse(unassigned.copy(title = "Mobility").valid())
+        val snapshot = RecoverySnapshot(1, key, hash, rest.date, "Mobility", "Gentle movement",
+            listOf(RecoveryActivity("component", "Stretch")), emptyList())
+        assertTrue(snapshot.matches(assigned, rest.date))
+        assertFalse(snapshot.matches(assigned, "2026-12-10"))
+        assertFalse(snapshot.matches(assigned.copy(snapshotHash = "c".repeat(64)), rest.date))
+        assertFalse(snapshot.matches(unassigned, rest.date))
+        assertFalse(snapshot.copy(activities = snapshot.activities + snapshot.activities).matches(assigned, rest.date))
+        val legacy = apiJson.decodeFromString<V2RestDay>(
+            """{"date":"2026-12-09","day":1,"dayCount":3,"cycleName":"Capacity"}""")
+        assertNull(legacy.recovery)
+    }
 
     @Test
     fun usesCachedRestStatusEvenWithoutPrescriptionDetails() {
