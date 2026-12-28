@@ -50,7 +50,7 @@ const snapshot = (title) => ({
     },
   ],
 });
-const fixture = () => {
+const fixture = (trainingPeriod) => {
   let m = edit(empty(), { kind: "appendPhase", name: "Base", days: 9, repeats: 3 });
   const [first, second, third] = microcycles(m);
   m = saveProgramTrack(
@@ -65,7 +65,7 @@ const fixture = () => {
     instance: first.key,
     day: 1,
     track,
-    snapshot: snapshot("Volume"),
+    snapshot: { ...snapshot("Volume"), ...(trainingPeriod ? { trainingPeriod } : {}) },
     scope: "pattern",
   });
   validate(m);
@@ -423,4 +423,42 @@ test("track appearance and default priority persist without rewriting appointmen
   const invalid = structuredClone(next);
   invalid.planning.trainingTracks[0].defaultPriority = "mandatory";
   assert.throws(() => planning.validate(invalid));
+});
+
+test("Midday placement uses the reserved availability window and retains AM/PM checks", () => {
+  for (const period of ["midday", "am", "pm"]) {
+    const { m, first, assignment } = fixture(period);
+    let next = saveDayPolicy(
+      m,
+      basis,
+      first.key,
+      policy(first.cycleKey, 1, {
+        windows: [
+          {
+            key: "midday",
+            startLocalTime: "11:30",
+            endLocalTime: "14:00",
+            location: "Gym",
+            equipment: ["Board"],
+          },
+        ],
+      }),
+      1,
+    );
+    next = planSessionPlacement(
+      next,
+      basis,
+      {
+        instance: first.key,
+        day: 1,
+        assignment,
+        destination: 1,
+        scope: "pattern",
+        placement: placement("12:00", { windowKey: "midday" }),
+      },
+      keys,
+    ).model;
+    const issues = assess(next, first.cycleKey, 1);
+    assert.deepEqual(issues, period === "am" ? Array(3).fill("placement_period") : []);
+  }
 });

@@ -112,7 +112,7 @@ const fixture = () => {
     runInTransaction: (fn) => fn(db),
     expandRecords: () => {},
   };
-  return { db, owner };
+  return { db, owner, sessions };
 };
 
 // The hook runtime treats .js as CommonJS; simulate that loader while keeping
@@ -279,5 +279,62 @@ test("compact weekly REST and MCP schedule preserves card facts at a fraction of
     const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
     assertResponse(route + "/overview", "GET", 200, overview);
     assertResponse(detailRoute, "GET", 200, expected);
+  });
+});
+
+test("REST and MCP order title-only AM, Midday and PM without rewriting prescriptions", async () => {
+  await withHooks(async (routes, mcp) => {
+    const f = fixture();
+    const date = "2027-01-04";
+    const titles = [
+      ["PM · Bike starts", undefined],
+      ["Midday · Mobility", undefined],
+      ["AM · Tension block", undefined],
+      ["AM · Explicit midday wins", "midday"],
+      ["AM · Activation / PM · Strength", undefined],
+      ["Midday mobility without delimiter", undefined],
+    ];
+    for (const [index, [title, period]] of titles.entries()) {
+      const fields = f.sessions[index].fields;
+      fields.scheduled_date = date;
+      fields.original_date = date;
+      fields.prescription_snapshot.title = title;
+      if (period === undefined) delete fields.prescription_snapshot.trainingPeriod;
+      else fields.prescription_snapshot.trainingPeriod = period;
+    }
+    const principal = { type: "service", ownerId: f.owner, scopes: new Set(["workouts:read"]) };
+    const args = { start: date, end: date };
+    const event = (params) => ({
+      app: f.db,
+      auth: { id: f.owner },
+      request: {
+        pathValue: (key) => params[key],
+        url: { query: () => ({ get: (key) => params[key] ?? null }) },
+      },
+      response: { header: () => ({ set: () => {} }) },
+      json: (status, value) => ({ status, value }),
+    });
+    const route = "/api/paideuo/calendar/overview";
+    const overview = routes.get("GET " + route)(event(args)).value;
+    assert.deepEqual(overview, mcp.callTool(event(args), principal, "get_schedule_overview", args));
+    assert.deepEqual(
+      overview.sessions.map((card) => [card.id, card.trainingPeriod]),
+      [
+        ["workout-2", "am"],
+        ["workout-1", "midday"],
+        ["workout-3", "midday"],
+        ["workout-0", "pm"],
+        ["workout-4", null],
+        ["workout-5", null],
+      ],
+    );
+    const full = mcp.callTool(event({ id: "workout-1", date }), principal, "get_schedule_session", {
+      id: "workout-1",
+      date,
+    });
+    assert.equal(full.prescription.trainingPeriod, undefined);
+    assert.equal(f.sessions[1].fields.prescription_snapshot.trainingPeriod, undefined);
+    const { assertResponse } = await import("../../../packages/contracts/validate-response.mjs");
+    assertResponse(route, "GET", 200, overview);
   });
 });

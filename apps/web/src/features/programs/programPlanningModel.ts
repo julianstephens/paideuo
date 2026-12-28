@@ -181,6 +181,7 @@ export const placementIssues = (
         );
       if (
         s.prescription.trainingPeriod &&
+        s.prescription.trainingPeriod !== "midday" &&
         s.prescription.trainingPeriod !== (start < 720 ? "am" : "pm")
       )
         block("placement_period", s.prescription.title + " conflicts with its AM/PM label.");

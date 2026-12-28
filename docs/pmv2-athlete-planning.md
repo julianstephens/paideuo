@@ -46,7 +46,7 @@ Payloads:
   `prescription` (title, sessionType, description, notes, plannedDurationMin,
   plannedIntensity, components, and existing optional prescription fields),
   optional `context`. No trainingPeriod in shared content: an assignment
-  can retain the legacy AM/PM label independently.
+  can retain the AM/Midday/PM label independently.
 - `trainingGoal`: title, category (climbing/strength/conditioning/mobility/
   recovery/other), targetDate (civil date or null), target, status
   (planned/active/achieved/abandoned/archived), evidenceReferences (owned
@@ -131,3 +131,5 @@ the climbing object is present. Counts and durations are validated, and total
 attempt limit cannot be less than the problem target. These targets stay in
 the immutable prescription snapshot and shared calendar wire contract; they
 are not logged attempts. No frontend or execution UI was changed.
+
+Training period is assignment metadata: AM and PM retain their existing noon boundary for explicit placements. Midday is an ordering/grouping label; the explicit availability window defines the actual time, without an additional fixed clock boundary.

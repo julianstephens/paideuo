@@ -86,7 +86,7 @@ export type PhaseWorkout = {
   notes: string;
   sessionType?: "climbing" | "strength" | "conditioning" | "mobility" | "other";
   priority?: "required" | "optional";
-  trainingPeriod?: "am" | "pm";
+  trainingPeriod?: "am" | "midday" | "pm";
   durationMinutes?: number;
   durationMaxMinutes?: number | null;
   plannedIntensity?: "easy" | "moderate" | "hard" | "maximal";
@@ -2182,6 +2182,7 @@ export const PhasePatternEditor = ({
                                 >
                                   <option value="">Flexible</option>
                                   <option value="am">Morning (AM)</option>
+                                  <option value="midday">Midday</option>
                                   <option value="pm">Evening (PM)</option>
                                 </NativeSelect.Field>
                                 <NativeSelect.Indicator />

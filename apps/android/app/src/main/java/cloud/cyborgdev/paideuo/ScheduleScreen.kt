@@ -120,6 +120,7 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
             workout.prescriptionOrNull()?.sessionType?.value,
             workoutDuration(workout.durationMin, workout.durationMax), status,
             "Session ${workout.position + 1}".takeIf { (titleCounts[workout.title] ?: 0) > 1 },
+            trainingPeriod = workout.prescriptionOrNull()?.trainingPeriod?.value,
         )
     }
     // The activated calendar preserves the original legacy identity under a
@@ -142,9 +143,10 @@ internal fun ScheduleState.todaySummary(unfinished: WorkoutExecution?, execution
             attempt.sessionId, attempt.scheduledDate, snapshot.title, snapshot.sessionType.value,
             workoutDuration(snapshot.plannedDurationMin, snapshot.plannedDurationMax),
             if (attempt.state == ExecutionState.synced) "Synced" else "Saved on this device",
+            trainingPeriod = snapshot.trainingPeriod?.value,
         )
     }
-    val entries = (cached + localOnly).filter { it.id != openWorkout?.sessionId }
+    val entries = (cached + localOnly).filter { it.id != openWorkout?.sessionId }.sortedWith(scheduleEntryOrder)
     val (planned, unplanned) = entries.partition { it.status == "Planned" }
     val (recovery, history) = unplanned.partition { it.status == "Rest" }
     val featured = planned.firstOrNull().takeIf { openWorkout == null }
@@ -185,7 +187,7 @@ internal fun ScheduleState.laterScheduleEntries(): List<ScheduleEntry> {
     }.map {
         ScheduleEntry(NATIVE_REST_MENU, it.date, "Rest day", "mobility", null, "Rest")
     }
-    return (sessions + rest).sortedBy { it.date }.distinctBy { it.date to it.id }
+    return (sessions + rest).sortedWith(scheduleEntryOrder).distinctBy { it.date to it.id }
 }
 
 private const val UPCOMING_PREVIEW_COUNT = 3

@@ -1,3 +1,10 @@
+import {
+  schedulePeriods,
+  resolveTrainingPeriod,
+  titleTrainingPeriod,
+  trainingPeriodLabel,
+  type SchedulePeriod,
+} from "./trainingPeriod.ts";
 import type { CalendarSession, ScheduleCard } from "./scheduling";
 import type { PublishedWorkspace } from "../programs/PublishedProgramMatrix";
 import {
@@ -17,15 +24,20 @@ const displayPrescription = (session: SessionDisplay) =>
 export const isRestSession = (session: SessionDisplay) =>
   session.status === "rest" || displayPrescription(session).sessionType === "rest";
 
-const schedulePeriods = ["am", "pm", "flexible"] as const;
-export type SchedulePeriod = (typeof schedulePeriods)[number];
 export const schedulePeriod = (session: SessionDisplay): SchedulePeriod => {
-  const period = displayPrescription(session).trainingPeriod;
-  return period === "am" || period === "pm" ? period : "flexible";
+  const { trainingPeriod, title } = displayPrescription(session);
+  return resolveTrainingPeriod(trainingPeriod, title);
 };
 
-// Keep the source order within each period and put untimed training and rest
-// after explicit AM/PM training. Only the display order changes.
+// Do not duplicate a title prefix on schedule cards.
+export const schedulePeriodDetail = (session: SessionDisplay) => {
+  const period = schedulePeriod(session);
+  return period === "flexible" || titleTrainingPeriod(displayPrescription(session).title) === period
+    ? null
+    : trainingPeriodLabel(period);
+};
+
+// Stable source order within each period; untimed training and rest last.
 export const orderDaySessions = <T extends SessionDisplay>(sessions: T[]) => {
   const rank = (session: SessionDisplay) =>
     isRestSession(session)
@@ -35,7 +47,7 @@ export const orderDaySessions = <T extends SessionDisplay>(sessions: T[]) => {
 };
 
 // The calendar projection already suppresses a composed workout's period
-// when its sealed members disagree. Do not invent AM/PM from time or ordering.
+// when its sealed members disagree. The prefix fallback excludes composed titles.
 export const daySessionGroups = <T extends SessionDisplay>(sessions: T[]) => {
   const rest = sessions.filter(isRestSession);
   const training = sessions.filter((s) => !isRestSession(s));

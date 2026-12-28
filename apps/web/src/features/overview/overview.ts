@@ -194,8 +194,7 @@ export const nextRestDay = (
     .filter((date) => date >= today)
     .sort()[0] ?? null;
 
-// Keep the same explicit AM/PM order as Schedule, independently of API order.
-// A flexible session is not assigned a time based on its title or position.
+// Keep the same AM/Midday/PM order as Schedule, independently of API order.
 export const upcomingSessions = <T extends OverviewSession>(
   sessions: T[],
   today: string,

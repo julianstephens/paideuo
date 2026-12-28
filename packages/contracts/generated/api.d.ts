@@ -2928,7 +2928,7 @@ export interface components {
             rest?: boolean;
             components: components["schemas"]["PrescriptionComponent"][];
             /** @enum {string} */
-            trainingPeriod?: "am" | "pm";
+            trainingPeriod?: "am" | "midday" | "pm";
         };
         PrescriptionComponent: {
             key?: string;
@@ -3487,7 +3487,7 @@ export interface components {
             /** @enum {string} */
             sessionType: "climbing" | "strength" | "conditioning" | "mobility" | "other" | "rest";
             optional: boolean;
-            trainingPeriod: ("am" | "pm") | null;
+            trainingPeriod: ("am" | "midday" | "pm") | null;
             /** Format: int64 */
             plannedDurationMin: number | null;
             /** Format: int64 */

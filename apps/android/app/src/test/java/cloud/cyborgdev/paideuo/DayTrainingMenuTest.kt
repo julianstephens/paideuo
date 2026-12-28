@@ -76,4 +76,19 @@ class DayTrainingMenuTest {
         assertEquals("Activation", plan.featured?.entry?.id)
         assertEquals(1, plan.requiredDone)
     }
+
+    @Test fun middayAndConservativeTitleFallbackOrderCachedWorkouts() {
+        val pm = workout("PM · Bike", null)
+        val midday = workout("Midday · Mobility", null)
+        val am = workout("AM · Strength", null)
+        val explicit = workout("AM · Explicit midday", "midday")
+        val mixed = workout("AM · Activation / PM · Strength", null)
+        val state = ScheduleState(date = date, workouts = listOf(pm, midday, am, explicit, mixed))
+        val summary = state.todaySummary(null, emptyList())
+        assertEquals(am.sessionId, summary.featured?.id)
+        assertEquals(listOf(midday.sessionId, explicit.sessionId, pm.sessionId, mixed.sessionId), summary.upcoming.map { it.id })
+        val plan = state.dayTrainingPlan(null, emptyList())
+        assertEquals(listOf(TrainingPeriod.Morning, TrainingPeriod.Midday, TrainingPeriod.Evening, TrainingPeriod.Flexible), plan.groups.map { it.period })
+        assertEquals(listOf(midday.sessionId, explicit.sessionId), plan.groups[1].sessions.map { it.entry.id })
+    }
 }

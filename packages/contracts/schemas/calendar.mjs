@@ -127,15 +127,18 @@ export const schemas = {
     },
     ["title", "sessionType"],
   ),
-  PrescriptionSnapshot: object({ ...prescribedFields, trainingPeriod: choice("am", "pm") }, [
-    "title",
-    "sessionType",
-    "description",
-    "notes",
-    "plannedDurationMin",
-    "plannedIntensity",
-    "components",
-  ]),
+  PrescriptionSnapshot: object(
+    { ...prescribedFields, trainingPeriod: choice("am", "midday", "pm") },
+    [
+      "title",
+      "sessionType",
+      "description",
+      "notes",
+      "plannedDurationMin",
+      "plannedIntensity",
+      "components",
+    ],
+  ),
   PrescriptionComponent: object(componentFields, ["name", "instructions", "durationMin"]),
   PrescriptionComponentInput: object(
     {
@@ -479,7 +482,7 @@ export const schemas = {
     title: text,
     sessionType: workoutType,
     optional: boolean,
-    trainingPeriod: nullable(choice("am", "pm")),
+    trainingPeriod: nullable(choice("am", "midday", "pm")),
     plannedDurationMin: duration,
     plannedDurationMax: duration,
     plannedRpeMin: rpe,

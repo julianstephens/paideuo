@@ -109,7 +109,7 @@ const assess = (model, projection) => {
     const snapshot = contributions.get(b.contributionIdentity)?.prescriptionSnapshot;
     if (start < minutes(w.startLocalTime) || end > minutes(w.endLocalTime) || end > 1440)
       block("placement_outside_availability", "Session does not fit its availability window on " + b.date + ".");
-    if (snapshot?.trainingPeriod && snapshot.trainingPeriod !== (start < 720 ? "am" : "pm"))
+    if (snapshot?.trainingPeriod && snapshot.trainingPeriod !== "midday" && snapshot.trainingPeriod !== (start < 720 ? "am" : "pm"))
       block("placement_period", "The legacy AM/PM label conflicts with the explicit placement on " + b.date + ".");
     if (snapshot && (snapshot.plannedDurationMax == null || placement.durationMinutes < snapshot.plannedDurationMax ||
         placement.durationMinutes < (snapshot.plannedDurationMin ?? 0)))

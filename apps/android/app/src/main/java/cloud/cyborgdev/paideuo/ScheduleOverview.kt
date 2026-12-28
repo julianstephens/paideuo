@@ -77,11 +77,12 @@ data class ScheduleOverviewResponse(
     }
 
     internal fun day(date: String) = sessions.filter { it.scheduledDate == date }
+        .sortedBy { TrainingPeriod.rank(it.status == "rest" || it.sessionType == "rest", it.trainingPeriod, it.title) }
 
     internal fun upcoming(date: String): List<ScheduleEntry> {
         val limit = LocalDate.parse(date).plusDays(6).toString()
         return sessions.filter { it.scheduledDate > date && it.scheduledDate <= limit && it.status in setOf("planned", "rest") }
-            .map { it.entry() }
+            .map { it.entry() }.sortedWith(scheduleEntryOrder)
     }
 
     internal fun context(date: String): V2TrainingContext {

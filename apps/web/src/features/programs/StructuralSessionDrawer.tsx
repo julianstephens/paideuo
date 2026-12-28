@@ -418,10 +418,11 @@ export const StructuralSessionDrawer = ({
                           )}
                           {select(
                             value.trainingPeriod ?? "",
-                            "Training period (AM/PM)",
+                            "Training period",
                             [
                               { value: "", label: "Any time" },
                               { value: "am", label: "AM" },
+                              { value: "midday", label: "Midday" },
                               { value: "pm", label: "PM" },
                             ],
                             (v) => patch({ trainingPeriod: v || undefined }),
@@ -941,10 +942,11 @@ export const StructuralSessionDrawer = ({
                   {!libraryOnly &&
                     select(
                       value.trainingPeriod ?? "",
-                      "Training period (AM/PM)",
+                      "Training period",
                       [
                         { value: "", label: "Any time" },
                         { value: "am", label: "AM" },
+                        { value: "midday", label: "Midday" },
                         { value: "pm", label: "PM" },
                       ],
                       (v) => patch({ trainingPeriod: v || undefined }),

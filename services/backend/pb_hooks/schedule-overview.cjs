@@ -6,18 +6,23 @@ const calendar = require("./calendar-range.cjs");
 const fail = () => {
   throw new ApiError(409, "Schedule context requires reconciliation.");
 };
-const period = (session) =>
-  ["am", "pm"].includes(session.prescription.trainingPeriod)
-    ? session.prescription.trainingPeriod
-    : null;
+const periods = ["am", "midday", "pm"];
+// Infer only an unambiguous, delimited title prefix for existing prescriptions.
+// A composed title may have conflicting members; leave it flexible.
+const period = ({ prescription }) => {
+  if (periods.includes(prescription.trainingPeriod)) return prescription.trainingPeriod;
+  if (prescription.title?.includes(" / ")) return null;
+  return (
+    /^\s*(am|midday|pm)\s*(?:·|:|[-–—])\s*\S/i.exec(prescription.title ?? "")?.[1].toLowerCase() ??
+    null
+  );
+};
 const rank = (card) =>
-  card.status === "rest"
-    ? 3
-    : card.trainingPeriod === "am"
-      ? 0
-      : card.trainingPeriod === "pm"
-        ? 1
-        : 2;
+  card.status === "rest" || card.sessionType === "rest"
+    ? periods.length + 1
+    : card.trainingPeriod == null
+      ? periods.length
+      : periods.indexOf(card.trainingPeriod);
 
 const card = (session, context = null) => {
   const prescription = session.prescription;
