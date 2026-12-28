@@ -307,6 +307,16 @@ internal fun TodayScreen(
                     }
                 }
             }
+            if (!summary.restOnly && (state.recoveryDay.assignments.isNotEmpty() || state.recoveryDay.entries.isNotEmpty())) {
+                item(key = "native-recovery-evidence") {
+                    DayMenuPanel(padding = 12, spacing = 6) {
+                        Text("Recovery", style = MaterialTheme.typography.titleMedium)
+                        val pending = state.recoveryDay.entries.count { it.pending != null }
+                        if (pending > 0) Text("$pending saved change(s) need sync or review")
+                        WorkoutSecondaryButton("Review recovery") { onRecovery(date, NATIVE_REST_MENU) }
+                    }
+                }
+            }
             if (native == NativeTodayState.Unactivated) {
                 item(key = "today-unactivated") {
                     PaideuoPanel {
@@ -512,31 +522,36 @@ internal fun RestDayScreen(
     next: ScheduleEntry?,
     nativeRest: V2RestDay? = null,
     protectedRest: Boolean = true,
+    hasRecoveryEvidence: Boolean = false,
+    recoveryContent: @Composable () -> Unit = {},
     onTab: (TrainTab) -> Unit,
 ) {
     PaideuoScreen(header = header, contentSpacing = 12.dp, footerDivider = false,
         footer = { DayMenuButton("Back to schedule", modifier = Modifier.fillMaxWidth(), onClick = onBack) }) {
-        DayMenuHeading("Rest day", "SCHEDULE", date, nativeRest?.let { dayCycleLabel(it.day, it.dayCount) }, onBack)
+        DayMenuHeading(if (protectedRest) "Rest day" else "Recovery", "SCHEDULE", date, nativeRest?.let { dayCycleLabel(it.day, it.dayCount) }, onBack)
         DayMenuPanel(padding = 14, spacing = 4, accent = Color(0xFFC7B8FF)) {
             Text(if (protectedRest) {
                 if (nativeRest?.protectedRest == false) "Scheduled rest" else "Protected rest"
             } else "Scheduled recovery", style = MaterialTheme.typography.titleMedium, color = Color(0xFFC7B8FF))
             Text(if (protectedRest) "No required training today. Keep the day free for recovery."
-                else "This scheduled entry is reserved for recovery.",
+                else "Recovery activity evidence is separate from training results.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TodaySectionHeading("Recovery")
         restSessions.flatMap { listOf(it.description.trim(), it.notes.trim()) }.filter { it.isNotEmpty() }.distinct().forEach {
             PaideuoPanel { Text(it) }
         }
-        DayMenuPanel(padding = 10, spacing = 4) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WorkoutTile("mobility")
-                Column(Modifier.weight(1f)) {
-                    Text("Gentle activity", style = MaterialTheme.typography.titleMedium)
-                    Text("An easy walk or relaxed mobility", style = MaterialTheme.typography.bodySmall)
+        recoveryContent()
+        if (!hasRecoveryEvidence && protectedRest && (nativeRest == null || nativeRest.recovery?.state == "unassigned")) {
+            DayMenuPanel(padding = 10, spacing = 4) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WorkoutTile("mobility")
+                    Column(Modifier.weight(1f)) {
+                        Text("Gentle activity", style = MaterialTheme.typography.titleMedium)
+                        Text("An easy walk or relaxed mobility", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Optional", color = Color(0xFFC7B8FF), style = MaterialTheme.typography.labelSmall)
                 }
-                Text("Optional", color = Color(0xFFC7B8FF), style = MaterialTheme.typography.labelSmall)
             }
         }
         next?.let {

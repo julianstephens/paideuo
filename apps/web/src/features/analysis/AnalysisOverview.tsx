@@ -1,6 +1,7 @@
 import { Badge, Box, Button, Flex, Grid, Heading, Link, Stack, Text } from "@chakra-ui/react";
 import { Link as RouterLink } from "react-router";
 import { Disclosure, Notice, Panel } from "../../components/ui";
+import { ComponentAdherence } from "./ComponentAdherence";
 import { sessionCalendarUrl } from "../calendar/session-links";
 import { weeklyReviewUrl } from "../reviews/reviews";
 import { workspacePath } from "../programs/structuralWorkspaceModel";
@@ -127,71 +128,6 @@ const PlannedActualChart = ({ report, unit }: { report: MetricsReport; unit: Dur
   );
 };
 
-const CategoryAdherence = ({ evidence }: { evidence?: AnalysisEvidence }) => {
-  const groups = evidence?.adherenceGroups ?? [];
-  const priority = ["strength", "aerobic intervals", "aerobic", "mobility"];
-  const ordered = [...groups].sort(
-    (a, b) =>
-      (priority.indexOf(a.name) < 0 ? 99 : priority.indexOf(a.name)) -
-        (priority.indexOf(b.name) < 0 ? 99 : priority.indexOf(b.name)) ||
-      a.name.localeCompare(b.name),
-  );
-  return (
-    <Panel as="section" p="3" gap="3" minH="16rem">
-      <Heading as="h2" {...panelTitle}>
-        Adherence by component category
-      </Heading>
-      {ordered.length ? (
-        <Stack flex="1" gap="3">
-          {ordered.map((group) => (
-            <Stack key={group.name} gap="1">
-              <Grid
-                templateColumns="minmax(0, 1fr) minmax(48px, 1fr) auto"
-                alignItems="center"
-                gap="2"
-              >
-                <Text fontSize="sm" textTransform="capitalize">
-                  {group.name}
-                </Text>
-                <Box h="2" bg="bg.muted" borderRadius="full" overflow="hidden" aria-hidden="true">
-                  {group.adherence !== null && (
-                    <Box
-                      bg="teal.solid"
-                      h="full"
-                      w={group.adherence * 100 + "%"}
-                      borderRadius="full"
-                    />
-                  )}
-                </Box>
-                <Text fontSize="xs" minW="3rem" textAlign="end">
-                  {group.adherence === null ? "Not due" : percent(group.adherence)}
-                </Text>
-              </Grid>
-              <Text fontSize="xs" color="fg.muted">
-                {group.completed} of {group.due} required workouts due or resolved
-              </Text>
-            </Stack>
-          ))}
-          {evidence && evidence.restDays > 0 && (
-            <Flex justify="space-between" gap="2">
-              <Text fontSize="sm">Recovery days</Text>
-              <Text fontSize="sm">{evidence.restDays} scheduled</Text>
-            </Flex>
-          )}
-        </Stack>
-      ) : (
-        <Notice>No categorized required workouts in this scope.</Notice>
-      )}
-      <Disclosure label="How adherence is calculated">
-        <Text fontSize="xs" color="fg.muted">
-          Workout adherence grouped by prescribed components; mixed workouts can appear in multiple
-          categories. Rest is not scored.
-        </Text>
-      </Disclosure>
-    </Panel>
-  );
-};
-
 export const AnalysisOverview = ({
   report,
   unit,
@@ -265,32 +201,26 @@ export const AnalysisOverview = ({
         alignItems="stretch"
       >
         <PlannedActualChart report={report} unit={unit} />
-        <CategoryAdherence evidence={analysis} />
+        <ComponentAdherence evidence={total.componentAdherence} />
       </Grid>
       <Panel as="section" p="4" gap="3">
         <Heading as="h2" size="xs" textTransform="uppercase" color="teal.fg">
           {nativeProgram ? "Insights for next cycle" : "Insights for next week"}
         </Heading>
-        {analysis?.adherenceGroups
-          ?.filter((g) => g.due > 0)
+        {total.componentAdherence?.groups
+          .filter(
+            (group) =>
+              group.due > 0 &&
+              group.modified + group.skipped + group.unresolved + group.unknown > 0,
+          )
           .map((group) => (
-            <Grid
-              key={group.name}
-              templateColumns={{ base: "1fr", md: "minmax(0, 1fr) minmax(0, 1.4fr)" }}
-              borderBottomWidth="1px"
-              pb="2"
-              gap="2"
-            >
-              <Text fontSize="sm" fontWeight="medium" textTransform="capitalize">
+            <Text key={group.name} fontSize="sm">
+              <Text as="span" fontWeight="medium" textTransform="capitalize">
                 {group.name}
               </Text>
-              <Text fontSize="sm" color={group.completed < group.due ? "orange.fg" : "teal.fg"}>
-                {group.completed} of {group.due} required workouts completed
-                {group.completed < group.due
-                  ? " · review unresolved or skipped work before adjusting"
-                  : " · review recorded outcomes before progressing"}
-              </Text>
-            </Grid>
+              : {group.modified} modified, {group.skipped} skipped, {group.unresolved} unresolved,{" "}
+              {group.unknown} unknown. Review source outcomes before adjusting.
+            </Text>
           ))}
         {total.compliance.unresolved > 0 && (
           <Text fontSize="sm">{total.compliance.unresolved} past workouts remain unresolved.</Text>

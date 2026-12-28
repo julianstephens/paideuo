@@ -1,3 +1,4 @@
+import { ComponentAdherence } from "../analysis/ComponentAdherence";
 import {
   Badge,
   Box,
@@ -756,6 +757,7 @@ const PeriodEditor = ({
         </Notice>
       )}
       {!historic && valid && p && <ReviewKPIs preview={p} />}
+      {!historic && valid && p && <ComponentAdherence evidence={p.total.componentAdherence} />}
       <Grid
         templateColumns={{ base: "minmax(0,1fr)", lg: "minmax(0,3fr) minmax(0,2fr)" }}
         alignItems="start"

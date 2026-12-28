@@ -50,7 +50,7 @@ const card = (session, context = null) => {
   };
 };
 
-const context = (db, params, range, migrated) => {
+const context = (db, params, range, migrated, recoverySnapshots) => {
   const { owner, start, end } = params;
   const lifecycle = require("./program-model-v2-lifecycle.cjs");
   const programs = new Map(
@@ -98,6 +98,7 @@ const context = (db, params, range, migrated) => {
 
   const cycles = [];
   const rest = [];
+  const resolveRecovery = require("./program-model-v2-recovery-snapshot.cjs").resolver(db, owner);
   const byProgramDay = new Map();
   for (const [programId, entry] of entries) {
     const { workspace, name, status, source } = entry;
@@ -107,14 +108,29 @@ const context = (db, params, range, migrated) => {
     // Audit/read the full workspace above; only serialize visible cycle days.
     for (const [index, cycle] of workspace.cycles.entries()) {
       if (cycle.startLocalDate > end || cycle.endLocalDate < start) continue;
-      const days = cycle.days
-        .map((day, index) => ({
-          date: day.date,
+      const days = cycle.days.flatMap((day, index) => {
+        if (day.date < start || day.date > end) return [];
+        const recovery = resolveRecovery({
+          ...day,
+          programId,
+          cycleKey: cycle.key,
           day: index + 1,
-          kind: day.kind,
-          protectedRest: day.protectedRest,
-        }))
-        .filter((day) => day.date >= start && day.date <= end);
+          timezone: workspace.anchor.timezone,
+        });
+        if (recovery?.snapshot && recoverySnapshots) {
+          if (recoverySnapshots.has(recovery.snapshot.occurrenceKey)) fail();
+          recoverySnapshots.set(recovery.snapshot.occurrenceKey, recovery.snapshot);
+        }
+        return [
+          {
+            date: day.date,
+            day: index + 1,
+            kind: day.kind,
+            protectedRest: day.protectedRest,
+            ...(recovery ? { recovery: recovery.summary } : {}),
+          },
+        ];
+      });
       const display = {
         programId,
         programName: name,
@@ -166,6 +182,7 @@ const context = (db, params, range, migrated) => {
           day: day.day,
           dayCount: cycle.days.length,
           protectedRest: day.protectedRest,
+          recovery: day.recovery,
         });
       }
     }
@@ -247,4 +264,27 @@ const detail = (app, owner, { id, date }) => {
   });
   return session;
 };
-module.exports = { overview, detail, card, context };
+// The overview reference is not authority. Re-read the exact occurrence in
+// one verified transaction, requiring the observed snapshot hash.
+const recoverySnapshot = (db, owner, { occurrenceKey, date, snapshotHash }) => {
+  const digest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  if (!digest(occurrenceKey) || !digest(snapshotHash) || !calendar.validRange(date, date))
+    throw new BadRequestError("Provide a recovery occurrence, date and snapshot hash.");
+  const params = { owner, start: date, end: date };
+  const range = calendar.read(db, params, true);
+  const snapshots = new Map();
+  context(db, params, range, range.migrated.planning(), snapshots);
+  const snapshot = snapshots.get(occurrenceKey);
+  if (!snapshot) throw new ApiError(404, "Recovery occurrence not found on the requested date.");
+  if (snapshot.snapshotHash !== snapshotHash)
+    throw new ApiError(409, "Recovery prescription changed; refresh the schedule.");
+  return snapshot;
+};
+const recoveryDetail = (app, owner, args) => {
+  let snapshot;
+  app.runInTransaction((db) => {
+    snapshot = recoverySnapshot(db, owner, args);
+  });
+  return snapshot;
+};
+module.exports = { overview, detail, recoveryDetail, recoverySnapshot, card, context };

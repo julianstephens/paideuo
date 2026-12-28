@@ -93,3 +93,77 @@ native workout still acquires the full day and runtime/publication authority;
 this intentional offline preparation is separate from list presentation.
 No new server endpoints or MCP tools are required. Counts refer to scheduling
 reads, not authentication, health, nutrition, or device receipt operations.
+
+### Published recovery read contract (131B)
+
+A native or migrated V2 rest/mixed cycle day may include a `recovery` assignment in
+the compact schedule (also on an unambiguous native rest card and the legacy
+V2 training-context rest read). `state: "unassigned"` means the selected
+published graph has no protocol for that day. An omitted field (legacy
+server/non-rest day) or failed schedule read is **not** evidence of unassignment.
+Assigned summaries have `occurrenceKey`, `snapshotHash` and `title`. They
+do not include activities, completion data or execution authority.
+
+GET `/api/paideuo/calendar/recovery/{occurrenceKey}?date=YYYY-MM-DD&snapshotHash=...`
+(or MCP `get_schedule_recovery` with the same three fields and
+`workouts:read`) returns the exact version-1 recovery snapshot. The selected
+publication, owner, cycle instance and relative day are verified in one
+transaction. Activity keys derive from the exact protocol reference and ordered
+activity index. Occurrence keys derive from program, cycle instance and relative
+day; a date/prescription change changes the snapshot hash. A known occurrence
+with a different hash returns 409; absent/foreign/wrong-date occurrences return
+404. Invalid or missing pinned content is reconciliation failure, not empty rest.
+Older active versions remain available after a newer library head is archived.
+No draft or latest-library-head lookup substitutes for the published pin.
+
+The web day context (including mixed days) and Android native rest screen display
+the assigned activities and assessment prompts independently of workouts. A real
+unassigned native rest day retains the prior fallback. Failed/unsupported
+snapshot reads show unavailable, rather than advice for unstructured rest.
+Existing workout reads, compliance denominators and daily check-ins are unchanged.
+
+This is a read-only consumer increment of #131/#136. It does not introduce recovery
+execution, durable offline snapshot/log persistence, completion receipts,
+typed activity editing, recovery constraints or recovery adherence calculations.
+Those need independent authority and evidence contracts before enablement.
+
+### Recovery activity evidence (131C)
+
+The recovery log is an independent append-only receipt chain, not a workout,
+daily check-in, or recovery-day review outcome. The first save verifies the
+owner's selected publication in the same transaction as the insert. All
+activities in the exact version-1 snapshot must have an explicit outcome
+(unresolved, completed as prescribed, modified, skipped), with a resolution
+timestamp for resolved activities. Unresolved has no timestamp. Modified and
+skipped may record a reason; completed/modified may record actual duration in
+seconds, independently of the prescribed duration. Missing actual duration is
+not inferred from the prescription. Notes do not confirm recovery.
+
+- `POST /api/paideuo/calendar/recovery/logs`: pass schema version, occurrence key,
+  snapshot hash, civil date, expected version (0 initially), stable operation
+  ID, the complete activity vector, and notes. Exact retries return the original
+  receipt even after later corrections or removal of the assignment. Changed
+  requests reusing an operation ID and stale expected versions return 409.
+- `GET /api/paideuo/calendar/recovery/{occurrenceKey}/logs`: current receipt and
+  all immutable versions; unknown/unlogged owner-scoped occurrences have an
+  empty history. No other owner's evidence is returned.
+- `GET /api/paideuo/calendar/recovery/logs?start=...&end=...`: latest receipts
+  for up to 42 inclusive civil dates, independent of whether the assignments
+  remain visible in the current publication.
+
+MCP tools `save_recovery_log`, `get_recovery_log`, and `list_recovery_logs`
+use the identical handlers with workout write/read grants. The private ledger
+has unique owner/occurrence/version and owner/operation indexes and immutable
+update/delete fences. A correction appends against the original snapshot,
+even if the assignment changed. Do not reassign an existing receipt to a
+new prescription or date. All-unresolved is a valid explicit correction; the
+old receipts remain available. A first write for an absent/stale assignment
+fails closed, allowing a future offline journal to retain unsynced evidence
+for explicit reconciliation.
+
+Web day context offers logging/review for the current protocol and a separate
+historical-recovery disclosure, so removed prescriptions remain reviewable.
+No changes to calendar workout counts, training load or check-in records.
+This increment does not implement Android durable offline journaling, timed
+capture, typed recovery activity authoring, workload attribution or recovery
+review/adherence. Those remain separate #131/#136/#122/#121 scope.

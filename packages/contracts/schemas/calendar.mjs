@@ -101,6 +101,17 @@ const executionFields = {
   status: choice("planned", "completed", "skipped", "rest"),
   completion: nullable(ref("SessionCompletion")),
   componentResults: array(ref("ComponentResult")),
+  componentExecutions: {
+    ...array(ref("ComponentExecution")),
+    description:
+      "Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements.",
+  },
+  componentExecutionRevision: {
+    ...text,
+    description:
+      "Separate verified receipt correction revision; use for native component outcome corrections, not the publication revision.",
+  },
+  componentExecutionCorrectionCount: { ...integer, minimum: 0 },
   sessionLoad: nullable(number),
   measurementCompleteness: ref("MeasurementCompleteness"),
 };
@@ -247,6 +258,15 @@ export const schemas = {
     Object.keys(resultFields).filter((key) => key !== "strengthSets"),
   ),
   ComponentResultLoad: load,
+  ComponentExecution: object(
+    {
+      componentKey: text,
+      status: choice("unresolved", "completed_as_prescribed", "modified", "skipped"),
+      resolvedAt: nullable(timestamp),
+      reason: { ...text, minLength: 1, maxLength: 10000 },
+    },
+    ["componentKey", "status", "resolvedAt"],
+  ),
   StrengthSetLoad: object({
     value: { ...number, minimum: 0 },
     unit: { ...text, minLength: 1, maxLength: 32 },
@@ -304,6 +324,7 @@ export const schemas = {
       action: choice("complete", "edit-completion"),
       completion: ref("SessionCompletionInput"),
       componentResults: array(ref("ComponentResultInput")),
+      componentExecutions: { ...array(ref("ComponentExecution")), maxItems: 1000 },
     },
     ["revision", "action", "completion"],
   ),
@@ -354,7 +375,15 @@ export const schemas = {
   }),
   SessionExecutionState: object(
     executionFields,
-    Object.keys(executionFields).filter((key) => key !== "measurementCompleteness"),
+    Object.keys(executionFields).filter(
+      (key) =>
+        ![
+          "measurementCompleteness",
+          "componentExecutions",
+          "componentExecutionRevision",
+          "componentExecutionCorrectionCount",
+        ].includes(key),
+    ),
   ),
   CalendarSession: object(
     {
@@ -369,7 +398,15 @@ export const schemas = {
       prescription: ref("PrescriptionSnapshot"),
     },
     [
-      ...Object.keys(executionFields).filter((key) => key !== "measurementCompleteness"),
+      ...Object.keys(executionFields).filter(
+        (key) =>
+          ![
+            "measurementCompleteness",
+            "componentExecutions",
+            "componentExecutionRevision",
+            "componentExecutionCorrectionCount",
+          ].includes(key),
+      ),
       "id",
       "programId",
       "programName",
@@ -458,12 +495,99 @@ export const schemas = {
     cycleKey: nullable(text),
     tracks: array(ref("ScheduleTrack")),
   }),
-  ScheduleCycleDay: object({
-    date,
+  ScheduleRecoveryAssignment: {
+    oneOf: [
+      object({ state: choice("unassigned") }),
+      object({
+        state: choice("assigned"),
+        occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+        snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+        title: text,
+      }),
+    ],
+  },
+  ScheduleRecoveryActivity: object(
+    {
+      componentKey: text,
+      title: text,
+      durationMinutes: { ...integer, minimum: 1, maximum: 1440 },
+      instructions: text,
+    },
+    ["componentKey", "title"],
+  ),
+  ScheduleRecoverySnapshot: object({
+    schemaVersion: choice(1),
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    programId: text,
+    cycleKey: text,
     day: integer,
-    kind: choice("training", "rest", "mixed", "unspecified"),
+    date,
+    timezone: text,
+    kind: choice("rest", "mixed"),
     protectedRest: boolean,
+    protocol: object({
+      key: text,
+      version: integer,
+      contentHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    }),
+    title: text,
+    purpose: text,
+    activities: array(ref("ScheduleRecoveryActivity")),
+    assessments: array(text),
   }),
+  RecoveryActivityLog: object(
+    {
+      componentKey: { ...text, pattern: "^recovery:[a-f0-9]{64}$" },
+      status: choice("unresolved", "completed_as_prescribed", "modified", "skipped"),
+      resolvedAt: nullable(timestamp),
+      reason: { ...text, minLength: 1, maxLength: 10000 },
+      actualDurationSeconds: { ...integer, minimum: 0, maximum: 86400 },
+    },
+    ["componentKey", "status", "resolvedAt"],
+  ),
+  RecoveryLogWrite: object({
+    schemaVersion: choice(1),
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    date,
+    expectedVersion: { ...integer, minimum: 0, maximum: 2147483646 },
+    operationId: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+    activities: { ...array(ref("RecoveryActivityLog")), minItems: 1, maxItems: 100 },
+    notes: { ...text, maxLength: 10000 },
+  }),
+  RecoveryLogReceipt: object({
+    schemaVersion: choice(1),
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    snapshotHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+    date,
+    version: { ...integer, minimum: 1 },
+    operationId: text,
+    recordedAt: timestamp,
+    snapshot: ref("ScheduleRecoverySnapshot"),
+    activities: array(ref("RecoveryActivityLog")),
+    notes: text,
+    contentHash: { ...text, pattern: "^[a-f0-9]{64}$" },
+  }),
+  RecoveryLogSaveResponse: {
+    allOf: [ref("RecoveryLogReceipt"), object({ replayed: boolean })],
+  },
+  RecoveryLogHistory: object({
+    occurrenceKey: { ...text, pattern: "^[a-f0-9]{64}$" },
+    latest: nullable(ref("RecoveryLogReceipt")),
+    versions: array(ref("RecoveryLogReceipt")),
+  }),
+  RecoveryLogRange: object({ start: date, end: date, logs: array(ref("RecoveryLogReceipt")) }),
+  ScheduleCycleDay: object(
+    {
+      date,
+      day: integer,
+      kind: choice("training", "rest", "mixed", "unspecified"),
+      protectedRest: boolean,
+      recovery: ref("ScheduleRecoveryAssignment"),
+    },
+    ["date", "day", "kind", "protectedRest"],
+  ),
   ScheduleCycleContext: object({
     programId: text,
     programName: text,
@@ -480,15 +604,19 @@ export const schemas = {
     endDate: date,
     days: array(ref("ScheduleCycleDay")),
   }),
-  ScheduleRestDay: object({
-    programId: text,
-    cycleKey: text,
-    cycleName: text,
-    date,
-    day: integer,
-    dayCount: integer,
-    protectedRest: boolean,
-  }),
+  ScheduleRestDay: object(
+    {
+      programId: text,
+      cycleKey: text,
+      cycleName: text,
+      date,
+      day: integer,
+      dayCount: integer,
+      protectedRest: boolean,
+      recovery: ref("ScheduleRecoveryAssignment"),
+    },
+    ["programId", "cycleKey", "cycleName", "date", "day", "dayCount", "protectedRest"],
+  ),
   ScheduleOverview: object({
     start: date,
     end: date,
@@ -536,6 +664,60 @@ export const paths = {
         headers: noStore,
         description:
           "A display-only snapshot: scheduled cards, date-clipped cycle context, unambiguous rest days and compliance totals from one verified transaction. No component prescriptions, result evidence or execution authority. Use the session detail endpoint with id and scheduledDate when a full prescription or completion is needed.",
+      },
+    ),
+  },
+  [calendar + "/recovery/logs"]: {
+    get: operation(
+      "listRecoveryLogs",
+      tag,
+      "Read latest recovery activity evidence for up to 42 days",
+      ref("RecoveryLogRange"),
+      { parameters: dateRange, headers: noStore, errors: [400, 409] },
+    ),
+    post: operation(
+      "saveRecoveryLog",
+      tag,
+      "Append a recovery activity log or correction",
+      ref("RecoveryLogSaveResponse"),
+      {
+        body: ref("RecoveryLogWrite"),
+        headers: noStore,
+        errors: [400, 404, 409, 413],
+        description:
+          "First save verifies the selected published occurrence. Corrections retain the original snapshot; operation retries replay exactly. A missing or unresolved outcome does not imply completion. No workout/check-in writes.",
+      },
+    ),
+  },
+  [calendar + "/recovery/{occurrenceKey}/logs"]: {
+    get: operation(
+      "getRecoveryLog",
+      tag,
+      "Read immutable recovery log history for an occurrence",
+      ref("RecoveryLogHistory"),
+      {
+        parameters: [parameter("occurrenceKey", { ...text, pattern: "^[a-f0-9]{64}$" })],
+        headers: noStore,
+        errors: [400, 409],
+      },
+    ),
+  },
+  [calendar + "/recovery/{occurrenceKey}"]: {
+    get: operation(
+      "getScheduleRecovery",
+      tag,
+      "Read an exact published recovery occurrence snapshot",
+      ref("ScheduleRecoverySnapshot"),
+      {
+        parameters: [
+          parameter("occurrenceKey", { ...text, pattern: "^[a-f0-9]{64}$" }),
+          parameter("date", date, "query"),
+          parameter("snapshotHash", { ...text, pattern: "^[a-f0-9]{64}$" }, "query"),
+        ],
+        errors: [400, 404, 409],
+        headers: noStore,
+        description:
+          "Use the assigned recovery reference from the selected schedule. Missing or changed content is not unassigned. Never grants workout or recovery execution authority.",
       },
     ),
   },
@@ -620,6 +802,24 @@ export const paths = {
       },
     ),
   },
+  [session + "/component-executions"]: {
+    patch: operation(
+      "correctSessionComponentExecutions",
+      tag,
+      "Correct recorded component outcomes",
+      ref("SessionExecutionState"),
+      {
+        ...forSession,
+        errors: [400, 404, 409, 413],
+        body: object({
+          revision: text,
+          componentExecutions: { ...array(ref("ComponentExecution")), maxItems: 1000 },
+        }),
+        description:
+          "Replace explicit outcomes only, including an empty list to clear. Use componentExecutionRevision for verified native receipts and revision for standalone workouts. Native corrections append immutable history; actuals, timing, and publication authority are unchanged. Retained history without a receipt is read only.",
+      },
+    ),
+  },
   [session + "/execution"]: {
     patch: operation(
       "updateSessionExecution",
@@ -630,7 +830,7 @@ export const paths = {
         ...forSession,
         body: ref("ExecutionUpdate"),
         description:
-          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.",
+          "Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, component executions, timing and aerobic measurements preserve saved data on completion edits. Explicit component executions replace the lifecycle list; new completions must include every snapshot key when supplied. Edits may clear the list or declare unresolved. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.",
       },
     ),
   },

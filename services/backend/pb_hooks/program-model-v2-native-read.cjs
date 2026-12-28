@@ -18,6 +18,7 @@ const read = (db, programId, owner) => {
   const publications = new Map(
     selection.basis.executions.map((item) => [item.executionId, item.publicationId]),
   );
+  const receipts = new Map();
   const completed = new Map(),
     operations = new Set(),
     attempts = new Set();
@@ -65,7 +66,11 @@ const read = (db, programId, owner) => {
       )
         fail();
       // Reject evidence that cannot be represented as one ordinary review.
-      require("./program-model-v2-native-projection.cjs").project(published, attempt);
+      const projection = require("./program-model-v2-native-projection.cjs").project(
+        published,
+        attempt,
+      );
+      receipts.set(row.id, { row, projection });
       completed.set(id, attempt);
       operations.add(attempt.operationId);
       attempts.add(attempt.attemptId);
@@ -73,7 +78,13 @@ const read = (db, programId, owner) => {
       fail();
     }
   }
-  return { ...selection, completed };
+  const corrections = require("./program-model-v2-component-corrections.cjs").readProgram(
+    db,
+    programId,
+    owner,
+    receipts,
+  );
+  return { ...selection, completed, corrections };
 };
 // Produces one calendar identity per sealed execution, without inventing a V1
 // schedule/session. A future consumer must still gate execution availability.
@@ -96,9 +107,12 @@ const sessions = (selection, programName) => {
       initialDates.has(item.executionId) &&
       initialDates.get(item.executionId) !== item.plannedLocalDate,
     revision: "v2-runtime:" + item.programId + ":" + seals.get(item.executionId),
-    ...require("./program-model-v2-native-projection.cjs").project(
-      item,
-      selection.completed.get(item.executionId),
+    ...require("./program-model-v2-component-corrections.cjs").overlay(
+      require("./program-model-v2-native-projection.cjs").project(
+        item,
+        selection.completed.get(item.executionId),
+      ),
+      selection.corrections?.get(item.executionId),
     ),
   }));
 };

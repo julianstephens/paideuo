@@ -172,10 +172,24 @@ internal fun WorkoutExecution.completionPayload(data: WorkoutReviewData): JsonOb
             })
         }
     }
+    val outcomes = components.mapIndexedNotNull { position, component ->
+        progress.component(position).outcome?.let { outcome ->
+            check(outcome.valid())
+            buildJsonObject {
+                put("componentKey", checkNotNull(component.key))
+                outcome.wire().forEach { (key, value) -> put(key, value) }
+            }
+        }
+    }
+    if (outcomes.isNotEmpty()) {
+        check(progress.remoteCompleted || outcomes.size == components.size) { "Declare every component outcome before completing a workout." }
+        check(outcomes.map { it.string("componentKey") }.distinct().size == outcomes.size)
+    }
     return buildJsonObject {
         put("revision", revision)
         put("action", if (progress.remoteCompleted) "edit-completion" else "complete")
         put("componentResults", JsonArray(results))
+        if (outcomes.isNotEmpty()) put("componentExecutions", JsonArray(outcomes))
         put("completion", buildJsonObject {
             put("completedDate", progress.completedDate ?: completionDate())
             put("notes", progress.notes)

@@ -346,6 +346,9 @@ private fun Train(
                     onReviewDay = { nav.openDayPrescriptions(date) },
                     onRefresh = { planner.load(selected) },
                     activeElapsedMs = elapsed,
+                    onRecovery = if (state.recoveryDay.assignments.isNotEmpty() || state.recoveryDay.entries.isNotEmpty()) {
+                        { nav.navigate("recovery/${Uri.encode(date)}/${Uri.encode(NATIVE_REST_MENU)}") }
+                    } else null,
                 )
             }
             composable(DAY_PRESCRIPTIONS_ROUTE) { entry ->
@@ -483,11 +486,15 @@ private fun Train(
             composable(RECOVERY_ROUTE) { entry ->
                 val id = checkNotNull(entry.arguments?.getString("id"))
                 val date = checkNotNull(entry.arguments?.getString("date"))
+                LaunchedEffect(date) { if (schedule.date.toString() != date) planner.load(LocalDate.parse(date)) }
+                val recoveryAction by planner.recoveryAction.collectAsStateWithLifecycle()
+                val recovery = schedule.recoveryDay.takeIf { schedule.date.toString() == date } ?: RecoveryDayState()
+                val hasEvidence = recovery.entries.isNotEmpty() || recovery.assignments.isNotEmpty()
                 val cached by remember(ownerId, date, id) { planner.cachedWorkout(ownerId, date, id) }
                     .collectAsStateWithLifecycle(initialValue = null)
                 val workout = cached ?: schedule.workouts.find { it.sessionId == id && it.date == date }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    if (workout?.status == "rest" || (id == NATIVE_REST_MENU && schedule.date.toString() == date && schedule.nativeRest != null)) {
+                    if (workout?.status == "rest" || (id == NATIVE_REST_MENU && schedule.date.toString() == date && (schedule.nativeRest != null || hasEvidence))) {
                         RestDayScreen(
                             date = LocalDate.parse(date),
                             restSessions = if (schedule.date.toString() == date && schedule.isPrescribedRestDay) schedule.workouts else listOfNotNull(workout),
@@ -496,12 +503,21 @@ private fun Train(
                             next = schedule.upcoming.firstOrNull { it.status == "Planned" },
                             nativeRest = schedule.nativeRest.takeIf { schedule.date.toString() == date },
                             protectedRest = schedule.date.toString() == date && schedule.isPrescribedRestDay,
+                            hasRecoveryEvidence = hasEvidence,
+                            recoveryContent = {
+                                val loading = schedule.date.toString() == date && (schedule.loading || schedule.recoveryLoading)
+                                RecoveryEvidenceSection(recovery, loading, schedule.offline, recoveryAction,
+                                    planner::recoveryNow, planner::editRecovery, planner::saveRecovery, planner::discardRecovery,
+                                    { planner.load(LocalDate.parse(date)) })
+                                if (!loading && !hasEvidence && schedule.nativeRest?.recovery?.state == "assigned")
+                                    Text("Recovery prescription unavailable. Refresh the schedule.")
+                            },
                             onTab = nav::selectTrainTab,
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PaideuoHeader("Back to schedule", { nav.popBackStack() })
-                            if (schedule.loading && schedule.date.toString() == date) {
+                            if ((schedule.loading || schedule.recoveryLoading) && schedule.date.toString() == date) {
                                 CircularProgressIndicator()
                             } else {
                                 Text("Recovery entry unavailable. Refresh the schedule or return to Schedule.")

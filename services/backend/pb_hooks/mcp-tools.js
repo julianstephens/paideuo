@@ -10,7 +10,19 @@ const { metricsOutput, publishedToolScopes } = require(__hooks + "/nutrition-con
 
 const heartRateTool = "get_workout_heart_rate_recording";
 const heartRateScope = "heart-rate:read";
-const scheduleReadTools = new Set(["get_schedule_overview", "get_schedule_session"]);
+const scheduleReadTools = new Set([
+  "get_schedule_overview",
+  "get_schedule_session",
+  "get_schedule_recovery",
+]);
+
+const recoveryLogScopes = {
+  get_recovery_log: "workouts:read",
+  list_recovery_logs: "workouts:read",
+  save_recovery_log: "workouts:write",
+};
+const recoveryDigest = { type: "string", pattern: "^[a-f0-9]{64}$" };
+const recoveryDate = { type: "string", format: "date" };
 
 const tools = [
   ...Array.from(publishedMcpOperations.values(), ({ contract }) => contract),
@@ -167,7 +179,8 @@ const tools = [
   {
     name: "record_workout",
     annotations: { destructiveHint: true, openWorldHint: false },
-    description: "Record workout results through the validated batch ingestion service.",
+    description:
+      "Record workout results through the validated batch ingestion service. Include data.componentExecutions (componentKey, status, resolvedAt, optional reason) to declare lifecycle independently of actuals. Omission preserves prior outcomes. For status-only corrections use correct_workout_component_executions.",
     inputSchema: {
       type: "object",
       properties: {
@@ -176,6 +189,36 @@ const tools = [
         replaceExistingCompletion: { type: "boolean" },
       },
       required: ["data"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "correct_workout_component_executions",
+    annotations: { destructiveHint: true, openWorldHint: false },
+    description:
+      "Replace explicit lifecycle outcomes on an owned completed workout without changing measurements, timing or completion. For a sealed native receipt, use componentExecutionRevision as revision from get_schedule_session (the correction is append-only); for standalone use revision. Retained observations without a correction revision remain read-only. Provide snapshot component keys; omit a key to clear its historical status, or set unresolved to undo a resolution. An empty list clears all outcomes. Service credentials require history rewrite authorization.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", minLength: 1 },
+        revision: { type: "string", minLength: 1 },
+        componentExecutions: {
+          type: "array",
+          maxItems: 1000,
+          items: {
+            type: "object",
+            properties: {
+              componentKey: { type: "string", minLength: 1 },
+              status: { enum: ["unresolved", "completed_as_prescribed", "modified", "skipped"] },
+              resolvedAt: { type: ["integer", "null"] },
+              reason: { type: "string", minLength: 1, maxLength: 10000 },
+            },
+            required: ["componentKey", "status", "resolvedAt"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["id", "revision", "componentExecutions"],
       additionalProperties: false,
     },
   },
@@ -198,7 +241,7 @@ const tools = [
     outputSchema: metricsOutput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
-      "Fetch metrics for an owned program or custom date window. Nutrition totals require nutrition:read for service credentials and OAuth grants.",
+      "Fetch metrics for an owned program or custom date window. Component adherence and participation use only explicitly resolved required components; status coverage includes explicit unresolved results, and unknowns are separate. Nutrition totals require nutrition:read for service credentials and OAuth grants.",
     inputSchema: {
       type: "object",
       properties: {
@@ -239,6 +282,100 @@ const tools = [
         date: { type: "string", format: "date" },
       },
       required: ["id", "date"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_schedule_recovery",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Read an exact published recovery protocol snapshot using its occurrenceKey, date and snapshotHash from get_schedule_overview. Not a workout or execution authorization.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        occurrenceKey: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        date: { type: "string", format: "date" },
+        snapshotHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+      },
+      required: ["occurrenceKey", "date", "snapshotHash"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_recovery_log",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "Get an owner's recovery occurrence evidence and immutable correction history. Unlogged occurrences have no latest receipt.",
+    inputSchema: {
+      type: "object",
+      properties: { occurrenceKey: recoveryDigest },
+      required: ["occurrenceKey"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_recovery_logs",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "List latest recovery evidence for up to 42 civil dates, including historical prescriptions no longer assigned. Separate from workouts and recovery check-ins.",
+    inputSchema: {
+      type: "object",
+      properties: { start: recoveryDate, end: recoveryDate },
+      required: ["start", "end"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_recovery_log",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Record explicit outcomes for all activities of a published recovery occurrence. Use the exact snapshot hash and date, expected log version (0 for first save), and a stable operation ID for retries. Corrections append; never complete a workout or auto-confirm recovery.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        schemaVersion: { type: "integer", enum: [1] },
+        occurrenceKey: recoveryDigest,
+        snapshotHash: recoveryDigest,
+        date: recoveryDate,
+        expectedVersion: { type: "integer", minimum: 0, maximum: 2147483646 },
+        operationId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$" },
+        activities: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: {
+            type: "object",
+            properties: {
+              componentKey: { type: "string", pattern: "^recovery:[a-f0-9]{64}$" },
+              status: { enum: ["unresolved", "completed_as_prescribed", "modified", "skipped"] },
+              resolvedAt: {
+                type: ["integer", "null"],
+                description: "Unix milliseconds; null only for unresolved.",
+              },
+              reason: { type: "string", minLength: 1, maxLength: 10000 },
+              actualDurationSeconds: { type: "integer", minimum: 0, maximum: 86400 },
+            },
+            required: ["componentKey", "status", "resolvedAt"],
+            additionalProperties: false,
+          },
+        },
+        notes: { type: "string", maxLength: 10000 },
+      },
+      required: [
+        "schemaVersion",
+        "occurrenceKey",
+        "snapshotHash",
+        "date",
+        "expectedVersion",
+        "operationId",
+        "activities",
+        "notes",
+      ],
       additionalProperties: false,
     },
   },
@@ -651,6 +788,19 @@ const getWorkout = (event, principal, args) => {
       session: record.id,
     })[0];
     workout = presentWorkout(record, completionData(completion ?? null));
+    const componentExecutions = require(__hooks + "/component-execution-store.cjs").read(
+      completion,
+      workout.prescription,
+    );
+    if (componentExecutions !== undefined) {
+      if (
+        workout.status !== "completed" ||
+        workout.prescription.rest ||
+        workout.prescription.sessionType === "rest"
+      )
+        throw new ApiError(409, "Saved component execution evidence requires reconciliation.");
+      workout.componentExecutions = componentExecutions;
+    }
   });
   return workout;
 };
@@ -874,6 +1024,18 @@ const callTool = (event, principal, name, args = {}) => {
       imports.domainBatch(cloneBodyEvent(event, body), "workout-component-results", principal),
     );
   }
+  if (name === "correct_workout_component_executions") {
+    requireScope(principal, "workouts:write");
+    if (principal.oauthScopes && !principal.oauthScopes.has("workouts:write"))
+      throw rpcError(403, "Missing required scope: workouts:write.");
+    if (principal.type === "service" && !principal.allowHistoryRewrite)
+      throw rpcError(403, "Component outcome correction requires history rewrite authorization.");
+    return require(__hooks + "/component-execution-store.cjs").correct(
+      event.app,
+      principal.ownerId,
+      args,
+    );
+  }
   if (name === "submit_check_ins") {
     requireImportScopes(principal, "daily-check-ins");
     const body = { entries: args.entries };
@@ -908,12 +1070,24 @@ const callTool = (event, principal, name, args = {}) => {
     });
     return result.status ? serviceResult(result) : result;
   }
+  if (Object.hasOwn(recoveryLogScopes, name)) {
+    const scope = recoveryLogScopes[name];
+    if (principal.oauthScopes && !principal.oauthScopes.has(scope))
+      throw rpcError(403, `Missing required scope: ${scope}.`);
+    requireScope(principal, scope);
+    const recovery = require(__hooks + "/program-model-v2-recovery-logs.cjs");
+    if (name === "get_recovery_log") return recovery.get(event.app, principal.ownerId, args);
+    if (name === "list_recovery_logs") return recovery.list(event.app, principal.ownerId, args);
+    return recovery.save(event.app, principal.ownerId, args);
+  }
   if (scheduleReadTools.has(name)) {
     requireScope(principal, "workouts:read");
     const schedule = require(__hooks + "/schedule-overview.cjs");
-    return name === "get_schedule_overview"
-      ? schedule.overview(event.app, principal.ownerId, args)
-      : schedule.detail(event.app, principal.ownerId, args);
+    if (name === "get_schedule_overview")
+      return schedule.overview(event.app, principal.ownerId, args);
+    if (name === "get_schedule_recovery")
+      return schedule.recoveryDetail(event.app, principal.ownerId, args);
+    return schedule.detail(event.app, principal.ownerId, args);
   }
   if (name === "list_workouts") return listWorkouts(event, principal, args);
   if (name === "get_workout") return getWorkout(event, principal, args);
@@ -940,6 +1114,8 @@ const oauthScopesForTool = (oauthScope, name) => {
     (mediaMcp.names.has(name) ? mediaMcp.scope(name) : null) ??
     exerciseScope ??
     (scheduleReadTools.has(name) ? "workouts:read" : null) ??
+    (Object.hasOwn(recoveryLogScopes, name) ? recoveryLogScopes[name] : null) ??
+    (name === "correct_workout_component_executions" ? "workouts:write" : null) ??
     (v2Mcp.executionOperations.has(name)
       ? v2Mcp.readOnly.has(name)
         ? "workouts:read"
@@ -1004,11 +1180,16 @@ const jsonRpc = (event, principal, request, { oauthScope }) => {
       const status = error.status ?? (error.name === "ImportValidationError" ? 400 : 500);
       const mediaFailure = status >= 500 && mediaMcp.names.has(params.name);
       const mediaError = mediaFailure ? mediaMcp.publicErrorMessage(error) : null;
+      const timezoneError =
+        status === 503 && v2Mcp.names.has(params.name)
+          ? require(__hooks + "/program-model-v2-schedule-clock.cjs").publicErrorMessage(error)
+          : null;
       return toolResult(
         {
           status,
-          message: status < 500 ? error.message : (mediaError ?? "The operation failed."),
-          ...(!mediaFailure && error.details ? { details: error.details } : {}),
+          message:
+            status < 500 ? error.message : (mediaError ?? timezoneError ?? "The operation failed."),
+          ...(!mediaFailure && !timezoneError && error.details ? { details: error.details } : {}),
         },
         true,
       );
@@ -1023,7 +1204,8 @@ const handle = (event, options = {}) => {
     body?.method === "tools/call" &&
     (body.params?.name === heartRateTool ||
       mediaMcp.names.has(body.params?.name) ||
-      scheduleReadTools.has(body.params?.name))
+      scheduleReadTools.has(body.params?.name) ||
+      Object.hasOwn(recoveryLogScopes, body.params?.name))
   ) {
     event.response.header().set("Cache-Control", "no-store");
   }

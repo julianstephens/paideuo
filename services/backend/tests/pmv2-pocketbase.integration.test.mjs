@@ -138,6 +138,11 @@ test(
         await sleep(150);
       }
       assert.ok(ready, "PocketBase did not start or migrations failed:\n" + serverOutput);
+      const timezoneHealth = await fetch(base + "/api/paideuo/health/timezones");
+      assert.equal(timezoneHealth.status, 200);
+      assert.equal(timezoneHealth.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await timezoneHealth.json(), { timezoneReady: true });
+
       const http = async (method, path, body, token) => {
         const response = await fetch(base + path, {
           method,
@@ -2861,6 +2866,201 @@ test(
       assert.equal(reviews[0].completion.timing.sections[0].label, "Pull up");
       assert.equal(reviews[0].componentResults[0].componentKey, "v2-component:0");
       assert.equal(reviews[0].componentResults[0].strengthSets[0].reps, "5");
+      const correctionPath =
+        "/api/paideuo/calendar/sessions/" +
+        encodeURIComponent(nativeSessionId) +
+        "/component-executions";
+      const originalOutcomeRevision = reviews[0].componentExecutionRevision;
+      assert.match(originalOutcomeRevision, /^[a-f0-9]{64}$/);
+      assert.equal(reviews[0].componentExecutionCorrectionCount, 0);
+      assert.equal(reviews[0].componentExecutions, undefined);
+      const correctedOutcomes = [
+        {
+          componentKey: "v2-component:0",
+          status: "modified",
+          resolvedAt: nativeStop,
+          reason: "Adjusted load",
+        },
+      ];
+      const firstCorrection = {
+        revision: originalOutcomeRevision,
+        componentExecutions: correctedOutcomes,
+      };
+      assert.equal((await http("PATCH", correctionPath, firstCorrection, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "PATCH",
+            correctionPath,
+            {
+              ...firstCorrection,
+              componentExecutions: [{ ...correctedOutcomes[0], componentKey: "foreign" }],
+            },
+            ownerToken,
+          )
+        ).status,
+        400,
+      );
+      const correction = await http("PATCH", correctionPath, firstCorrection, ownerToken);
+      assert.equal(correction.status, 200, JSON.stringify(correction.data));
+      assert.deepEqual(correction.data.componentExecutions, correctedOutcomes);
+      assert.equal(correction.data.componentExecutionCorrectionCount, 1);
+      assert.notEqual(correction.data.componentExecutionRevision, originalOutcomeRevision);
+      for (const field of [
+        "revision",
+        "completion",
+        "componentResults",
+        "sessionLoad",
+        "measurementCompleteness",
+      ])
+        assert.deepEqual(correction.data[field], reviews[0][field], field);
+      const retryCorrection = await http("PATCH", correctionPath, firstCorrection, ownerToken);
+      assert.equal(retryCorrection.status, 200);
+      assert.deepEqual(retryCorrection.data, correction.data);
+      assert.equal(
+        (
+          await http(
+            "PATCH",
+            correctionPath,
+            { ...firstCorrection, componentExecutions: [] },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const correctedRead = await http("GET", nativeCalendarPath, undefined, ownerToken);
+      assert.equal(correctedRead.status, 200);
+      assert.deepEqual(
+        correctedRead.data.sessions.find((s) => s.id === nativeSessionId).componentExecutions,
+        correctedOutcomes,
+      );
+      const correctedDetail = await http(
+        "GET",
+        correctionPath.replace("/component-executions", "?date=2027-01-06"),
+        undefined,
+        ownerToken,
+      );
+      assert.equal(correctedDetail.status, 200, JSON.stringify(correctedDetail.data));
+      assert.equal(
+        correctedDetail.data.componentExecutionRevision,
+        correction.data.componentExecutionRevision,
+      );
+      assert.deepEqual(correctedDetail.data.componentExecutions, correctedOutcomes);
+      const issueCorrection = await http(
+        "POST",
+        "/api/paideuo/v1/service-credentials/issue",
+        {
+          label: "Native corrections",
+          scopes: ["workouts:read", "workouts:write"],
+          allowHistoryRewrite: true,
+        },
+        ownerToken,
+      );
+      assert.ok(
+        issueCorrection.status === 200 || issueCorrection.status === 201,
+        JSON.stringify(issueCorrection.data),
+      );
+      const mcpDetail = await http(
+        "POST",
+        "/api/paideuo/v1/service/mcp",
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "get_schedule_session",
+            arguments: { id: nativeSessionId, date: "2027-01-06" },
+          },
+        },
+        "Bearer " + issueCorrection.data.plaintextToken,
+      );
+      assert.equal(mcpDetail.status, 200);
+      assert.equal(
+        mcpDetail.data.result.structuredContent.componentExecutionRevision,
+        correction.data.componentExecutionRevision,
+      );
+      assert.deepEqual(
+        mcpDetail.data.result.structuredContent.componentExecutions,
+        correctedOutcomes,
+      );
+      const metricPath =
+        "/api/paideuo/metrics?view=custom&start=2027-01-06&end=2027-01-06&analysis=true";
+      const correctedMetrics = await http("GET", metricPath, undefined, ownerToken);
+      assert.equal(correctedMetrics.status, 200, JSON.stringify(correctedMetrics.data));
+      const correctedSource = correctedMetrics.data.total.componentAdherence.sources.find(
+        (s) => s.sessionId === nativeSessionId,
+      );
+      assert.equal(correctedSource.components[0].status, "modified");
+      const mcpCorrection = await http(
+        "POST",
+        "/api/paideuo/v1/service/mcp",
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "correct_workout_component_executions",
+            arguments: {
+              id: nativeSessionId,
+              revision: correction.data.componentExecutionRevision,
+              componentExecutions: [],
+            },
+          },
+        },
+        "Bearer " + issueCorrection.data.plaintextToken,
+      );
+      assert.equal(mcpCorrection.status, 200, JSON.stringify(mcpCorrection.data));
+      assert.equal(mcpCorrection.data.result.isError, false, JSON.stringify(mcpCorrection.data));
+      const cleared = mcpCorrection.data.result.structuredContent;
+      assert.equal(cleared.componentExecutionCorrectionCount, 2);
+      assert.deepEqual(cleared.componentExecutions, []);
+      assert.deepEqual(cleared.componentResults, reviews[0].componentResults);
+      const clearedMetrics = await http("GET", metricPath, undefined, ownerToken);
+      assert.equal(clearedMetrics.status, 200, JSON.stringify(clearedMetrics.data));
+      assert.equal(
+        clearedMetrics.data.total.componentAdherence.sources.find(
+          (s) => s.sessionId === nativeSessionId,
+        ).components[0].status,
+        "unknown",
+      );
+      assert.deepEqual(
+        clearedMetrics.data.total.compliance,
+        correctedMetrics.data.total.compliance,
+      );
+      assert.deepEqual(clearedMetrics.data.analysis.counts, correctedMetrics.data.analysis.counts);
+      assert.equal((await http("PATCH", correctionPath, firstCorrection, ownerToken)).status, 409);
+      const replayAfterCorrection = await http("POST", completionUrl, nativeAttempt, ownerToken);
+      assert.equal(replayAfterCorrection.status, 200);
+      assert.equal(replayAfterCorrection.data.receiptId, nativeAccepted.data.receiptId);
+      assert.ok(
+        [403, 404].includes(
+          (
+            await http(
+              "GET",
+              "/api/collections/paideuo_v2_component_corrections/records",
+              undefined,
+              ownerToken,
+            )
+          ).status,
+        ),
+      );
+      const immutableDb = new DatabaseSync(join(activationDir, "data.db"));
+      try {
+        assert.equal(
+          immutableDb.prepare("SELECT count(*) AS n FROM paideuo_v2_component_corrections").get().n,
+          2,
+        );
+        assert.throws(
+          () => immutableDb.exec("UPDATE paideuo_v2_component_corrections SET version = 9"),
+          /immutable/,
+        );
+        assert.throws(
+          () => immutableDb.exec("DELETE FROM paideuo_v2_component_corrections"),
+          /immutable/,
+        );
+      } finally {
+        immutableDb.close();
+      }
       // The same accepted completion is the sole authority for post-workout
       // HR attachment and performed load history. No V1 shadow session.
       const hrPath = "/api/paideuo/v1/health-connect/workouts/" + nativeSessionId;
@@ -4257,6 +4457,11 @@ test(
           components: member.prescriptionSnapshot.components.map((component) => ({
             componentKey: component.key,
             status: "completed",
+            execution: {
+              status:
+                component.classification === "strength" ? "completed_as_prescribed" : "modified",
+              resolvedAt: stop,
+            },
             ...(component.classification === "strength"
               ? {
                   actual: {
@@ -4416,7 +4621,10 @@ test(
         const overviewUrl = "/api/paideuo/calendar/overview?" + new URLSearchParams(overviewArgs);
         const overview = await http("GET", overviewUrl, undefined, ownerToken);
         assert.equal(overview.status, 200, JSON.stringify(overview.data));
-        assert.deepEqual(await author("get_schedule_overview", overviewArgs, executor), overview.data);
+        assert.deepEqual(
+          await author("get_schedule_overview", overviewArgs, executor),
+          overview.data,
+        );
         const compact = overview.data.sessions.find((s) => s.id === reviewed.id);
         assert.equal(compact.status, "completed");
         assert.equal(compact.revision, webReview.data.find((s) => s.id === reviewed.id).revision);
@@ -4426,17 +4634,25 @@ test(
         assert.equal(compact.prescription, undefined);
         assert.equal(compact.componentResults, undefined);
         assert.equal(compact.completion, undefined);
-        const cycle = overview.data.cycles.find((c) =>
-          c.programId === phasedId && c.days.some((day) => day.date === reviewDate));
+        const cycle = overview.data.cycles.find(
+          (c) => c.programId === phasedId && c.days.some((day) => day.date === reviewDate),
+        );
         assert.equal(cycle.dayCount, dayContext.dayCount);
         assert.equal(cycle.days.find((d) => d.date === reviewDate).day, dayContext.day);
         assert.ok(cycle.days.every((d) => d.date >= reviewDate && d.date <= restDay.date));
         assert.ok(overview.data.restDays.some((d) => d.date === restDay.date && d.protectedRest));
         const detailArgs = { id: reviewed.id, date: reviewDate };
-        const detailUrl = "/api/paideuo/calendar/sessions/" + encodeURIComponent(reviewed.id) + "?date=" + reviewDate;
+        const detailUrl =
+          "/api/paideuo/calendar/sessions/" +
+          encodeURIComponent(reviewed.id) +
+          "?date=" +
+          reviewDate;
         const detail = await http("GET", detailUrl, undefined, ownerToken);
         assert.equal(detail.status, 200, JSON.stringify(detail.data));
-        assert.deepEqual(detail.data, webReview.data.find((s) => s.id === reviewed.id));
+        assert.deepEqual(
+          detail.data,
+          webReview.data.find((s) => s.id === reviewed.id),
+        );
         assert.deepEqual(await author("get_schedule_session", detailArgs, executor), detail.data);
         assert.equal((await http("GET", detailUrl, undefined, otherToken)).status, 404);
         const foreignOverview = await http("GET", overviewUrl, undefined, otherToken);
@@ -4454,6 +4670,19 @@ test(
           assert.equal(nativeReport.status, 200, JSON.stringify(nativeReport.data));
           assert.equal(nativeReport.data.total.measuredRpe, 1);
           assert.equal(nativeReport.data.analysis.measuredSets, 1);
+          const source = nativeReport.data.total.componentAdherence.sources.find(
+            (s) => s.sessionId === reviewed.id,
+          );
+          assert.equal(
+            source.components.length,
+            reviewed.prescription.components.filter((c) => !c.optional).length,
+          );
+          assert.equal(
+            new Set(source.components.map((c) => c.componentKey)).size,
+            source.components.length,
+          );
+          assert.ok(source.components.some((c) => c.status === "completed_as_prescribed"));
+          assert.ok(source.components.some((c) => c.status === "modified"));
           assert.ok(nativeReport.data.total.normalization.calendarDays > 0);
           assert.ok(nativeReport.data.trackEvidence.tracks.length > 0);
           assert.ok(nativeReport.data.protectedRestDays > 0);
@@ -4472,6 +4701,12 @@ test(
             assert.deepEqual(cycleReview.data.window, period.window);
             assert.deepEqual(cycleReview.data.total.normalization, period.normalization);
             assert.equal(cycleReview.data.analysis.measuredSets, 1);
+            assert.deepEqual(cycleReview.data.total.componentAdherence, period.componentAdherence);
+            assert.ok(
+              cycleReview.data.total.componentAdherence.sources.some(
+                (s) => s.sessionId === reviewed.id,
+              ),
+            );
             const savedReview = await http(
               "PUT",
               reviewPath,
@@ -4574,6 +4809,11 @@ test(
         const restPreview = await http("POST", periodRoot + "/preview", { period }, ownerToken);
         assert.equal(restPreview.status, 200, JSON.stringify(restPreview.data));
         assert.deepEqual(restPreview.data, preview);
+        assert.ok(
+          preview.total.componentAdherence.sources.some((s) =>
+            s.components.some((c) => c.status === "modified"),
+          ),
+        );
         assert.equal(preview.evidence.progression[0].rule.contentHash, rule.contentHash);
         assert.ok(preview.evidence.sessions.some((session) => session.status === "completed"));
         const body = {
@@ -4709,6 +4949,22 @@ test(
           ],
         },
       ];
+      structuralNativeModel.relativeDays.push(
+        {
+          cycleKey: structuralCycle,
+          dayIndex: 2,
+          kind: "rest",
+          protectedRest: true,
+          prescriptions: [],
+        },
+        {
+          cycleKey: structuralCycle,
+          dayIndex: 3,
+          kind: "rest",
+          protectedRest: false,
+          prescriptions: [],
+        },
+      );
       structuralNativeModel.tracks = [
         {
           key: "canonical-track",
@@ -4785,6 +5041,28 @@ test(
         version: reused.version,
         contentHash: reused.contentHash,
       };
+      const recoveryInput = {
+        kind: "recoveryProtocol",
+        key: "mobility-recovery",
+        expectedVersion: 0,
+        operationId: "create-mobility-recovery",
+        payload: {
+          title: "Mobility",
+          purpose: "Gentle movement",
+          status: "active",
+          activities: [
+            { title: "Easy mobility", durationMinutes: 10 },
+            { title: "Breathing", instructions: "Quietly" },
+          ],
+          assessments: ["Soreness"],
+        },
+      };
+      const recoveryVersion = await author("save_athlete_planning_entity", recoveryInput);
+      const recoveryRef = {
+        key: recoveryVersion.key,
+        version: recoveryVersion.version,
+        contentHash: recoveryVersion.contentHash,
+      };
       structuralNativeModel.planning = {
         prescriptionLinks: [
           { trackKey: "canonical-track", ruleKey: "canonical-workout", prescription: reference },
@@ -4797,6 +5075,13 @@ test(
             windows: [
               { key: "am", startLocalTime: "07:00", endLocalTime: "08:00", equipment: ["board"] },
             ],
+          },
+          {
+            cycleKey: structuralCycle,
+            dayIndex: 2,
+            flexibility: "fixed",
+            windows: [],
+            recoveryProtocol: recoveryRef,
           },
         ],
         placements: [
@@ -4835,6 +5120,79 @@ test(
         previewId: structuralNativePreview.previewId,
         previewHash: structuralNativePreview.previewHash,
       });
+      // Canonical interchange uses the selected graph, not native genesis.
+      // REST export / MCP import share the owner-bound transactional handlers.
+      const canonicalExportPath = structuralNativeRoot + "/interchange/canonical-draft";
+      const canonicalImportPath = "/api/paideuo/v2/programs/import-canonical-draft";
+      const exportedCanonical = await http("GET", canonicalExportPath, undefined, ownerToken);
+      assert.equal(exportedCanonical.status, 200, JSON.stringify(exportedCanonical.data));
+      const canonicalDocument = exportedCanonical.data;
+      assert.deepEqual(
+        canonicalDocument,
+        await author("export_v2_canonical_draft", { programId: structuralNativeId }, mcpReader),
+      );
+      assert.equal(canonicalDocument.anchor.startLocalDate, "2027-07-02");
+      assert.equal(canonicalDocument.model.cycles[0].durationDays, 4);
+      assert.deepEqual(canonicalDocument.references.sessionPrescriptions, [reference]);
+      assert.deepEqual(canonicalDocument.references.recoveryProtocols, [recoveryRef]);
+      assert.equal((await http("GET", canonicalExportPath, undefined, otherToken)).status, 404);
+      const canonicalImportInput = {
+        name: "Canonical portable copy",
+        operationId: "9e455673-1fb0-4bb3-8ab2-d947170feaf0",
+        document: canonicalDocument,
+        mappings: Object.fromEntries(
+          Object.entries(canonicalDocument.references).map(([key, refs]) => [
+            key,
+            refs.map((ref) => ({ source: ref, target: ref })),
+          ]),
+        ),
+      };
+      assert.equal(
+        (await http("POST", canonicalImportPath, canonicalImportInput, otherToken)).status,
+        400,
+      );
+      const importedCanonical = await author("import_v2_canonical_draft", canonicalImportInput);
+      assert.notEqual(importedCanonical.programId, structuralNativeId);
+      assert.equal(importedCanonical.publicationVersion, 0);
+      const canonicalCopyRoot = "/api/paideuo/programs/" + importedCanonical.programId + "/v2";
+      const canonicalCopy = await http(
+        "GET",
+        canonicalCopyRoot + "/structural-revision",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(canonicalCopy.status, 200, JSON.stringify(canonicalCopy.data));
+      assert.equal(canonicalCopy.data.model.cycles[0].durationDays, 4);
+      assert.deepEqual(canonicalCopy.data.model.planning, canonicalDocument.model.planning);
+      assert.deepEqual(canonicalCopy.data.model.tracks, canonicalDocument.model.tracks);
+      const canonicalReplay = await http(
+        "POST",
+        canonicalImportPath,
+        canonicalImportInput,
+        ownerToken,
+      );
+      assert.equal(canonicalReplay.status, 200, JSON.stringify(canonicalReplay.data));
+      assert.equal(canonicalReplay.data.programId, importedCanonical.programId);
+      assert.equal(canonicalReplay.data.replayed, true);
+      const copyReview = await author(
+        "preview_program_phase_schedule",
+        { programId: importedCanonical.programId, cycleIndex: 1 },
+        mcpReader,
+      );
+      assert.equal(copyReview.publicationReady, true, JSON.stringify(copyReview.blockers));
+      assert.equal(
+        (await http("GET", canonicalCopyRoot + "/runtime", undefined, ownerToken)).data.enabled,
+        false,
+      );
+      assert.deepEqual(
+        (await http("GET", canonicalCopyRoot + "/published-executions", undefined, ownerToken)).data
+          .items,
+        [],
+      );
+      await author("delete_unpublished_program", {
+        programId: importedCanonical.programId,
+        confirm: true,
+      });
       const structuralNativeReview = await author(
         "preview_program_phase_schedule",
         { programId: structuralNativeId, cycleIndex: 1 },
@@ -4852,6 +5210,7 @@ test(
       });
       assert.equal(structuralNativePublished.publishedCount, 1);
       assert.equal(structuralNativePublished.executionEnabled, false);
+      assert.equal((await http("GET", canonicalExportPath, undefined, ownerToken)).status, 409);
       const structuralNativeWorkspace = await author(
         "get_published_program_workspace",
         { programId: structuralNativeId },
@@ -4880,6 +5239,257 @@ test(
         false,
       );
 
+      // A selected rest-day snapshot uses the exact pinned library version,
+      // even after that protocol's head is archived. Not a scheduled workout.
+      const recoveryActivation = await http(
+        "GET",
+        structuralNativeRoot + "/runtime-activation/preview",
+        undefined,
+        ownerToken,
+      );
+      assert.equal(recoveryActivation.status, 200, JSON.stringify(recoveryActivation.data));
+      assert.equal(
+        recoveryActivation.data.status,
+        "ready",
+        JSON.stringify(recoveryActivation.data),
+      );
+      const recoveryActivated = await http(
+        "POST",
+        structuralNativeRoot + "/runtime-activation/confirm",
+        {
+          operationId: "activate-recovery-fixture",
+          expectedBasisHash: recoveryActivation.data.basisHash,
+          expectedAuthorityVersion: 0,
+        },
+        ownerToken,
+      );
+      assert.equal(recoveryActivated.status, 201, JSON.stringify(recoveryActivated.data));
+      const recoveryOverview = async (token = ownerToken) =>
+        http(
+          "GET",
+          "/api/paideuo/calendar/overview?start=2027-07-03&end=2027-07-04",
+          undefined,
+          token,
+        );
+      const beforeRecovery = await recoveryOverview();
+      assert.equal(beforeRecovery.status, 200, JSON.stringify(beforeRecovery.data));
+      const recoveryCycle = beforeRecovery.data.cycles.find(
+        (c) => c.programId === structuralNativeId,
+      );
+      const assigned = recoveryCycle.days.find((day) => day.date === "2027-07-03").recovery;
+      assert.equal(assigned.state, "assigned");
+      assert.deepEqual(recoveryCycle.days.find((day) => day.date === "2027-07-04").recovery, {
+        state: "unassigned",
+      });
+      assert.ok(
+        !beforeRecovery.data.sessions.some((session) => session.programId === structuralNativeId),
+      );
+      const recoveryArgs = {
+        occurrenceKey: assigned.occurrenceKey,
+        snapshotHash: assigned.snapshotHash,
+        date: "2027-07-03",
+      };
+      const recoveryUrl = (args) =>
+        "/api/paideuo/calendar/recovery/" +
+        args.occurrenceKey +
+        "?" +
+        new URLSearchParams({ date: args.date, snapshotHash: args.snapshotHash });
+      const snapshot = await http("GET", recoveryUrl(recoveryArgs), undefined, ownerToken);
+      assert.equal(snapshot.status, 200, JSON.stringify(snapshot.data));
+      assert.equal(snapshot.data.schemaVersion, 1);
+      assert.deepEqual(snapshot.data.protocol, recoveryRef);
+      assert.equal(snapshot.data.protectedRest, true);
+      assert.equal(snapshot.data.activities.length, 2);
+      assert.equal(new Set(snapshot.data.activities.map((a) => a.componentKey)).size, 2);
+      const recoveryReader = await issueAuthoring(ownerToken, ["workouts:read"]);
+      assert.deepEqual(
+        await author("get_schedule_recovery", recoveryArgs, recoveryReader),
+        snapshot.data,
+      );
+      assert.equal(
+        (await http("GET", recoveryUrl(recoveryArgs), undefined, otherToken)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "GET",
+            recoveryUrl({ ...recoveryArgs, date: "2027-07-04" }),
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        404,
+      );
+      assert.equal(
+        (
+          await http(
+            "GET",
+            recoveryUrl({ ...recoveryArgs, snapshotHash: "0".repeat(64) }),
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      await author("save_athlete_planning_entity", {
+        ...recoveryInput,
+        expectedVersion: 1,
+        operationId: "archive-mobility-recovery",
+        payload: { ...recoveryInput.payload, title: "Archived mobility", status: "archived" },
+      });
+      assert.deepEqual(
+        (await http("GET", recoveryUrl(recoveryArgs), undefined, ownerToken)).data,
+        snapshot.data,
+      );
+
+      // Independently log exactly the pinned recovery activities. This must
+      // not mutate training adherence, calendar workouts or daily check-ins.
+      const recoveryLogsPath = "/api/paideuo/calendar/recovery/logs";
+      const recoveryHistoryPath =
+        "/api/paideuo/calendar/recovery/" + recoveryArgs.occurrenceKey + "/logs";
+      const rangeArgs = { start: recoveryArgs.date, end: recoveryArgs.date };
+      const rangeUrl = recoveryLogsPath + "?" + new URLSearchParams(rangeArgs);
+      const checkInUrl = "/api/paideuo/check-ins?" + new URLSearchParams(rangeArgs);
+      const beforeCheckIn = await http("GET", checkInUrl, undefined, ownerToken);
+      assert.equal(beforeCheckIn.status, 200);
+      assert.equal(
+        (await http("GET", recoveryHistoryPath, undefined, ownerToken)).data.latest,
+        null,
+      );
+      const recoveryLog = {
+        ...recoveryArgs,
+        schemaVersion: 1,
+        expectedVersion: 0,
+        operationId: "log-recovery-1",
+        activities: [
+          {
+            componentKey: snapshot.data.activities[0].componentKey,
+            status: "completed_as_prescribed",
+            resolvedAt: Date.now(),
+            actualDurationSeconds: 480,
+          },
+          {
+            componentKey: snapshot.data.activities[1].componentKey,
+            status: "unresolved",
+            resolvedAt: null,
+          },
+        ],
+        notes: "Partial recovery",
+      };
+      assert.equal((await http("POST", recoveryLogsPath, recoveryLog, otherToken)).status, 404);
+      assert.equal(
+        (
+          await http(
+            "POST",
+            recoveryLogsPath,
+            { ...recoveryLog, snapshotHash: "0".repeat(64) },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            recoveryLogsPath,
+            { ...recoveryLog, activities: recoveryLog.activities.slice(0, 1) },
+            ownerToken,
+          )
+        ).status,
+        400,
+      );
+      assert.equal(
+        (await callAuthoring("save_recovery_log", recoveryLog, recoveryReader)).structuredContent
+          .status,
+        403,
+      );
+      const log1 = await http("POST", recoveryLogsPath, recoveryLog, ownerToken);
+      assert.equal(log1.status, 200, JSON.stringify(log1.data));
+      assert.equal(log1.data.version, 1);
+      assert.equal(log1.data.replayed, false);
+      assert.deepEqual(log1.data.snapshot, snapshot.data);
+      const recoveryWriter = await issueAuthoring(ownerToken, ["workouts:read", "workouts:write"]);
+      assert.deepEqual(await author("save_recovery_log", recoveryLog, recoveryWriter), {
+        ...log1.data,
+        replayed: true,
+      });
+      assert.equal(
+        (await http("POST", recoveryLogsPath, { ...recoveryLog, notes: "Different" }, ownerToken))
+          .status,
+        409,
+      );
+      assert.equal(
+        (
+          await http(
+            "POST",
+            recoveryLogsPath,
+            { ...recoveryLog, operationId: "stale-version" },
+            ownerToken,
+          )
+        ).status,
+        409,
+      );
+      const corrected = {
+        ...recoveryLog,
+        expectedVersion: 1,
+        operationId: "log-recovery-2",
+        notes: "Breathing skipped",
+        activities: [
+          recoveryLog.activities[0],
+          {
+            componentKey: snapshot.data.activities[1].componentKey,
+            status: "skipped",
+            resolvedAt: Date.now(),
+            reason: "Not available",
+          },
+        ],
+      };
+      const log2 = await author("save_recovery_log", corrected, recoveryWriter);
+      assert.equal(log2.version, 2);
+      const logHistory = await http("GET", recoveryHistoryPath, undefined, ownerToken);
+      assert.equal(logHistory.status, 200, JSON.stringify(logHistory.data));
+      assert.equal(logHistory.data.versions.length, 2);
+      assert.equal(logHistory.data.latest.contentHash, log2.contentHash);
+      assert.equal(logHistory.data.versions[0].contentHash, log1.data.contentHash);
+      assert.deepEqual(
+        await author(
+          "get_recovery_log",
+          { occurrenceKey: recoveryArgs.occurrenceKey },
+          recoveryReader,
+        ),
+        logHistory.data,
+      );
+      const logRange = await http("GET", rangeUrl, undefined, ownerToken);
+      assert.equal(logRange.status, 200, JSON.stringify(logRange.data));
+      assert.deepEqual(logRange.data.logs, [logHistory.data.latest]);
+      assert.deepEqual(
+        await author("list_recovery_logs", rangeArgs, recoveryReader),
+        logRange.data,
+      );
+      assert.deepEqual((await http("GET", rangeUrl, undefined, otherToken)).data.logs, []);
+      assert.equal(
+        (await http("GET", recoveryHistoryPath, undefined, otherToken)).data.latest,
+        null,
+      );
+      assert.notEqual(
+        (
+          await http(
+            "GET",
+            "/api/collections/paideuo_v2_recovery_logs/records",
+            undefined,
+            ownerToken,
+          )
+        ).status,
+        200,
+      );
+      assert.deepEqual((await recoveryOverview()).data, beforeRecovery.data);
+      assert.deepEqual(
+        (await http("GET", checkInUrl, undefined, ownerToken)).data,
+        beforeCheckIn.data,
+      );
+
       // Roll back through the first V2 migration on this disposable DB, including
       // any newer app migrations. PocketBase's down command excludes system migrations.
       // PocketBase must release SQLite locks before the migration CLI runs.
@@ -4887,6 +5497,23 @@ test(
         server.once("exit", resolveExit);
         server.kill("SIGTERM");
       });
+      const recoveryDb = new DatabaseSync(join(dir, "data.db"));
+      try {
+        assert.equal(
+          recoveryDb.prepare("SELECT count(*) AS n FROM paideuo_v2_recovery_logs").get().n,
+          2,
+        );
+        assert.throws(
+          () => recoveryDb.prepare("UPDATE paideuo_v2_recovery_logs SET version = 9").run(),
+          /Recovery log revision is immutable/,
+        );
+        assert.throws(
+          () => recoveryDb.prepare("DELETE FROM paideuo_v2_recovery_logs").run(),
+          /Recovery log revision is immutable/,
+        );
+      } finally {
+        recoveryDb.close();
+      }
       const inspectHistory = () => {
         const database = new DatabaseSync(join(rollbackDir, "data.db"), { readOnly: true });
         try {
@@ -6166,22 +6793,29 @@ for (const restored of [false, true])
             const compactDay = await http(
               "GET",
               "/api/paideuo/calendar/overview?start=2026-12-01&end=2026-12-01",
-              undefined, token,
+              undefined,
+              token,
             );
             assert.equal(compactDay.status, 200, JSON.stringify(compactDay.data));
             assert.deepEqual(
               new Set(compactDay.data.sessions.map((s) => s.id)),
               new Set(beforeSessions.map((s) => s.id)),
             );
-            assert.equal(compactDay.data.sessions.find((s) => s.id === history.id).actualDurationMin, 55);
+            assert.equal(
+              compactDay.data.sessions.find((s) => s.id === history.id).actualDurationMin,
+              55,
+            );
             const migratedCycle = compactDay.data.cycles.find((c) => c.programId === id(2));
             assert.equal(migratedCycle.source, "migrated");
             assert.equal(migratedCycle.programName, "Renamed migrated program");
             assert.equal(migratedCycle.days.length, 1);
             const legacyDetail = await http(
               "GET",
-              "/api/paideuo/calendar/sessions/" + encodeURIComponent(history.id) + "?date=2026-12-01",
-              undefined, token,
+              "/api/paideuo/calendar/sessions/" +
+                encodeURIComponent(history.id) +
+                "?date=2026-12-01",
+              undefined,
+              token,
             );
             assert.equal(legacyDetail.status, 200);
             assert.deepEqual(legacyDetail.data, history);

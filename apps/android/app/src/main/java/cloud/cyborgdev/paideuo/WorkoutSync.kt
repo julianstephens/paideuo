@@ -36,6 +36,14 @@ internal fun unavailableResultsConfirmed(request: JsonObject, response: JsonObje
     return submitted.size == returned.size && submitted.toSet() == returned.toSet()
 }
 
+// An older server may accept a completion but discard an unknown field. Do
+// not clear the durable sync payload until the declared evidence is echoed.
+internal fun componentOutcomesConfirmed(request: JsonObject, response: JsonObject): Boolean {
+    val submitted = request["componentExecutions"] as? JsonArray ?: return true
+    val returned = (response["componentExecutions"] as? JsonArray).orEmpty()
+    return submitted.size == returned.size && submitted.toSet() == returned.toSet()
+}
+
 internal fun HttpException.isExpiredSession() = code() == 401 || code() == 403
 
 internal class WorkoutSync(private val api: PaideuoApi, private val executions: ExecutionRepository) {
@@ -112,8 +120,9 @@ internal class WorkoutSync(private val api: PaideuoApi, private val executions: 
         val revision = response.string("revision")
         check(!revision.isNullOrBlank() && response.string("status") == "completed" &&
             response["completion"] is JsonObject && response["componentResults"] is JsonArray &&
-            strengthResultsConfirmed(payload, response) && unavailableResultsConfirmed(payload, response)
-        ) { "Paideuo did not confirm the submitted measurement or set details. Your local result is preserved." }
+            strengthResultsConfirmed(payload, response) && unavailableResultsConfirmed(payload, response) &&
+            componentOutcomesConfirmed(payload, response)
+        ) { "Paideuo did not confirm the submitted component outcomes, measurements or set details. Your local result is preserved." }
         return executions.markSynced(account, execution.id, payload, revision, (response["completion"] as? JsonObject)?.get("unavailableMeasurements") as? JsonArray ?: JsonArray(emptyList()))
     }
 

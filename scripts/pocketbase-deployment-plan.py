@@ -18,6 +18,16 @@ MARKER = "paideuo_v2_cutover_authority"
 GPP_CONVERSION = "1760000102_gpp_native_record_conversion.js"
 GPP_PROGRAM = "hy3s0l4xzxla4u4"
 KNOWN = {
+    "1760000221_v2_component_corrections.js": (
+        "paideuo_v2_component_corrections", "idx_v2_component_correction_version",
+        "idx_v2_component_correction_program",
+        "pmv2_component_correction_update", "pmv2_component_correction_delete",
+    ),
+    "1760000203_v2_recovery_logs.js": (
+        "paideuo_v2_recovery_logs", "idx_v2_recovery_log_version",
+        "idx_v2_recovery_log_operation", "idx_v2_recovery_log_date",
+        "pmv2_recovery_log_update", "pmv2_recovery_log_delete",
+    ),
     "1760000202_v2_schedule_revision_drafts.js": (
         "paideuo_v2_schedule_revision_drafts", "idx_v2_schedule_draft_operation",
         "pmv2_schedule_draft_update", "pmv2_schedule_draft_delete",

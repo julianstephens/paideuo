@@ -143,6 +143,12 @@ const capture = (db, programId, owner, selector, context = scope(db, programId, 
         prescription: s.prescription,
         completion: s.completion,
         componentResults: s.componentResults,
+        ...(s.componentExecutions === undefined
+          ? {}
+          : { componentExecutions: s.componentExecutions }),
+        ...(s.componentExecutionRevision === undefined
+          ? {}
+          : { componentExecutionRevision: s.componentExecutionRevision }),
       }),
     })),
     checkIns: checkInRows.map((r, i) => ({

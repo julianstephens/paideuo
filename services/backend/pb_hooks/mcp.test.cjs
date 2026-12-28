@@ -97,6 +97,7 @@ source.require = (id) => {
   if (id === path.join(__hooks, "mcp-program-edits.cjs")) return require(id);
   if (id === path.join(__hooks, "mcp-v2-program.cjs")) return require(id);
   if (id === path.join(__hooks, "mcp-library-images.cjs")) return require(id);
+  if (id === path.join(__hooks, "program-model-v2-schedule-clock.cjs")) return require(id);
   if (id === path.join(__hooks, "calendar-dates.js")) {
     return {
       parse: (dateStr) => {
@@ -121,6 +122,7 @@ source.require = (id) => {
   if (id === path.join(__hooks, "workout-prescriptions.js")) {
     return (prescription) => prescription;
   }
+  if (id === path.join(__hooks, "component-execution-store.cjs")) return require(id);
   if (id === path.join(__hooks, "calendar-sessions.js")) {
     return {
       ownerFilter: (prefix = "") =>
@@ -234,11 +236,14 @@ test("MCP advertises ingestion and direct program editing tools", () => {
     "export_v2_program_revision_state",
     "export_v2_program_revision_transfer",
     "import_v2_program_revision_transfer",
+    "export_v2_canonical_draft",
+    "import_v2_canonical_draft",
     "import_v2_program_draft",
     "create_draft",
     "preview_import",
     "commit_import",
     "record_workout",
+    "correct_workout_component_executions",
     "submit_check_ins",
     "fetch_metrics",
     "list_workouts",
@@ -542,6 +547,8 @@ test("successor revisions use reviewed exact-set contracts and matching scopes",
     ["save_program_structural_draft", "programs:write", false],
     ["preview_program_structural_revision", "programs:read", true],
     ["commit_program_structural_revision", "programs:write", false],
+    ["export_v2_canonical_draft", "programs:read", true],
+    ["import_v2_canonical_draft", "programs:write", false],
   ]) {
     const tool = tools.find((candidate) => candidate.name === name);
     assert.ok(tool);
@@ -581,6 +588,28 @@ test("native runtime MCP uses workout scopes and exposes the stable attempt cont
   assert.equal(submit.annotations.readOnlyHint, false);
 });
 
+test("recovery log MCP grants separately protect read and append operations", () => {
+  const principal = {
+    ...credentials.servicePrincipalFromEvent(),
+    scopes: new Set(["programs:read"]),
+  };
+  for (const [name, scope] of [
+    ["get_recovery_log", "workouts:read"],
+    ["list_recovery_logs", "workouts:read"],
+    ["save_recovery_log", "workouts:write"],
+  ]) {
+    assert.ok(tools.some((tool) => tool.name === name));
+    assert.throws(
+      () => callTool(event({}), principal, name, {}),
+      new RegExp("Missing required scope: " + scope),
+    );
+    assert.throws(
+      () =>
+        callTool(event({}), { type: "user", ownerId: "owner", oauthScopes: new Set() }, name, {}),
+      new RegExp("Missing required scope: " + scope),
+    );
+  }
+});
 test("library image MCP uses program read/write grants and exposes no storage keys", () => {
   const reader = credentials.servicePrincipalFromEvent();
   const list = handle(event({ jsonrpc: "2.0", id: 1, method: "tools/list" }), {
@@ -666,4 +695,43 @@ test("MCP preserves safe media 503 diagnostics but masks unrecognized provider e
     delete global.$os;
     delete global.$filesystem;
   }
+});
+
+test("MCP preserves the fixed timezone 503 diagnostic and masks unexpected V2 server errors", (t) => {
+  const v2 = require("./mcp-v2-program.cjs");
+  const calendarPath = require.resolve("./calendar-sessions.js");
+  const originalCalendar = require.cache[calendarPath];
+  require.cache[calendarPath] = { exports: { calendarTodayIn: () => null } };
+  t.after(() => {
+    if (originalCalendar) require.cache[calendarPath] = originalCalendar;
+    else delete require.cache[calendarPath];
+  });
+  const clock = require("./program-model-v2-schedule-clock.cjs");
+  t.mock.method(v2, "run", () => clock.todayFor("America/New_York"));
+  const request = (name) =>
+    event({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: { programId: "123456789012345" } },
+    });
+  for (const name of [
+    "preview_program_structural_revision",
+    "commit_program_structural_revision",
+    "preview_training_period_review",
+  ]) {
+    const result = handle(request(name)).value.result;
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.structuredContent, {
+      status: 503,
+      message:
+        "Schedule timezone is unavailable on the server. Install IANA timezone data (tzdata) in PocketBase and retry.",
+    });
+  }
+  t.mock.method(v2, "run", () => {
+    throw new ApiError(503, "private configuration detail");
+  });
+  const result = handle(request("preview_program_structural_revision")).value.result;
+  assert.equal(result.isError, true);
+  assert.deepEqual(result.structuredContent, { status: 503, message: "The operation failed." });
 });

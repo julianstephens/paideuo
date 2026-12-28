@@ -184,6 +184,50 @@ class WorkoutSyncTest {
         }
     }
 
+    @Test
+    fun lifecycleAckMustConfirmExplicitOutcomeAndRetryExactPayload() = runBlocking {
+        database().useDatabase { db ->
+            val repo = ExecutionRepository(db, clock)
+            val withComponent = snapshot.replace("\"components\":[]", """ "components":[{"key":"pull","name":"Pull up","instructions":"","durationMin":null}]""")
+            val modified = ComponentOutcome.declare(ComponentOutcomeStatus.Modified, start + 60_000, "Changed grip")
+            db.executions().insert(WorkoutExecution(
+                id, account.origin, account.ownerId, "session", date, withComponent, "original",
+                state = ExecutionState.paused, elapsedMs = 60_000, startedAtMs = start,
+            ).withProgress(WorkoutProgress(reviewing = true, timezone = "UTC")))
+            repo.saveReview(account, id, WorkoutReviewEdits(mapOf(0 to ComponentProgress(
+                status = ComponentStatus.Complete, outcome = modified, notes = "Actuals retained",
+            )), "", emptyMap()))
+            MockWebServer().use { server ->
+                server.start()
+                val sync = WorkoutSync(createPaideuoApi(server.url("/").toString()), repo)
+                server.enqueue(ack("missing-outcome"))
+                assertTrue(runCatching { sync.submit(account, id, "token") }.isFailure)
+                val original = server.request().body.readUtf8()
+                val sent = json(original)
+                assertEquals(sent, repo.read(account, id)?.progress?.syncPayload)
+                val outcomes = sent.getValue("componentExecutions")
+                assertEquals("modified", (outcomes as kotlinx.serialization.json.JsonArray).single().jsonObject.string("status"))
+                assertTrue(!componentOutcomesConfirmed(sent, json("""{"componentExecutions":[{"componentKey":"pull","status":"skipped","resolvedAt":1}]}""")))
+                server.enqueue(MockResponse().setBody("""{"revision":"confirmed","status":"completed","completion":{},"componentResults":[],"componentExecutions":$outcomes}"""))
+                sync.submit(account, id, "token")
+                assertEquals(original, server.request().body.readUtf8())
+                assertEquals(modified, repo.read(account, id)?.progress?.component(0)?.outcome)
+                assertNull(repo.read(account, id)?.progress?.syncPayload)
+                repo.beginReview(account, id)
+                val unresolved = ComponentOutcome.declare(ComponentOutcomeStatus.Unresolved, start + 100_000)
+                repo.saveReview(account, id, WorkoutReviewEdits(mapOf(0 to ComponentProgress(
+                    status = ComponentStatus.Skipped, outcome = unresolved, notes = "Actuals retained",
+                )), "", emptyMap()))
+                val edit = repo.prepareSync(account, id)
+                assertEquals("edit-completion", edit.string("action"))
+                val entry = (edit.getValue("componentExecutions") as kotlinx.serialization.json.JsonArray).single().jsonObject
+                assertEquals("unresolved", entry.string("status"))
+                assertEquals(kotlinx.serialization.json.JsonNull, entry["resolvedAt"])
+                assertTrue("Actuals retained" in edit.toString())
+            }
+        }
+    }
+
     private fun database(name: String? = null) = if (name == null) {
         Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
     } else Room.databaseBuilder(context, ScheduleDatabase::class.java, name).build()

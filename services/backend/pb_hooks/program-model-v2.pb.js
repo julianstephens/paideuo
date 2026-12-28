@@ -315,6 +315,19 @@ routerAdd(
 
 routerAdd(
   "GET",
+  "/api/paideuo/programs/{programId}/v2/interchange/canonical-draft",
+  (event) => require(__hooks + "/program-model-v2-canonical-transfer.cjs").exportTransfer(event),
+  $apis.requireAuth("paideuo_users"),
+);
+routerAdd(
+  "POST",
+  "/api/paideuo/v2/programs/import-canonical-draft",
+  (event) => require(__hooks + "/program-model-v2-canonical-transfer.cjs").importTransfer(event),
+  $apis.requireAuth("paideuo_users"),
+);
+
+routerAdd(
+  "GET",
   "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer",
   (event) => require(__hooks + "/program-model-v2-revision-transfer.cjs").exportTransfer(event),
   $apis.requireAuth("paideuo_users"),

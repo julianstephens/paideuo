@@ -78,6 +78,7 @@ const summarize = (sessions, entries, window) => {
   }
   const total = {
     compliance: calculate(sessions),
+    componentAdherence: require(__hooks + "/component-adherence.cjs").componentAdherence(sessions),
     load,
     measuredLoad,
     recovery,
@@ -230,9 +231,7 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
     0,
     params,
   );
-  const bySession = new Map(
-    completions.map((row) => [row.getString("session"), completionData(row)]),
-  );
+  const bySession = new Map(completions.map((row) => [row.getString("session"), row]));
   const { resultData } = require(__hooks + "/component-results.js");
   const resultsBySession = new Map(rows.map(({ id }) => [id, []]));
   if (rows.length) {
@@ -253,7 +252,8 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
   const v2 = require(__hooks + "/program-model-v2-calendar-read.cjs").reader(tx, params.owner);
   return rows.map((row) => {
     const snapshot = JSON.parse(row.getString("prescription_snapshot"));
-    const completion = bySession.get(row.id);
+    const completionRecord = bySession.get(row.id);
+    const completion = completionRecord ? completionData(completionRecord) : undefined;
     const scheduleId = row.getString("schedule");
     let today = bySchedule.get(scheduleId);
     if (!scheduleId) {
@@ -274,8 +274,18 @@ const readSessions = (tx, sessionFilter, params, bySchedule) => {
       prescription: snapshot,
       componentResults: resultsBySession.get(row.id),
     });
+    // Native/migrated receipt authority owns its projected outcomes. Only
+    // writable/retained legacy rows read their original completion field.
+    const outcomes =
+      projected.status === "completed" && !projected.id.startsWith("v2-runtime:")
+        ? require(__hooks + "/component-execution-store.cjs").read(
+            completionRecord,
+            projected.prescription,
+          )
+        : projected.componentExecutions;
     return {
       ...projected,
+      ...(outcomes === undefined ? {} : { componentExecutions: outcomes }),
       planned: projected.prescription.plannedDurationMin ?? null,
       plannedIntensity: projected.prescription.plannedIntensity ?? null,
       actual: projected.completion?.actualDurationMin ?? null,

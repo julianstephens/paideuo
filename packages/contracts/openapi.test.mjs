@@ -121,3 +121,93 @@ test("V2 revision transfer advertises old envelopes and optional configuration",
   assert.equal(schemas.V2TransferCompositionBinding.properties.mode.enum.includes("attach"), true);
   assert.equal(schemas.V2RevisionTransferImportReceipt.properties.executionEnabled.const, false);
 });
+
+test("canonical draft transfer advertises an independent import and explicit private reference mappings", () => {
+  const exportPath =
+    openapi.paths["/api/paideuo/programs/{programId}/v2/interchange/canonical-draft"];
+  const importPath = openapi.paths["/api/paideuo/v2/programs/import-canonical-draft"];
+  assert.ok(exportPath.get.responses[200]);
+  assert.ok(importPath.post.responses[200]);
+  assert.ok(importPath.post.responses[201]);
+  assert.ok(importPath.post.responses[413]);
+  const schemas = openapi.components.schemas;
+  const doc = schemas.V2CanonicalDraftTransferDocument;
+  assert.equal(doc.additionalProperties, false);
+  assert.deepEqual(doc.properties.schemaVersion.enum, [1]);
+  assert.equal(schemas.V2CanonicalDraftGraph.properties.contributions.maxItems, 0);
+  const request = schemas.V2CanonicalDraftImportRequest;
+  assert.deepEqual(request.required, ["name", "operationId", "document", "mappings"]);
+  assert.deepEqual(request.properties.mappings.required, [
+    "exercises",
+    "sessionPrescriptions",
+    "trainingGoals",
+    "recoveryProtocols",
+  ]);
+  assert.deepEqual(request.properties.mappings.properties.exercises.items.required, [
+    "source",
+    "target",
+  ]);
+  assert.deepEqual(schemas.V2CanonicalDraftImportReceipt.properties.publicationVersion.enum, [0]);
+});
+
+test("recovery log contracts pin versioned evidence and expose separate history and append routes", () => {
+  const base = "/api/paideuo/calendar/recovery";
+  const { get, post } = openapi.paths[base + "/logs"];
+  assert.equal(
+    get.responses[200].content["application/json"].schema.$ref,
+    "#/components/schemas/RecoveryLogRange",
+  );
+  assert.equal(
+    post.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/RecoveryLogWrite",
+  );
+  assert.equal(
+    post.responses[200].content["application/json"].schema.$ref,
+    "#/components/schemas/RecoveryLogSaveResponse",
+  );
+  assert.ok(post.responses[409]);
+  assert.equal(
+    openapi.paths[base + "/{occurrenceKey}/logs"].get.responses[200].content["application/json"]
+      .schema.$ref,
+    "#/components/schemas/RecoveryLogHistory",
+  );
+  assert.deepEqual(openapi.components.schemas.RecoveryLogWrite.required, [
+    "schemaVersion",
+    "occurrenceKey",
+    "snapshotHash",
+    "date",
+    "expectedVersion",
+    "operationId",
+    "activities",
+    "notes",
+  ]);
+  assert.deepEqual(openapi.components.schemas.RecoveryActivityLog.properties.status.enum, [
+    "unresolved",
+    "completed_as_prescribed",
+    "modified",
+    "skipped",
+  ]);
+});
+
+test("training metrics publish the same component evidence schema as MCP", () => {
+  assert.deepEqual(openapi.components.schemas.ComponentAdherence, catalog.componentAdherence);
+  for (const path of [
+    "/api/paideuo/metrics",
+    "/api/paideuo/v1/metrics",
+    "/api/paideuo/v1/service/metrics",
+  ]) {
+    assert.equal(
+      openapi.paths[path].get.responses[200].content["application/json"].schema.$ref,
+      "#/components/schemas/TrainingMetricsReport",
+    );
+  }
+  const report = openapi.components.schemas.TrainingMetricsReport;
+  assert.equal(
+    report.properties.total.properties.componentAdherence.$ref,
+    "#/components/schemas/ComponentAdherence",
+  );
+  assert.equal(
+    report.properties.periods.items.properties.componentAdherence.$ref,
+    "#/components/schemas/ComponentAdherence",
+  );
+});

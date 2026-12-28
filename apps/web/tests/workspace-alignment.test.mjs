@@ -50,7 +50,57 @@ const programs = [
     scheduled: false,
   },
 ];
+const componentCounts = {
+  scheduled: 4,
+  due: 4,
+  notDue: 0,
+  completedAsPrescribed: 1,
+  modified: 1,
+  skipped: 0,
+  unresolved: 1,
+  unknown: 1,
+  resolved: 2,
+  declared: 3,
+  participation: 1,
+  adherence: 0.5,
+  statusCoverage: 0.75,
+};
 const periodTotals = {
+  componentAdherence: {
+    ...componentCounts,
+    groups: [{ name: "strength", ...componentCounts }],
+    sources: [
+      {
+        sessionId: "v2-runtime:source-workout",
+        date: "2026-12-07",
+        title: "Strength",
+        components: [
+          {
+            componentKey: "a",
+            position: 0,
+            name: "Pull up",
+            category: "strength",
+            status: "completed_as_prescribed",
+          },
+          { componentKey: "b", position: 1, name: "Row", category: "strength", status: "modified" },
+          {
+            componentKey: "c",
+            position: 2,
+            name: "Squat",
+            category: "strength",
+            status: "unresolved",
+          },
+          {
+            componentKey: "d",
+            position: 3,
+            name: "Press",
+            category: "strength",
+            status: "unknown",
+          },
+        ],
+      },
+    ],
+  },
   compliance: {
     scheduled: 2,
     required: { scheduled: 2, completed: 1, skipped: 0 },
@@ -293,6 +343,21 @@ for (const width of [1440, 390]) {
 test("analysis prioritizes an active native program and retains secondary views", async (t) => {
   const { page, requests } = await open(t, "/analysis");
   await page.getByRole("heading", { name: "Insights for next cycle" }).waitFor();
+  const componentPanel = page.getByRole("region", {
+    name: "Component adherence and participation",
+  });
+  await componentPanel.getByText("Status coverage", { exact: true }).waitFor();
+  await componentPanel.getByText("75%", { exact: true }).waitFor();
+  await componentPanel
+    .getByText("2 resolved · 1 explicitly unresolved · 1 unknown · 0 not due", { exact: true })
+    .waitFor();
+  await componentPanel.getByText("Source workouts (1)", { exact: true }).click();
+  const source = componentPanel.getByRole("link", { name: "Strength · 2026-12-07" });
+  await source.waitFor();
+  const sourceUrl = new URL(await source.getAttribute("href"), page.url());
+  assert.equal(sourceUrl.searchParams.get("session"), "v2-runtime:source-workout");
+  assert.equal(sourceUrl.searchParams.get("date"), "2026-12-07");
+  await componentPanel.getByText("Unknown", { exact: true }).waitFor();
   const initialReports = requests.filter((req) => req.path === "/api/paideuo/v1/metrics");
   assert.equal(initialReports.length, 1);
   assert.equal(new URLSearchParams(initialReports[0].query).get("view"), "block");

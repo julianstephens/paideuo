@@ -80,7 +80,7 @@ internal fun WorkoutReviewScreen(
                 Text(if (targetSets > 0) "$recordedSets of $targetSets sets" else "$recordedSets sets",
                     style = MaterialTheme.typography.titleLarge)
             }
-            if (editing) Text("Review incomplete exercises before saving.",
+            if (editing) Text("Declare component outcomes and review recorded results before saving.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (prescription.exceedsPlannedDuration(execution.elapsedMs)) {
                 Text("Active time exceeds the planned duration.", style = MaterialTheme.typography.bodySmall)
@@ -178,8 +178,13 @@ private fun ReviewResults(
     onSave: (WorkoutReviewEdits) -> Unit,
 ) {
     val components = remember(execution.prescriptionJson) { execution.prescription.components }
-    val pending = components.indices.filter { progress.component(it).status == ComponentStatus.Pending }
-    var skipped by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+    val newCompletion = !progress.remoteCompleted && execution.state != ExecutionState.synced
+    var outcomeDraft by rememberSaveable { mutableStateOf(apiJson.encodeToString(
+        progress.components.mapNotNull { (position, result) -> result.outcome?.let { position to it } }.toMap()
+    )) }
+    val outcomes = remember(outcomeDraft) { apiJson.decodeFromString<Map<Int, ComponentOutcome>>(outcomeDraft) }
+    var selecting by rememberSaveable { mutableStateOf<Int?>(null) }
+    val needsOutcomes = newCompletion && components.indices.any { it !in outcomes }
     var notes by rememberSaveable { mutableStateOf(progress.notes) }
     var sessionRpe by rememberSaveable { mutableStateOf(progress.sessionRpe) }
     var showDetails by rememberSaveable { mutableStateOf(false) }
@@ -188,14 +193,6 @@ private fun ReviewResults(
     val actuals = remember { mutableStateMapOf<Int, ComponentProgress?>() }
     var deletedSets by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var deletedSamples by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var confirmedShortSets by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
-    val shortStrength = components.indices.filter { index ->
-        val component = components[index]
-        val result = progress.component(index)
-        val remainingRecorded = result.records.count { "$index:${it.id}" !in deletedSets }
-        component.isStrength && result.status != ComponentStatus.Skipped && index !in skipped &&
-            (component.setTarget ?: 0L) > remainingRecorded.toLong()
-    }
     val now = data.now
     var unavailable by remember(execution.id, editing) { mutableStateOf(progress.unavailableMeasurements.orEmpty()) }
     val reviewedComponents = components.indices.associateWith { position ->
@@ -218,7 +215,7 @@ private fun ReviewResults(
             val valid = sets.values.none { it == null } && samples.values.none { it == null } &&
                 actuals.values.none { it == null }
             WorkoutPrimaryButton("Save completed workout", !busy && valid &&
-                pending.all { it in skipped } && shortStrength.all { it in confirmedShortSets },
+                !needsOutcomes,
                 icon = PaideuoIcon.Check) {
                 val results = components.indices.associateWith { position ->
                     val original = progress.component(position)
@@ -226,7 +223,8 @@ private fun ReviewResults(
                         if ("$position:${record.id}" in deletedSets) null else record to (sets[position to ordinal] ?: set)
                     }
                     (actuals[position] ?: original).withSets(entries).copy(
-                        status = if (position in skipped) ComponentStatus.Skipped else original.status,
+                        status = outcomes[position]?.status?.legacyStatus ?: original.status,
+                        outcome = outcomes[position],
                     )
                 }
                 val corrections = samples.mapNotNull { (id, value) ->
@@ -269,12 +267,8 @@ private fun ReviewResults(
                 val count = recorded.sets.size
                 val target = component.setTarget
                 val left = if (component.isStrength) (target?.minus(count) ?: 0L).coerceAtLeast(0L) else 0L
-                val label = when {
-                    position in skipped || recorded.status == ComponentStatus.Skipped -> "skipped"
-                    left > 0L && recorded.status == ComponentStatus.Complete -> "partial"
-                    recorded.status == ComponentStatus.Complete -> "complete"
-                    else -> "unfinished"
-                }
+                val outcome = outcomes[position]
+                val label = outcome?.status?.label ?: "Not recorded"
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text(component.name, style = MaterialTheme.typography.bodyMedium)
@@ -292,17 +286,11 @@ private fun ReviewResults(
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall)
                 }
-                if (editing && position in shortStrength) {
-                    WorkoutSecondaryButton(
-                        if (position in confirmedShortSets) "Remaining sets acknowledged" else
-                            "Mark remaining sets unperformed",
-                        enabled = !busy,
-                    ) {
-                        val accepted = position in confirmedShortSets
-                        confirmedShortSets = ArrayList(if (accepted) confirmedShortSets - position
-                            else confirmedShortSets + position)
-                    }
-                }
+                outcome?.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (editing) WorkoutSecondaryButton(
+                    if (outcome == null) "Declare outcome" else "Change outcome",
+                    enabled = !busy,
+                ) { selecting = position }
             }
         }
         PaideuoPanel {
@@ -331,46 +319,22 @@ private fun ReviewResults(
         WorkoutSecondaryButton(if (showDetails) "Hide detailed review" else "Edit individual results",
             enabled = !busy) { showDetails = !showDetails }
         if (showDetails) {
-        if (editing && pending.any { it !in skipped }) {
-            Text("Skipping an unfinished component is different from leaving prescribed sets unperformed.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            WorkoutSecondaryButton("Skip all unfinished components", enabled = !busy) {
-                skipped = ArrayList(pending)
-            }
-        }
         components.forEachIndexed { position, component ->
             val result = progress.component(position)
-            val status = when {
-                position in skipped || result.status == ComponentStatus.Skipped -> "Skipped"
-                result.status == ComponentStatus.Complete -> "Completed"
-                !editing -> null
-                else -> "Unfinished"
-            }
+            val status = outcomes[position]?.status?.label ?: "Not recorded"
             val sections = data.sections.filter { it.componentPosition(components) == position }
             val measurements = data.measurements.filter {
                 component.key != null && (it.payload as? JsonObject)?.field("componentKey") == component.key
             }
             PaideuoPanel {
                 Text(component.name, style = MaterialTheme.typography.titleMedium)
-                status?.let { Text(it, color = PaideuoPale) }
+                Text(status, color = PaideuoPale)
                 if (component.isStrength) {
                     val planned = component.setTarget
                     val remaining = planned?.let { (it - result.sets.size).coerceAtLeast(0) } ?: 0
-                    if (remaining > 0 && result.status != ComponentStatus.Skipped &&
-                        position !in skipped
-                    ) {
-                        Text("$remaining prescribed sets not performed · recorded sets are preserved",
+                    if (remaining > 0) {
+                        Text("$remaining prescribed sets not recorded · recorded sets are preserved",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (editing && position in shortStrength) {
-                    val accepted = position in confirmedShortSets
-                    WorkoutSecondaryButton(
-                        if (accepted) "Confirmed · Leave unperformed sets" else "Confirm unperformed sets",
-                        enabled = !busy,
-                    ) {
-                        confirmedShortSets = ArrayList(if (accepted) confirmedShortSets - position
-                            else confirmedShortSets + position)
                     }
                 }
                 SectionDuration(sections, execution, now)
@@ -432,13 +396,6 @@ private fun ReviewResults(
                         }) { Text(if (deleted) "Undo observation deletion" else "Delete observation") }
                     }
                 }
-                if (editing && position in pending) {
-                    val isSkipped = position in skipped
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { skipped = ArrayList(if (isSkipped) skipped - position else skipped + position) },
-                    ) { Text(if (isSkipped) "Undo skip" else "Mark skipped") }
-                }
             }
         }
         data.sections.filter { it.componentPosition(components) == null }.forEach { section ->
@@ -450,15 +407,57 @@ private fun ReviewResults(
             key(sample.id) { ReviewSample(sample, editing, busy) { samples[sample.id] = it } }
         }
         }
-        if (editing && pending.any { it !in skipped }) {
-            Text("Mark unfinished components as skipped before saving.",
-                style = MaterialTheme.typography.bodySmall)
-        }
-        if (editing && shortStrength.any { it !in confirmedShortSets }) {
-            Text("Acknowledge unperformed sets before saving. Only performed sets synchronize.",
+        if (editing && needsOutcomes) {
+            Text("Declare each outcome before saving. Choose Unresolved if you cannot determine what happened.",
                 style = MaterialTheme.typography.bodySmall)
         }
     }
+    selecting?.let { position ->
+        key(position) {
+            ComponentOutcomeDialog(components[position].name, outcomes[position],
+                close = { selecting = null },
+                save = { status, reason ->
+                    val original = outcomes[position]
+                    val outcome = if (original != null && original.status == status && original.reason.orEmpty() == reason.trim()) original
+                        else ComponentOutcome.declare(status, System.currentTimeMillis(), reason)
+                    outcomeDraft = apiJson.encodeToString(outcomes + (position to outcome))
+                    selecting = null
+                })
+        }
+    }
+}
+
+@Composable
+private fun ComponentOutcomeDialog(
+    title: String, current: ComponentOutcome?, close: () -> Unit,
+    save: (ComponentOutcomeStatus, String) -> Unit,
+) {
+    var status by rememberSaveable { mutableStateOf(current?.status) }
+    var reason by rememberSaveable { mutableStateOf(current?.reason.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Outcome is independent of recorded sets, timers or measurements.")
+                ComponentOutcomeStatus.entries.forEach { value ->
+                    PaideuoChoice(value.label, status == value, true) {
+                        if (status != value) reason = ""
+                        status = value
+                    }
+                }
+                if (status?.allowsReason == true) OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it.take(10_000) },
+                    label = { Text("Reason (optional)") },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = status != null, onClick = { status?.let { save(it, reason) } }) { Text("Save outcome") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
 }
 
 @Composable

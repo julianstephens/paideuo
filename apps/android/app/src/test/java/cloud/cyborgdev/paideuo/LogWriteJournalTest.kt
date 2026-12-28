@@ -38,9 +38,12 @@ class LogWriteJournalTest {
             items.remove(id(origin, owner, kind, key))
         }
 
-        override suspend fun measurements(origin: String, owner: String) =
-            items.values.filter { it.origin == origin && it.ownerId == owner && it.kind == "performance" }
+        override suspend fun records(origin: String, owner: String, kind: String) =
+            items.values.filter { it.origin == origin && it.ownerId == owner && it.kind == kind }
                 .sortedBy { it.createdAtMs }
+
+        override suspend fun measurements(origin: String, owner: String) =
+            records(origin, owner, "performance")
     }
 
     @Test fun stagesBeforeNetworkAndRetainsExactPayloadAcrossRetries() = runBlocking {
@@ -132,6 +135,17 @@ class LogWriteJournalTest {
         assertEquals(1, a.measurements("owner-b").size)
         assertEquals(1, b.measurements("owner-a").size)
         assertNull(a.read("owner-b", "checkin", "2026-12-09"))
+    }
+
+    @Test fun listsRecoveryRecordsByServerOwnerAndKindInCreationOrder() = runBlocking {
+        val dao = FakeDao()
+        val first = PendingLogWrite("https://a.example", "owner-a", "recovery-evidence", "first", "{}", 10)
+        val second = first.copy(key = "second", createdAtMs = 20)
+        listOf(second, first.copy(origin = "https://b.example"), first.copy(ownerId = "owner-b"),
+            first.copy(kind = "recovery-day"), first).forEach { dao.put(it) }
+
+        assertEquals(listOf(first, second), dao.records(first.origin, first.ownerId, first.kind))
+        assertTrue(dao.measurements(first.origin, first.ownerId).isEmpty())
     }
 
     @Test fun distinguishesPermanentRejectionFromUnconfirmedSave() {

@@ -122,7 +122,9 @@ const planRecord = (type, key, record, desired, conflict = false) => {
     Object.entries(desired).map(([field, value]) => [field.replace(/_json$/, ""), value]),
   );
   const stringify =
-    type === "session-template" || "baseline_json" in desired
+    type === "session-template" ||
+    "baseline_json" in desired ||
+    "component_executions_json" in desired
       ? require(__hooks + "/schedule-revisions.js").serialize
       : JSON.stringify;
   return {
@@ -631,11 +633,36 @@ const observationPlan = (db, owner, document, options = {}) => {
         state: [{ type: "snapshot-integrity-conflict", sessionId: session.id }],
       };
     }
+    const lifecycle = require(__hooks + "/component-execution-store.cjs");
+    let componentExecutions = lifecycle.read(completion, snapshot);
+    if (data.componentExecutions !== undefined) {
+      try {
+        if (require(__hooks + "/training-prescription.cjs").isRestPrescription(snapshot))
+          throw Error("Rest workouts do not have component execution outcomes.");
+        componentExecutions = lifecycle.parse(data.componentExecutions, snapshot, !completion);
+      } catch (error) {
+        return {
+          items: [
+            {
+              type: "workout-component-results",
+              key: data.sourceWorkoutKey,
+              id: session.id,
+              status: "conflict",
+              error: error.message,
+            },
+          ],
+          state: [{ type: "snapshot-execution-conflict", sessionId: session.id }],
+        };
+      }
+    }
     const desiredCompletion = {
       completed_date: data.completedDate,
       actual_duration_min_json: data.actualDurationMin,
       session_rpe_json: data.sessionRpe,
       notes: data.notes,
+      ...(componentExecutions !== undefined || data.componentExecutions !== undefined
+        ? { component_executions_json: componentExecutions ?? null }
+        : {}),
     };
     const completionPlan = planRecord(
       "workout-result",
@@ -1213,6 +1240,8 @@ const commitWorkout = (db, owner, data, plan, options = {}) => {
   completion.set("session_rpe", data.sessionRpe);
   completion.set("notes", data.notes);
   completion.set("timing", null);
+  if (data.componentExecutions !== undefined)
+    completion.set("component_executions", state.desired.component_executions_json ?? null);
   db.save(completion);
   for (const old of find(db, "paideuo_workout_component_results", "session = {:session}", {
     session: state.sessionId,

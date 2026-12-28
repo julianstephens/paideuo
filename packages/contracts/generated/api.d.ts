@@ -97,6 +97,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/calendar/recovery/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read latest recovery activity evidence for up to 42 days */
+        get: operations["listRecoveryLogs"];
+        put?: never;
+        /**
+         * Append a recovery activity log or correction
+         * @description First save verifies the selected published occurrence. Corrections retain the original snapshot; operation retries replay exactly. A missing or unresolved outcome does not imply completion. No workout/check-in writes.
+         */
+        post: operations["saveRecoveryLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/calendar/recovery/{occurrenceKey}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read immutable recovery log history for an occurrence */
+        get: operations["getRecoveryLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/calendar/recovery/{occurrenceKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an exact published recovery occurrence snapshot
+         * @description Use the assigned recovery reference from the selected schedule. Missing or changed content is not unassigned. Never grants workout or recovery execution authority.
+         */
+        get: operations["getScheduleRecovery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/calendar/attention": {
         parameters: {
             query?: never;
@@ -187,6 +245,26 @@ export interface paths {
         patch: operations["editSessionPrescription"];
         trace?: never;
     };
+    "/api/paideuo/calendar/sessions/{id}/component-executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct recorded component outcomes
+         * @description Replace explicit outcomes only, including an empty list to clear. Use componentExecutionRevision for verified native receipts and revision for standalone workouts. Native corrections append immutable history; actuals, timing, and publication authority are unchanged. Retained history without a receipt is read only.
+         */
+        patch: operations["correctSessionComponentExecutions"];
+        trace?: never;
+    };
     "/api/paideuo/calendar/sessions/{id}/execution": {
         parameters: {
             query?: never;
@@ -202,7 +280,7 @@ export interface paths {
         head?: never;
         /**
          * Complete, edit, skip or restore a session
-         * @description Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, timing and aerobic measurements preserve saved data on completion edits. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.
+         * @description Send the revision from the latest calendar or execution response. A stale change can return 409. Omitted component results, component executions, timing and aerobic measurements preserve saved data on completion edits. Explicit component executions replace the lifecycle list; new completions must include every snapshot key when supplied. Edits may clear the list or declare unresolved. Within a submitted component result, omit strengthSets to preserve its recorded sets or send an empty array to clear them.
          */
         patch: operations["updateSessionExecution"];
         trace?: never;
@@ -1970,6 +2048,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read training metrics for the selected period
+         * @description Reports session compliance separately from explicit required-component participation, adherence and status coverage. Service credentials require metrics:read; nutrition totals additionally require nutrition:read.
+         */
+        get: operations["trainingMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read training metrics for the selected period
+         * @description Reports session compliance separately from explicit required-component participation, adherence and status coverage. Service credentials require metrics:read; nutrition totals additionally require nutrition:read.
+         */
+        get: operations["trainingMetricsV1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v1/service/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read training metrics for the selected period
+         * @description Reports session compliance separately from explicit required-component participation, adherence and status coverage. Service credentials require metrics:read; nutrition totals additionally require nutrition:read.
+         */
+        get: operations["serviceTrainingMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/v1/google-health/recovery": {
         parameters: {
             query?: never;
@@ -2659,6 +2797,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/paideuo/programs/{programId}/v2/interchange/canonical-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export a verified unpublished canonical authored plan */
+        get: operations["exportV2CanonicalDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/paideuo/v2/programs/import-canonical-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a canonical authored plan as a new independent draft */
+        post: operations["importV2CanonicalDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/paideuo/programs/{programId}/v2/interchange/revision-transfer": {
         parameters: {
             query?: never;
@@ -2951,6 +3123,17 @@ export interface components {
             value: number;
             unit: string;
         };
+        ComponentExecution: {
+            componentKey: string;
+            /** @enum {string} */
+            status: "unresolved" | "completed_as_prescribed" | "modified" | "skipped";
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            resolvedAt: number | null;
+            reason?: string;
+        };
         StrengthSetLoad: {
             value: number;
             unit: string;
@@ -3095,6 +3278,7 @@ export interface components {
             action: "complete" | "edit-completion";
             completion: components["schemas"]["SessionCompletionInput"];
             componentResults?: components["schemas"]["ComponentResultInput"][];
+            componentExecutions?: components["schemas"]["ComponentExecution"][];
         };
         ChangeSkippedSession: {
             revision: string;
@@ -3156,6 +3340,12 @@ export interface components {
             status: "planned" | "completed" | "skipped" | "rest";
             completion: components["schemas"]["SessionCompletion"] | null;
             componentResults: components["schemas"]["ComponentResult"][];
+            /** @description Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements. */
+            componentExecutions?: components["schemas"]["ComponentExecution"][];
+            /** @description Separate verified receipt correction revision; use for native component outcome corrections, not the publication revision. */
+            componentExecutionRevision?: string;
+            /** Format: int64 */
+            componentExecutionCorrectionCount?: number;
             sessionLoad: number | null;
             measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
         };
@@ -3165,6 +3355,12 @@ export interface components {
             status: "planned" | "completed" | "skipped" | "rest";
             completion: components["schemas"]["SessionCompletion"] | null;
             componentResults: components["schemas"]["ComponentResult"][];
+            /** @description Explicit lifecycle evidence only. Missing component keys have unknown status; do not infer from measurements. */
+            componentExecutions?: components["schemas"]["ComponentExecution"][];
+            /** @description Separate verified receipt correction revision; use for native component outcome corrections, not the publication revision. */
+            componentExecutionRevision?: string;
+            /** Format: int64 */
+            componentExecutionCorrectionCount?: number;
             sessionLoad: number | null;
             measurementCompleteness?: components["schemas"]["MeasurementCompleteness"];
             id: string;
@@ -3309,6 +3505,110 @@ export interface components {
             cycleKey: string | null;
             tracks: components["schemas"]["ScheduleTrack"][];
         };
+        ScheduleRecoveryAssignment: {
+            /** @enum {string} */
+            state: "unassigned";
+        } | {
+            /** @enum {string} */
+            state: "assigned";
+            occurrenceKey: string;
+            snapshotHash: string;
+            title: string;
+        };
+        ScheduleRecoveryActivity: {
+            componentKey: string;
+            title: string;
+            /** Format: int64 */
+            durationMinutes?: number;
+            instructions?: string;
+        };
+        ScheduleRecoverySnapshot: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            occurrenceKey: string;
+            snapshotHash: string;
+            programId: string;
+            cycleKey: string;
+            /** Format: int64 */
+            day: number;
+            /** Format: date */
+            date: string;
+            timezone: string;
+            /** @enum {string} */
+            kind: "rest" | "mixed";
+            protectedRest: boolean;
+            protocol: {
+                key: string;
+                /** Format: int64 */
+                version: number;
+                contentHash: string;
+            };
+            title: string;
+            purpose: string;
+            activities: components["schemas"]["ScheduleRecoveryActivity"][];
+            assessments: string[];
+        };
+        RecoveryActivityLog: {
+            componentKey: string;
+            /** @enum {string} */
+            status: "unresolved" | "completed_as_prescribed" | "modified" | "skipped";
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            resolvedAt: number | null;
+            reason?: string;
+            /** Format: int64 */
+            actualDurationSeconds?: number;
+        };
+        RecoveryLogWrite: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            occurrenceKey: string;
+            snapshotHash: string;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            expectedVersion: number;
+            operationId: string;
+            activities: components["schemas"]["RecoveryActivityLog"][];
+            notes: string;
+        };
+        RecoveryLogReceipt: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            occurrenceKey: string;
+            snapshotHash: string;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            version: number;
+            operationId: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            recordedAt: number;
+            snapshot: components["schemas"]["ScheduleRecoverySnapshot"];
+            activities: components["schemas"]["RecoveryActivityLog"][];
+            notes: string;
+            contentHash: string;
+        };
+        RecoveryLogSaveResponse: components["schemas"]["RecoveryLogReceipt"] & {
+            replayed: boolean;
+        };
+        RecoveryLogHistory: {
+            occurrenceKey: string;
+            latest: components["schemas"]["RecoveryLogReceipt"] | null;
+            versions: components["schemas"]["RecoveryLogReceipt"][];
+        };
+        RecoveryLogRange: {
+            /** Format: date */
+            start: string;
+            /** Format: date */
+            end: string;
+            logs: components["schemas"]["RecoveryLogReceipt"][];
+        };
         ScheduleCycleDay: {
             /** Format: date */
             date: string;
@@ -3317,6 +3617,7 @@ export interface components {
             /** @enum {string} */
             kind: "training" | "rest" | "mixed" | "unspecified";
             protectedRest: boolean;
+            recovery?: components["schemas"]["ScheduleRecoveryAssignment"];
         };
         ScheduleCycleContext: {
             programId: string;
@@ -3351,6 +3652,7 @@ export interface components {
             /** Format: int64 */
             dayCount: number;
             protectedRest: boolean;
+            recovery?: components["schemas"]["ScheduleRecoveryAssignment"];
         };
         ScheduleOverview: {
             /** Format: date */
@@ -5573,6 +5875,671 @@ export interface components {
             operationId?: string | null;
             name: string;
         };
+        ComponentAdherence: {
+            scheduled: number;
+            due: number;
+            notDue: number;
+            completedAsPrescribed: number;
+            modified: number;
+            skipped: number;
+            unresolved: number;
+            unknown: number;
+            resolved: number;
+            declared: number;
+            participation: number | null;
+            adherence: number | null;
+            statusCoverage: number | null;
+            groups: {
+                name: string;
+                scheduled: number;
+                due: number;
+                notDue: number;
+                completedAsPrescribed: number;
+                modified: number;
+                skipped: number;
+                unresolved: number;
+                unknown: number;
+                resolved: number;
+                declared: number;
+                participation: number | null;
+                adherence: number | null;
+                statusCoverage: number | null;
+            }[];
+            sources: {
+                sessionId: string;
+                date: string;
+                title: string;
+                components: {
+                    componentKey: string | null;
+                    position: number;
+                    name: string;
+                    category: string;
+                    /** @enum {string} */
+                    status: "completed_as_prescribed" | "modified" | "skipped" | "unresolved" | "unknown";
+                }[];
+            }[];
+        };
+        TrainingMetricsReport: {
+            total: {
+                foodNutrition?: {
+                    days: number;
+                    loggedDays: number;
+                    plannedDays: number;
+                    activePlanDays: number;
+                    macros: {
+                        calories: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        protein: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        carbohydrate: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        fat: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                    };
+                } | null;
+                normalization?: {
+                    calendarDays: number | null;
+                    plannedMinutesPerDay: number | null;
+                    actualMinutesPerDay: number | null;
+                    sessionLoadPerDay: number | null;
+                };
+                componentAdherence?: components["schemas"]["ComponentAdherence"];
+                trackEvidence?: {
+                    tracks: {
+                        trackKey: string;
+                        name: string;
+                        contributions: number;
+                        contributionsInCompletedSessions: number;
+                        recordedComponents: number;
+                        timedActiveMs: number | null;
+                        sources: {
+                            sessionId: string;
+                            date: string;
+                        }[];
+                    }[];
+                    measuredSessions: number;
+                    unknownSessions: number;
+                    sessionActiveMs: number | null;
+                    attributedActiveMs: number | null;
+                    unattributedActiveMs: number | null;
+                };
+                protectedRestDays?: number | null;
+            } & {
+                [key: string]: unknown;
+            };
+            periods: ({
+                foodNutrition?: {
+                    days: number;
+                    loggedDays: number;
+                    plannedDays: number;
+                    activePlanDays: number;
+                    macros: {
+                        calories: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        protein: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        carbohydrate: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        fat: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                    };
+                } | null;
+                normalization?: {
+                    calendarDays: number | null;
+                    plannedMinutesPerDay: number | null;
+                    actualMinutesPerDay: number | null;
+                    sessionLoadPerDay: number | null;
+                };
+                componentAdherence?: components["schemas"]["ComponentAdherence"];
+                trackEvidence?: {
+                    tracks: {
+                        trackKey: string;
+                        name: string;
+                        contributions: number;
+                        contributionsInCompletedSessions: number;
+                        recordedComponents: number;
+                        timedActiveMs: number | null;
+                        sources: {
+                            sessionId: string;
+                            date: string;
+                        }[];
+                    }[];
+                    measuredSessions: number;
+                    unknownSessions: number;
+                    sessionActiveMs: number | null;
+                    attributedActiveMs: number | null;
+                    unattributedActiveMs: number | null;
+                };
+                protectedRestDays?: number | null;
+            } & {
+                [key: string]: unknown;
+            })[];
+            trackEvidence?: {
+                tracks: {
+                    trackKey: string;
+                    name: string;
+                    contributions: number;
+                    contributionsInCompletedSessions: number;
+                    recordedComponents: number;
+                    timedActiveMs: number | null;
+                    sources: {
+                        sessionId: string;
+                        date: string;
+                    }[];
+                }[];
+                measuredSessions: number;
+                unknownSessions: number;
+                sessionActiveMs: number | null;
+                attributedActiveMs: number | null;
+                unattributedActiveMs: number | null;
+            };
+            protectedRestDays?: number | null;
+            nutritionDays?: {
+                date: string;
+                target: {
+                    active: boolean;
+                    activationSource: {
+                        /** @enum {string} */
+                        kind: "program" | "block" | "week" | "weekday" | "date";
+                        id: string;
+                    } | null;
+                    macros: {
+                        calories?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                        protein?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                        carbohydrate?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                        fat?: {
+                            value: number | null;
+                            source: {
+                                /** @enum {string} */
+                                kind: "program" | "block" | "week" | "weekday" | "date";
+                                id: string;
+                            } | null;
+                        };
+                    } | null;
+                };
+                planned: {
+                    entryCount: number;
+                    macros: {
+                        calories?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        protein?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        carbohydrate?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        fat?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                    };
+                };
+                consumed: {
+                    entryCount: number;
+                    macros: {
+                        calories?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        protein?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        carbohydrate?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        fat?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                    };
+                };
+                projected: {
+                    entryCount: number;
+                    macros: {
+                        calories?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        protein?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        carbohydrate?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                        fat?: {
+                            subtotal: number | null;
+                            knownCount: number;
+                        };
+                    };
+                };
+                targetProgramId?: string;
+                meals?: {
+                    meal: string | null;
+                    planned: {
+                        entryCount: number;
+                        macros: {
+                            calories?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            protein?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            carbohydrate?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            fat?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                        };
+                    };
+                    consumed: {
+                        entryCount: number;
+                        macros: {
+                            calories?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            protein?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            carbohydrate?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            fat?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                        };
+                    };
+                    projected: {
+                        entryCount: number;
+                        macros: {
+                            calories?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            protein?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            carbohydrate?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                            fat?: {
+                                subtotal: number | null;
+                                knownCount: number;
+                            };
+                        };
+                    };
+                }[];
+                foodNutrition: {
+                    days: number;
+                    loggedDays: number;
+                    plannedDays: number;
+                    activePlanDays: number;
+                    macros: {
+                        calories: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        protein: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        carbohydrate: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                        fat: {
+                            planned: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            consumed: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                                partialDays: number;
+                            };
+                            target: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                            attainment: {
+                                ratio: number | null;
+                                days: number;
+                            };
+                            planDifference: {
+                                total: number | null;
+                                average: number | null;
+                                days: number;
+                            };
+                        };
+                    };
+                };
+            }[];
+        } & {
+            [key: string]: unknown;
+        };
         RecoveryEntry: {
             /** Format: date */
             date: string;
@@ -6703,6 +7670,109 @@ export interface components {
             receiptId: string;
             replayed: boolean;
         };
+        V2CanonicalPlanningReference: {
+            key: string;
+            /** Format: int64 */
+            version: number;
+            contentHash: string;
+        };
+        V2CanonicalDraftGraph: {
+            /** @enum {integer} */
+            modelVersion: 2;
+            programKey: string;
+            timezone: string;
+            cycles: {
+                [key: string]: unknown;
+            }[];
+            instances: {
+                [key: string]: unknown;
+            }[];
+            relativeDays: {
+                [key: string]: unknown;
+            }[];
+            tracks: {
+                [key: string]: unknown;
+            }[];
+            contributions: {
+                [key: string]: unknown;
+            }[];
+            planning?: {
+                trainingTracks?: {
+                    [key: string]: unknown;
+                }[];
+                trackPhaseBindings?: {
+                    [key: string]: unknown;
+                }[];
+                goalBindings?: {
+                    [key: string]: unknown;
+                }[];
+                dayPolicies?: {
+                    [key: string]: unknown;
+                }[];
+                placements?: {
+                    [key: string]: unknown;
+                }[];
+                prescriptionLinks?: {
+                    [key: string]: unknown;
+                }[];
+            };
+        };
+        V2CanonicalDraftTransferDocument: {
+            /** @enum {integer} */
+            schemaVersion: 1;
+            /** @enum {string} */
+            kind: "v2_canonical_draft_transfer";
+            metadata: {
+                name: string;
+                objective: string;
+                description: string;
+            };
+            anchor: {
+                /** Format: date */
+                startLocalDate: string;
+                /** Format: date */
+                endLocalDate: string | null;
+                timezone: string;
+            };
+            model: components["schemas"]["V2CanonicalDraftGraph"];
+            references: {
+                exercises: string[];
+                sessionPrescriptions: components["schemas"]["V2CanonicalPlanningReference"][];
+                trainingGoals: components["schemas"]["V2CanonicalPlanningReference"][];
+                recoveryProtocols: components["schemas"]["V2CanonicalPlanningReference"][];
+            };
+            transferHash: string;
+        };
+        V2CanonicalDraftImportRequest: {
+            name: string;
+            operationId: string;
+            document: components["schemas"]["V2CanonicalDraftTransferDocument"];
+            mappings: {
+                exercises: {
+                    source: string;
+                    target: string;
+                }[];
+                sessionPrescriptions: {
+                    source: components["schemas"]["V2CanonicalPlanningReference"];
+                    target: components["schemas"]["V2CanonicalPlanningReference"];
+                }[];
+                trainingGoals: {
+                    source: components["schemas"]["V2CanonicalPlanningReference"];
+                    target: components["schemas"]["V2CanonicalPlanningReference"];
+                }[];
+                recoveryProtocols: {
+                    source: components["schemas"]["V2CanonicalPlanningReference"];
+                    target: components["schemas"]["V2CanonicalPlanningReference"];
+                }[];
+            };
+        };
+        V2CanonicalDraftImportReceipt: {
+            programId: string;
+            transferHash: string;
+            /** @enum {integer} */
+            publicationVersion: 0;
+            replayed: boolean;
+        };
         V2TransferAnchor: {
             /** Format: date */
             startLocalDate: string;
@@ -6872,7 +7942,7 @@ export interface components {
                 "application/json": components["schemas"]["PocketBaseError"];
             };
         };
-        /** @description The image upload exceeds the size limit. */
+        /** @description The request or stored evidence exceeds the size limit. */
         413: {
             headers: {
                 [name: string]: unknown;
@@ -7115,6 +8185,123 @@ export interface operations {
             409: components["responses"]["409"];
         };
     };
+    listRecoveryLogs: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLogRange"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    saveRecoveryLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryLogWrite"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLogSaveResponse"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            413: components["responses"]["413"];
+        };
+    };
+    getRecoveryLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                occurrenceKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryLogHistory"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+        };
+    };
+    getScheduleRecovery: {
+        parameters: {
+            query: {
+                date: string;
+                snapshotHash: string;
+            };
+            header?: never;
+            path: {
+                occurrenceKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    /** @description Response must not be cached. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRecoverySnapshot"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
     listAttentionCandidates: {
         parameters: {
             query?: {
@@ -7321,6 +8508,40 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["404"];
             409: components["responses"]["409"];
+        };
+    };
+    correctSessionComponentExecutions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: string;
+                    componentExecutions: components["schemas"]["ComponentExecution"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionExecutionState"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            413: components["responses"]["413"];
         };
     };
     updateSessionExecution: {
@@ -10148,6 +11369,104 @@ export interface operations {
             429: components["responses"]["429"];
         };
     };
+    trainingMetrics: {
+        parameters: {
+            query: {
+                view: "weekly" | "block" | "program" | "custom";
+                program?: string;
+                block?: string;
+                start?: string;
+                end?: string;
+                analysis?: boolean;
+                focus?: "strength" | "aerobic";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingMetricsReport"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            429: components["responses"]["429"];
+        };
+    };
+    trainingMetricsV1: {
+        parameters: {
+            query: {
+                view: "weekly" | "block" | "program" | "custom";
+                program?: string;
+                block?: string;
+                start?: string;
+                end?: string;
+                analysis?: boolean;
+                focus?: "strength" | "aerobic";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingMetricsReport"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            429: components["responses"]["429"];
+        };
+    };
+    serviceTrainingMetrics: {
+        parameters: {
+            query: {
+                view: "weekly" | "block" | "program" | "custom";
+                program?: string;
+                block?: string;
+                start?: string;
+                end?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingMetricsReport"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            429: components["responses"]["429"];
+        };
+    };
     listGoogleHealthRecovery: {
         parameters: {
             query: {
@@ -11529,6 +12848,75 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["404"];
             409: components["responses"]["409"];
+        };
+    };
+    exportV2CanonicalDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2CanonicalDraftTransferDocument"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+        };
+    };
+    importV2CanonicalDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2CanonicalDraftImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Success. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2CanonicalDraftImportReceipt"];
+                };
+            };
+            /** @description Independent canonical draft created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2CanonicalDraftImportReceipt"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["409"];
+            /** @description Transfer document exceeds size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     exportV2RevisionTransfer: {

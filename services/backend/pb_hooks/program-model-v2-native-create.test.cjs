@@ -2300,9 +2300,36 @@ test("structural draft versions cycle boundaries, commits through native authori
   // The MCP registry delegates to precisely the same read/write service.
   const calendarPath = require.resolve("./calendar-sessions.js"),
     originalCalendar = require.cache[calendarPath];
-  require.cache[calendarPath] = { exports: { calendarTodayIn: () => "2027-01-05" } };
+  require.cache[calendarPath] = { exports: { calendarTodayIn: () => null } };
   let committed;
   try {
+    // A valid saved draft must survive missing runtime tzdata. Neither preview
+    // nor commit can use UTC to bypass the reviewed future boundary.
+    const authorityTables = [
+      "paideuo_v2_structural_revision_drafts",
+      "paideuo_v2_publication_selections",
+      "paideuo_v2_published_executions",
+      "paideuo_v2_revisions",
+    ];
+    const stored = () => authorityTables.map((name) => f.table(name).map((r) => r.values));
+    const savedWhileUnavailable = structural.save(
+      hierarchyEvent(f, id, { ...body, operationId: "save-structure-without-tzdata" }),
+    ).data;
+    assert.equal(savedWhileUnavailable.replayed, false);
+    assert.notEqual(savedWhileUnavailable.draftId, saved.draftId);
+    const beforeUnavailable = structuredClone(stored());
+    assert.equal(structural.save(hierarchyEvent(f, id, body)).data.replayed, true);
+    for (const [name, args] of [
+      ["preview_program_structural_revision", { programId: id, draftId: saved.draftId }],
+      ["commit_program_structural_revision", { programId: id, ...confirm }],
+    ]) {
+      assert.throws(() => mcp.run({ app: f.app }, principal, name, args), {
+        status: 503,
+        message: /timezone is unavailable on the server/,
+      });
+    }
+    assert.deepEqual(stored(), beforeUnavailable);
+    require.cache[calendarPath] = { exports: { calendarTodayIn: () => "2027-01-05" } };
     const mcpPreview = mcp.run({ app: f.app }, principal, "preview_program_structural_revision", {
       programId: id,
       draftId: saved.draftId,
@@ -3743,4 +3770,352 @@ test("terminal successor preserves seals, blocks downloaded authority and suppor
       .value.replayed,
     true,
   );
+});
+
+test("canonical draft interchange round-trips committed variable cycles, exact pins and private references", () => {
+  const f = setup();
+  const id = phaseCreate(f).data.id;
+  append(f, id, { ...phaseCommand, microcycleDays: 3, repeatCount: 2 }, 1);
+  append(f, id, { ...phaseCommand, name: "Peak", microcycleDays: 5, repeatCount: 1 }, 2);
+  const structural = require("./program-model-v2-structural-revision.cjs");
+  const transfer = require("./program-model-v2-canonical-transfer.cjs");
+  const library = require("./program-model-v2-planning-library.cjs");
+  const mcp = require("./mcp-v2-program.cjs");
+  const event = (body, owner = "owner1", programId = id) =>
+    hierarchyEvent(f, programId, body, owner);
+  const invoke = (name, args, ownerId = "owner1") =>
+    mcp.run(event({}, ownerId), { ownerId }, name, args);
+  const exercise = (owner) => {
+    const row = new Record(f.app.findCollectionByNameOrId("paideuo_exercises"), {
+      owner,
+      is_loaded: true,
+    });
+    f.app.save(row);
+    return row.id;
+  };
+  const sourceExercise = exercise("owner1"),
+    targetExercise = exercise("owner2");
+  const prescription = {
+    title: "Pulls",
+    sessionType: "strength",
+    trainingPeriod: "am",
+    description: "",
+    notes: "",
+    plannedDurationMin: 20,
+    plannedDurationMax: 30,
+    plannedIntensity: null,
+    components: [
+      {
+        key: "pull",
+        name: "Pull",
+        instructions: "",
+        durationMin: 20,
+        exerciseId: sourceExercise,
+        classification: "strength",
+        targets: { sets: 3, reps: "5", load: { value: 5, unit: "kg" } },
+      },
+    ],
+  };
+  const { trainingPeriod: _period, ...pin } = prescription;
+  const write = (owner, kind, key, payload, expectedVersion = 0) => {
+    const { version, contentHash } = library.save(
+      event(
+        {
+          kind,
+          key,
+          payload,
+          expectedVersion,
+          operationId: "save-" + key + "-" + expectedVersion,
+        },
+        owner,
+      ),
+    ).data;
+    return { key, version, contentHash };
+  };
+  const goal = {
+    title: "Capacity",
+    category: "strength",
+    targetDate: null,
+    target: { kind: "milestone", description: "Build capacity" },
+    status: "planned",
+    evidenceReferences: [],
+  };
+  const protocol = {
+    title: "Rest",
+    status: "active",
+    purpose: "Recovery",
+    activities: [{ title: "Walk" }],
+    assessments: [],
+  };
+  const srcPin = write("owner1", "sessionPrescription", "source-pin", {
+    title: pin.title,
+    status: "active",
+    prescription: pin,
+  });
+  write(
+    "owner1",
+    "sessionPrescription",
+    "source-pin",
+    { title: pin.title, status: "active", prescription: { ...pin, notes: "New version" } },
+    1,
+  );
+  const srcGoal = write("owner1", "trainingGoal", "source-goal", goal);
+  const srcRecovery = write("owner1", "recoveryProtocol", "source-recovery", protocol);
+  const targetPinPayload = {
+    title: pin.title,
+    status: "active",
+    prescription: { ...pin, components: [{ ...pin.components[0], exerciseId: targetExercise }] },
+  };
+  const incorrectPin = write("owner2", "sessionPrescription", "target-pin", {
+    ...targetPinPayload,
+    prescription: { ...targetPinPayload.prescription, notes: "Wrong" },
+  });
+  const targetPin = write("owner2", "sessionPrescription", "target-pin", targetPinPayload, 1);
+  const targetGoal = write("owner2", "trainingGoal", "target-goal", goal);
+  const targetRecovery = write("owner2", "recoveryProtocol", "target-recovery", protocol);
+  const base = structural.get(event({})).data,
+    model = structuredClone(base.model);
+  const cycle = model.cycles.find((c) => c.kind === "micro");
+  const cycleKey = cycle.key,
+    phaseKey = cycle.parentKey;
+  model.relativeDays = [
+    {
+      cycleKey,
+      dayIndex: 1,
+      kind: "training",
+      protectedRest: false,
+      prescriptions: [
+        { key: "a", type: "workout", binding: { trackKey: "strength", ruleKey: "pulls" } },
+        { key: "b", type: "workout", prescription: structuredClone(prescription) },
+      ],
+    },
+    { cycleKey, dayIndex: 2, kind: "rest", protectedRest: true, prescriptions: [] },
+  ];
+  model.tracks = [
+    {
+      key: "strength",
+      scopeCycleKey: cycleKey,
+      name: "Strength",
+      temporalBasis: "cycle_relative",
+      range: { mode: "inherit" },
+      recurrence: { kind: "each_cycle_instance", dayIndices: [1] },
+      prescriptionRules: [
+        { key: "pulls", version: 2, when: { dayIndex: 1, ordinals: [1] }, snapshot: prescription },
+      ],
+    },
+  ];
+  model.planning = {
+    trainingTracks: [
+      { key: "strength-global", name: "Strength", color: "teal", defaultPriority: "required" },
+    ],
+    trackPhaseBindings: [
+      { trainingTrackKey: "strength-global", phaseKey, trackKeys: ["strength"] },
+    ],
+    goalBindings: [{ goal: srcGoal, cycleKey: phaseKey }],
+    dayPolicies: [
+      {
+        cycleKey,
+        dayIndex: 1,
+        flexibility: "fixed",
+        windows: [{ key: "morning", startLocalTime: "07:00", endLocalTime: "09:00" }],
+      },
+      { cycleKey, dayIndex: 2, flexibility: "fixed", windows: [], recoveryProtocol: srcRecovery },
+    ],
+    placements: [
+      {
+        cycleKey,
+        dayIndex: 1,
+        assignmentKey: "a",
+        windowKey: "morning",
+        startLocalTime: "07:00",
+        order: 1,
+        durationMinutes: 30,
+        flexibility: "fixed",
+      },
+    ],
+    prescriptionLinks: [
+      { trackKey: "strength", ruleKey: "pulls", prescription: srcPin },
+      { cycleKey, dayIndex: 1, assignmentKey: "b", prescription: srcPin },
+    ],
+  };
+  // Explicit ordinal selector is part of the assignment, not an occurrence edit.
+  model.relativeDays[0].prescriptions[0].binding.activeOrdinals = [1];
+  const saved = structural.save(
+    event({
+      operationId: "canonical-transfer-source",
+      expectedPublicationVersion: 0,
+      expectedAuthorityBasis: base.authorityBasis,
+      effectiveLocalDate: "2027-03-01",
+      model,
+    }),
+  ).data;
+  const review = structural.preview(event({ draftId: saved.draftId })).data;
+  structural.commit(
+    event({
+      draftId: saved.draftId,
+      operationId: "canonical-transfer-source-commit",
+      previewId: review.previewId,
+      previewHash: review.previewHash,
+    }),
+  );
+  const committed = structural.get(event({})).data;
+  const notCommitted = structuredClone(committed.model);
+  notCommitted.planning.trainingTracks[0].name = "Uncommitted";
+  structural.save(
+    event({
+      operationId: "uncommitted-transfer-source",
+      expectedPublicationVersion: 0,
+      expectedAuthorityBasis: committed.authorityBasis,
+      effectiveLocalDate: committed.anchor.startLocalDate,
+      model: notCommitted,
+    }),
+  );
+  const document = transfer.exportTransfer(event({})).data;
+  assert.deepEqual(invoke("export_v2_canonical_draft", { programId: id }).value, document);
+  assert.throws(() => transfer.exportTransfer(event({}, "owner2")), NotFoundError);
+  assert.equal(document.anchor.endLocalDate, "2027-03-11");
+  assert.deepEqual(document.model, committed.model);
+  assert.deepEqual(document.references, {
+    exercises: [sourceExercise],
+    sessionPrescriptions: [srcPin],
+    trainingGoals: [srcGoal],
+    recoveryProtocols: [srcRecovery],
+  });
+  assert.equal(document.model.planning.trainingTracks[0].name, "Strength");
+  const mappings = {
+    exercises: [{ source: sourceExercise, target: targetExercise }],
+    sessionPrescriptions: [{ source: srcPin, target: targetPin }],
+    trainingGoals: [{ source: srcGoal, target: targetGoal }],
+    recoveryProtocols: [{ source: srcRecovery, target: targetRecovery }],
+  };
+  const body = {
+    name: "Imported capacity",
+    operationId: "00000000-0000-4000-8000-000000000131",
+    document,
+    mappings,
+  };
+  const importAs = (body, owner = "owner2") => transfer.importTransfer(event(body, owner));
+  const tampered = structuredClone(body);
+  tampered.document.model.planning.trainingTracks[0].name = "Changed";
+  assert.throws(() => importAs(tampered), /hash differs/);
+  const missing = structuredClone(body);
+  missing.mappings.exercises = [];
+  assert.throws(() => importAs(missing), /exactly one mapping/);
+  const foreign = structuredClone(body);
+  foreign.mappings.exercises[0].target = sourceExercise;
+  assert.throws(() => importAs(foreign), { status: 400 });
+  const wrongPin = structuredClone(body);
+  wrongPin.mappings.sessionPrescriptions[0].target = incorrectPin;
+  assert.throws(() => importAs(wrongPin), /snapshot differs/);
+  const unsupported = structuredClone(body);
+  unsupported.document.model.relativeDays[1].recoveryAssignment = { kind: "one_off" };
+  const { transferHash: _hash, ...unsigned } = unsupported.document;
+  unsupported.document.transferHash = $security.sha256(
+    require("./program-model-v2-domain.cjs").serialize(unsigned),
+  );
+  assert.throws(() => importAs(unsupported), /unsupported content/);
+  assert.equal(f.table("paideuo_programs").length, 1);
+  f.app.failTable = "paideuo_v2_structural_revision_drafts";
+  assert.throws(() => importAs(body), /injected save failure/);
+  f.app.failTable = null;
+  assert.equal(f.table("paideuo_programs").length, 1);
+  const imported = invoke("import_v2_canonical_draft", body, "owner2");
+  assert.equal(imported.status, 201);
+  const newId = imported.value.programId;
+  assert.notEqual(newId, id);
+  const target = structural.get(event({}, "owner2", newId)).data;
+  assert.equal(target.publicationVersion, 0);
+  assert.equal(target.model.programKey, newId);
+  assert.deepEqual(
+    target.model.instances.map(({ key, startRelativeDay, endRelativeDayExclusive }) => ({
+      key,
+      startRelativeDay,
+      endRelativeDayExclusive,
+    })),
+    committed.model.instances.map(({ key, startRelativeDay, endRelativeDayExclusive }) => ({
+      key,
+      startRelativeDay,
+      endRelativeDayExclusive,
+    })),
+  );
+  assert.deepEqual(
+    target.model.tracks[0].prescriptionRules[0].snapshot.components,
+    targetPinPayload.prescription.components,
+  );
+  assert.equal(target.model.tracks[0].prescriptionRules[0].version, 2);
+  assert.deepEqual(
+    target.model.planning.prescriptionLinks.map((l) => l.prescription),
+    [targetPin, targetPin],
+  );
+  assert.deepEqual(target.model.planning.goalBindings[0].goal, targetGoal);
+  assert.deepEqual(target.model.planning.dayPolicies[1].recoveryProtocol, targetRecovery);
+  const reexported = transfer.exportTransfer(event({}, "owner2", newId)).data;
+  assert.deepEqual(reexported.references, {
+    exercises: [targetExercise],
+    sessionPrescriptions: [targetPin],
+    trainingGoals: [targetGoal],
+    recoveryProtocols: [targetRecovery],
+  });
+  assert.deepEqual(reexported.anchor, document.anchor);
+  assert.deepEqual(importAs(body), {
+    status: 200,
+    data: {
+      programId: newId,
+      transferHash: document.transferHash,
+      publicationVersion: 0,
+      replayed: true,
+    },
+  });
+  assert.throws(() => importAs({ ...body, name: "Changed" }), { status: 409 });
+  assert.throws(
+    () =>
+      phased.create(
+        event(
+          {
+            name: body.name,
+            objective: document.metadata.objective,
+            startLocalDate: document.anchor.startLocalDate,
+            timezone: document.anchor.timezone,
+            operationId: body.operationId,
+          },
+          "owner2",
+        ),
+      ),
+    { status: 409 },
+  );
+  for (const table of [
+    "paideuo_v2_publication_selections",
+    "paideuo_v2_native_authority",
+    "paideuo_v2_execution_results",
+    "paideuo_v2_published_executions",
+  ])
+    assert.equal(f.table(table).length, 0);
+  assert.deepEqual(transfer.exportTransfer(event({})).data, document);
+});
+
+test("canonical transfer supports an empty details-only draft without granting runtime authority", () => {
+  const f = setup(),
+    id = phaseCreate(f).data.id;
+  const transfer = require("./program-model-v2-canonical-transfer.cjs");
+  const structural = require("./program-model-v2-structural-revision.cjs");
+  const document = transfer.exportTransfer(hierarchyEvent(f, id, {})).data;
+  assert.equal(document.anchor.endLocalDate, null);
+  const imported = transfer.importTransfer(
+    hierarchyEvent(f, "", {
+      name: "Empty copy",
+      operationId: "00000000-0000-4000-8000-000000000132",
+      document,
+      mappings: {
+        exercises: [],
+        sessionPrescriptions: [],
+        trainingGoals: [],
+        recoveryProtocols: [],
+      },
+    }),
+  );
+  assert.equal(imported.status, 201);
+  const target = structural.get(hierarchyEvent(f, imported.data.programId, {})).data;
+  assert.equal(target.publicationVersion, 0);
+  assert.deepEqual(target.model.cycles, []);
+  assert.equal(target.anchor.endLocalDate, null);
 });

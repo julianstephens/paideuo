@@ -68,12 +68,15 @@ import {
   todayInTimezone,
 } from "./dates";
 import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
+import { RecoveryLogDisclosure, RecoveryHistoryDisclosure } from "./RecoveryLog";
 import type {
   ScheduleCard,
   ScheduleOverview,
+  ScheduleRecoveryAssignment,
   CalendarSession,
   SessionExecution,
   SessionExecutionState,
+  ComponentExecution,
 } from "./scheduling";
 import { calendarKey, schedulingApi, scheduleOverviewKey, scheduleSessionKey } from "./scheduling";
 import {
@@ -85,11 +88,13 @@ import {
 import { selectedCalendarSession } from "./session-links";
 import {
   CompletionForm,
+  ComponentOutcomeFields,
   CompletionResults,
   clearCompletionDraft,
   completionDraftKey,
   hasStoredCompletionDraft,
 } from "./SessionCompletion";
+import { outcomeSubmission } from "./componentOutcomes";
 import { clearTimerDraft, hasTimerDraft, timerDraftKey } from "./WorkoutTimer";
 import { scheduleSummary } from "./scheduleSummary";
 
@@ -741,6 +746,13 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                     Day {day.day} of {cycle.dayCount} ·{" "}
                     {day.protectedRest ? "Protected rest" : day.kind}
                   </Text>
+                  {day.recovery?.state === "assigned" && (
+                    <RecoveryPrescription
+                      recovery={day.recovery}
+                      date={day.date}
+                      ownerId={ownerId}
+                    />
+                  )}
                   {nextRest && (
                     <Text fontSize="sm">
                       Next protected rest in view · {fullDate(nextRest.date)}
@@ -749,6 +761,13 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
                 </Stack>
               );
             })}
+            <RecoveryHistoryDisclosure
+              ownerId={ownerId}
+              date={selectedDate}
+              assignedHashes={dayContexts.flatMap(({ day }) =>
+                day.recovery?.state === "assigned" ? [day.recovery.snapshotHash] : [],
+              )}
+            />
             <CalendarDayTotals sessions={selectedSessions} />
             <Disclosure label="Daily details">
               <Stack gap="3">
@@ -1466,7 +1485,24 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
         selected &&
         (selected.id.startsWith("v2-runtime:") || selected.id.startsWith("v2-history:") ? (
           <V2SessionDetail
+            key={selected.id}
             session={selected}
+            reload={async () => {
+              const result = await detail.refetch();
+              if (result.error) throw result.error;
+            }}
+            onCorrected={(state) => {
+              queryClient.setQueryData<CalendarSession>(scheduleSessionKey(ownerId, selectedCard), {
+                ...selected,
+                ...state,
+              });
+              void queryClient.invalidateQueries({ queryKey: calendarKey(ownerId) });
+              void queryClient.invalidateQueries({ queryKey: metricsKey(ownerId) });
+              if (selected.programId)
+                void queryClient.invalidateQueries({
+                  queryKey: reviewKey(ownerId, selected.programId),
+                });
+            }}
             close={() => selectSession(undefined)}
             adjust={
               selected.status === "planned" && canRequestAdjustment(selectedCard)
@@ -1537,6 +1573,74 @@ const calendarTrackColor = (session: ScheduleCard) => {
   return colorById(colors[session.sessionType]) ?? unassignedColor;
 };
 
+const RecoveryPrescription = ({
+  recovery,
+  date,
+  ownerId,
+}: {
+  recovery: Extract<ScheduleRecoveryAssignment, { state: "assigned" }>;
+  date: string;
+  ownerId: string;
+}) => {
+  const detail = useQuery({
+    queryKey: [
+      ...calendarKey(ownerId),
+      "recovery",
+      date,
+      recovery.occurrenceKey,
+      recovery.snapshotHash,
+    ],
+    queryFn: ({ signal }) =>
+      schedulingApi.recovery(recovery.occurrenceKey, date, recovery.snapshotHash, signal),
+    retry: false,
+  });
+  const value = detail.data;
+  return (
+    <Stack gap="1" pt="1">
+      <Text fontSize="sm" fontWeight="semibold">
+        {recovery.title}
+      </Text>
+      {detail.isPending ? (
+        <Text fontSize="xs" color="fg.muted">
+          Loading recovery prescription…
+        </Text>
+      ) : detail.isError ||
+        !value ||
+        value.schemaVersion !== 1 ||
+        value.occurrenceKey !== recovery.occurrenceKey ||
+        value.snapshotHash !== recovery.snapshotHash ||
+        value.date !== date ? (
+        <Notice>Recovery prescription unavailable. Refresh the schedule.</Notice>
+      ) : (
+        <>
+          <Text fontSize="xs" color="fg.muted">
+            {value.purpose}
+          </Text>
+          {value.activities.map((activity) => (
+            <Box key={activity.componentKey}>
+              <Text fontSize="sm">
+                {activity.title}
+                {activity.durationMinutes ? " · " + activity.durationMinutes + " min" : ""}
+              </Text>
+              {activity.instructions && (
+                <Text fontSize="xs" color="fg.muted">
+                  {activity.instructions}
+                </Text>
+              )}
+            </Box>
+          ))}
+          {value.assessments.length > 0 && (
+            <Text fontSize="xs" color="fg.muted">
+              Assess: {value.assessments.join("; ")}
+            </Text>
+          )}
+          <RecoveryLogDisclosure snapshot={value} ownerId={ownerId} />
+        </>
+      )}
+    </Stack>
+  );
+};
+
 const ProtectedRestCards = ({ date, overview }: { date: string; overview?: ScheduleOverview }) => (
   <>
     {(overview?.restDays ?? [])
@@ -1557,6 +1661,7 @@ const ProtectedRestCards = ({ date, overview }: { date: string; overview?: Sched
           <Text fontSize="sm" fontWeight="semibold">
             {day.protectedRest ? "Protected rest" : "Planned rest"}
           </Text>
+          {day.recovery?.state === "assigned" && <Text fontSize="xs">{day.recovery.title}</Text>}
           <Text fontSize="xs" color="fg.muted">
             {
               overview?.cycles.find(
@@ -1677,63 +1782,178 @@ const V2SessionDetail = ({
   session,
   close,
   adjust,
+  reload,
+  onCorrected,
 }: {
   session: CalendarSession;
   close: () => void;
   adjust?: () => void;
-}) => (
-  <Dialog.Root
-    open
-    onOpenChange={({ open }) => {
-      if (!open) close();
-    }}
-    scrollBehavior="inside"
-  >
-    <Portal>
-      <Dialog.Backdrop />
-      <Dialog.Positioner>
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title>{session.prescription.title}</Dialog.Title>
-          </Dialog.Header>
-          <Dialog.Body>
-            <Stack gap="4">
-              <Text>
-                {fullDate(session.scheduledDate)} · {session.status}
-              </Text>
-              <Notice>
-                {session.id.startsWith("v2-history:")
-                  ? "Retained legacy history (read only)."
-                  : session.status === "completed"
-                    ? "Recorded completion (read only)."
-                    : "Start and record this workout in Android Today."}
-              </Notice>
-              <PrescriptionSnapshot prescription={session.prescription} compact />
-              {session.status === "completed" && (
-                <CompletionResults
-                  completion={session.completion}
-                  sessionLoad={session.sessionLoad}
-                  componentResults={session.componentResults}
-                  prescription={session.prescription}
-                />
-              )}
-            </Stack>
-          </Dialog.Body>
-          <Dialog.Footer>
-            <Button variant="outline" onClick={close}>
-              Close
-            </Button>
-            {adjust && (
-              <Button colorPalette="teal" onClick={adjust}>
-                Adjust schedule
+  reload: () => Promise<void>;
+  onCorrected: (state: SessionExecutionState) => void;
+}) => {
+  const [revision, setRevision] = useState<string>();
+  const [draft, setDraft] = useState<ComponentExecution[]>([]);
+  const editable = session.status === "completed" && !!session.componentExecutionRevision;
+  const stale = !!revision && revision !== session.componentExecutionRevision;
+  const outcomes = outcomeSubmission(
+    session.prescription.components.flatMap((c) => (c.key ? [c.key] : [])),
+    draft,
+    session.componentExecutions ?? [],
+    true,
+  );
+  const correction = useMutation({
+    mutationFn: () =>
+      schedulingApi.correctComponentExecutions(
+        session.id,
+        revision!,
+        outcomes.componentExecutions!,
+      ),
+    onSuccess: (state) => {
+      onCorrected(state);
+      setRevision(undefined);
+    },
+  });
+  const refresh = useMutation({
+    mutationFn: reload,
+    onSuccess: () => {
+      correction.reset();
+      setRevision(undefined);
+    },
+  });
+  const pending = correction.isPending || refresh.isPending;
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+      scrollBehavior="inside"
+    >
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>{session.prescription.title}</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <Stack gap="4">
+                <Text>
+                  {fullDate(session.scheduledDate)} · {session.status}
+                </Text>
+                <Notice>
+                  {session.id.startsWith("v2-history:")
+                    ? "Retained legacy history (read only)."
+                    : session.status === "completed"
+                      ? editable
+                        ? "Component outcomes can be corrected. Original receipt and actual results remain unchanged."
+                        : "Recorded completion (read only)."
+                      : "Start and record this workout in Android Today."}
+                </Notice>
+                <PrescriptionSnapshot prescription={session.prescription} compact />
+                {editable && !!session.componentExecutionCorrectionCount && (
+                  <Text fontSize="sm" color="fg.muted">
+                    Outcome corrections: {session.componentExecutionCorrectionCount}
+                  </Text>
+                )}
+                {revision && (
+                  <Stack gap="3">
+                    <ComponentOutcomeFields
+                      prescription={session.prescription}
+                      entries={draft}
+                      setEntries={setDraft}
+                      pending={pending || stale}
+                    />
+                    {stale && (
+                      <Notice role="alert">
+                        Saved outcomes changed. Reload before making another correction.
+                      </Notice>
+                    )}
+                    {correction.error && (
+                      <Notice role="alert">
+                        {errorMessage(correction.error, "Unable to save correction.")}
+                      </Notice>
+                    )}
+                    {refresh.error && (
+                      <Notice role="alert">
+                        {errorMessage(refresh.error, "Unable to reload outcomes.")}
+                      </Notice>
+                    )}
+                    <Flex gap="2" wrap="wrap">
+                      <Button
+                        disabled={
+                          pending ||
+                          stale ||
+                          !outcomes.valid ||
+                          outcomes.componentExecutions === undefined
+                        }
+                        loading={correction.isPending}
+                        onClick={() => correction.mutate()}
+                        colorPalette="teal"
+                      >
+                        Save correction
+                      </Button>
+                      <Button
+                        disabled={pending}
+                        variant="outline"
+                        onClick={() => {
+                          correction.reset();
+                          setRevision(undefined);
+                        }}
+                      >
+                        Cancel edit
+                      </Button>
+                      {(stale || correction.isError) && (
+                        <Button
+                          disabled={pending}
+                          variant="outline"
+                          onClick={() => refresh.mutate()}
+                        >
+                          Reload saved outcomes
+                        </Button>
+                      )}
+                    </Flex>
+                  </Stack>
+                )}
+                {session.status === "completed" && (
+                  <CompletionResults
+                    completion={session.completion}
+                    sessionLoad={session.sessionLoad}
+                    componentResults={session.componentResults}
+                    componentExecutions={session.componentExecutions}
+                    prescription={session.prescription}
+                  />
+                )}
+              </Stack>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Button variant="outline" onClick={close}>
+                Close
               </Button>
-            )}
-          </Dialog.Footer>
-        </Dialog.Content>
-      </Dialog.Positioner>
-    </Portal>
-  </Dialog.Root>
-);
+              {editable && !revision && (
+                <Button
+                  colorPalette="teal"
+                  onClick={() => {
+                    correction.reset();
+                    setDraft(session.componentExecutions ?? []);
+                    setRevision(session.componentExecutionRevision);
+                  }}
+                >
+                  Correct outcomes
+                </Button>
+              )}
+              {adjust && (
+                <Button colorPalette="teal" onClick={adjust}>
+                  Adjust schedule
+                </Button>
+              )}
+            </Dialog.Footer>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
+  );
+};
 
 const SessionDetail = ({
   session,
@@ -2016,6 +2236,7 @@ const SessionDetail = ({
                           completion={session.completion}
                           sessionLoad={session.sessionLoad}
                           componentResults={session.componentResults}
+                          componentExecutions={session.componentExecutions}
                           prescription={prescription}
                         />
                       </Box>
@@ -2027,7 +2248,7 @@ const SessionDetail = ({
                       legacyTimerKey={session.status === "completed" ? undefined : timerKey}
                       pending={busy}
                       canSave={!executionConflict}
-                      save={({ componentResults, ...completion }) => {
+                      save={({ componentResults, componentExecutions, ...completion }) => {
                         reloadSession.reset();
                         execute.mutate({
                           revision: completionRevision,
@@ -2035,6 +2256,7 @@ const SessionDetail = ({
                             action: session.status === "completed" ? "edit-completion" : "complete",
                             completion,
                             componentResults,
+                            ...(componentExecutions !== undefined ? { componentExecutions } : {}),
                           },
                         });
                       }}
@@ -2063,6 +2285,7 @@ const SessionDetail = ({
                             completion={session.completion}
                             sessionLoad={session.sessionLoad}
                             componentResults={session.componentResults}
+                            componentExecutions={session.componentExecutions}
                             prescription={prescription}
                             showAerobicMeasurements={false}
                           />

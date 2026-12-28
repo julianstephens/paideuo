@@ -646,10 +646,50 @@ const trackEvidence = object(
     "unattributedActiveMs",
   ],
 );
+const componentAdherenceCounts = {
+  scheduled: count,
+  due: count,
+  notDue: count,
+  completedAsPrescribed: count,
+  modified: count,
+  skipped: count,
+  unresolved: count,
+  unknown: count,
+  resolved: count,
+  declared: count,
+  participation: nullable({ type: "number", minimum: 0, maximum: 1 }),
+  adherence: nullable({ type: "number", minimum: 0, maximum: 1 }),
+  statusCoverage: nullable({ type: "number", minimum: 0, maximum: 1 }),
+};
+const componentAdherenceRow = {
+  componentKey: nullable({ type: "string" }),
+  position: count,
+  name: { type: "string" },
+  category: { type: "string" },
+  status: enumOf("completed_as_prescribed", "modified", "skipped", "unresolved", "unknown"),
+};
+const componentAdherenceSource = {
+  sessionId: { type: "string" },
+  date,
+  title: { type: "string" },
+  components: array(object(componentAdherenceRow, Object.keys(componentAdherenceRow))),
+};
+const componentAdherenceFields = {
+  ...componentAdherenceCounts,
+  groups: array(
+    object({ name: { type: "string" }, ...componentAdherenceCounts }, [
+      "name",
+      ...Object.keys(componentAdherenceCounts),
+    ]),
+  ),
+  sources: array(object(componentAdherenceSource, Object.keys(componentAdherenceSource))),
+};
+const componentAdherence = object(componentAdherenceFields, Object.keys(componentAdherenceFields));
 const metricsPeriod = {
   ...object({
     foodNutrition: nullable(foodNutrition),
     normalization,
+    componentAdherence,
     trackEvidence,
     protectedRestDays: nullable(count),
   }),
@@ -765,6 +805,7 @@ const publishedToolScopes = new Map(
 module.exports = {
   macroKeys,
   metricsOutput,
+  componentAdherence,
   maxTargetDays,
   maxPlannedBatch,
   matches,

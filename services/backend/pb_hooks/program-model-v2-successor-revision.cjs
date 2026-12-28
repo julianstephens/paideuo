@@ -129,13 +129,7 @@ const validatePreviewInput = (input) => {
   }
   return input;
 };
-const todayFor = (timezone) => {
-  const calendar = require("./calendar-sessions.js");
-  const date = calendar.calendarTodayIn(timezone);
-  if (!datePattern.test(date ?? ""))
-    throw new ApiError(409, "Schedule timezone cannot be verified.");
-  return date;
-};
+const { todayFor } = require("./program-model-v2-schedule-clock.cjs");
 const downloadEvents = (db, programId, owner) => {
   const events = ownerContext(db, programId, owner);
   if (!events.length) return events;

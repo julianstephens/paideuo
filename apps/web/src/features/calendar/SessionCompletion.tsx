@@ -9,8 +9,19 @@ import { AerobicMeasurementResults } from "./AerobicMeasurementResults";
 import { hasMeasurement, type AerobicLog, type ObservationEntry } from "./aerobicMeasurements";
 import { PrescriptionSnapshot } from "./PrescriptionSnapshot";
 import { loadPoints } from "../compliance/format";
-import { Box, Button, Flex, Grid, Heading, Input, Stack, Text, Textarea } from "@chakra-ui/react";
-import { useEffect, useState } from "react";
+import {
+  Box,
+  Button,
+  Flex,
+  Grid,
+  Heading,
+  Input,
+  NativeSelect,
+  Stack,
+  Text,
+  Textarea,
+} from "@chakra-ui/react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { Disclosure, FormField, Notice } from "../../components/ui";
 import { componentDraft, targetDefinitions } from "../prescriptions/components";
 import { formatPlannedDuration, formatPlannedRpe } from "../prescriptions/format";
@@ -20,10 +31,90 @@ import {
   observationSeverity,
   observationSeverities,
 } from "./movement-observations";
-import type { CalendarSession, ComponentResult, SessionCompletion } from "./scheduling";
+import type {
+  CalendarSession,
+  ComponentExecution,
+  ComponentResult,
+  SessionCompletion,
+} from "./scheduling";
 import type { ComponentObservation } from "./scheduling";
 import { LegacyWorkoutTiming, SavedWorkoutTiming, useLegacyWorkoutTiming } from "./WorkoutTimer";
 import { retrospectiveTiming } from "./retrospectiveTiming";
+import {
+  acceptsExecutionReason,
+  declareOutcome,
+  executionStatusLabels,
+  outcomeSubmission,
+} from "./componentOutcomes";
+
+export const ComponentOutcomeFields = ({
+  prescription,
+  entries,
+  setEntries,
+  pending,
+}: {
+  prescription: CalendarSession["prescription"];
+  entries: ComponentExecution[];
+  setEntries: Dispatch<SetStateAction<ComponentExecution[]>>;
+  pending: boolean;
+}) => (
+  <Stack gap="3">
+    <Text fontSize="sm" color="fg.muted">
+      Declare what happened independently of actual results. Not recorded means unknown; unresolved
+      is an explicit declaration.
+    </Text>
+    {prescription.components.map((component) => {
+      const key = component.key;
+      if (!key) return null;
+      const outcome = entries.find((entry) => entry.componentKey === key);
+      const name = component.routine
+        ? `${component.name} · Round ${component.routine.round}`
+        : component.name;
+      return (
+        <Stack key={key} gap="1">
+          <FormField>
+            {name}
+            <NativeSelect.Root size="sm" disabled={pending}>
+              <NativeSelect.Field
+                value={outcome?.status ?? ""}
+                onChange={(event) => {
+                  const status = event.target.value as ComponentExecution["status"] | "";
+                  setEntries((current) => declareOutcome(current, key, status, Date.now(), ""));
+                }}
+              >
+                <option value="">Not recorded</option>
+                {Object.entries(executionStatusLabels).map(([status, label]) => (
+                  <option key={status} value={status}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
+          </FormField>
+          {outcome && acceptsExecutionReason(outcome.status) && (
+            <FormField>
+              Reason (optional)
+              <Input
+                size="sm"
+                defaultValue={outcome.reason ?? ""}
+                key={outcome.status}
+                disabled={pending}
+                maxLength={10000}
+                onChange={(event) => {
+                  const reason = event.target.value;
+                  setEntries((current) =>
+                    declareOutcome(current, key, outcome.status, Date.now(), reason),
+                  );
+                }}
+              />
+            </FormField>
+          )}
+        </Stack>
+      );
+    })}
+  </Stack>
+);
 
 type ComponentResultDraft = {
   componentKey: string;
@@ -71,6 +162,7 @@ type CompletionDraft = {
   rpe: string;
   notes: string;
   componentResults: ComponentResultDraft[];
+  componentExecutions?: ComponentExecution[];
   aerobicMeasurements?: AerobicLog[];
   unavailableMeasurements?: NonNullable<SessionCompletion["unavailableMeasurements"]>;
   inactiveAerobicLogs?: AerobicLog[];
@@ -130,6 +222,9 @@ const completionDefaults = (session: CalendarSession): CompletionDraft => {
           ]
         : [],
     ),
+    ...(session.componentExecutions?.length
+      ? { componentExecutions: session.componentExecutions }
+      : {}),
   };
 };
 
@@ -156,7 +251,12 @@ export const CompletionForm = ({
   legacyTimerKey?: string;
   pending: boolean;
   canSave: boolean;
-  save: (values: SessionCompletion & { componentResults: ComponentResult[] }) => void;
+  save: (
+    values: SessionCompletion & {
+      componentResults: ComponentResult[];
+      componentExecutions?: ComponentExecution[];
+    },
+  ) => void;
   cancel: () => void;
 }) => {
   const timer = useLegacyWorkoutTiming(legacyTimerKey);
@@ -190,6 +290,15 @@ export const CompletionForm = ({
   const [notes, setNotes] = useState(draft.notes);
   const [unavailableMeasurements, setUnavailable] = useState(draft.unavailableMeasurements ?? []);
   const [componentResults, setComponentResults] = useState(draft.componentResults);
+  const [componentExecutions, setComponentExecutions] = useState(
+    draft.componentExecutions ?? defaults.componentExecutions ?? [],
+  );
+  const outcomeWrite = outcomeSubmission(
+    session.prescription.components.flatMap(({ key }) => (key ? [key] : [])),
+    componentExecutions,
+    session.componentExecutions ?? [],
+    session.status === "completed",
+  );
   const [aerobicMeasurements, setAerobicMeasurements] = useState(() =>
     omitEmptySamples(draft.aerobicMeasurements ?? defaults.aerobicMeasurements ?? []),
   );
@@ -205,6 +314,9 @@ export const CompletionForm = ({
     unavailableMeasurements,
     aerobicMeasurements,
     componentResults,
+    ...(componentExecutions.length || outcomeWrite.componentExecutions
+      ? { componentExecutions }
+      : {}),
     ...(inactiveAerobicLogs.length ? { inactiveAerobicLogs } : {}),
     ...(observationEntries.length ? { observationEntries } : {}),
   });
@@ -295,7 +407,15 @@ export const CompletionForm = ({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || !canSave || invalidLoads || openLegacyDraft || unfinished || manual.error)
+        if (
+          pending ||
+          !canSave ||
+          invalidLoads ||
+          !outcomeWrite.valid ||
+          openLegacyDraft ||
+          unfinished ||
+          manual.error
+        )
           return;
         save({
           completedDate,
@@ -307,6 +427,9 @@ export const CompletionForm = ({
             missingDraft.some((item) => sameMeasurement(value.measurement, item.measurement)),
           ),
           aerobicMeasurements: omitEmptySamples(aerobicMeasurements),
+          ...(outcomeWrite.componentExecutions !== undefined
+            ? { componentExecutions: outcomeWrite.componentExecutions }
+            : {}),
           componentResults: componentResults.flatMap((result) =>
             result.active
               ? [
@@ -507,6 +630,25 @@ export const CompletionForm = ({
           <Text fontSize="sm" color="fg.muted">
             Exclude optional recovery from training duration.
           </Text>
+        )}
+        {session.prescription.components.length > 0 && (
+          <Disclosure
+            label={`Component outcomes (${componentExecutions.length}/${session.prescription.components.length})`}
+          >
+            <ComponentOutcomeFields
+              prescription={session.prescription}
+              entries={componentExecutions}
+              setEntries={setComponentExecutions}
+              pending={pending}
+            />
+            <Stack gap="3">
+              {!outcomeWrite.valid && (
+                <Notice role="alert">
+                  Declare all component outcomes, or leave all unrecorded for this new completion.
+                </Notice>
+              )}
+            </Stack>
+          </Disclosure>
         )}
         {session.prescription.components.length > 0 && (
           <Disclosure
@@ -854,6 +996,7 @@ export const CompletionForm = ({
             disabled={
               !canSave ||
               invalidLoads ||
+              !outcomeWrite.valid ||
               openLegacyDraft ||
               Boolean(unfinished) ||
               Boolean(manual.error)
@@ -920,6 +1063,7 @@ export const CompletionResults = ({
   completion,
   sessionLoad,
   componentResults = [],
+  componentExecutions = [],
   prescription,
   title = "Actual results",
   showAerobicMeasurements = true,
@@ -927,6 +1071,7 @@ export const CompletionResults = ({
   completion: SessionCompletion | null;
   sessionLoad: number | null;
   componentResults?: ComponentResult[];
+  componentExecutions?: ComponentExecution[];
   prescription?: CalendarSession["prescription"];
   title?: string;
   showAerobicMeasurements?: boolean;
@@ -958,6 +1103,35 @@ export const CompletionResults = ({
             logs={completion.aerobicMeasurements}
             components={prescription?.components}
           />
+        )}
+        {Boolean(prescription?.components.length) && (
+          <Disclosure
+            label={`Component outcomes (${componentExecutions.length}/${prescription?.components.length})`}
+          >
+            <Stack gap="2">
+              {prescription?.components.map((component, index) => {
+                const outcome = componentExecutions.find(
+                  (entry) => entry.componentKey === component.key,
+                );
+                return (
+                  <Box key={component.key ?? index}>
+                    <Text fontWeight="medium">
+                      {component.name}
+                      {component.routine && ` · Round ${component.routine.round}`}
+                    </Text>
+                    <Text fontSize="sm">
+                      {outcome ? executionStatusLabels[outcome.status] : "Not recorded"}
+                    </Text>
+                    {outcome?.reason && (
+                      <Text fontSize="sm" whiteSpace="pre-wrap">
+                        {outcome.reason}
+                      </Text>
+                    )}
+                  </Box>
+                );
+              })}
+            </Stack>
+          </Disclosure>
         )}
         {componentResults.length > 0 && (
           <Disclosure label={`Component results (${componentResults.length})`}>

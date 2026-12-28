@@ -2,6 +2,7 @@ import * as media from "./schemas/library-media.mjs";
 import * as calendar from "./schemas/calendar.mjs";
 import * as healthRecording from "./schemas/health-recording.mjs";
 import * as nutrition from "./schemas/nutrition.mjs";
+import * as metrics from "./schemas/metrics.mjs";
 import * as measurementsV1 from "./schemas/performance-measurements-v1.mjs";
 import * as programInterchange from "./schemas/program-interchange.mjs";
 import * as programRevisions from "./schemas/program-revisions.mjs";
@@ -26,6 +27,10 @@ export const openapi = {
       name: "Calendar and execution",
       description: "Dated sessions, prescriptions and logged workouts.",
     },
+    {
+      name: "Metrics",
+      description: "Owned training-period metrics and component execution evidence.",
+    },
     { name: "Nutrition", description: "Food bank, recipes, planning, targets and consumption." },
     { name: "Recovery", description: "Daily check-ins and display preferences." },
     {
@@ -46,6 +51,7 @@ export const openapi = {
     ...media.paths,
     ...calendar.paths,
     ...nutrition.paths,
+    ...metrics.paths,
     ...recovery.paths,
     ...measurementsV1.paths,
     ...healthRecording.paths,
@@ -72,7 +78,7 @@ export const openapi = {
       403: errorResponse("The service credential lacks the required grant."),
       404: errorResponse("The requested resource is unavailable to this owner."),
       409: errorResponse("The request conflicts with the current state."),
-      413: errorResponse("The image upload exceeds the size limit."),
+      413: errorResponse("The request or stored evidence exceeds the size limit."),
       503: errorResponse("Library image storage is unavailable."),
       429: errorResponse("The nutrition request budget was exceeded."),
     },
@@ -85,6 +91,7 @@ export const openapi = {
       ...media.schemas,
       ...calendar.schemas,
       ...nutrition.schemas,
+      ...metrics.schemas,
       ...recovery.schemas,
       ...measurementsV1.schemas,
       ...healthRecording.schemas,

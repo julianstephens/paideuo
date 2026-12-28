@@ -310,6 +310,33 @@ interface PaideuoApi {
         @Query("end") end: String,
     ): ScheduleOverviewResponse
 
+    @GET("api/paideuo/calendar/recovery/logs")
+    suspend fun recoveryLogs(
+        @Header("Authorization") token: String,
+        @Query("start") start: String,
+        @Query("end") end: String,
+    ): RecoveryLogRange
+
+    @GET("api/paideuo/calendar/recovery/{occurrenceKey}/logs")
+    suspend fun recoveryLog(
+        @Header("Authorization") token: String,
+        @Path("occurrenceKey") occurrenceKey: String,
+    ): RecoveryLogHistory
+
+    @POST("api/paideuo/calendar/recovery/logs")
+    suspend fun saveRecoveryLog(
+        @Header("Authorization") token: String,
+        @Body request: RecoveryLogRequest,
+    ): RecoveryLogReceipt
+
+    @GET("api/paideuo/calendar/recovery/{occurrenceKey}")
+    suspend fun scheduleRecovery(
+        @Header("Authorization") token: String,
+        @Path("occurrenceKey") occurrenceKey: String,
+        @Query("date") date: String,
+        @Query("snapshotHash") snapshotHash: String,
+    ): RecoverySnapshot
+
     @GET("api/paideuo/calendar/sessions/{id}")
     suspend fun scheduleSession(
         @Header("Authorization") token: String,
