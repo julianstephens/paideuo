@@ -187,7 +187,7 @@ const normalizePhaseWorkouts = (list) => {
       (typeof description !== "string" || description.length > 10000)
     )
       bad("Invalid session description.");
-    if (trainingPeriod !== undefined && !["am", "pm"].includes(trainingPeriod))
+    if (trainingPeriod !== undefined && !["am", "midday", "pm"].includes(trainingPeriod))
       bad("Invalid training period.");
     if (
       sessionType !== undefined &&

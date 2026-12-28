@@ -14,9 +14,9 @@ component results, and publication workspaces merely to render the schedule.
 ## Response
 
 - `sessions`: compact cards with the canonical session ID and revision, dates,
-  status, program, title/type, explicit AM/PM (null when flexible), planned and
+  status, program, title/type, AM/Midday/PM (null when flexible; a delimited title prefix is inferred only when no explicit period exists and the title is not composed), planned and
   actual duration/RPE, measurement state, load and verified track attribution.
-  Within a date the display ordering is AM, PM, flexible, rest; source order is
+  Within a date the display ordering is AM, Midday, PM, flexible, rest; source order is
   retained within each group.
 - `cycles`: published native or migrated cycle context. Bounds and day count
   describe the complete cycle, but day records are clipped to the request.

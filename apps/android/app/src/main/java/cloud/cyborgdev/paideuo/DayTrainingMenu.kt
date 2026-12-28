@@ -24,24 +24,13 @@ import cloud.cyborgdev.paideuo.contracts.models.PrescriptionComponent
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-internal enum class TrainingPeriod(val badge: String, val label: String) {
-    Morning("AM", "Morning"), Evening("PM", "Evening"), Flexible("", "Flexible");
-    companion object {
-        fun from(value: String?) = when (value) {
-            "am" -> Morning
-            "pm" -> Evening
-            else -> Flexible
-        }
-    }
-}
-
 internal data class DayTrainingSession(
     val entry: ScheduleEntry,
     val workout: CachedWorkout?,
     val execution: WorkoutExecution?,
 ) {
     val prescription: PrescriptionSnapshot? get() = execution?.prescription ?: workout?.prescriptionOrNull()
-    val period get() = TrainingPeriod.from(prescription?.trainingPeriod?.value ?: entry.trainingPeriod)
+    val period get() = TrainingPeriod.from(prescription?.trainingPeriod?.value ?: entry.trainingPeriod, prescription?.title ?: entry.title)
     val optional get() = prescription?.let { it.optional == true } ?: entry.optional
     val running get() = execution?.state in listOf(ExecutionState.active, ExecutionState.paused)
     val pending get() = execution?.state == ExecutionState.finished
@@ -116,7 +105,7 @@ internal fun ScheduleState.dayTrainingPlan(unfinished: WorkoutExecution?, execut
     val cycle = contexts.firstOrNull()?.takeIf { first ->
         contexts.all { it.cycleName == first.cycleName && it.day == first.day && it.dayCount == first.dayCount }
     }
-    return DayTrainingPlan(sessions, cycle)
+    return DayTrainingPlan(sessions.sortedBy { it.period.ordinal }, cycle)
 }
 
 internal fun dayDuration(sessions: List<DayTrainingSession>): String? {

@@ -1,3 +1,4 @@
+import { schedulePeriods, trainingPeriodLabel } from "../calendar/trainingPeriod";
 import {
   Badge,
   Box,
@@ -198,7 +199,7 @@ const PublishedDay = ({
   const index = dates.indexOf(date);
   const [open, setOpen] = useState<string>();
   const duration = publishedPlannedMinutes(sessions);
-  const groups = (["am", "pm", "flexible"] as const)
+  const groups = schedulePeriods
     .map((period) => ({
       period,
       sessions: sessions.filter((w) => publishedWorkoutPeriod(w) === period),
@@ -269,7 +270,7 @@ const PublishedDay = ({
             <Stack key={group.period} gap="2">
               {groups.length > 1 && (
                 <Text fontSize="sm" fontWeight="medium" color="teal.fg">
-                  {group.period === "flexible" ? "Flexible" : group.period.toUpperCase()}
+                  {trainingPeriodLabel(group.period)}
                 </Text>
               )}
               {group.sessions.map((w) => {

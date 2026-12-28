@@ -1750,6 +1750,8 @@ test("composed sessions display an explicit period only when every sealed member
     })),
   });
   assert.equal(project(withPeriods(["am", "am"])).prescription.trainingPeriod, "am");
+  assert.equal(project(withPeriods(["midday", "midday"])).prescription.trainingPeriod, "midday");
+  assert.equal(project(withPeriods(["midday", "pm"])).prescription.trainingPeriod, undefined);
   assert.equal(project(withPeriods(["am", "pm"])).prescription.trainingPeriod, undefined);
   assert.equal(project(withPeriods(["am", undefined])).prescription.trainingPeriod, undefined);
 });

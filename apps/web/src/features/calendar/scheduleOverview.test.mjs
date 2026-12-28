@@ -6,7 +6,12 @@ import {
   overviewRestDates,
   updateScheduleCard,
 } from "./scheduleOverview.ts";
-import { daySessionGroups, orderDaySessions, scheduleAdjustment } from "./schedulePlanning.ts";
+import {
+  daySessionGroups,
+  orderDaySessions,
+  scheduleAdjustment,
+  schedulePeriodDetail,
+} from "./schedulePlanning.ts";
 
 const day = "2026-12-26";
 const am = {
@@ -67,4 +72,38 @@ test("execution acknowledgement patches only presentation fields and revision", 
       .actualDurationMin,
     null,
   );
+});
+
+test("legacy title prefixes and explicit midday sort without repeated labels or guessing compositions", () => {
+  const card = (id, title, trainingPeriod = null, status = "planned") => ({
+    ...am,
+    id,
+    title,
+    trainingPeriod,
+    status,
+  });
+  const morning = card("morning", "AM · Tension Block");
+  const midday = card("midday", "midday: Mobility");
+  const explicit = card("explicit", "AM · Explicit wins", "midday");
+  const evening = card("evening", "PM · Bike starts");
+  const mixed = card("mixed", "AM · Activation / PM · Strength");
+  const flexible = card("flexible", "Midday mobility without delimiter");
+  const rest = card("rest", "AM · Recovery", "am", "rest");
+  const source = [evening, midday, rest, morning, mixed, explicit, flexible];
+  const expected = [morning, midday, explicit, evening, mixed, flexible, rest];
+  assert.deepEqual(orderDaySessions(source), expected);
+  const full = source.map(({ title, trainingPeriod, sessionType, ...c }) => ({
+    ...c,
+    prescription: { title, trainingPeriod, sessionType },
+  }));
+  assert.deepEqual(
+    orderDaySessions(full).map((c) => c.id),
+    expected.map((c) => c.id),
+  );
+  assert.deepEqual(
+    daySessionGroups(source).groups.map((g) => g.period),
+    ["am", "midday", "pm", "flexible"],
+  );
+  assert.equal(schedulePeriodDetail(midday), null);
+  assert.equal(schedulePeriodDetail(explicit), "Midday");
 });

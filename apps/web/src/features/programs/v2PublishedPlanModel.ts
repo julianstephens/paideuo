@@ -1,3 +1,4 @@
+import { resolveTrainingPeriod } from "../calendar/trainingPeriod.ts";
 export type PublishedMember = {
   contributionIdentity: string;
   componentKey: string;
@@ -216,8 +217,10 @@ export const publishedPlanPage = (
 };
 
 export const publishedWorkoutPeriod = (w: PublishedWorkout) => {
-  const first = w.members[0]?.prescriptionSnapshot.trainingPeriod;
-  return (first === "am" || first === "pm") &&
+  const snapshot = w.members[0]?.prescriptionSnapshot;
+  const first = snapshot?.trainingPeriod;
+  if (w.members.length === 1) return resolveTrainingPeriod(first, snapshot?.title);
+  return (first === "am" || first === "midday" || first === "pm") &&
     w.members.every((m) => m.prescriptionSnapshot.trainingPeriod === first)
     ? first
     : "flexible";

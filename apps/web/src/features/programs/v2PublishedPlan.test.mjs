@@ -201,6 +201,8 @@ test("published day preserves unknown durations and only groups a composed worko
       plannedDurationMin: 20,
     };
   assert.equal(publishedWorkoutPeriod(workout), "am");
+  for (const member of workout.members) member.prescriptionSnapshot.trainingPeriod = "midday";
+  assert.equal(publishedWorkoutPeriod(workout), "midday");
   assert.equal(publishedPlannedMinutes([workout]), 40);
   workout.members[1].prescriptionSnapshot.trainingPeriod = "pm";
   assert.equal(publishedWorkoutPeriod(workout), "flexible");

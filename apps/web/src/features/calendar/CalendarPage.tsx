@@ -1,3 +1,4 @@
+import { trainingPeriodLabel } from "./trainingPeriod";
 import { lazyWorkspace } from "../../components/LazyWorkspace";
 import {
   Badge,
@@ -38,7 +39,7 @@ import {
   orderDaySessions,
   scheduleAdjustment,
   scheduleInsertionOptions,
-  schedulePeriod,
+  schedulePeriodDetail,
   scheduleView,
   type ScheduleView,
 } from "./schedulePlanning";
@@ -662,7 +663,7 @@ const Calendar = ({ ownerId }: { ownerId: string }) => {
               <Stack key={period} gap="2">
                 {groups.length > 1 && (
                   <Text fontWeight="semibold" fontSize="xs" color="fg.muted">
-                    {period === "flexible" ? "Flexible" : period.toUpperCase()}
+                    {trainingPeriodLabel(period)}
                   </Text>
                 )}
                 {sessions.map((session) => (
@@ -1692,7 +1693,7 @@ const SessionButtons = ({
     const status = statusFor(session);
     const rest = isRestSession(session);
     const color = calendarTrackColor(session);
-    const explicitPeriod = schedulePeriod(session);
+    const periodDetail = schedulePeriodDetail(session);
     return (
       <Button
         key={session.id}
@@ -1751,12 +1752,7 @@ const SessionButtons = ({
               color="fg.onTrack"
               whiteSpace="normal"
             >
-              {[
-                explicitPeriod === "flexible" ? null : explicitPeriod.toUpperCase(),
-                planned ?? "Duration unspecified",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {[periodDetail, planned ?? "Duration unspecified"].filter(Boolean).join(" · ")}
               {status === "completed" ? " planned" : ""}
             </Text>
             {status === "completed" && (

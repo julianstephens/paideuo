@@ -196,11 +196,8 @@ internal class ScheduleRepository(
             .map { apiJson.decodeFromJsonElement<CalendarSession>(it) to it }
             .filter { (session, _) -> session.scheduledDate == day.date }
             .sortedBy { (session, _) ->
-                if (session.status.value == "rest") 3 else when (session.prescription.trainingPeriod?.value) {
-                    "am" -> 0
-                    "pm" -> 1
-                    else -> 2
-                }
+                TrainingPeriod.rank(session.status.value == "rest" || session.prescription.sessionType.value == "rest",
+                    session.prescription.trainingPeriod?.value, session.prescription.title)
             }
             .mapIndexed { position, (session, payload) ->
                 val prescription = session.prescription
@@ -256,9 +253,10 @@ internal class ScheduleRepository(
         return (0L..5L).flatMap { offset ->
             cached(day.copy(date = start.plusDays(offset).toString())).map {
                 ScheduleEntry(it.sessionId, it.date, it.title, it.prescriptionOrNull()?.sessionType?.value,
-                    workoutDuration(it.durationMin, it.durationMax), it.status.titleLabel())
+                    workoutDuration(it.durationMin, it.durationMax), it.status.titleLabel(),
+                    trainingPeriod = it.prescriptionOrNull()?.trainingPeriod?.value)
             }
-        }.filter { it.status in setOf("Planned", "Rest") }.sortedBy { it.date }
+        }.filter { it.status in setOf("Planned", "Rest") }.sortedWith(scheduleEntryOrder)
     }
 
     fun observe(day: ScheduleDay, id: String) = dao.observeWorkout(day.origin, day.ownerId, day.date, id)

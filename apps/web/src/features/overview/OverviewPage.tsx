@@ -23,7 +23,7 @@ import { attentionFeed } from "./attention.ts";
 import { AttentionPanel } from "./AttentionPanel";
 import { displayProgramStatus } from "../programs/workspace";
 import { workspacePath } from "../programs/structuralWorkspaceModel";
-import { schedulePeriod } from "../calendar/schedulePlanning";
+import { schedulePeriodDetail } from "../calendar/schedulePlanning";
 import { formatPlannedDuration } from "../prescriptions/format";
 
 const dateLabel = (date: string) =>
@@ -527,7 +527,7 @@ const Overview = ({ ownerId }: { ownerId: string }) => {
 
 const SessionRow = ({ session }: { session: ScheduleCard }) => {
   const rest = session.status === "rest" || session.sessionType === "rest";
-  const period = schedulePeriod(session);
+  const period = schedulePeriodDetail(session);
   const planned = formatPlannedDuration(session.plannedDurationMin, session.plannedDurationMax);
   return (
     <Flex
@@ -547,11 +547,7 @@ const SessionRow = ({ session }: { session: ScheduleCard }) => {
         <Text fontSize="xs" color="fg.muted">
           {rest
             ? "Recovery / no workout"
-            : [
-                period === "flexible" ? null : period.toUpperCase(),
-                planned ?? "Duration unspecified",
-                session.optional ? "Optional" : null,
-              ]
+            : [period, planned ?? "Duration unspecified", session.optional ? "Optional" : null]
                 .filter(Boolean)
                 .join(" · ")}
         </Text>

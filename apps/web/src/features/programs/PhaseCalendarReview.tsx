@@ -21,7 +21,7 @@ type ReviewSession = {
   title: string;
   track: string | null;
   priority: "required" | "optional";
-  trainingPeriod?: "am" | "pm";
+  trainingPeriod?: "am" | "midday" | "pm";
   durationMinutes: number | null;
   durationMaxMinutes?: number | null;
 };

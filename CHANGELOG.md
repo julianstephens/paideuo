@@ -1,3 +1,9 @@
+## v2.0.9
+
+## v2.0.8
+
+- Fix bug where midday training period did not exist
+
 ## v2.0.8
 
 - Prep for advanced V2 features

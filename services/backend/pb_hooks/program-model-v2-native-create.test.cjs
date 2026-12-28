@@ -1074,13 +1074,20 @@ test("phase patterns persist canonical session bindings and independent day type
         dayIndex: 1,
         kind: "training",
         protectedRest: false,
-        workouts: [{ key, type: "workout", title: "Technique", notes: "" }],
+        workouts: [
+          { key, type: "workout", title: "Technique", notes: "", trainingPeriod: "midday" },
+        ],
       },
       { dayIndex: 2, kind: "rest", protectedRest: true, workouts: [] },
     ],
     tracks: [{ key: track, name: "Climbing", workoutKeys: [key] }],
   };
-  const p = phased.previewPattern(hierarchyEvent(f, id, cmd)).data;
+  const mcp = require("./mcp-v2-program.cjs"),
+    principal = { ownerId: "owner1" };
+  const p = mcp.run({ app: f.app }, principal, "preview_program_phase_pattern", {
+    programId: id,
+    ...cmd,
+  }).value;
   const request = {
     ...cmd,
     previewHash: p.previewHash,
@@ -1108,8 +1115,6 @@ test("phase patterns persist canonical session bindings and independent day type
     days: [{ dayIndex: 9, kind: "rest", protectedRest: true, workouts: [] }],
     tracks: [],
   };
-  const mcp = require("./mcp-v2-program.cjs"),
-    principal = { ownerId: "owner1" };
   const preview = mcp.run({ app: f.app }, principal, "preview_program_phase_pattern", {
     programId: id,
     ...second,
@@ -1538,6 +1543,7 @@ test("phase publication atomically seals authored fixed-day workouts, supports M
             key,
             type: "workout",
             title: "Technique",
+            trainingPeriod: "midday",
             notes: "Practice",
             durationMinutes: 60,
             priority: "optional",
@@ -1632,6 +1638,11 @@ test("phase publication atomically seals authored fixed-day workouts, supports M
     f.app,
     id,
     "owner1",
+  );
+  assert.ok(
+    original.items
+      .flatMap((item) => item.members)
+      .some((member) => member.prescriptionSnapshot.trainingPeriod === "midday"),
   );
   const graph = require("./program-model-v2-hydrate.cjs").hydrateV2Graph(
     require("./program-model-v2.cjs").snapshot(f.app, id, "owner1"),
@@ -3798,7 +3809,7 @@ test("canonical draft interchange round-trips committed variable cycles, exact p
   const prescription = {
     title: "Pulls",
     sessionType: "strength",
-    trainingPeriod: "am",
+    trainingPeriod: "midday",
     description: "",
     notes: "",
     plannedDurationMin: 20,
