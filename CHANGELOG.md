@@ -1,3 +1,7 @@
+## v2.0.8
+
+- Prep for advanced V2 features
+
 ## v2.0.7
 
 - Optimize reads across web and android
